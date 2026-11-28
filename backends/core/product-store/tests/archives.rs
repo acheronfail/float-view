@@ -1198,7 +1198,7 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
         )
         .unwrap();
     source.update_settings(source.settings().unwrap().revision,
-        &serde_json::json!({"unitPreferences":{"speed":"imperial","distance":"metric","elevation":"metric","temperature":"imperial"},"autoConnectSavedDeviceId":first.saved_device_id,"safetyDisclaimerAccepted":true}).to_string()).unwrap();
+        &serde_json::json!({"unitPreferences":{"speed":"imperial","distance":"metric","elevation":"metric","temperature":"imperial"},"autoConnectSavedDeviceId":first.saved_device_id,"safetyDisclaimerAccepted":true,"remoteTiltDirectionReversed":true}).to_string()).unwrap();
     let db = Connection::open(source_dir.file("catalog.sqlite")).unwrap();
     db.execute("INSERT INTO refloat_configuration VALUES ('portable-tune',1,'My tune',NULL,'refloat','1.3.1-beta2',?,42,?,1,2)", rusqlite::params!["a".repeat(64),r#"{"kp":{"type":"double","value":3.0}}"#]).unwrap();
     drop(db);
@@ -1276,6 +1276,7 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
     assert_eq!(destination.session(&id).unwrap().session_id, id);
     assert_eq!(location_altitudes(&destination, &id), [Some(-8.), None]);
     let settings = destination.settings().unwrap();
+    assert!(settings.remote_tilt_direction_reversed);
     assert_eq!(
         settings.unit_preferences,
         UnitPreferences {

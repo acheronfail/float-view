@@ -170,6 +170,17 @@ impl ApplicationRuntime {
         }
     }
 
+    pub fn remote_tilt_availability(
+        &self,
+        now_ms: u64,
+    ) -> Option<coordinator::RemoteTiltAvailability> {
+        self.application.remote_tilt_availability(now_ms)
+    }
+
+    pub fn remote_tilt_frame(&self, input: i8, now_ms: u64) -> Option<Vec<u8>> {
+        encode(&self.application.remote_tilt_payload(input, now_ms)?).ok()
+    }
+
     #[must_use]
     pub fn configuration_schema(
         &self,

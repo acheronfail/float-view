@@ -45,6 +45,7 @@ import {
   type Request,
   type RefloatControl,
   type RefloatControls,
+  type RemoteTiltAvailability,
   type RefloatConfigurationField,
   type RefloatConfigurationIdentity,
   type RefloatConfigurationValue,
@@ -149,9 +150,62 @@ const refloatFields: RefloatConfigurationField[] = [
   },
 ];
 
-const defaultRefloatValues = Object.fromEntries(
-  refloatFields.map((field) => [field.name, field.defaultValue])
-) as Record<string, RefloatConfigurationValue>;
+const remoteTiltFieldDefaults = {
+  heading: 'Remote',
+  editorScale: 1,
+  editAsPercentage: false,
+  choices: [],
+  tunable: false,
+};
+
+const remoteTiltFields: RefloatConfigurationField[] = [
+  {
+    ...remoteTiltFieldDefaults,
+    name: 'inputtilt_remote_type',
+    label: 'Remote Type',
+    type: 'enum',
+    defaultValue: { type: 'integer', value: 0 },
+    minimum: null,
+    maximum: null,
+    step: null,
+    precision: null,
+    wireMinimum: null,
+    wireMaximum: null,
+    suffix: '',
+    choices: ['None', 'UART', 'PPM'],
+    description: 'Input source for Remote Tiltback.',
+  },
+  {
+    ...remoteTiltFieldDefaults,
+    name: 'inputtilt_angle_limit',
+    label: 'Tiltback Angle Limit',
+    type: 'double',
+    defaultValue: { type: 'double', value: 10 },
+    minimum: 0,
+    maximum: 90,
+    step: 1,
+    precision: 1,
+    wireMinimum: -327.68,
+    wireMaximum: 327.67,
+    suffix: ' °',
+    description: 'Maximum tilt angle at full remote input.',
+  },
+  {
+    ...remoteTiltFieldDefaults,
+    name: 'remote.max_move_speed',
+    label: 'Maximum Move Speed',
+    type: 'integer',
+    defaultValue: { type: 'integer', value: 0 },
+    minimum: 0,
+    maximum: 10,
+    step: 1,
+    precision: 0,
+    wireMinimum: 0,
+    wireMaximum: 255,
+    suffix: ' km/h',
+    description: 'Maximum motor-driven speed at full remote input.',
+  },
+];
 
 const readyRefloatControls = (overrides: Partial<RefloatControls> = {}): RefloatControls => ({
   status: 'ready',
@@ -311,6 +365,11 @@ export function detailedSeriesValues(overrides: Record<string, number>): Record<
 }
 
 export class MockBackend {
+  private readonly remoteTiltEnabled: boolean;
+  private readonly configurationFields: RefloatConfigurationField[];
+  private readonly refloatDefaultValues: Record<string, RefloatConfigurationValue>;
+  private remoteTiltBlocked: Exclude<RemoteTiltAvailability, 'ready'> | null = null;
+  private remoteTilt: { id: string; owner: number; input: number; expires: number } | null = null;
   private exportProgress: SessionExportProgress | null = null;
   beginBoardExportProgress(operationId: string, savedDeviceId: string): boolean {
     const sessions = savedDeviceId === 'app' ? this.appSessionIds() : this.boardExportSessions(savedDeviceId);
@@ -429,10 +488,7 @@ export class MockBackend {
   private refloatTimeoutOnce = false;
   private shutdownOutcome: 'no-op' | 'disconnect' = 'no-op';
   private refloatCurrentRevision = 1;
-  private refloatCurrentValues = {
-    ...defaultRefloatValues,
-    'meta.is_default': { type: 'boolean', value: false },
-  } satisfies Record<string, RefloatConfigurationValue>;
+  private refloatCurrentValues: Record<string, RefloatConfigurationValue>;
   private nextTune = 1;
   private readonly tunes = new Map<string, RefloatTune>();
   private state: AppState = {
@@ -465,6 +521,7 @@ export class MockBackend {
       minimumSessionDistance: 100,
       themePreference: 'system',
       accentPreference: 'teal',
+      remoteTiltDirectionReversed: false,
       unitPreferences: { ...defaultUnitPreferences },
       sessionDisplayOptions: { bothFootpadsOff: false, oneFootpadOff: false },
       liveWidgetSlots: [...defaultLiveWidgetSlots],
@@ -494,9 +551,23 @@ export class MockBackend {
       autoConnectSavedDeviceId?: string | null;
       advertising?: boolean;
       initialRefloatTunes?: RefloatTune[];
+      remoteTiltPreview?: boolean;
     } = {}
   ) {
     this.publish = publish;
+    this.remoteTiltEnabled = options.remoteTiltPreview === true;
+    this.configurationFields = this.remoteTiltEnabled ? [...refloatFields, ...remoteTiltFields] : refloatFields;
+    this.refloatDefaultValues = Object.fromEntries(
+      this.configurationFields.map((field) => [field.name, field.defaultValue])
+    );
+    this.refloatCurrentValues = {
+      ...this.refloatDefaultValues,
+      'meta.is_default': { type: 'boolean', value: false },
+    };
+    if (this.remoteTiltEnabled) {
+      this.refloatCurrentValues.inputtilt_remote_type = { type: 'integer', value: 1 };
+      this.refloatCurrentValues.inputtilt_angle_limit = { type: 'double', value: 4 };
+    }
     for (const tune of (options.initialRefloatTunes ?? []).slice(0, 1000))
       this.tunes.set(tune.tuneId, {
         ...structuredClone(tune),
@@ -510,6 +581,7 @@ export class MockBackend {
 
   disconnectClient(owner: number) {
     this.diagnostics.disconnect(owner);
+    if (this.remoteTilt?.owner === owner) this.remoteTilt = null;
   }
 
   handlePayload(payload: string, owner = 0): Response {
@@ -950,6 +1022,44 @@ export class MockBackend {
         }
         return this.setRefloatControl(id, params.control, params.enabled);
       }
+      case 'refloat.remoteTilt.input': {
+        const { gestureId, phase, input } = params;
+        if (
+          typeof gestureId !== 'string' ||
+          gestureId.length !== 36 ||
+          !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(gestureId) ||
+          (phase === 'end'
+            ? Object.keys(params).length !== 2
+            : (phase !== 'begin' && phase !== 'update') ||
+              Object.keys(params).length !== 3 ||
+              typeof input !== 'number' ||
+              !Number.isInteger(input) ||
+              Math.abs(input) > 100)
+        ) {
+          return failure(id, 'invalid_request', 'Invalid Remote tilt input');
+        }
+        if (!this.remoteTiltEnabled) return failure(id, 'invalid_state', 'Remote tilt is unavailable');
+        const now = performance.now();
+        if (this.remoteTilt && this.remoteTilt.expires <= now) this.remoteTilt = null;
+        const ownsGesture = this.remoteTilt?.id === gestureId && this.remoteTilt.owner === owner;
+        if (phase === 'end') {
+          if (ownsGesture) this.remoteTilt = null;
+          return accepted(id);
+        }
+        const availability = this.state.activeConnection?.refloatControls?.remoteTilt;
+        if (this.foreground && availability === 'waitingForTelemetry' && phase === 'update' && ownsGesture) {
+          return accepted(id);
+        }
+        if (
+          availability !== 'ready' ||
+          !this.foreground ||
+          (phase === 'begin' ? this.remoteTilt !== null : !ownsGesture)
+        ) {
+          return failure(id, 'invalid_state', 'Remote tilt is unavailable');
+        }
+        this.remoteTilt = { id: gestureId, owner, input: input as number, expires: now + 500 };
+        return accepted(id);
+      }
       case 'refloat.fatalError.clear':
         if (Object.keys(params).length !== 0) {
           return failure(id, 'invalid_request', 'Fatal error clear takes no parameters');
@@ -1069,13 +1179,18 @@ export class MockBackend {
         const summary = this.state.activeConnection?.refloatConfiguration;
         if (!summary || summary.availability !== 'ready') return failure(id, 'invalid_state', 'Schema is unavailable');
         const page = decodeRefloatPageCursor(params.cursor);
-        if (page === null || page > 1) return failure(id, 'invalid_request', 'Schema cursor is invalid');
+        const pages = [
+          { group: 'General', subgroup: 'Balance', fields: refloatFields.slice(0, 1) },
+          { group: 'Lighting', subgroup: 'Startup defaults', fields: refloatFields.slice(1) },
+        ];
+        if (this.remoteTiltEnabled)
+          pages.push({ group: 'Remote', subgroup: 'Remote Tiltback', fields: remoteTiltFields });
+        const schema = page === null ? undefined : pages[page];
+        if (!schema || page === null) return failure(id, 'invalid_request', 'Schema cursor is invalid');
         return success(id, {
           identity: refloatIdentity,
-          group: page === 0 ? 'General' : 'Lighting',
-          subgroup: page === 0 ? 'Balance' : 'Startup defaults',
-          fields: page === 0 ? refloatFields.slice(0, 1) : refloatFields.slice(1),
-          nextCursor: page === 0 ? encodeRefloatPageCursor(1) : null,
+          ...schema,
+          nextCursor: page + 1 < pages.length ? encodeRefloatPageCursor(page + 1) : null,
         });
       }
       case 'refloat.configuration.read': {
@@ -1099,7 +1214,7 @@ export class MockBackend {
           return failure(id, 'invalid_state', 'Current configuration is unavailable in flywheel mode');
         }
         const source = params.source;
-        const values = source === 'current' ? this.refloatCurrentValues : defaultRefloatValues;
+        const values = source === 'current' ? this.refloatCurrentValues : this.refloatDefaultValues;
         if (params.refresh !== false || !(source === 'current' ? summary.currentLoaded : summary.defaultLoaded))
           this.change({
             ...this.state,
@@ -1189,6 +1304,7 @@ export class MockBackend {
           'minimumSessionDistance',
           'themePreference',
           'accentPreference',
+          'remoteTiltDirectionReversed',
           'unitPreferences',
           'liveWidgetSlots',
           'sessionDisplayOptions',
@@ -1253,6 +1369,7 @@ export class MockBackend {
           ('accentPreference' in patch &&
             !['purple', 'blue', 'teal', 'amber', 'rose'].includes(patch.accentPreference as string)) ||
           ('themePreference' in patch && !['system', 'light', 'dark'].includes(String(patch.themePreference))) ||
+          ('remoteTiltDirectionReversed' in patch && typeof patch.remoteTiltDirectionReversed !== 'boolean') ||
           ('sessionDisplayOptions' in patch &&
             (!patch.sessionDisplayOptions ||
               Object.keys(patch.sessionDisplayOptions).length !== 2 ||
@@ -1630,6 +1747,9 @@ export class MockBackend {
   publishTelemetry(): void {
     const active = this.state.activeConnection;
     if (!active || active.state !== 'ready') return;
+    if (this.remoteTilt && this.remoteTilt.expires <= performance.now()) this.remoteTilt = null;
+    const tiltInput = (this.remoteTilt?.input ?? 0) / 100;
+    const tiltLimit = this.refloatCurrentValues.inputtilt_angle_limit;
     const sequence = (active.latestSample?.sequence ?? active.activeSession?.sampleCount ?? 0) + 1;
     const elapsedMs = active.latestSample
       ? active.latestSample.elapsedMs + this.state.settings.ridingPersistIntervalMs
@@ -1681,13 +1801,13 @@ export class MockBackend {
       fieldWeakeningCurrentA: 0,
       footpadAdc1V: 2.8,
       footpadAdc2V: 2.75,
-      remoteInput: 0,
+      remoteInput: tiltInput,
       setpointDeg: 1,
       atrSetpointDeg: 0.4,
       brakeTiltSetpointDeg: 0,
       torqueTiltSetpointDeg: 0.6,
       turnTiltSetpointDeg: 0,
-      remoteSetpointDeg: 0,
+      remoteSetpointDeg: tiltLimit?.type === 'double' ? tiltInput * tiltLimit.value : 0,
       atrAccelerationDifferenceErpmPerSecond: 180,
       atrSpeedBoost: 0.05,
       distanceM:
@@ -1818,6 +1938,17 @@ export class MockBackend {
         },
       },
     });
+  }
+
+  simulateRemoteTiltBlock(block: Exclude<RemoteTiltAvailability, 'ready'> | null): void {
+    this.remoteTiltBlocked = block;
+    if (block === 'configurationRequired' && this.remoteTiltEnabled) {
+      this.refloatCurrentRevision += 1;
+      this.refloatCurrentValues.inputtilt_remote_type = { type: 'integer', value: 0 };
+      this.refloatCurrentValues.inputtilt_angle_limit = { type: 'double', value: 0 };
+      this.refloatCurrentValues['remote.max_move_speed'] = { type: 'integer', value: 5 };
+    }
+    if (this.remoteTiltEnabled) this.change(this.state);
   }
 
   simulateRefloatTimeout(): void {
@@ -2050,7 +2181,7 @@ export class MockBackend {
       integer(params.wireSignature) === null ||
       integer(params.baseRevision) === null ||
       !values ||
-      !validRefloatValues(values)
+      !validRefloatValuesFor(this.configurationFields, values)
     )
       return failure(id, 'invalid_request', 'Complete typed configuration values are required');
     if (
@@ -2078,6 +2209,17 @@ export class MockBackend {
       ...(values as Record<string, RefloatConfigurationValue>),
       'meta.is_default': { type: 'boolean', value: false },
     };
+    const tiltLimit = this.refloatCurrentValues.inputtilt_angle_limit;
+    if (
+      this.remoteTiltBlocked === 'configurationRequired' &&
+      this.refloatCurrentValues.inputtilt_remote_type?.value === 1 &&
+      tiltLimit?.type === 'double' &&
+      tiltLimit.value > 0 &&
+      tiltLimit.value < 30 &&
+      this.refloatCurrentValues['remote.max_move_speed']?.value === 0
+    ) {
+      this.remoteTiltBlocked = 'notBalancing';
+    }
     this.change({
       ...this.state,
       activeConnection: {
@@ -2395,6 +2537,8 @@ export class MockBackend {
       value.tunes.length > 1000
     )
       throw new Error('Invalid app transfer');
+    const direction = value.settings.remoteTiltDirectionReversed;
+    if (direction !== undefined && typeof direction !== 'boolean') throw new Error('Invalid slider direction');
     const summary = {
       boardsAdded: 0,
       boardsSkipped: 0,
@@ -2465,6 +2609,7 @@ export class MockBackend {
     const settings = applySettings
       ? {
           ...value.settings,
+          remoteTiltDirectionReversed: direction ?? false,
           revision: this.state.settings.revision + 1,
           safetyDisclaimerAccepted: this.state.settings.safetyDisclaimerAccepted,
           autoConnectSavedDeviceId:
@@ -2670,6 +2815,7 @@ export class MockBackend {
   simulateForeground(foreground: boolean): void {
     if (foreground === this.foreground) return;
     this.foreground = foreground;
+    if (this.remoteTiltEnabled) this.change(this.state);
     if (!foreground) this.cancelAutoConnect();
     else {
       this.autoConnect = this.state.activeConnection ? 'closed' : 'waiting';
@@ -2766,6 +2912,41 @@ export class MockBackend {
   private change(next: AppState, catalogChanged = false) {
     const active = next.activeConnection;
     const previous = this.state.activeConnection;
+    if (this.remoteTiltEnabled) {
+      const controls = active?.refloatControls;
+      if (active && controls) {
+        const idle = this.remoteTiltBlocked === 'configurationRequired' || this.remoteTiltBlocked === 'notBalancing';
+        const sample =
+          idle && active.latestSample
+            ? {
+                ...active.latestSample,
+                rideState: 'idle' as const,
+                packageState: 'ready' as const,
+                footpadState: 'none' as const,
+              }
+            : active.latestSample;
+        const remoteTilt =
+          active.state !== 'ready' || !this.foreground || !controls.writable
+            ? 'unavailable'
+            : (this.remoteTiltBlocked ??
+              (sample?.rideState !== 'riding' || sample.packageMode !== 'normal' || controls.packageEnabled !== true
+                ? 'notBalancing'
+                : 'ready'));
+        next = {
+          ...next,
+          activeConnection: { ...active, latestSample: sample, refloatControls: { ...controls, remoteTilt } },
+        };
+        if (
+          (remoteTilt !== 'ready' && remoteTilt !== 'waitingForTelemetry') ||
+          active.deviceId !== previous?.deviceId ||
+          JSON.stringify(active.controllerConnection) !== JSON.stringify(previous.controllerConnection)
+        ) {
+          this.remoteTilt = null;
+        }
+      } else {
+        this.remoteTilt = null;
+      }
+    }
     if (
       active?.state === 'ready' &&
       (previous?.state !== 'ready' ||
@@ -2956,10 +3137,6 @@ function validRefloatValuesFor(fields: RefloatConfigurationField[], value: Recor
         );
     }
   });
-}
-
-function validRefloatValues(value: Record<string, unknown>): boolean {
-  return validRefloatValuesFor(refloatFields, value);
 }
 
 function validRefloatTuneValues(value: Record<string, unknown>): boolean {

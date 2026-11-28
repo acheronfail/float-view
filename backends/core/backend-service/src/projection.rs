@@ -264,7 +264,7 @@ impl BackendService {
                         .collect(),
                     latest_snapshot: a.bms.as_ref().map(bms),
                 },
-                refloat_controls: runtime.mutations.controls.as_ref().map(controls),
+                refloat_controls: controls(&runtime),
                 controller_actions: f::ControllerActions {
                     shutdown_available: runtime.mutations.controller_actions.shutdown_available,
                     pending_action: runtime
@@ -389,6 +389,7 @@ pub(crate) fn settings(v: &store::Settings) -> f::Settings {
         ride_resume_window_minutes: v.ride_resume_window_minutes,
         theme_preference: v.theme_preference.clone(),
         accent_preference: v.accent_preference.clone(),
+        remote_tilt_direction_reversed: v.remote_tilt_direction_reversed,
         unit_preferences: v.unit_preferences,
         live_widget_slots: v.live_widget_slots.clone(),
         session_display_options: v.session_display_options.clone(),
@@ -416,8 +417,9 @@ pub(crate) fn maintenance(v: &store::Maintenance) -> f::Maintenance {
     }
 }
 
-pub(crate) fn controls(v: &c::mutation::Controls) -> f::Controls {
-    f::Controls {
+pub(crate) fn controls(runtime: &c::Snapshot) -> Option<f::Controls> {
+    let v = runtime.mutations.controls.as_ref()?;
+    Some(f::Controls {
         status: camel(v.status),
         writable: v.writable,
         package_enabled: v.package_enabled,
@@ -431,7 +433,18 @@ pub(crate) fn controls(v: &c::mutation::Controls) -> f::Controls {
         fatal_error_active: v.fatal_error_active,
         fatal_error_clearable: v.fatal_error_clearable,
         pending_action: v.pending_action.map(camel),
-    }
+        remote_tilt: runtime.remote_tilt.map(|availability| {
+            match availability {
+                c::RemoteTiltAvailability::ConfigurationRequired => "configurationRequired",
+                c::RemoteTiltAvailability::MotorOutputUnavailable => "motorOutputUnavailable",
+                c::RemoteTiltAvailability::Unavailable => "unavailable",
+                c::RemoteTiltAvailability::NotBalancing => "notBalancing",
+                c::RemoteTiltAvailability::WaitingForTelemetry => "waitingForTelemetry",
+                c::RemoteTiltAvailability::Ready => "ready",
+            }
+            .to_owned()
+        }),
+    })
 }
 
 pub(crate) fn sample(

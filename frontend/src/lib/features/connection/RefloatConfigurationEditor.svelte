@@ -19,7 +19,11 @@
 
   const { expand: expandControls, collapse: collapseControls } = createMotion();
 
-  let { controller }: { controller: RefloatConfigurationController } = $props();
+  let {
+    controller,
+    remoteTiltSetup = false,
+  }: { controller: RefloatConfigurationController; remoteTiltSetup?: boolean } = $props();
+  let tiltSetupState = $state<'prepared' | 'needsCurrent' | 'written' | null>(null);
   let writeConfirmation = $state(false);
   let writeError = $state<string | null>(null);
   const readinessWarning = $derived(
@@ -53,11 +57,16 @@
   });
 
   onMount(() => {
+    let mounted = true;
     void (async () => {
       await controller.open();
+      if (mounted && remoteTiltSetup) prepareTilt();
       await tick();
       if (scroller) scroller.scrollTop = controller.position.scrollTop;
     })();
+    return () => {
+      mounted = false;
+    };
   });
 
   async function write() {
@@ -65,10 +74,23 @@
       if (await controller.write()) {
         writeError = null;
         writeConfirmation = false;
+        if (tiltSetupState === 'prepared') tiltSetupState = 'written';
       } else writeError = backendState.error ?? 'The configuration could not be written. Please try again.';
     } catch (error) {
       writeError = error instanceof Error ? error.message : 'The configuration could not be written. Please try again.';
     }
+  }
+
+  function prepareTilt() {
+    if (!controller.prepareRemoteTilt()) {
+      tiltSetupState = 'needsCurrent';
+      return;
+    }
+    tiltSetupState = 'prepared';
+    const remoteSection = controller.sections.find((section) =>
+      section.fields.some((field) => field.name === 'inputtilt_remote_type')
+    );
+    if (remoteSection) selectSection(remoteSection.key, '');
   }
 
   function confirmWrite() {
@@ -77,7 +99,10 @@
 
   async function readValues(source: 'current' | 'default') {
     await controller.load(source);
-    if (!controller.error) writeError = null;
+    if (!controller.error) {
+      writeError = null;
+      if (tiltSetupState === 'prepared' && !controller.diff.length) tiltSetupState = 'needsCurrent';
+    }
   }
 
   function showHelp(field: RefloatConfigurationFieldContract, trigger: HTMLButtonElement) {
@@ -89,8 +114,8 @@
     helpField = null;
   }
 
-  function selectSection(sectionKey: string) {
-    controller.setPosition({ sectionKey, scrollTop: 0 });
+  function selectSection(sectionKey: string, search = controller.search) {
+    controller.setPosition({ sectionKey, search, scrollTop: 0 });
     if (scroller) scroller.scrollTop = 0;
   }
 
@@ -196,6 +221,23 @@
       if (scroller && !controller.loading) controller.setPosition({ scrollTop: Math.max(0, scroller.scrollTop) });
     }}
   >
+    {#if tiltSetupState === 'prepared' && controller.diff.length > 0}
+      <p role="status" class="text-sm text-muted">Remote Tilt settings are ready to review and write.</p>
+    {:else if tiltSetupState === 'written'}
+      <p role="status" class="text-sm text-muted">Refloat configuration written and verified.</p>
+    {:else if tiltSetupState === 'needsCurrent'}
+      <p role="status" class="text-sm text-muted">
+        Finish any pending changes and load current board settings before setting up Remote Tilt.
+      </p>
+      <button
+        type="button"
+        class="min-h-11 touch-manipulation rounded-md border border-outline px-3"
+        disabled={controller.loading || controller.diff.length > 0 || controller.source !== 'current'}
+        onpointerdown={(event) => activateFromPointer(event, prepareTilt)}
+        onclick={(event) => activateFromKeyboardOrAssistiveClick(event, prepareTilt)}
+        >Prepare Remote Tilt settings</button
+      >
+    {/if}
     {#if controller.saveError}
       <p role="alert" class="text-warning">{controller.saveError}</p>
       <button

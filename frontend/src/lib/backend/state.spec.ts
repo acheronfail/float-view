@@ -71,6 +71,7 @@ const initial: AppState = {
     minimumSessionDistance: 100,
     themePreference: 'system',
     accentPreference: 'purple',
+    remoteTiltDirectionReversed: false,
     unitPreferences: { speed: 'metric', distance: 'metric', elevation: 'metric', temperature: 'metric' },
     sessionDisplayOptions: { bothFootpadsOff: false, oneFootpadOff: false },
     liveWidgetSlots: ['fieldWeakeningCurrentA', 'motorCurrentA', 'batteryCurrentA', 'powerW', 'distanceM'],

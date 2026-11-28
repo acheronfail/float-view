@@ -90,6 +90,22 @@ export class RefloatConfigurationValuesLayout {
     return undefined;
   }
 
+  withUartTilt(values: Uint8Array, moveLimit: string): Uint8Array {
+    const copy = values.slice();
+    const view = new DataView(copy.buffer);
+    for (const [name, value] of [
+      ['inputtilt_remote_type', 1],
+      ['inputtilt_angle_limit', 5],
+      [moveLimit, 0],
+    ] as const) {
+      const field = this.fields.find((candidate) => candidate.name === name);
+      if (!field || field.bytes > 2) throw new Error(`Missing UART tilt field ${name}`);
+      if (field.bytes === 1) view.setUint8(field.offset, value);
+      else view.setInt16(field.offset, value * field.scale);
+    }
+    return copy;
+  }
+
   normalize(values: Uint8Array, rules: readonly { field: string; value: number }[]): Uint8Array {
     const copy = values.slice();
     const view = new DataView(copy.buffer);

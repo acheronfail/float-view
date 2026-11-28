@@ -132,6 +132,34 @@ class FakeBackend implements RefloatConfigurationBackend {
 }
 
 describe('generated Refloat configuration', () => {
+  it.each([
+    ['remote_throttle_current_max', 'double', 0, 5],
+    ['remote.max_move_speed', 'integer', 12, 12],
+  ] as const)('prepares %s in a reviewable draft', async (limit, type, angle, preparedAngle) => {
+    const backend = new FakeBackend();
+    const remoteFields = [
+      field('inputtilt_remote_type', 'enum', { type: 'integer', value: 0 }, { choices: ['None', 'UART', 'PPM'] }),
+      field('inputtilt_angle_limit', 'double', { type: 'double', value: angle }),
+      field(limit, type, { type, value: 3 }),
+    ];
+    backend.pages[1]!.fields.push(...remoteFields);
+    Object.assign(backend.current, Object.fromEntries(remoteFields.map((item) => [item.name, item.defaultValue])));
+    const controller = new RefloatConfigurationController(backend);
+    await controller.open();
+    controller.setValue('gain', { type: 'double', value: 1.2 });
+    expect(controller.prepareRemoteTilt()).toBe(false);
+    expect(controller.draft.gain).toEqual({ type: 'double', value: 1.2 });
+    controller.setValue('gain', values.gain!);
+
+    expect(controller.prepareRemoteTilt()).toBe(true);
+    expect(controller.draft.inputtilt_remote_type).toEqual({ type: 'integer', value: 1 });
+    expect(controller.draft.inputtilt_angle_limit).toEqual({ type: 'double', value: preparedAngle });
+    expect(controller.draft[limit]).toEqual({ type, value: 0 });
+    expect(backend.writes).toEqual([]);
+    expect(await controller.write()).toBe(true);
+    expect(backend.writes[0]?.revision).toBe(4);
+  });
+
   it.each(REFLOAT_CONFIGURATION_WRITE_BLOCK_REASONS)(
     'explains backend blocker %s without discarding edits',
     async (reason) => {

@@ -9,8 +9,10 @@
 use std::collections::VecDeque;
 
 mod diagnostic_packet;
+mod remote_tilt;
 mod reply_health;
 pub use diagnostic_packet::PacketCapture;
+pub use remote_tilt::Availability as RemoteTiltAvailability;
 pub use reply_health::WARNING as CAN_REPLY_WARNING;
 
 pub use float_view_controller_discovery as discovery;
@@ -123,6 +125,7 @@ pub struct Snapshot {
     pub wheel_diameter: WheelDiameter,
     pub wheel_diameter_write_available: bool,
     pub current_limits: Option<controller_data::CurrentLimits>,
+    pub remote_tilt: Option<RemoteTiltAvailability>,
 }
 
 impl std::fmt::Debug for Snapshot {
@@ -461,6 +464,9 @@ pub struct ConnectionApplicationCoordinator {
     last_telemetry_ms: Option<u64>,
     motor: wheel_diameter::Owner,
     current_limits: Option<controller_data::CurrentLimits>,
+    remote_tilt_app_config: Option<remote_tilt::AppConfigLayout>,
+    remote_tilt_motor_output: remote_tilt::MotorOutput,
+    remote_tilt_balancing: bool,
 }
 
 impl Default for ConnectionApplicationCoordinator {
@@ -497,6 +503,9 @@ impl Default for ConnectionApplicationCoordinator {
             last_telemetry_ms: None,
             motor: wheel_diameter::Owner::default(),
             current_limits: None,
+            remote_tilt_app_config: None,
+            remote_tilt_motor_output: remote_tilt::MotorOutput::Unchecked,
+            remote_tilt_balancing: false,
         }
     }
 }
@@ -648,6 +657,7 @@ impl ConnectionApplicationCoordinator {
                     .zip(self.last_now_ms)
                     .is_some_and(|(at, now)| now.saturating_sub(at) <= 1_500),
             current_limits: self.current_limits,
+            remote_tilt: self.remote_tilt_availability(self.last_now_ms.unwrap_or(0)),
         }
     }
 
@@ -1104,6 +1114,10 @@ impl ConnectionApplicationCoordinator {
                     connection_ready: true,
                 }))?;
         self.process_mutation(child, now_ms, &mut effects)?;
+        self.remote_tilt_app_config = remote_tilt::app_config_layout(
+            activation.refloat_version,
+            &activation.selected.identity,
+        );
         let child = self.configuration.begin(configuration::BeginFacts {
             route: configuration_route(route),
             generation: configuration::Generation(scheduler_generation.0),
@@ -1367,6 +1381,9 @@ impl ConnectionApplicationCoordinator {
         self.last_telemetry_ms = None;
         self.motor = wheel_diameter::Owner::default();
         self.current_limits = None;
+        self.remote_tilt_app_config = None;
+        self.remote_tilt_motor_output = remote_tilt::MotorOutput::Unchecked;
+        self.remote_tilt_balancing = false;
         self.reply_health = reply_health::ReplyHealth::default();
         self.configuration_token = None;
         // A reconnect resets connection work, but the retained ride still owns
@@ -1672,6 +1689,19 @@ impl ConnectionApplicationCoordinator {
             }
             scheduler::RequestContext::WheelDiameter { route, stage } => {
                 self.complete_wheel_diameter(route, stage, outcome, now_ms, effects)
+            }
+            scheduler::RequestContext::RemoteTiltConfiguration(_) => {
+                if let Some(layout) = self.remote_tilt_app_config {
+                    self.remote_tilt_motor_output = match outcome {
+                        scheduler::Completion::Response(payload)
+                            if layout.chuck_disabled(&payload) =>
+                        {
+                            remote_tilt::MotorOutput::Disabled
+                        }
+                        _ => remote_tilt::MotorOutput::Unverified,
+                    };
+                }
+                self.publish_state(effects)
             }
             scheduler::RequestContext::CurrentLimits(_) => {
                 self.complete_current_limits(outcome, effects)
@@ -2413,6 +2443,21 @@ impl ConnectionApplicationCoordinator {
             let facts = configuration_request_facts(request, self.scheduler.snapshot().generation)?;
             self.enqueue(facts, now_ms, effects)?;
         }
+        if self.remote_tilt_app_config.is_some()
+            && self.remote_tilt_motor_output == remote_tilt::MotorOutput::Unchecked
+            && self.refloat_uart_tilt_configured()
+            && let Some(route) = self.discovery.snapshot().route
+        {
+            // The probe is attempted once per selected controller. Until a
+            // matching reply arrives, the output state remains unverified.
+            self.remote_tilt_motor_output = remote_tilt::MotorOutput::Pending;
+            let generation = self.scheduler.snapshot().generation;
+            self.enqueue(
+                remote_tilt::read_config(scheduler_route(route)?, generation)?,
+                now_ms,
+                effects,
+            )?;
+        }
         self.publish_state(effects)
     }
 
@@ -2471,6 +2516,9 @@ impl ConnectionApplicationCoordinator {
                 }
                 telemetry::Effect::Publish(sample) => {
                     self.last_telemetry_ms = Some(now_ms);
+                    self.remote_tilt_balancing = sample.package_state
+                        == Some(telemetry::PackageState::Running)
+                        && sample.package_mode == Some(telemetry::PackageMode::Normal);
                     let mutation_effects =
                         self.mutations.apply(mutation::Command::ObserveTelemetry {
                             generation: self.scheduler.snapshot().generation,

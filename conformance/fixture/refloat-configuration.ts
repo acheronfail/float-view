@@ -54,7 +54,7 @@ export class RefloatConfigurationModel {
   rejectionReason: string | undefined;
   private current: Uint8Array;
 
-  constructor(version: StableRefloatConfigurationVersion) {
+  constructor(version: StableRefloatConfigurationVersion, uartTilt = false) {
     const release = manifest.releases.find((item) => item.version === version);
     if (!release) throw new Error(`Missing Refloat configuration release ${version}`);
     this.version = version;
@@ -64,6 +64,10 @@ export class RefloatConfigurationModel {
     this.defaults = boundedFile(release.files.default, MAX_VALUE_BYTES);
     this.initialCurrent = boundedFile(release.files.current, MAX_VALUE_BYTES);
     this.layout = new RefloatConfigurationValuesLayout(this.schema, this.fingerprint);
+    if (uartTilt) {
+      const moveLimit = version.startsWith('1.3.') ? 'remote.max_move_speed' : 'remote_throttle_current_max';
+      this.initialCurrent = this.layout.withUartTilt(this.initialCurrent, moveLimit);
+    }
     this.normalization = release.writeNormalization;
     this.current = this.initialCurrent.slice();
   }

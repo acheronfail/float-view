@@ -65,6 +65,7 @@ pub enum RequestContext {
     ControllerShutdown(Route),
     RefloatLighting(Route),
     CurrentLimits(Route),
+    RemoteTiltConfiguration(Route),
     WheelDiameter {
         route: Route,
         stage: WheelDiameterStage,
@@ -108,6 +109,7 @@ impl RequestContext {
             | Self::ControllerShutdown(route)
             | Self::RefloatLighting(route)
             | Self::WheelDiameter { route, .. }
+            | Self::RemoteTiltConfiguration(route)
             | Self::CurrentLimits(route)
             | Self::AuxiliaryFirmware(route)
             | Self::BmsValues(route)

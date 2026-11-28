@@ -16,6 +16,7 @@ import type {
   LiveWidgetField,
   LiveWidgetSlots,
   RefloatControl,
+  RemoteTiltInput,
   RefloatConfigurationIdentity,
   RefloatEditorDraft,
   RefloatConfigurationSchemaPage,
@@ -322,6 +323,11 @@ export class BackendState {
     return this.run((client) => client.request('refloat.fatalError.clear', {}).then(() => undefined));
   }
 
+  async requestRemoteTilt(input: RemoteTiltInput): Promise<void> {
+    if (!this.client?.isOpen) throw new Error('Backend is not connected');
+    await this.client.request('refloat.remoteTilt.input', input, 500);
+  }
+
   async getRefloatEditorDraft(deviceId: string): Promise<RefloatEditorDraft | null> {
     if (!this.client?.isOpen) throw new Error('Backend is not connected');
     return this.client.request('refloat.configuration.draft.get', { deviceId });
@@ -492,7 +498,8 @@ export class BackendState {
         expectedRevision: settings.revision,
         patch,
       });
-      if (this.snapshot) this.acceptState({ ...this.snapshot, settings: updated });
+      if (this.snapshot && updated.revision >= this.snapshot.settings.revision)
+        this.acceptState({ ...this.snapshot, settings: updated });
       if (patch.locationRecordingEnabled === true && this.snapshot?.location.permissionAction === 'requestPermission') {
         const location = await client.request('location.requestPermission', {}, 35_000);
         if (this.snapshot) this.acceptState({ ...this.snapshot, location });

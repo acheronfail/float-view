@@ -26,6 +26,7 @@ record!(Settings {
     minimum_session_distance: f64, theme_preference: String, accent_preference: String, unit_preferences: float_view_product_store::UnitPreferences, live_widget_slots: [String; 5],
     history_gap_threshold_seconds: Option<f64>, location_recording_enabled: bool,
     include_gps_location_when_exporting: bool,
+    remote_tilt_direction_reversed: bool,
 });
 record!(BoardHistory {
     session_count: u64, total_riding_elapsed_ms: u64, total_distance_m: Option<f64>,
@@ -74,12 +75,25 @@ record!(Maintenance {
     completed_sessions: u64, skipped_sessions: u64, retained_samples: u64, reclaimable_bytes: u64, error: Option<String>,
 });
 
-record!(Controls {
-    status: String, writable: bool, package_enabled: Option<bool>, flywheel_enabled: Option<bool>,
-    lighting_available: bool, leds_enabled: Option<bool>, headlights_enabled: Option<bool>,
-    fatal_error_clear_available: bool, imu_timeout_available: bool, fatal_error_latched: Option<bool>, fatal_error_active: Option<bool>,
-    fatal_error_clearable: Option<bool>, pending_action: Option<String>,
-});
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Controls {
+    pub status: String,
+    pub writable: bool,
+    pub package_enabled: Option<bool>,
+    pub flywheel_enabled: Option<bool>,
+    pub lighting_available: bool,
+    pub leds_enabled: Option<bool>,
+    pub headlights_enabled: Option<bool>,
+    pub fatal_error_clear_available: bool,
+    pub imu_timeout_available: bool,
+    pub fatal_error_latched: Option<bool>,
+    pub fatal_error_active: Option<bool>,
+    pub fatal_error_clearable: Option<bool>,
+    pub pending_action: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remote_tilt: Option<String>,
+}
 record!(ConfigurationSummary {
     availability: String, writable: bool, write_block_reason: Option<String>, package_version: Option<String>, schema_fingerprint: Option<String>,
     wire_signature: Option<u32>, current_loaded: bool, default_loaded: bool, pending_operation: Option<String>,

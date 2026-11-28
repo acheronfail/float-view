@@ -59,6 +59,24 @@ export function motorConfigurationForVersion(
   return { bytes, diameterOffset };
 }
 
+/** App Cfg read-back with Nunchuk motor output disabled. */
+export function appConfigurationForVersion(major: number, minor: number): Uint8Array | undefined {
+  const layout = (
+    {
+      '6.2': [494, 0x1d003a2c],
+      '6.5': [279, 0x7d217eb8],
+      '6.6': [279, 0x7d217eb8],
+      '7.0': [285, 0x8e195e93],
+    } as Record<string, [number, number]>
+  )[`${major}.${minor}`];
+  if (!layout) return;
+  const [length, signature] = layout;
+  const payload = new Uint8Array(length);
+  payload[0] = 17;
+  new DataView(payload.buffer).setUint32(1, signature);
+  return payload;
+}
+
 /** Strict fixture allowlist: reject every motor mutation except a diameter-only patch. */
 export function applyWheelDiameterWrite(
   current: Uint8Array,

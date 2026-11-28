@@ -287,6 +287,45 @@ export class RefloatConfigurationController {
     }
   }
 
+  prepareRemoteTilt(): boolean {
+    if (
+      !this.loaded ||
+      this.error ||
+      !this.fresh ||
+      this.source !== 'current' ||
+      !this.checkpointReady ||
+      this.incompatible ||
+      this.diff.length
+    ) {
+      return false;
+    }
+    const angle = this.draft.inputtilt_angle_limit;
+    const speed = this.draft['remote.max_move_speed'];
+    const moveLimit = speed ? 'remote.max_move_speed' : 'remote_throttle_current_max';
+    const currentLimit = this.draft[moveLimit];
+    if (angle?.type !== 'double' || (currentLimit?.type !== 'double' && currentLimit?.type !== 'integer')) {
+      return false;
+    }
+    const changes: Record<string, RefloatConfigurationValue> = {
+      inputtilt_remote_type: { type: 'integer', value: 1 },
+      inputtilt_angle_limit: angle.value > 0 && angle.value < 30 ? angle : { type: 'double', value: 5 },
+      [moveLimit]: { type: currentLimit.type, value: 0 },
+    };
+    if (
+      Object.entries(changes).some(([name, value]) => {
+        const field = this.fields.find((candidate) => candidate.name === name);
+        return !field || validateRefloatField(field, value);
+      })
+    )
+      return false;
+    this.draft = { ...this.draft, ...changes };
+    const inputs = { ...this.inputs };
+    for (const name of Object.keys(changes)) delete inputs[name];
+    this.inputs = inputs;
+    this.capture();
+    return true;
+  }
+
   setValue(name: string, value: RefloatConfigurationValue): void {
     if (!this.fields.some((field) => field.name === name)) return;
     this.draft = { ...this.draft, [name]: value };
