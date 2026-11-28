@@ -320,8 +320,9 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(source["catalogVersion"], CATALOG_VERSION);
-        assert_eq!(PROFILES.len(), 7);
-        for (p, original) in PROFILES.iter().zip(source["profiles"].as_array().unwrap()) {
+        let originals = source["profiles"].as_array().unwrap();
+        assert_eq!(PROFILES.len(), originals.len());
+        for (p, original) in PROFILES.iter().zip(originals) {
             assert_eq!(p.id, original["id"]);
             assert_eq!(p.label, original["label"]);
             assert_eq!(p.curves.len(), original["curves"].as_array().unwrap().len());
@@ -375,18 +376,27 @@ mod tests {
                 profile_id: Some(p.id.into()),
                 ..config()
             };
+            let charge = |pack_voltage, pack_current| {
+                observe(
+                    &c,
+                    Some(1),
+                    Some(1),
+                    true,
+                    Some(20),
+                    Some(pack_voltage),
+                    Some(pack_current),
+                )
+                .1
+                .unwrap()
+                .charge
+            };
             for curve in p.curves {
                 for (i, v) in curve.volts.iter().enumerate() {
-                    near(
-                        calc(&c, v * 20., Some(curve.current_a * 2.)).level.unwrap(),
-                        1. - i as f64 / 10.,
-                    );
+                    near(charge(v * 20., curve.current_a * 2.), 1. - i as f64 / 10.);
                 }
                 for (i, pair) in curve.volts.windows(2).enumerate() {
                     near(
-                        calc(&c, (pair[0] + pair[1]) * 10., Some(curve.current_a * 2.))
-                            .level
-                            .unwrap(),
+                        charge((pair[0] + pair[1]) * 10., curve.current_a * 2.),
                         0.95 - i as f64 / 10.,
                     );
                 }
@@ -400,6 +410,18 @@ mod tests {
                 assert_eq!(calc(&c, 84.1, Some(1000.)).level, Some(1.));
             }
         }
+    }
+    #[test]
+    fn rs50_reserves_charge_below_the_display_empty_voltage() {
+        let c = Configuration {
+            profile_id: Some("reliance-rs50".into()),
+            minimum_v: None,
+            ..config()
+        };
+        let empty = 0.1 + 0.1 * (3.0 - 2.97) / (3.2 - 2.97);
+        let estimate = calc(&c, 73., Some(20.));
+        near(estimate.level.unwrap(), (0.5 - empty) / (1. - empty));
+        assert_eq!(estimate.mode, Mode::VoltageOnly);
     }
     #[test]
     fn minimum_just_below_full_remains_an_exact_empty_endpoint() {
