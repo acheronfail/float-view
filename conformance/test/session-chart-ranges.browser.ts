@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
+import { ConformanceClient } from '../src/client.ts';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
@@ -9,6 +10,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   test(`${name}: session estimates and visible chart ranges on touch and keyboard`, { timeout: 60_000 }, async () => {
     const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
     const browser = await engine.launch();
+    const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
     try {
       const page = await browser.newPage({
         viewport: { width: 390, height: 844 },
@@ -26,6 +28,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const value = await response.json();
         if (value.kind === 'series') {
           const readings: Record<string, number[]> = {
+            speedKph: [0, 32.18688],
             controllerTempC: [25, 35],
             motorTempC: [20, 50],
             dutyCycle: [0, 0.42],
@@ -217,6 +220,24 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await loadChart.locator('[data-history-band]').waitFor({ state: 'attached' });
       await page.keyboard.press('Escape');
       assert.equal(await load.innerText(), 'Max 75%', 'smoothing keeps the recorded spike in the range label');
+      const speed = page.locator('[aria-label="Speed range"]');
+      await speed.scrollIntoViewIfNeeded();
+      await speed.getByText('32.2 km/h', { exact: true }).waitFor();
+      const { settings } = await client.request('state.get', {});
+      const mixed = await client.request('settings.update', {
+        expectedRevision: settings.revision,
+        patch: { unitPreferences: { ...settings.unitPreferences, speed: 'imperial' } },
+      });
+      await speed.getByText('20.0 mph', { exact: true }).waitFor();
+      assert.match(await temperature.innerText(), /Min 20\.0 °C\s+Max 50\.0 °C/);
+      await client.request('settings.update', {
+        expectedRevision: mixed.revision,
+        patch: { unitPreferences: { ...mixed.unitPreferences, temperature: 'imperial' } },
+      });
+      await temperature.scrollIntoViewIfNeeded();
+      await temperature.getByText('122.0 °F', { exact: true }).waitFor();
+      assert.match(await temperature.innerText(), /Min 68\.0 °F\s+Max 122\.0 °F/);
+
       await page
         .getByRole('button', { name: /Chart mode: info/ })
         .last()
@@ -248,6 +269,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       for (const context of browser.contexts()) {
         for (const page of context.pages()) await page.unrouteAll({ behavior: 'ignoreErrors' });
       }
+      client.close();
       await browser.close();
       await stopMockServer();
     }

@@ -5,7 +5,7 @@
     type DashboardWidget,
     type DashboardPresentation,
     type DashboardReading,
-    type UnitPreference,
+    type UnitPreferences,
   } from '$lib/backend/contract';
   import {
     dashboardDomain,
@@ -35,7 +35,7 @@
     widget: DashboardWidget;
     connection: DashboardConnection;
     history: LiveHistory;
-    units: UnitPreference;
+    units: UnitPreferences;
     nowMs: number;
     grid: DashboardGridGeometry;
     adding?: boolean;

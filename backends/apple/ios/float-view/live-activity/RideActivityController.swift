@@ -163,7 +163,7 @@ final class RideActivityController: @unchecked Sendable {
         batteryVoltage: state.batteryVoltage,
         highestTemperatureC: state.highestTemperatureC, temperatureSource: state.temperatureSource,
         status: state.status, footpadLeft: state.footpadLeft, footpadRight: state.footpadRight,
-        imperial: state.imperial,
+        imperialDistance: state.imperialDistance, imperialTemperature: state.imperialTemperature,
         observedAt: state.observedAt.map { Date(timeIntervalSince1970: Double($0) / 1000) },
         isDark: isDark
       )
@@ -178,7 +178,7 @@ final class RideActivityController: @unchecked Sendable {
         temperature: content.temperatureText, temperatureSource: content.temperatureSource,
         temperatureRGB: content.temperatureRGB,
         status: content.status, footpadLeft: content.footpadLeft, footpadRight: content.footpadRight,
-        imperial: content.imperial
+        imperialDistance: content.usesImperialDistance, imperialTemperature: content.usesImperialTemperature
       )
       let now = Date()
       let uptime = ProcessInfo.processInfo.systemUptime

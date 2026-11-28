@@ -17,7 +17,8 @@ struct LiveActivityUpdatePolicy {
     let status: String?
     let footpadLeft: String
     let footpadRight: String
-    let imperial: Bool
+    let imperialDistance: Bool
+    let imperialTemperature: Bool
   }
 
   enum Reason: String {

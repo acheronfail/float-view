@@ -30,7 +30,7 @@
   const collecting = $derived(calibration.status === 'collecting' || calibration.status === 'refining');
   const refining = $derived(calibration.status === 'refining');
   const recommended = $derived(calibration.recommendedDiameterMm);
-  const units = $derived(backendState.snapshot?.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.snapshot?.settings?.unitPreferences.speed ?? 'metric');
   const minimumSpeed = $derived(formatSpeedKph(calibration.minimumSpeedKph, units));
   const sampleSpeed = $derived(backendState.snapshot?.activeConnection?.latestSample?.speedKph);
   const speed = $derived(

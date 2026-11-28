@@ -38,7 +38,7 @@
 
   const board = $derived(backendState.savedDevices.find((value) => value.savedDeviceId === savedDeviceId));
   const active = $derived(backendState.snapshot?.activeConnection?.savedDeviceId === savedDeviceId);
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
   const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
   function duration(milliseconds: number): string {

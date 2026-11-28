@@ -1,5 +1,13 @@
+import { type UnitPreferences } from '$lib/backend/contract';
 import { describe, it, expect } from 'vitest';
 import { dashboardDomain, dashboardRangeValue, validCustomDashboard } from './custom-dashboard';
+
+const imperialUnits: UnitPreferences = {
+  speed: 'imperial',
+  distance: 'imperial',
+  elevation: 'imperial',
+  temperature: 'imperial',
+};
 
 const reading = {
   id: 'one',
@@ -83,14 +91,14 @@ describe('dashboard contract', () => {
     expect(dashboardDomain('motorCurrentA')?.initial).toEqual({ min: -100, max: 100 });
     expect(dashboardDomain('elapsedMs')).toBeNull();
     expect(dashboardDomain('maxSpeedKph')).toEqual(dashboardDomain('speedKph'));
-    expect(dashboardRangeValue('maxSpeedKph', 60, 'imperial')).toBeCloseTo(37.28226);
+    expect(dashboardRangeValue('maxSpeedKph', 60, imperialUnits)).toBeCloseTo(37.28226);
     expect(
       validCustomDashboard({ version: 1, widgets: [{ ...reading, field: 'maxSpeedKph', range: { min: 0, max: 60 } }] })
     ).toBe(true);
-    expect(dashboardRangeValue('motorTempC', 100, 'imperial')).toBe(212);
-    expect(dashboardRangeValue('motorTempC', 212, 'imperial', true)).toBe(100);
+    expect(dashboardRangeValue('motorTempC', 100, imperialUnits)).toBe(212);
+    expect(dashboardRangeValue('motorTempC', 212, imperialUnits, true)).toBe(100);
     expect(
-      dashboardRangeValue('speedKph', dashboardRangeValue('speedKph', 60, 'imperial'), 'imperial', true)
+      dashboardRangeValue('speedKph', dashboardRangeValue('speedKph', 60, imperialUnits), imperialUnits, true)
     ).toBeCloseTo(60);
   });
 });

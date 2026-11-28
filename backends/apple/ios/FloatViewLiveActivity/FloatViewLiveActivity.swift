@@ -180,9 +180,9 @@ private struct RideSummary: View {
     metric(
       "Distance",
       value: stale ? "—" : state.distanceMeters.map {
-        String(format: "%.2f", $0 / (state.imperial ? 1609.344 : 1000))
+        String(format: "%.2f", $0 / (state.usesImperialDistance ? 1609.344 : 1000))
       } ?? "—",
-      detail: state.imperial ? "mi" : "km"
+      detail: state.usesImperialDistance ? "mi" : "km"
     )
     .accessibilityLabel("Ride distance \(stale ? "unavailable" : state.distanceText)")
   }
@@ -310,7 +310,7 @@ private struct FootpadIndicator: View {
         batteryPercent: 67, batteryVoltage: 75.6,
         highestTemperatureC: 54, temperatureSource: "Motor",
         status: status, footpadLeft: "active", footpadRight: "active",
-        imperial: imperial, observedAt: .now
+        imperialDistance: imperial, imperialTemperature: imperial, observedAt: .now
       )
     }
   }

@@ -62,7 +62,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(enable.settings.locationRecordingEnabled, false);
       await client.request('settings.update', {
         expectedRevision: enable.settings.revision,
-        patch: { locationRecordingEnabled: true, unitPreference: 'imperial' },
+        patch: {
+          locationRecordingEnabled: true,
+          unitPreferences: { ...enable.settings.unitPreferences, elevation: 'imperial' },
+        },
       });
       await slot.getByText(/79\s*ft/).waitFor();
 

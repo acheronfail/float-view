@@ -2,6 +2,7 @@
 use crate::{BackendService, battery_estimator::UnavailableReason, os::LinkState};
 use float_view_application_runtime::coordinator::Phase;
 use float_view_application_runtime::telemetry::{FootpadState, PackageState};
+use float_view_product_store::UnitPreference;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -15,7 +16,8 @@ pub struct LiveActivity {
     pub battery_voltage: Option<f64>,
     pub highest_temperature_c: Option<f64>,
     pub temperature_source: Option<String>,
-    pub imperial: bool,
+    pub imperial_distance: bool,
+    pub imperial_temperature: bool,
     pub status: Option<String>,
     pub footpad_left: FootpadIndicator,
     pub footpad_right: FootpadIndicator,
@@ -88,6 +90,7 @@ fn fresh_temperature_observation(observed: i64, now: i64) -> bool {
 impl BackendService {
     pub(crate) fn live_activity(&self) -> Option<LiveActivity> {
         let active = self.policy.active.as_ref()?;
+        let units = self.policy.settings.unit_preferences;
         let generation = active.live_activity_generation?;
         let runtime = self.runtime.snapshot().application;
         if runtime.standalone_bms {
@@ -108,7 +111,8 @@ impl BackendService {
                 battery_voltage: None,
                 highest_temperature_c: None,
                 temperature_source: None,
-                imperial: self.policy.settings.unit_preference == "imperial",
+                imperial_distance: units.distance == UnitPreference::Imperial,
+                imperial_temperature: units.temperature == UnitPreference::Imperial,
                 status: Some("Reconnecting".into()),
                 footpad_left: FootpadIndicator::Neutral,
                 footpad_right: FootpadIndicator::Neutral,
@@ -167,7 +171,8 @@ impl BackendService {
                 .filter(|v| v.is_finite()),
             highest_temperature_c,
             temperature_source: temperature_source.map(str::to_owned),
-            imperial: self.policy.settings.unit_preference == "imperial",
+            imperial_distance: units.distance == UnitPreference::Imperial,
+            imperial_temperature: units.temperature == UnitPreference::Imperial,
         })
     }
 }

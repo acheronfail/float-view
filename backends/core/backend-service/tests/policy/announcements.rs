@@ -237,7 +237,7 @@ fn footpad_gate_and_invalid_evidence_reset_continuity() {
         sample.speed_kph = speed;
         assert!(spoken(&observe(&mut t, &sample, 1100)).is_none());
         sample.speed_kph = Some(-5.01);
-        t.service.policy.settings.unit_preference = "imperial".into();
+        t.service.policy.settings.unit_preferences.speed = float_view_product_store::UnitPreference::Imperial;
         assert!(spoken(&observe(&mut t, &sample, 1200)).is_none());
         assert!(spoken(&observe(&mut t, &sample, 2199)).is_none());
         assert_eq!(

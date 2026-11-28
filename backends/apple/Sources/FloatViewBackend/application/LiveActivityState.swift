@@ -15,5 +15,6 @@ public struct LiveActivityState: Codable, Hashable, Sendable {
   public let status: String?
   public let footpadLeft: String
   public let footpadRight: String
-  public let imperial: Bool
+  public let imperialDistance: Bool
+  public let imperialTemperature: Bool
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { defaultUnitPreferences } from '$lib/backend/contract';
   import { backDismissal } from '$lib/ui/back-dismissal';
   import '$lib/ui/telemetry-chart.css';
   import { createMotion } from '$lib/ui/motion';
@@ -14,7 +15,7 @@
   let { onclose, history }: { onclose: (keyboard: boolean) => void; history: LiveHistory } = $props();
   let dialog: HTMLDialogElement;
   const connection = $derived(backendState.snapshot?.activeConnection);
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences ?? defaultUnitPreferences);
   const chartGroups = $derived(liveChartGroups(bmsMenuVisible(connection?.bms)));
   const stale = $derived(history.stale);
   onMount(() => {

@@ -2,7 +2,7 @@
   import '$lib/ui/telemetry-chart.css';
   import { liveChartGeometry, liveChartColor, type LiveChartField } from './live-charts';
   import type { LiveHistory } from './live-history';
-  import type { UnitPreference } from '$lib/backend/contract';
+  import type { UnitPreferences } from '$lib/backend/contract';
   let {
     history,
     fields,
@@ -18,7 +18,7 @@
   }: {
     history: LiveHistory;
     fields: LiveChartField[];
-    units: UnitPreference;
+    units: UnitPreferences;
     title: string;
     rawReadings?: boolean;
     digits?: number;

@@ -92,7 +92,12 @@ describe('foreground auto-connect', () => {
   it('validates preference atomically and clears it when the selected board is removed', () => {
     const backend = new MockBackend();
     const before = state(backend).settings;
-    expect(settings(backend, { autoConnectSavedDeviceId: 'missing', unitPreference: 'imperial' })).toMatchObject({
+    expect(
+      settings(backend, {
+        autoConnectSavedDeviceId: 'missing',
+        unitPreferences: { speed: 'imperial', distance: 'metric', elevation: 'metric', temperature: 'metric' },
+      })
+    ).toMatchObject({
       error: { code: 'not_found' },
     });
     expect(state(backend).settings).toEqual(before);

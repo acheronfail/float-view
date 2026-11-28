@@ -11,7 +11,7 @@
   const savedDeviceId = $derived(board?.savedDeviceId);
   // Snapshot objects are replaced even when the session catalog is unchanged.
   const catalogRevision = $derived(backendState.sessionCatalogRevision);
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
   let loaded = $state<{ savedDeviceId: string; session: SessionSummary | null } | null>(null);
   const session = $derived(loaded?.savedDeviceId === savedDeviceId ? loaded?.session : null);
   let error = $state<string | null>(null);

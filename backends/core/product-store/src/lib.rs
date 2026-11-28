@@ -36,7 +36,9 @@ mod tunes;
 pub use boards::{Board, BoardHistory, Profile, RoutingHint, board_identity};
 pub use cache::SchemaIdentity;
 pub use refloat_drafts::{RefloatEditorDraft, RefloatEditorPosition};
-pub use settings::{AnnouncementSettings, SessionDisplayOptions, Settings};
+pub use settings::{
+    AnnouncementSettings, SessionDisplayOptions, Settings, UnitPreference, UnitPreferences,
+};
 pub use tunes::{
     Tune, TuneIdentity, TunePage, TuneValue, TuneValues, is_tune_field, validate_tune_values,
 };

@@ -1,7 +1,7 @@
 <script lang="ts">
   import './widget-title.css';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
-  import type { BmsState, LiveSample, LiveWidgetField, UnitPreference } from '$lib/backend/contract';
+  import type { BmsState, LiveSample, LiveWidgetField, UnitPreferences } from '$lib/backend/contract';
   import {
     liveValue,
     liveValueColor,
@@ -26,7 +26,7 @@
   }: {
     field: LiveWidgetField;
     sample: LiveSample | null | undefined;
-    units: UnitPreference;
+    units: UnitPreferences;
     estimatedLevel?: number | null;
 
     bms?: BmsState | null;
@@ -66,7 +66,7 @@
   let previousAvailable = false;
   let previousValue: number | null = null;
   $effect(() => {
-    const identity = `${field}:${units}:${reading.label}`;
+    const identity = `${field}:${reading.unit}:${reading.label}`;
     const immediate =
       prefersReducedMotion.current || previousIdentity !== identity || !previousAvailable || reading.value == null;
     // Fast snapshots repeat the cached slow counters. Restarting their tween on

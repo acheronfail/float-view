@@ -27,8 +27,8 @@ data class RideNotification(
             fun percent(value: Double?) = value?.let { String.format(Locale.getDefault(), "%.0f%%", it) } ?: "—"
             val load = if (stale) "—" else percent(state?.percentage)
             val distance = if (stale) "—" else state?.distanceMeters?.let {
-                String.format(Locale.getDefault(), "%.2f %s", it / if (state.imperial) 1609.344 else 1000.0,
-                    if (state.imperial) "mi" else "km")
+                String.format(Locale.getDefault(), "%.2f %s", it / if (state.imperialDistance) 1609.344 else 1000.0,
+                    if (state.imperialDistance) "mi" else "km")
             } ?: "—"
             val voltage = state?.batteryVoltage?.let { String.format(Locale.getDefault(), "%.1f V", it) } ?: "—"
             val temperature = state?.highestTemperatureC?.takeIf { !stale && it.isFinite() }
@@ -39,8 +39,8 @@ data class RideNotification(
                 if (stale) "neutral" else state?.footpadLeft ?: "neutral",
                 if (stale) "neutral" else state?.footpadRight ?: "neutral",
                 temperature?.let {
-                    String.format(Locale.getDefault(), "%.0f°%s", if (state?.imperial == true) it * 9 / 5 + 32 else it,
-                        if (state?.imperial == true) "F" else "C")
+                    String.format(Locale.getDefault(), "%.0f°%s", if (state?.imperialTemperature == true) it * 9 / 5 + 32 else it,
+                        if (state?.imperialTemperature == true) "F" else "C")
                 } ?: "—",
                 temperature?.let { temperatureColor(it, state?.temperatureSource) },
                 if (temperature == null) null else state?.temperatureSource)

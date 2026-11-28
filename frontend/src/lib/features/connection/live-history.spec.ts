@@ -1,3 +1,4 @@
+import { defaultUnitPreferences as metricUnits } from '$lib/backend/contract';
 import { describe, it, expect } from 'vitest';
 import type { ActiveConnection } from '$lib/backend/contract';
 import { LiveHistoryBuffer } from './live-history';
@@ -56,10 +57,10 @@ describe('shared live history admission', () => {
       },
     };
     buffer.accept(active, wall, 100);
-    const bms = liveChartGeometry(buffer.points, ['bmsStateOfCharge'], 'metric', 100, { rawReadings: true });
+    const bms = liveChartGeometry(buffer.points, ['bmsStateOfCharge'], metricUnits, 100, { rawReadings: true });
     expect(bms.paths[0]).toMatch(/^M1000/);
-    const raw = liveChartGeometry(buffer.points, ['dutyCycle'], 'metric', 100, { rawReadings: true });
-    const load = liveChartGeometry(buffer.points, ['dutyCycle'], 'metric', 100);
+    const raw = liveChartGeometry(buffer.points, ['dutyCycle'], metricUnits, 100, { rawReadings: true });
+    const load = liveChartGeometry(buffer.points, ['dutyCycle'], metricUnits, 100);
     expect(raw.low).toBeLessThan(-40);
     expect(load.low).toBe(0);
     expect(load.high).toBe(100);

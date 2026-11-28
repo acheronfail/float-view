@@ -1,6 +1,6 @@
 import { render } from 'svelte/server';
 import { describe, expect, it, vi } from 'vitest';
-import { emptySpeedCalibration } from '$lib/backend/contract';
+import { defaultUnitPreferences, emptySpeedCalibration } from '$lib/backend/contract';
 import type { SpeedCalibrationState } from '$lib/backend/contract';
 const backend = vi.hoisted(() => ({ snapshot: {} as Record<string, unknown>, speedCalibration: vi.fn() }));
 vi.mock('$lib/backend/state.svelte', () => ({ backendState: backend }));
@@ -13,7 +13,7 @@ function screen(
   backend.snapshot = {
     speedCalibration: { ...emptySpeedCalibration, ...patch },
     permissions: [{ permission: 'location', status: 'granted', servicesEnabled: true }],
-    settings: { unitPreference: units },
+    settings: { unitPreferences: { ...defaultUnitPreferences, speed: units } },
     activeConnection: { state: 'ready', latestSample: { speedKph } },
     location: { status: 'disabled', backgroundCapture: 'available' },
   };

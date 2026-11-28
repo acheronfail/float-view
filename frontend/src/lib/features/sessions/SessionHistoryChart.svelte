@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { defaultUnitPreferences } from '$lib/backend/contract';
+  import { displayMeasurement, displayUnit } from '$lib/features/measurements/format';
   import { faultLabel, type RideFault } from '$lib/features/faults/faults';
   import '$lib/ui/telemetry-chart.css';
   import { compactElapsed, compactViewport, originalViewport, recordingTimeline } from './recording-time';
@@ -135,8 +137,8 @@
   const elevationTicks = $derived(
     elevation ? [...new Set([elevation.max, elevation.min / 2 + elevation.max / 2, elevation.min])] : []
   );
-  const imperialElevation = $derived(backendState.settings?.unitPreference === 'imperial');
-  const elevationUnit = $derived(imperialElevation ? 'ft' : 'm');
+  const units = $derived(backendState.settings?.unitPreferences ?? defaultUnitPreferences);
+  const elevationUnit = $derived(displayUnit('m', units));
   const elevationInspection = $derived.by(() => {
     if (!inspectionVisible || !elevation) return null;
     const ratio = axis.ratioAt(inspectionMs);
@@ -762,7 +764,7 @@
   }
 
   function formatTooltipValue(fieldName: string, value: number): string {
-    return formatSessionFieldValue(fieldName, value);
+    return formatSessionFieldValue(fieldName, displayMeasurement(value, sessionFieldUnit(fieldName) ?? '', units));
   }
 
   function dismissInspection() {
@@ -775,7 +777,7 @@
   }
 
   function formatElevation(metres: number): string {
-    return formatAxisTick(imperialElevation ? metres / 0.3048 : metres);
+    return formatAxisTick(displayMeasurement(metres, 'm', units));
   }
 
   onMount(() => {
@@ -1023,9 +1025,10 @@
             {@const tooltipEntries = inspectionVisible && domain ? chartTooltipEntries(chartGroup, domain) : []}
             {@const tooltipX =
               tooltipEntries[0]?.point.x ?? (inspectionBreak ? inspectionBreak.ratio * CHART_WIDTH : null)}
+            {@const unit = chartGroup.unit ? displayUnit(chartGroup.unit, units) : null}
             {@const extrema = chartExtrema(chartGroup, result?.columns, hiddenFields, visibleViewport, chartIntervals)}
             <div class="nonselectable-surface">
-              <SectionTitle title={chartGroup.title} detail={chartGroup.unit ?? 'value'} />
+              <SectionTitle title={chartGroup.title} detail={unit ?? 'value'} />
               {#if chartGroup.id === 'energy'}
                 <p class="mt-1 text-xs text-muted">
                   Since the first available session readings. Net consumed is consumed minus recovered energy. Totals
@@ -1040,7 +1043,7 @@
                     aria-hidden="true"
                   >
                     {#each yTickLabels as tick (tick)}
-                      <span>{formatSessionFieldValue(chartGroup.fields[0]!.name, tick)}</span>
+                      <span>{formatTooltipValue(chartGroup.fields[0]!.name, tick)}</span>
                     {/each}
                   </div>
                   <div class="relative isolate min-w-0 flex-1">
@@ -1298,7 +1301,7 @@
                               <span class="ml-auto min-w-0 text-right" style={`color: ${entry.field.color}`}>
                                 {formatTooltipValue(entry.field.name, entry.point.value)}
                                 {#if sessionFieldUnit(entry.field.name) && entry.field.format !== 'percent'}
-                                  {sessionFieldUnit(entry.field.name)}
+                                  {displayUnit(sessionFieldUnit(entry.field.name) ?? '', units)}
                                 {/if}
                               </span>
                             </div>
@@ -1323,8 +1326,8 @@
                     >Min <strong class="font-mono font-medium text-foreground"
                       >{extrema
                         ? formatTooltipValue(chartGroup.fields[0]!.name, extrema.min)
-                        : '—'}{#if extrema && chartGroup.unit && chartGroup.fields[0]!.format !== 'percent'}
-                        {` ${chartGroup.unit}`}{/if}</strong
+                        : '—'}{#if extrema && unit && chartGroup.fields[0]!.format !== 'percent'}
+                        {` ${unit}`}{/if}</strong
                     ></span
                   >
                 {/if}
@@ -1332,8 +1335,8 @@
                   >Max <strong class="font-mono font-medium text-foreground"
                     >{extrema
                       ? formatTooltipValue(chartGroup.fields[0]!.name, extrema.max)
-                      : '—'}{#if extrema && chartGroup.unit && chartGroup.fields[0]!.format !== 'percent'}
-                      {` ${chartGroup.unit}`}{/if}</strong
+                      : '—'}{#if extrema && unit && chartGroup.fields[0]!.format !== 'percent'}
+                      {` ${unit}`}{/if}</strong
                   ></span
                 >
               </div>

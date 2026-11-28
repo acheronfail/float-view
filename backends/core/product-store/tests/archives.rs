@@ -1,7 +1,8 @@
 #[path = "../../session-sqlite/tests/support/mod.rs"]
 mod support;
 use float_view_product_store::{
-    Error, ExportFormat, FileCancellation, ImportSink, ProductStore, limits,
+    Error, ExportFormat, FileCancellation, ImportSink, ProductStore, UnitPreference,
+    UnitPreferences, limits,
 };
 use float_view_refloat_telemetry_service::RideState;
 use float_view_session_sqlite::{LocationObservation, SessionReader, SessionWriter};
@@ -1197,7 +1198,7 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
         )
         .unwrap();
     source.update_settings(source.settings().unwrap().revision,
-        &serde_json::json!({"unitPreference":"imperial","autoConnectSavedDeviceId":first.saved_device_id,"safetyDisclaimerAccepted":true}).to_string()).unwrap();
+        &serde_json::json!({"unitPreferences":{"speed":"imperial","distance":"metric","elevation":"metric","temperature":"imperial"},"autoConnectSavedDeviceId":first.saved_device_id,"safetyDisclaimerAccepted":true}).to_string()).unwrap();
     let db = Connection::open(source_dir.file("catalog.sqlite")).unwrap();
     db.execute("INSERT INTO refloat_configuration VALUES ('portable-tune',1,'My tune',NULL,'refloat','1.3.1-beta2',?,42,?,1,2)", rusqlite::params!["a".repeat(64),r#"{"kp":{"type":"double","value":3.0}}"#]).unwrap();
     drop(db);
@@ -1275,7 +1276,14 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
     assert_eq!(destination.session(&id).unwrap().session_id, id);
     assert_eq!(location_altitudes(&destination, &id), [Some(-8.), None]);
     let settings = destination.settings().unwrap();
-    assert_eq!(settings.unit_preference, "imperial");
+    assert_eq!(
+        settings.unit_preferences,
+        UnitPreferences {
+            speed: UnitPreference::Imperial,
+            temperature: UnitPreference::Imperial,
+            ..UnitPreferences::default()
+        }
+    );
     assert!(settings.safety_disclaimer_accepted);
     assert_eq!(
         settings.auto_connect_saved_device_id.as_deref(),
@@ -1297,7 +1305,7 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
         .unwrap();
     drop(db);
     destination
-        .update_settings(settings.revision, r#"{"unitPreference":"metric"}"#)
+        .update_settings(settings.revision, r#"{"unitPreferences":{"speed":"metric","distance":"metric","elevation":"metric","temperature":"metric"}}"#)
         .unwrap();
     let repeated = import_app(&mut destination, exported.path(), false);
     assert_eq!(
@@ -1327,7 +1335,10 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
         destination.tune("portable-tune").unwrap().name,
         "Local tune"
     );
-    assert_eq!(destination.settings().unwrap().unit_preference, "metric");
+    assert_eq!(
+        destination.settings().unwrap().unit_preferences,
+        UnitPreferences::default()
+    );
     let back = destination
         .prepare_app_export()
         .unwrap()

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { MAX_DASHBOARD_WIDGETS } from '$lib/backend/contract';
-  import type { DashboardWidget, UnitPreference } from '$lib/backend/contract';
+  import type { DashboardWidget, UnitPreferences } from '$lib/backend/contract';
   import FullScreenOverlay from '$lib/ui/FullScreenOverlay.svelte';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import CustomWidget from './CustomWidget.svelte';
@@ -18,7 +18,7 @@
   }: {
     connection: DashboardConnection;
     history: LiveHistory;
-    units: UnitPreference;
+    units: UnitPreferences;
     nowMs: number;
     full: boolean;
     onchoose: (widget: DashboardWidget) => void;

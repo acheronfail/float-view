@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { defaultUnitPreferences } from '$lib/backend/contract';
   import type { Snippet } from 'svelte';
   import type { DashboardConnection } from './dashboard-preview';
   let {
@@ -28,7 +29,7 @@
   const connection = $derived(presentation ?? backendState.snapshot?.activeConnection);
   const sample = $derived(connection?.latestSample);
 
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences ?? defaultUnitPreferences);
   const dimmed = $derived(connection ? connection.state !== 'ready' : false);
 </script>
 
@@ -59,7 +60,7 @@
         <WidgetGauge
           sessionId={connection.trackingMode === 'saved' ? (connection.activeSession?.sessionId ?? null) : null}
           {sample}
-          {units}
+          units={units.speed}
           {centre}
         />
       </div>
@@ -68,7 +69,7 @@
         class:opacity-45={dimmed}
         class="live-temperatures motion-feedback transition-opacity motion-reduce:transition-none"
       >
-        <WidgetTemperatures {sample} bms={connection.bms} {nowMs} />
+        <WidgetTemperatures {sample} bms={connection.bms} {nowMs} units={units.temperature} />
       </div>
 
       <div

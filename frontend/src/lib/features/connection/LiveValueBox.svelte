@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { defaultUnitPreferences } from '$lib/backend/contract';
   import { tick, onMount } from 'svelte';
   import { backendState } from '$lib/backend/state.svelte';
   import {
@@ -48,7 +49,7 @@
   });
   const field = $derived(preview ? (exampleField ?? slots[slot]) : slots[slot]);
   const alternateDistance = $derived(field === 'distanceM' ? 'odometerM' : field === 'odometerM' ? 'distanceM' : null);
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences ?? defaultUnitPreferences);
   const lighting = $derived(
     isLighting(field)
       ? preview && previewInteractions

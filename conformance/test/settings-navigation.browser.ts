@@ -41,8 +41,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.goto(`${endpoint.origin}/#/settings`);
       const categories = page.getByRole('navigation', { name: 'Settings categories' });
       await categories.waitFor();
-      const appearance = page.getByRole('region', { name: 'Appearance & units', exact: true });
-      for (const label of ['Theme', 'Accent color', 'Units']) {
+      const appearance = page.getByRole('region', { name: 'Appearance', exact: true });
+      for (const label of ['Theme', 'Accent color']) {
         await appearance.getByRole('group', { name: label, exact: true }).waitFor();
       }
       assert.equal(await appearance.getByRole('heading').count(), 0);
@@ -54,6 +54,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.deepEqual(
         await categories.getByRole('link').evaluateAll((links) => links.map((link) => link.getAttribute('href'))),
         [
+          '#/settings/units',
           '#/settings/announcements',
           '#/settings/recording',
           '#/settings/connection',
@@ -67,6 +68,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.doesNotMatch(await page.locator('header').innerText(), /tracked across|Loading/);
       await screenshot('settings-home');
       for (const title of [
+        'Units',
         'Ride recording',
         'Ride announcements',
         'Connection & permissions',
@@ -222,10 +224,20 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           patch: { themePreference },
         });
         await page.waitForFunction((theme) => document.documentElement.dataset.theme === theme, themePreference);
-        for (const category of ['', '/recording', '/announcements', '/connection', '/data', '/help', '/about']) {
+        for (const category of [
+          '',
+          '/units',
+          '/recording',
+          '/announcements',
+          '/connection',
+          '/data',
+          '/help',
+          '/about',
+        ]) {
           await page.goto(`${endpoint.origin}/#/settings${category}`);
           const titles: Record<string, string> = {
             '': 'Settings',
+            '/units': 'Units',
             '/recording': 'Ride recording',
             '/announcements': 'Ride announcements',
             '/connection': 'Connection & permissions',

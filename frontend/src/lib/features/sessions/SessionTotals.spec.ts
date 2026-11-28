@@ -7,7 +7,7 @@ const { state } = vi.hoisted(() => ({
   state: {
     snapshot: {} as object | null,
     savedDevices: [] as SavedDevice[],
-    settings: { unitPreference: 'metric' as UnitPreference },
+    settings: { unitPreferences: { distance: 'metric' as UnitPreference } },
   },
 }));
 vi.mock('$lib/backend/state.svelte', () => ({ backendState: state }));
@@ -18,18 +18,18 @@ describe('session totals', () => {
   it('aggregates the entire catalog and converts distance to the selected units', () => {
     state.snapshot = {};
     state.savedDevices = [board(4, 3_600_000, 1609.344), board(2, 1_800_000, 1609.344), board(1, 0, null)];
-    state.settings.unitPreference = 'metric';
+    state.settings.unitPreferences.distance = 'metric';
     const metric = render(SessionTotals).body;
     expect(metric).toContain('3.22 km');
     expect(metric).toContain('1.5 h');
     expect(metric).toMatch(/>\s*7\s*</);
-    state.settings.unitPreference = 'imperial';
+    state.settings.unitPreferences.distance = 'imperial';
     expect(render(SessionTotals).body).toContain('2.00 mi');
   });
 
   it('distinguishes empty history, unavailable distance and loading', () => {
     state.snapshot = {};
-    state.settings.unitPreference = 'metric';
+    state.settings.unitPreferences.distance = 'metric';
     state.savedDevices = [];
     expect(render(SessionTotals).body).toContain('0.00 km');
     state.savedDevices = [board(1, 0, null)];

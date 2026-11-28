@@ -13,11 +13,17 @@ struct RideActivityAttributes: ActivityAttributes {
     var status: String?
     var footpadLeft: String
     var footpadRight: String
-    var imperial: Bool
+    var imperialDistance: Bool?
+    var imperialTemperature: Bool?
+    // ActivityKit can decode content from a ride started before the app was updated.
+    var imperial: Bool? = nil
     var observedAt: Date?
     /// iOS 26 may report the wallpaper's appearance to widgets instead of the
     /// system setting. The native host supplies its resolved app appearance.
     var isDark: Bool? = nil
+
+    var usesImperialDistance: Bool { imperialDistance ?? imperial ?? false }
+    var usesImperialTemperature: Bool { imperialTemperature ?? imperial ?? false }
 
     var isReconnecting: Bool {
       status == "Reconnecting"
@@ -69,7 +75,9 @@ struct RideActivityAttributes: ActivityAttributes {
 
     var temperatureText: String {
       guard let value = highestTemperatureC, value.isFinite else { return "—" }
-      return String(format: "%.0f°%@", imperial ? value * 9 / 5 + 32 : value, imperial ? "F" : "C")
+      return String(
+        format: "%.0f°%@", usesImperialTemperature ? value * 9 / 5 + 32 : value, usesImperialTemperature ? "F" : "C"
+      )
     }
 
     var voltageText: String {
@@ -77,7 +85,9 @@ struct RideActivityAttributes: ActivityAttributes {
     }
 
     var distanceText: String {
-      distanceMeters.map { String(format: "%.2f %@", $0 / (imperial ? 1609.344 : 1000), imperial ? "mi" : "km") } ?? "—"
+      distanceMeters.map {
+        String(format: "%.2f %@", $0 / (usesImperialDistance ? 1609.344 : 1000), usesImperialDistance ? "mi" : "km")
+      } ?? "—"
     }
   }
 

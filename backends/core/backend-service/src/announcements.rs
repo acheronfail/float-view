@@ -10,6 +10,7 @@ use float_view_application_runtime::{
     load::{self, Source, Winner},
     telemetry::{FootpadState, NormalizedSample, PackageMode},
 };
+use float_view_product_store::UnitPreference;
 use serde::{Deserialize, Serialize};
 
 mod battery;
@@ -310,7 +311,7 @@ impl BackendService {
         battery: Option<Battery>,
     ) -> Result<(), Failure> {
         let settings = &self.policy.settings.announcements;
-        let imperial = self.policy.settings.unit_preference == "imperial";
+        let imperial = self.policy.settings.unit_preferences.speed == UnitPreference::Imperial;
         self.policy.announcements.last_attempt = Some(self.policy.exchange.now);
         self.policy.exchange.push(Effect::Speak {
             speech: Speech {

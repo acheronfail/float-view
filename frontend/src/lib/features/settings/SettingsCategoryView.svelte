@@ -1,6 +1,7 @@
 <script lang="ts">
   import { backendState } from '$lib/backend/state.svelte';
   import { settingsCategory } from './categories';
+  import Units from './Units.svelte';
   import RideRecording from './RideRecording.svelte';
   import Announcements from './Announcements.svelte';
   import ConnectionSettings from './ConnectionSettings.svelte';
@@ -17,7 +18,8 @@
     <p class="text-muted">Loading settings…</p>
   {:else}
     {#key category}
-      {#if category === 'recording'}<RideRecording />
+      {#if category === 'units'}<Units />
+      {:else if category === 'recording'}<RideRecording />
       {:else if category === 'announcements'}<Announcements />
       {:else if category === 'connection'}<ConnectionSettings />
       {:else if category === 'data'}<DataSettings />

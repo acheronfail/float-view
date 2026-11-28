@@ -14,7 +14,7 @@ class RideNotificationTest {
     @After fun restoreLocale() { Locale.setDefault(originalLocale) }
     private fun state() = LiveActivityState.decode(JSONObject("""
         {"footpad_left":"active","footpad_right":"warning","status":null,"generation":7,"observed_at":100000,"source":"motor","percentage":82,
-         "distance_meters":1609.344,"battery_voltage":75.56,"battery_percent":67,"highest_temperature_c":54,"temperature_source":"Motor","imperial":true}
+         "distance_meters":1609.344,"battery_voltage":75.56,"battery_percent":67,"highest_temperature_c":54,"temperature_source":"Motor","imperial_distance":true,"imperial_temperature":true}
     """))
 
     @Test fun nativeProjectionDecodesHighestTemperature() {
@@ -32,13 +32,15 @@ class RideNotificationTest {
         assertEquals("82%", model.chip)
         assertFalse(model.stale)
         assertTrue(model.recording)
-        assertEquals("1.61 km", RideNotification.from(state().copy(imperial = false), false, 100001).distance)
+        val mixed = RideNotification.from(state().copy(imperialDistance = false), false, 100001)
+        assertEquals("1.61 km", mixed.distance)
+        assertEquals("129°F", mixed.temperature)
     }
 
     @Test fun temperatureMatchesIosUnitsAndSensorColorThresholds() {
         fun model(celsius: Double, source: String = "Motor", imperial: Boolean = false) =
             RideNotification.from(state().copy(highestTemperatureC = celsius, temperatureSource = source,
-                imperial = imperial), false, 100001)
+                imperialTemperature = imperial), false, 100001)
 
         assertEquals("54°C", model(54.0).temperature)
         assertEquals("129°F", model(54.0, imperial = true).temperature)
@@ -127,7 +129,7 @@ class RideNotificationTest {
     @Test fun nullPayloadValuesRemainUnavailable() {
         val state = LiveActivityState.decode(JSONObject("""
             {"footpad_left":"active","footpad_right":"warning","status":null,"generation":8,"observed_at":null,"source":null,"percentage":null,
-             "distance_meters":null,"battery_voltage":null,"battery_percent":null,"imperial":false}
+             "distance_meters":null,"battery_voltage":null,"battery_percent":null,"imperial_distance":false,"imperial_temperature":false}
         """))
         assertNull(state.observedAt)
         assertNull(state.source)

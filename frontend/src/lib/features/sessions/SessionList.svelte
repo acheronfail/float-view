@@ -31,7 +31,7 @@
       targetCount: Math.max(items.length, restoreCount),
     });
   }
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
 
   type LoadedSession = {
     summary: SessionSummary;

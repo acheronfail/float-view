@@ -1,7 +1,15 @@
 import { driveLoad } from './gauge';
 import { freshBmsSnapshot } from './bms';
 import { footpadPresentation } from './footpads';
-import type { BmsState, LiveLocation, LiveSample, LiveWidgetField, UnitPreference } from '$lib/backend/contract';
+import { displayMeasurement, displayUnit } from '$lib/features/measurements/format';
+import {
+  defaultUnitPreferences,
+  type BmsState,
+  type LiveLocation,
+  type LiveSample,
+  type LiveWidgetField,
+  type UnitPreferences,
+} from '$lib/backend/contract';
 
 export type LocationElevation = Pick<LiveLocation, 'altitudeM' | 'observedAt'>;
 const maxElevationAgeMs = 10_000;
@@ -77,7 +85,7 @@ export const liveValueCatalog = {
 export function liveValue(
   field: LiveWidgetField,
   sample: LiveSample | null | undefined,
-  units: UnitPreference,
+  units: UnitPreferences,
   estimatedLevel?: number | null,
 
   bms?: BmsState | null,
@@ -132,15 +140,12 @@ export function liveValue(
                     : field === 'empty' || field === 'headlights' || field === 'leds' || field === 'themeToggle'
                       ? null
                       : (sample?.[field as keyof LiveSample] as number | null | undefined);
-  let unit: string = definition.unit;
-  if (value == null || !Number.isFinite(value)) return { ...definition, value: null, unit: displayUnit(unit, units) };
+  const unit = displayUnit(definition.unit, units);
+  if (value == null || !Number.isFinite(value)) return { ...definition, value: null, unit };
   if (field === 'batteryLevel' || field === 'estimatedBatteryLevel' || field === 'dutyCycle') value *= 100;
-  if (unit === 'km') value /= units === 'metric' ? 1000 : 1609.344;
-  if (unit === 'm' && units === 'imperial') value /= 0.3048;
-  if (unit === 'km/h') value = Math.abs(value) * (units === 'metric' ? 1 : 0.621371);
-  if (unit === '°C' && units === 'imperial') value = value * 1.8 + 32;
-  unit = displayUnit(unit, units);
-  return { ...definition, value, unit };
+  if (definition.unit === 'km') value /= 1000;
+  if (definition.unit === 'km/h') value = Math.abs(value);
+  return { ...definition, value: displayMeasurement(value, definition.unit, units), unit };
 }
 
 function currentAltitude(location: LocationElevation | null | undefined, nowMs: number) {
@@ -154,11 +159,6 @@ function netCounter(drawn: number | null | undefined, charged: number | null | u
   return drawn == null || charged == null || !Number.isFinite(drawn) || !Number.isFinite(charged)
     ? null
     : drawn - charged;
-}
-
-function displayUnit(unit: string, units: UnitPreference) {
-  if (units === 'metric') return unit;
-  return ({ 'km/h': 'mph', km: 'mi', m: 'ft', '°C': '°F' } as Record<string, string>)[unit] ?? unit;
 }
 
 export function liveValueText(field: LiveWidgetField, value: number | null, digits: number) {
@@ -176,7 +176,7 @@ export function liveValueColor(
   field: LiveWidgetField,
   value: number | null,
   sample?: LiveSample | null,
-  units: UnitPreference = 'metric'
+  units: UnitPreferences = defaultUnitPreferences
 ) {
   if (value == null) return 'text-foreground';
   if (field === 'driveLoad') {
@@ -194,7 +194,7 @@ export function liveValueColor(
   if (field === 'batteryLevel' || field === 'estimatedBatteryLevel' || field === 'bmsStateOfCharge')
     return Math.round(value) <= 20 ? 'text-danger' : Math.round(value) < 50 ? 'text-warning' : 'text-success';
   if (liveValueCatalog[field].unit === '°C') {
-    const celsius = units === 'imperial' ? (value - 32) / 1.8 : value;
+    const celsius = units.temperature === 'imperial' ? (value - 32) / 1.8 : value;
     return celsius >= 60 ? 'text-danger' : celsius > 30 ? 'text-warning' : 'text-success';
   }
   if (

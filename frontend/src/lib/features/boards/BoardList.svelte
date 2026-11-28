@@ -4,7 +4,7 @@
   import { navigationLink } from '$lib/ui/navigation-link';
   import BoardIcon from './BoardIcon.svelte';
 
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
 
   function duration(milliseconds: number): string {
     const minutes = Math.round(milliseconds / 60_000);
