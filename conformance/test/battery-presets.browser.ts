@@ -148,6 +148,18 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal((await client.request('boardProfile.get', { savedDeviceId: id })).values.seriesCount, 19);
       await dialog.getByRole('button', { name: 'Done', exact: true }).click();
       await saved((v) => v.seriesCount === 18);
+      await page.getByRole('button', { name: 'Board actions', exact: true }).click();
+      await page.getByRole('button', { name: 'Configure board', exact: true }).click();
+      await advanced.tap();
+      const cell = page.getByLabel('Battery cell profile', { exact: true });
+      await cell.selectOption({ label: 'Reliance RS50' });
+      const rs50 = await saved((v) => v.batteryCellProfileId === 'reliance-rs50');
+      const estimated = await client.waitForState(
+        (s) =>
+          s.activeConnection?.batteryEstimate.profileRevision === rs50.revision &&
+          s.activeConnection.batteryEstimate.level != null
+      );
+      assert.equal(estimated.activeConnection!.batteryEstimate.mode, 'voltage_only');
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

@@ -1887,8 +1887,8 @@ export function assertState(state: AppState) {
     }
   }
   validatePermissions(state.permissions);
-  assert.equal(state.batteryCellProfiles.length, 7);
-  assert.equal(new Set(state.batteryCellProfiles.map((p) => p.id)).size, 7);
+  assert.equal(state.batteryCellProfiles.length, 8);
+  assert.equal(new Set(state.batteryCellProfiles.map((p) => p.id)).size, 8);
   assert.ok(state.batteryCellProfiles.every((p) => p.id.length > 0 && p.label.length > 0));
   assert.equal(state.batteryPresetCatalogVersion, 'packs-2026-09-30-v1');
   assert.equal(state.batteryPresets.length, 52);
@@ -1903,7 +1903,7 @@ export function assertState(state: AppState) {
   const active = state.activeConnection;
   if (active) {
     const estimate = active.batteryEstimate;
-    assert.equal(estimate.catalogVersion, 'community-curves-2025-05-18-v1');
+    assert.equal(estimate.catalogVersion, 'cell-curves-v2');
     assert.equal(estimate.sampleSequence, active.latestSample?.sequence ?? null);
     assert.ok(['load_compensated', 'load_clamped', 'voltage_only', 'unavailable'].includes(estimate.mode));
     assert.equal(typeof estimate.provisional, 'boolean');
@@ -2373,9 +2373,23 @@ async function exerciseBatteryEstimate(client: ConformanceClient, state: AppStat
   await exerciseBatteryPresets(client, id);
   const original = await client.request('boardProfile.get', { savedDeviceId: id });
   const series = state.activeConnection!.currentLimits?.batterySeriesCells ?? 18;
-  const configured = await client.request('boardProfile.update', {
+  const rs50 = await client.request('boardProfile.update', {
     savedDeviceId: id,
     expectedRevision: original.revision,
+    patch: { batteryCellProfileId: 'reliance-rs50', seriesCount: series, parallelCount: 2 },
+  });
+  assert.equal(rs50.values.batteryCellProfileId, 'reliance-rs50');
+  const rs50State = await client.waitForState(
+    (s) =>
+      s.activeConnection?.batteryEstimate.profileRevision === rs50.revision &&
+      s.activeConnection.batteryEstimate.level != null,
+    { afterRevision: state.revision }
+  );
+  assert.equal(rs50State.activeConnection!.batteryEstimate.profileId, 'reliance-rs50');
+  assert.equal(rs50State.activeConnection!.batteryEstimate.mode, 'voltage_only');
+  const configured = await client.request('boardProfile.update', {
+    savedDeviceId: id,
+    expectedRevision: rs50.revision,
     patch: {
       batteryCellProfileId: 'generic-linear',
       batteryMinimumCellVoltageV: 3,

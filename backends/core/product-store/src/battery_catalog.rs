@@ -1,6 +1,6 @@
-//! Community cell-model voltage curves (tables updated 2025-05-18).
+//! Cell-model voltage curves pinned in tests/battery-profile-data.json.
 //! Approximate display state of charge, not a protection or remaining-range guarantee.
-pub const CATALOG_VERSION: &str = "community-curves-2025-05-18-v1";
+pub const CATALOG_VERSION: &str = "cell-curves-v2";
 pub struct Curve {
     pub current_a: f64,
     pub volts: [f64; 11],
@@ -104,6 +104,14 @@ pub static PROFILES: &[Profile] = &[
                 volts: [4.2, 3.72, 3.65, 3.6, 3.5, 3.4, 3.32, 3.2, 3.1, 2.9, 2.7],
             },
         ],
+    },
+    Profile {
+        id: "reliance-rs50",
+        label: "Reliance RS50",
+        curves: &[Curve {
+            current_a: 0.0,
+            volts: [4.2, 4.08, 4.02, 3.89, 3.8, 3.65, 3.51, 3.37, 3.2, 2.97, 2.5],
+        }],
     },
     Profile {
         id: "generic-linear",
