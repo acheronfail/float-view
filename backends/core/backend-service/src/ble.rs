@@ -118,6 +118,18 @@ impl Transport {
         self.bytes += bytes.len();
         Ok(())
     }
+    pub fn admit_remote_tilt(&mut self, bytes: &[u8]) -> bool {
+        if !self.ready
+            || !self.queue.is_empty()
+            || self
+                .selected
+                .is_none_or(|(_, ceiling)| bytes.len() > ceiling)
+        {
+            return false;
+        }
+        self.admit(bytes).is_ok()
+    }
+
     pub fn next(&mut self, operation: u64) -> Option<(WriteMode, Vec<u8>)> {
         if self.current.is_some() || !self.ready {
             return None;

@@ -538,6 +538,14 @@ impl ConfigurationService {
     }
 
     #[must_use]
+    pub fn settled_current(&self) -> Option<&LoadedValues> {
+        if self.flywheel || self.pending.is_some() {
+            return None;
+        }
+        self.current.as_ref()
+    }
+
+    #[must_use]
     pub fn loaded_schema(&self) -> Option<&ConfigurationSchema> {
         self.schema.as_ref()
     }

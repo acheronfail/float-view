@@ -405,6 +405,19 @@ export interface BmsState {
 export type RefloatControl = 'package' | 'flywheel' | 'leds' | 'headlights';
 export type RefloatPendingAction = RefloatControl | 'clearFatalError';
 
+export type RemoteTiltAvailability =
+  | 'ready'
+  | 'configurationRequired'
+  | 'motorOutputUnavailable'
+  | 'notBalancing'
+  | 'waitingForTelemetry'
+  | 'unavailable';
+
+/** Lowercase UUID per gesture. Held input is a signed UART percentage, positive for nose down. */
+export type RemoteTiltInput =
+  | { gestureId: string; phase: 'begin' | 'update'; input: number }
+  | { gestureId: string; phase: 'end' };
+
 /** Complete authoritative, connection-scoped Refloat control state. */
 export interface RefloatControls {
   status: 'loading' | 'ready' | 'unavailable';
@@ -420,6 +433,8 @@ export interface RefloatControls {
   fatalErrorActive: boolean | null;
   fatalErrorClearable: boolean | null;
   pendingAction: RefloatPendingAction | null;
+  /** Present only when the connection advertises an audited tilt-only capability. */
+  remoteTilt?: RemoteTiltAvailability;
 }
 
 /** Complete authoritative, connection-scoped VESC controller actions. */
@@ -1089,6 +1104,7 @@ export interface Settings {
   minimumSessionDistance: number;
   themePreference: ThemePreference;
   accentPreference: AccentPreference;
+  remoteTiltDirectionReversed: boolean;
   unitPreferences: UnitPreferences;
   /** Layout used only for guest connections; saved boards use BoardProfileValues. */
   liveWidgetSlots: LiveWidgetSlots;
@@ -1332,6 +1348,7 @@ export interface BackendMethods {
     result: RefloatControls;
   };
   'refloat.fatalError.clear': { params: EmptyParams; result: RefloatControls };
+  'refloat.remoteTilt.input': { params: RemoteTiltInput; result: Accepted };
   'refloat.configuration.draft.get': {
     params: { deviceId: string };
     result: RefloatEditorDraft | null;

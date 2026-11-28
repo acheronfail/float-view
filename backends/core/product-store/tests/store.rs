@@ -197,13 +197,25 @@ fn frozen_public_baseline_catalog_opens_and_preserves_user_settings() {
     let mut store = root.open();
     let settings = store.settings().unwrap();
     assert_eq!(settings.minimum_session_distance, 42.);
+    assert!(!settings.remote_tilt_direction_reversed);
     assert!(settings.safety_disclaimer_accepted);
     assert!(!settings.announcements.footpad_enabled);
     assert_eq!(settings.announcements.footpad_delay_seconds, 1);
     assert_eq!(store.boards().unwrap().len(), 1);
+    assert_eq!(
+        store.update_settings(
+            settings.revision,
+            r#"{"remoteTiltDirectionReversed":"true"}"#
+        ),
+        Err(Error::InvalidInput)
+    );
     let updated = store
-        .update_settings(settings.revision, r#"{"minimumSessionDistance":100}"#)
+        .update_settings(
+            settings.revision,
+            r#"{"minimumSessionDistance":100,"remoteTiltDirectionReversed":true}"#,
+        )
         .unwrap();
+    assert!(updated.remote_tilt_direction_reversed);
     drop(store);
     assert_eq!(root.open().settings().unwrap(), updated);
 }

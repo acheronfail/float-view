@@ -1,6 +1,11 @@
 import type { BoardConfiguration, ComposedBoardConfiguration, ControllerConfiguration } from './boards.ts';
 import { encodeFrame, FrameAssembler } from './frame.ts';
-import { motorConfigurationPayload, motorConfigurationForVersion, applyWheelDiameterWrite } from './firmware.ts';
+import {
+  motorConfigurationPayload,
+  motorConfigurationForVersion,
+  appConfigurationForVersion,
+  applyWheelDiameterWrite,
+} from './firmware.ts';
 import { idleTelemetry } from './telemetry.ts';
 import { encodeLegacyCompact } from './refloat.ts';
 import { encodeBmsValuesPayload, type BmsConfiguration } from './bms.ts';
@@ -13,6 +18,7 @@ export type VescRequestKind =
   | 'bms-firmware'
   | 'bms-values'
   | 'motor-configuration'
+  | 'app-configuration'
   | 'wheel-diameter-write'
   | 'refloat-info'
   | 'refloat-layout'
@@ -249,6 +255,10 @@ export class VescSimulator {
         request: { at, command, canId, kind: 'controller-route-verification' },
       };
     }
+    if (command === 17 && payload.length === 1) {
+      const response = appConfigurationForVersion(board.firmware.major, board.firmware.minor);
+      if (response) return { response, request: { at, command, canId, kind: 'app-configuration' } };
+    }
     if (command === 14 || command === 13) {
       return this.motorConfiguration(
         board,
@@ -394,6 +404,10 @@ export class VescSimulator {
         response: Uint8Array.of(50, 0, 2, 0, 0, controller.canId),
         request: { ...base, kind: 'controller-route-verification' },
       };
+    }
+    if (command === 17 && payload.length === 1) {
+      const response = appConfigurationForVersion(controller.firmware.major, controller.firmware.minor);
+      if (response) return { response, request: { ...base, kind: 'app-configuration' } };
     }
     if (command === 14 || command === 13) {
       return this.motorConfiguration(

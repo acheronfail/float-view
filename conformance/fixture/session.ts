@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { TelemetrySource } from './telemetry.ts';
 import type { RefloatVersion } from './refloat.ts';
+import type { FirmwareVersion } from './firmware.ts';
 import { SoftwarePeripheral } from './software.ts';
 
 export const LIMITS = { sessions: 4, commands: 64, events: 128, bytes: 65_536, message: 65_536, payload: 8_192 };
@@ -10,7 +11,15 @@ export type FixtureCommand = {
   operation: number;
   generation: number;
   command:
-    'scan' | 'stopScan' | 'connect' | 'disconnect' | 'write' | 'enableNotifications' | 'poll' | 'reset' | 'close';
+    | 'scan'
+    | 'stopScan'
+    | 'connect'
+    | 'disconnect'
+    | 'write'
+    | 'enableNotifications'
+    | 'poll'
+    | 'reset'
+    | 'close';
   transport_operation?: number;
   response?: boolean;
   device?: string;
@@ -53,8 +62,14 @@ export class FixtureSession {
   private events: FixtureEvent[] = [];
   private byteCount = 0;
   readonly run: string;
-  constructor(run: string, telemetry?: TelemetrySource, refloatVersion?: RefloatVersion) {
-    this.model = new SoftwarePeripheral(telemetry, refloatVersion);
+  constructor(
+    run: string,
+    telemetry?: TelemetrySource,
+    refloatVersion?: RefloatVersion,
+    uartTilt = false,
+    firmware?: FirmwareVersion
+  ) {
+    this.model = new SoftwarePeripheral(telemetry, refloatVersion, uartTilt, firmware);
     this.run = run;
   }
 
@@ -198,9 +213,9 @@ export class FixtureRun {
   readonly id = identity();
   readonly token = identity();
   private sessions = new Map<string, FixtureSession>();
-  create(telemetry?: TelemetrySource, refloatVersion?: RefloatVersion) {
+  create(telemetry?: TelemetrySource, refloatVersion?: RefloatVersion, uartTilt = false, firmware?: FirmwareVersion) {
     if (this.sessions.size >= LIMITS.sessions) throw new Error('Fixture session capacity exceeded');
-    const session = new FixtureSession(this.id, telemetry, refloatVersion);
+    const session = new FixtureSession(this.id, telemetry, refloatVersion, uartTilt, firmware);
     this.sessions.set(session.id, session);
     return session;
   }

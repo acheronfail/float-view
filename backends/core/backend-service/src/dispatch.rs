@@ -303,6 +303,10 @@ impl BackendService {
                     },
                 );
             }
+            Operation::RemoteTilt { gesture_id, input } => {
+                self.remote_tilt_input(owner, gesture_id, input)?;
+                f::Completion::Unit
+            }
             Operation::ClearFatalError => {
                 return self.kernel_request(
                     owner,
@@ -574,6 +578,10 @@ impl BackendService {
                     return Err(Failure::Unavailable);
                 }
                 let previous = self.policy.settings.announcements.clone();
+                let previous_polling = (
+                    self.policy.settings.idle_probe_interval_ms,
+                    self.policy.settings.post_ride_tail_ms,
+                );
                 self.policy.settings = self
                     .store
                     .update_settings(revision, &patch_json)
@@ -596,14 +604,15 @@ impl BackendService {
                     self.cancel_speech(crate::announcements::Outcome::Interrupted);
                 }
                 self.step_announcements()?;
-                if self.policy.active.is_some() {
+                let polling = (
+                    self.policy.settings.idle_probe_interval_ms,
+                    self.policy.settings.post_ride_tail_ms,
+                );
+                if self.policy.active.is_some() && polling != previous_polling {
                     self.runtime_command(Command::Application(c::Command::UpdateSettings {
                         generation,
-                        settings: c::telemetry::Settings::new(
-                            self.policy.settings.idle_probe_interval_ms,
-                            self.policy.settings.post_ride_tail_ms,
-                        )
-                        .map_err(|_| Failure::InvalidRequest)?,
+                        settings: c::telemetry::Settings::new(polling.0, polling.1)
+                            .map_err(|_| Failure::InvalidRequest)?,
                         now_ms: now,
                     }))?;
                 }
@@ -1040,14 +1049,7 @@ impl BackendService {
                         self.calibration.state.status = "applied".into();
                         Ok(f::Completion::Unit)
                     }
-                    PendingKind::Controls => self
-                        .runtime
-                        .snapshot()
-                        .application
-                        .mutations
-                        .controls
-                        .as_ref()
-                        .map(p::controls)
+                    PendingKind::Controls => p::controls(&self.runtime.snapshot().application)
                         .map(f::Completion::Controls)
                         .ok_or(Failure::InvalidState),
                     _ => self.configuration_result(false),
@@ -1119,6 +1121,7 @@ impl BackendService {
     }
     pub fn disconnect_client(&mut self, owner: u64) {
         self.speech_client_disconnected(owner);
+        self.disconnect_remote_tilt_client(owner);
         let ids: Vec<_> = self
             .pending
             .iter()

@@ -66,6 +66,10 @@ pub enum Operation {
         enabled: bool,
     },
     ClearFatalError,
+    RemoteTilt {
+        gesture_id: String,
+        input: RemoteTiltInput,
+    },
     ConfigurationSchema,
     ReadConfiguration {
         defaults: bool,
@@ -173,6 +177,14 @@ pub enum Operation {
     CleanupTransfer {
         transfer_id: u64,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RemoteTiltInput {
+    Begin { input: i8 },
+    Update { input: i8 },
+    End,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

@@ -22,6 +22,7 @@ export const iconClasses = {
   'rotate-cw': 'i-lucide-rotate-cw',
   'sliders-horizontal': 'i-lucide-sliders-horizontal',
   'sliders-vertical': 'i-lucide-sliders-vertical',
+  'remote-tilt': 'i-float-view-remote-tilt',
   battery: 'i-lucide-battery',
   'ellipsis-vertical': 'i-lucide-ellipsis-vertical',
   'loader-circle': 'i-lucide-loader-circle',

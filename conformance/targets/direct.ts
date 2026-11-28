@@ -5,6 +5,7 @@ import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:c
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import type { RefloatVersion } from '../fixture/refloat.ts';
+import type { FirmwareVersion } from '../fixture/firmware.ts';
 import type { TelemetrySource } from '../fixture/telemetry.ts';
 import { FixtureRun, type FixtureCommand } from '../fixture/session.ts';
 import type { Target } from '../src/suite.ts';
@@ -37,6 +38,9 @@ export function makeDirectTarget(options?: {
   calibrationAccuracyMps?: number | ((observation: number) => number);
   calibrationAgeMs?: number;
   refloatVersion?: RefloatVersion;
+  uartTilt?: boolean;
+  firmware?: FirmwareVersion;
+  onWrite?(bytes: Uint8Array): void;
   storageRoot?: string;
   onSpeech(speech: SpeechEffect): void;
 }): Target {
@@ -56,7 +60,7 @@ export function makeDirectTarget(options?: {
   let locationObservations = 0;
   let busy = false;
   let fixture = new FixtureRun();
-  let session = fixture.create(options?.telemetry, options?.refloatVersion);
+  let session = fixture.create(options?.telemetry, options?.refloatVersion, options?.uartTilt, options?.firmware);
   let fixtureDevice: string | undefined;
   let operation = 0,
     generation = 0;
@@ -76,6 +80,7 @@ export function makeDirectTarget(options?: {
       ...(fixtureDevice ? { device: fixtureDevice } : {}),
       ...(e.bytes ? { bytes: Buffer.from(e.bytes).toString('base64') } : {}),
     });
+    if (command === 'write' && e.bytes) options?.onWrite?.(Uint8Array.from(e.bytes));
     for (const event of reply.events) {
       if (event.event === 'discovered')
         await fact({
@@ -249,7 +254,7 @@ export function makeDirectTarget(options?: {
       request = 0;
       fixture.close();
       fixture = new FixtureRun();
-      session = fixture.create(options?.telemetry, options?.refloatVersion);
+      session = fixture.create(options?.telemetry, options?.refloatVersion, options?.uartTilt, options?.firmware);
       operation = 0;
       generation = 0;
       fixtureDevice = undefined;

@@ -106,6 +106,12 @@ export async function runRefloatReleaseConformance(target: Target) {
       );
 
       assert.equal(ready.activeConnection!.firmware!.packageVersion, version);
+      await client.waitForState((state) =>
+        ['configurationRequired', 'motorOutputUnavailable'].includes(
+          state.activeConnection?.refloatControls?.remoteTilt ?? ''
+        )
+      );
+      await expectRemoteTiltUnavailable(client);
       assert.equal(ready.activeConnection!.latestSample!.firmwareFault, null);
       assert.deepEqual(
         ready.activeConnection!.latestSample!.imuTimeoutHistory.map((entry) => entry.active),
@@ -576,6 +582,7 @@ async function exerciseProductMethods(
       minimumSessionDistance: 100,
       themePreference: 'dark',
       accentPreference: 'teal',
+      remoteTiltDirectionReversed: true,
       unitPreferences: { speed: 'imperial', distance: 'metric', elevation: 'imperial', temperature: 'metric' },
       sessionDisplayOptions: { bothFootpadsOff: true, oneFootpadOff: false },
       liveWidgetSlots: ['empty', 'headlights', 'leds', 'elapsedMs', 'distanceM'],
@@ -607,6 +614,14 @@ async function exerciseProductMethods(
   assert.equal(settings.minimumSessionDistance, 100);
   assert.equal(settings.themePreference, 'dark');
   assert.equal(settings.accentPreference, 'teal');
+  assert.equal(settings.remoteTiltDirectionReversed, true);
+  await expectError(
+    client.request('settings.update', {
+      expectedRevision: settings.revision,
+      patch: { remoteTiltDirectionReversed: 'true' },
+    } as never),
+    'invalid_request'
+  );
   for (const accentPreference of ['orange', '', null, 1]) {
     await expectError(
       client.request('settings.update', { expectedRevision: settings.revision, patch: { accentPreference } } as never),
@@ -648,6 +663,7 @@ async function exerciseProductMethods(
   if (recreateFrontend) {
     await recreateFrontend();
     assert.equal((await client.request('state.get', {})).settings.accentPreference, settings.accentPreference);
+    assert.equal((await client.request('state.get', {})).settings.remoteTiltDirectionReversed, true);
     assert.deepEqual(
       (await client.request('state.get', {})).settings.sessionDisplayOptions,
       settings.sessionDisplayOptions
@@ -1341,6 +1357,10 @@ async function createCompletedSession(
       assert.ok(fault.elapsedMs === null || (fault.elapsedMs >= 0 && fault.elapsedMs <= fault.observedElapsedMs));
     }
   }
+  const tilt = connected.activeConnection.refloatControls?.remoteTilt;
+  if (tilt !== 'ready' && tilt !== 'notBalancing' && tilt !== 'waitingForTelemetry') {
+    await expectRemoteTiltUnavailable(client);
+  }
   if (connected.activeConnection.refloatControls?.status === 'ready') {
     const controls = connected.activeConnection.refloatControls;
     if (controls.packageEnabled !== null && connected.activeConnection.latestSample?.rideState === 'idle') {
@@ -1954,6 +1974,7 @@ export function assertState(state: AppState) {
     'minimumSessionDistance',
     'postRideTailMs',
     'reconnectDurationMs',
+    'remoteTiltDirectionReversed',
     'revision',
     'rideResumeWindowMinutes',
     'ridingPersistIntervalMs',
@@ -1970,6 +1991,7 @@ export function assertState(state: AppState) {
   assert.ok(['available', 'foregroundOnly', 'unavailable'].includes(state.location.backgroundCapture));
   assert.ok(['system', 'light', 'dark'].includes(state.settings.themePreference));
   assert.ok(['purple', 'blue', 'teal', 'amber', 'rose'].includes(state.settings.accentPreference));
+  assert.equal(typeof state.settings.remoteTiltDirectionReversed, 'boolean');
   assert.deepEqual(Object.keys(state.settings.unitPreferences).sort(), [
     'distance',
     'elevation',
@@ -2220,6 +2242,19 @@ function assertBmsConnection(connection: { kind: string; canId?: number }) {
   assert.ok(Number.isInteger(connection.canId) && connection.canId! >= 0 && connection.canId! <= 253);
 }
 
+async function expectRemoteTiltUnavailable(client: ConformanceClient) {
+  const gestureId = '00000000-0000-4000-8000-000000000001';
+  await expectError(
+    client.request('refloat.remoteTilt.input', { gestureId, phase: 'begin', input: 0 }),
+    'invalid_state'
+  );
+  await expectError(
+    client.request('refloat.remoteTilt.input', { gestureId, phase: 'update', input: 101 }),
+    'invalid_request'
+  );
+  await expectError(client.request('refloat.remoteTilt.input', { gestureId, phase: 'end' }), 'invalid_state');
+}
+
 async function expectError(promise: Promise<unknown>, code: string) {
   await assert.rejects(promise, (error: unknown) => {
     return error instanceof ConformanceError && error.error.code === code;
@@ -2299,6 +2334,7 @@ export const mandatoryMethods: BackendMethod[] = [
   'session.extendPause',
   'refloat.control.set',
   'refloat.fatalError.clear',
+  'refloat.remoteTilt.input',
   'controller.shutdown',
   'refloat.configuration.draft.get',
   'refloat.configuration.draft.set',

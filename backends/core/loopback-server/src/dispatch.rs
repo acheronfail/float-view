@@ -480,6 +480,43 @@ impl Backend {
                 p.only(&[])?;
                 Operation::ClearFatalError
             }
+            "refloat.remoteTilt.input" => {
+                let gesture_id = p.text("gestureId")?;
+                if gesture_id.len() != 36
+                    || !gesture_id.bytes().enumerate().all(|(index, byte)| {
+                        if matches!(index, 8 | 13 | 18 | 23) {
+                            byte == b'-'
+                        } else {
+                            matches!(byte, b'0'..=b'9' | b'a'..=b'f')
+                        }
+                    })
+                {
+                    return Err(Failure::InvalidRequest);
+                }
+                use float_view_backend_service::operations::RemoteTiltInput;
+                let phase = p.text("phase")?;
+                let input = match phase.as_str() {
+                    "begin" | "update" => {
+                        p.only(&["gestureId", "phase", "input"])?;
+                        let input =
+                            p.0.get("input")
+                                .and_then(Value::as_f64)
+                                .filter(|v| (-100.0..=100.0).contains(v) && v.fract() == 0.0)
+                                .ok_or(Failure::InvalidRequest)? as i8;
+                        if phase == "begin" {
+                            RemoteTiltInput::Begin { input }
+                        } else {
+                            RemoteTiltInput::Update { input }
+                        }
+                    }
+                    "end" => {
+                        p.only(&["gestureId", "phase"])?;
+                        RemoteTiltInput::End
+                    }
+                    _ => return Err(Failure::InvalidRequest),
+                };
+                Operation::RemoteTilt { gesture_id, input }
+            }
             "speedCalibration.start" => {
                 p.only(&["diameterMm"])?;
                 let diameter_mm =

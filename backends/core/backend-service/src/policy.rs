@@ -74,6 +74,7 @@ pub(crate) struct Policy {
     pub announcements: crate::announcements::State,
     pub exchange: os::Exchange,
     pub ble: crate::ble::Transport,
+    pub remote_tilt: crate::remote_tilt::State,
     pub settings: Settings,
     pub radio: Radio,
     pub scan_permission: Permission,
@@ -107,6 +108,7 @@ impl Policy {
             announcements: crate::announcements::State::default(),
             exchange: os::Exchange::default(),
             ble: crate::ble::Transport::default(),
+            remote_tilt: crate::remote_tilt::State::default(),
             settings,
             radio: Radio::Unknown,
             scan_permission: Permission::Unknown,
@@ -624,6 +626,7 @@ impl BackendService {
                         crate::auto_connect::Opportunity::Closed
                     };
                 } else if !foreground {
+                    self.cancel_remote_tilt()?;
                     self.cancel_auto_connect();
                 }
                 if !foreground
@@ -972,6 +975,7 @@ impl BackendService {
         // it before any fallible work, including editor and recording cleanup.
         self.policy.exchange.clear_connection(generation);
         self.policy.ble.clear();
+        self.policy.remote_tilt = crate::remote_tilt::State::default();
         self.policy.timers.retain(|_, t| {
             matches!(
                 t.kind,
@@ -1150,6 +1154,7 @@ impl BackendService {
             return self.disconnect("reconnect_timeout");
         }
         self.policy.ble.clear();
+        self.policy.remote_tilt = crate::remote_tilt::State::default();
         a.state = LinkState::Disconnected;
         self.policy.exchange.clear_connection(a.generation);
         self.policy.timers.retain(|_, t| {
@@ -1302,7 +1307,8 @@ impl BackendService {
         }
         Ok(())
     }
-    fn emit_ble_write(&mut self) -> Result<(), Failure> {
+    pub(crate) fn emit_ble_write(&mut self) -> Result<(), Failure> {
+        self.offer_remote_tilt_neutral();
         let operation = self.policy.exchange.id()?;
         if let Some((mode, bytes)) = self.policy.ble.next(operation) {
             self.diagnostics.write_started(
@@ -1460,6 +1466,7 @@ impl BackendService {
                         }
                     }
                     c::Effect::PublishTelemetry(sample) => {
+                        self.reconcile_remote_tilt()?;
                         self.calibration.board(self.policy.exchange.now, &sample);
                         self.record_telemetry_contents(&sample);
                         self.observe_announcement(&sample);

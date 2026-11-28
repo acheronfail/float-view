@@ -21,6 +21,8 @@ pub struct Settings {
     pub minimum_session_distance: f64,
     pub theme_preference: String,
     pub accent_preference: String,
+    #[serde(default)]
+    pub remote_tilt_direction_reversed: bool,
     #[serde(alias = "unitPreference", deserialize_with = "read_unit_preferences")]
     pub unit_preferences: UnitPreferences,
     pub live_widget_slots: [String; 5],
@@ -143,6 +145,7 @@ impl Default for Settings {
             minimum_session_distance: 100.,
             theme_preference: "system".into(),
             accent_preference: "teal".into(),
+            remote_tilt_direction_reversed: false,
             unit_preferences: UnitPreferences::default(),
             live_widget_slots: ["empty", "powerW", "elapsedMs", "odometerM", "distanceM"]
                 .map(str::to_owned),
@@ -224,6 +227,7 @@ impl ProductStore {
                 "safetyDisclaimerAccepted"
                 | "locationRecordingEnabled"
                 | "includeGpsLocationWhenExporting"
+                | "remoteTiltDirectionReversed"
                     if value.is_boolean() => {}
                 _ => return Err(Error::InvalidInput),
             }

@@ -42,6 +42,7 @@
   import FullScreenOverlay from '$lib/ui/FullScreenOverlay.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import RideLocationControl from '$lib/features/connection/RideLocationControl.svelte';
+  import RemoteTilt from '$lib/features/connection/RemoteTilt.svelte';
 
   const motion = createMotion();
 
@@ -74,6 +75,8 @@
   let locationOpen = $state(false);
   let refloatConfigurationOpen = $state(false);
   let refloatTunesOpen = $state(false);
+  let remoteTiltBoard = $state<string | null>(null);
+  let remoteTiltSetupBoard = $state<string | null>(null);
   let disconnectConfirmationOpen = $state(false);
   let connectionIssueConfirmationOpen = $state(false);
   let firmwareUnsupportedConfirmationOpen = $state(false);
@@ -86,6 +89,16 @@
   const appHeader = getContext<AppHeaderContext>(APP_HEADER_CONTEXT);
   const headerOwner = '/live';
   const connection = $derived(backendState.snapshot?.activeConnection);
+  const remoteTiltAvailability = $derived(
+    backendState.status === 'connected' && connection?.state === 'ready'
+      ? (connection.refloatControls?.remoteTilt ?? 'unavailable')
+      : 'unavailable'
+  );
+  $effect(() => {
+    if (remoteTiltBoard && (remoteTiltBoard !== connection?.deviceId || flywheelOverlayVisible(connection))) {
+      remoteTiltBoard = null;
+    }
+  });
   const savedViewTarget = $derived(connection?.trackingMode === 'saved' ? connection.savedDeviceId : null);
   const viewIdentity = $derived(connection ? `${connection.deviceId}:${savedViewTarget ?? 'guest'}` : null);
   $effect(() => {
@@ -423,6 +436,19 @@
               },
             ]
           : []),
+        ...(connection.refloatControls?.remoteTilt
+          ? [
+              {
+                label: 'Remote tilt…',
+                icon: 'remote-tilt' as const,
+                group: 'Refloat',
+                onactivate: (closeMenu: () => void) => {
+                  closeMenu();
+                  remoteTiltBoard = connection.deviceId;
+                },
+              },
+            ]
+          : []),
         ...(connection.deviceKind === 'board'
           ? [
               {
@@ -688,6 +714,12 @@
   async function closeRefloatConfiguration() {
     if (!(await refloatConfiguration.flush())) return;
     refloatConfigurationOpen = false;
+    const setupBoard = remoteTiltSetupBoard;
+    remoteTiltSetupBoard = null;
+    if (setupBoard && setupBoard === connection?.deviceId) {
+      remoteTiltBoard = setupBoard;
+      return;
+    }
     await tick();
     appHeader.openMenu();
   }
@@ -829,7 +861,10 @@
     headerShadow
     onclose={closeRefloatConfiguration}
   >
-    <RefloatConfigurationEditor controller={refloatConfiguration} />
+    <RefloatConfigurationEditor
+      controller={refloatConfiguration}
+      remoteTiltSetup={remoteTiltSetupBoard === connection.deviceId}
+    />
   </FullScreenOverlay>
 {/if}
 
@@ -852,6 +887,29 @@
   <FullScreenOverlay title="Tunes" titleId="refloat-tunes-title" closeLabel="Done" onclose={closeRefloatTunes}>
     <RefloatTunes {connection} />
   </FullScreenOverlay>
+{/if}
+
+{#if remoteTiltBoard && connection?.deviceId === remoteTiltBoard}
+  <RemoteTilt
+    availability={remoteTiltAvailability}
+    angle={connection.state === 'ready' ? (connection.latestSample?.remoteSetpointDeg ?? null) : null}
+    reverseDirection={backendState.settings?.remoteTiltDirectionReversed ?? false}
+    onsaveDirection={(remoteTiltDirectionReversed) =>
+      backendState.updateSessionSettings({ remoteTiltDirectionReversed })}
+    oninput={(request) => backendState.requestRemoteTilt(request)}
+    onconfigure={connection.refloatConfiguration?.availability === 'ready'
+      ? () => {
+          remoteTiltSetupBoard = connection.deviceId;
+          remoteTiltBoard = null;
+          refloatConfigurationOpen = true;
+        }
+      : undefined}
+    onclose={async () => {
+      remoteTiltBoard = null;
+      await tick();
+      appHeader.focusMenu();
+    }}
+  />
 {/if}
 
 <ConfirmDialog

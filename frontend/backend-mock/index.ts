@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
   type RefloatTune,
+  type RemoteTiltAvailability,
   MAX_MESSAGE_BYTES,
   MAX_SESSION_DATA_REQUEST_BYTES,
   MAX_SESSION_IMPORT_BYTES,
@@ -288,6 +289,7 @@ export function startMockServer(
     safetyDisclaimerAccepted?: boolean;
     autoConnectSavedDeviceId?: string | null;
     initialRefloatTunes?: RefloatTune[];
+    remoteTiltPreview?: boolean;
   } = {}
 ): Promise<number> {
   if (mockRunning) return Promise.reject(new Error('Mock server is already running'));
@@ -314,6 +316,7 @@ function createWebSocketServer(
     safetyDisclaimerAccepted?: boolean;
     autoConnectSavedDeviceId?: string | null;
     initialRefloatTunes?: RefloatTune[];
+    remoteTiltPreview?: boolean;
   } = {}
 ) {
   const value = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES });
@@ -603,6 +606,10 @@ export function simulateMockSpeedCalibrationResult(mm: number, supported = true)
 /** Native lifecycle stand-in for deterministic integration tests, independent of sockets. */
 export function simulateMockForeground(foreground: boolean): void {
   activeMockBackend?.simulateForeground(foreground);
+}
+
+export function simulateMockRemoteTiltBlock(block: Exclude<RemoteTiltAvailability, 'ready'> | null): void {
+  activeMockBackend?.simulateRemoteTiltBlock(block);
 }
 
 /** Read-only protocol-fault stand-in for connection warning rendering tests. */

@@ -103,6 +103,7 @@ vocabulary!(ApiMethod {
     ApiControllerShutdown => "controller.shutdown",
     ApiRefloatControlSet => "refloat.control.set",
     ApiRefloatFatalErrorClear => "refloat.fatalError.clear",
+    ApiRefloatRemoteTiltInput => "refloat.remoteTilt.input",
     ApiRefloatConfigurationDraftGet => "refloat.configuration.draft.get",
     ApiRefloatConfigurationDraftSet => "refloat.configuration.draft.set",
     ApiSpeedCalibrationStart => "speedCalibration.start",
