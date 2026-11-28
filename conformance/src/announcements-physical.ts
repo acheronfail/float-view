@@ -38,14 +38,14 @@ try {
       expectedRevision: current.settings.revision,
       patch: {
         announcements: saved.announcements,
-        unitPreference: saved.unitPreference,
+        unitPreferences: saved.unitPreferences,
         minimumSessionDistance: saved.minimumSessionDistance,
         locationRecordingEnabled: saved.locationRecordingEnabled,
       },
     });
     const restored = (await client!.request('state.get', {})).settings;
     assert.deepEqual(restored.announcements, saved.announcements);
-    assert.equal(restored.unitPreference, saved.unitPreference);
+    assert.deepEqual(restored.unitPreferences, saved.unitPreferences);
     assert.equal(restored.minimumSessionDistance, saved.minimumSessionDistance);
     assert.equal(restored.locationRecordingEnabled, saved.locationRecordingEnabled);
     console.log('RESTORE settings verified');
@@ -72,7 +72,11 @@ try {
   const configured = await client.request('state.get', {});
   await client.request('settings.update', {
     expectedRevision: configured.settings.revision,
-    patch: { minimumSessionDistance: 0, locationRecordingEnabled: false, unitPreference: 'metric' },
+    patch: {
+      minimumSessionDistance: 0,
+      locationRecordingEnabled: false,
+      unitPreferences: { ...saved.unitPreferences, speed: 'metric' },
+    },
   });
   console.log(
     'READY commands: status; test <speed|load|combined> <0..100>; phase <below|equal|duty|motor|battery|speed|combined>; volume <0..100>; off; background; foreground; reconnect; stop'

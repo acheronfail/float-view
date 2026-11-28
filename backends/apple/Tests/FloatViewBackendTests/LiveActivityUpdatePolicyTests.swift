@@ -12,7 +12,7 @@ final class LiveActivityUpdatePolicyTests: XCTestCase {
   ) -> LiveActivityUpdatePolicy.Presentation {
     .init(source: source, load: load, distance: "1.23 km", battery: "67%", voltage: voltage,
           temperature: temperature, temperatureSource: temperatureSource, temperatureRGB: temperatureRGB,
-          status: status, footpadLeft: left, footpadRight: right, imperial: false)
+          status: status, footpadLeft: left, footpadRight: right, imperialDistance: false, imperialTemperature: false)
   }
 
   private func startedPolicy() -> LiveActivityUpdatePolicy {

@@ -1,5 +1,6 @@
 use float_view_product_store::{
-    Error, ProductStore, RoutingHint, Settings, board_identity, limits,
+    Error, ProductStore, RoutingHint, Settings, UnitPreference, UnitPreferences, board_identity,
+    limits,
 };
 use rusqlite::Connection;
 use std::{
@@ -8,6 +9,55 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 static NEXT: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn previous_global_units_seed_each_preference_and_mixed_updates_survive_reopen() {
+    let root = Root::new();
+    assert_eq!(
+        root.open().settings().unwrap().unit_preferences,
+        UnitPreferences::default()
+    );
+    let db = Connection::open(root.0.join("catalog.sqlite")).unwrap();
+    db.execute(
+        "UPDATE settings SET json = json_set(json_remove(json, '$.unitPreferences'), '$.unitPreference', 'imperial')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+
+    let mut store = root.open();
+    let legacy = store.settings().unwrap();
+    assert_eq!(
+        legacy.unit_preferences,
+        UnitPreferences::uniform(UnitPreference::Imperial)
+    );
+    let changed = store
+        .update_settings(
+            legacy.revision,
+            r#"{"unitPreferences":{"speed":"imperial","distance":"metric","elevation":"imperial","temperature":"metric"}}"#,
+        )
+        .unwrap();
+    drop(store);
+    let reopened = root.open().settings().unwrap();
+    assert_eq!(reopened, changed);
+    assert_eq!(
+        reopened.unit_preferences,
+        UnitPreferences {
+            speed: UnitPreference::Imperial,
+            elevation: UnitPreference::Imperial,
+            ..UnitPreferences::default()
+        }
+    );
+    let db = Connection::open(root.0.join("catalog.sqlite")).unwrap();
+    let old_field: Option<String> = db
+        .query_row(
+            "SELECT json_type(json, '$.unitPreference') FROM settings",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(old_field, None);
+}
 
 #[test]
 fn board_appearance_is_optional_isolated_validated_and_durable() {
@@ -1440,7 +1490,7 @@ fn announcement_preferences_validate_atomically_and_reopen() {
         assert_eq!(
             store.update_settings(
                 1,
-                &serde_json::json!({"announcements":bad,"unitPreference":"imperial"}).to_string()
+                &serde_json::json!({"announcements":bad,"unitPreferences":{"speed":"imperial","distance":"metric","elevation":"metric","temperature":"metric"}}).to_string()
             ),
             Err(Error::InvalidInput)
         );
@@ -1476,14 +1526,14 @@ fn auto_connect_selection_is_local_validated_atomic_and_durable() {
     assert_eq!(
         store.update_settings(
             before.revision,
-            r#"{"autoConnectSavedDeviceId":"missing","unitPreference":"imperial"}"#
+            r#"{"autoConnectSavedDeviceId":"missing","unitPreferences":{"speed":"imperial","distance":"metric","elevation":"metric","temperature":"metric"}}"#
         ),
         Err(Error::NotFound)
     );
     assert_eq!(
         store.update_settings(
             before.revision,
-            r#"{"autoConnectSavedDeviceId":42,"unitPreference":"imperial"}"#
+            r#"{"autoConnectSavedDeviceId":42,"unitPreferences":{"speed":"imperial","distance":"metric","elevation":"metric","temperature":"metric"}}"#
         ),
         Err(Error::InvalidInput)
     );
@@ -1499,7 +1549,7 @@ fn auto_connect_selection_is_local_validated_atomic_and_durable() {
     )
     .unwrap();
     assert_eq!(store.update_settings(before.revision,
-        &serde_json::json!({"autoConnectSavedDeviceId":a.saved_device_id,"unitPreference":"imperial"}).to_string()), Err(Error::UnassociatedBoard));
+        &serde_json::json!({"autoConnectSavedDeviceId":a.saved_device_id,"unitPreferences":{"speed":"imperial","distance":"metric","elevation":"metric","temperature":"metric"}}).to_string()), Err(Error::UnassociatedBoard));
     db.execute_batch("CREATE TRIGGER reject_settings BEFORE UPDATE ON settings BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
     assert!(
         store

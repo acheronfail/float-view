@@ -222,7 +222,7 @@
   let chartViewport = $state<Viewport | null>(null);
   const appHeader = getContext<AppHeaderContext>(APP_HEADER_CONTEXT);
   const headerOwner = '/sessions/[sessionId]';
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
   const returnHref = $derived(
     fromLive
       ? '#/live'

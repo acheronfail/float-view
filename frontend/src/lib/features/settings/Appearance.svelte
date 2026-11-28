@@ -3,10 +3,10 @@
   import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
   import { accentPresets } from '$lib/app/theme';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
-  import type { ThemePreference, UnitPreference } from '$lib/backend/contract';
+  import type { ThemePreference } from '$lib/backend/contract';
 </script>
 
-<section aria-label="Appearance & units" class="space-y-4">
+<section aria-label="Appearance" class="space-y-4">
   {#if backendState.settings}
     <div class="space-y-2 text-sm text-muted">
       <p>Theme</p>
@@ -63,18 +63,6 @@
           </button>
         {/each}
       </div>
-    </div>
-    <div class="space-y-2 text-sm text-muted">
-      <p>Units</p>
-      <SegmentedControl
-        label="Units"
-        options={[
-          { value: 'metric', label: 'Metric' },
-          { value: 'imperial', label: 'Imperial' },
-        ]}
-        value={backendState.settings.unitPreference}
-        onchange={(unitPreference: UnitPreference) => backendState.updateSessionSettings({ unitPreference })}
-      />
     </div>
   {:else}
     <p class="text-muted">Loading settings…</p>

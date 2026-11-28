@@ -139,28 +139,41 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await light.focus();
         await page.keyboard.press('Enter');
         await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
-        const imperial = page
-          .getByRole('group', { name: 'Units', exact: true })
-          .getByRole('button', { name: 'Imperial', exact: true });
+        await page.getByRole('link', { name: /^Units Speed/ }).tap();
+        await page.getByRole('heading', { name: 'Units', exact: true }).waitFor();
+        const speed = page.getByRole('group', { name: 'Speed', exact: true });
+        const elevation = page.getByRole('group', { name: 'Elevation', exact: true });
+        const imperial = speed.getByRole('button', { name: 'Imperial · mph', exact: true });
+        const metric = speed.getByRole('button', { name: 'Metric · km/h', exact: true });
+        const feet = elevation.getByRole('button', { name: 'Imperial · ft', exact: true });
+        await imperial.click({ button: 'right' });
+        assert.equal(await metric.getAttribute('aria-pressed'), 'true');
+        assert.equal(patches.length, 2);
         await imperial.focus();
         await page.keyboard.press('Space');
-        await page.waitForFunction(
-          () =>
-            document.querySelector('[aria-label="Units"] button:last-child')?.getAttribute('aria-pressed') === 'true'
+        await imperial.and(page.locator('[aria-pressed="true"]')).waitFor();
+        await feet.tap();
+        await feet.and(page.locator('[aria-pressed="true"]')).waitFor();
+        await page.reload();
+        await feet.and(page.locator('[aria-pressed="true"]')).waitFor();
+        assert.equal(await imperial.getAttribute('aria-pressed'), 'true');
+        assert.equal(
+          await page.getByRole('button', { name: 'Metric · km', exact: true }).getAttribute('aria-pressed'),
+          'true'
         );
-        assert.equal(patches.length, 3);
+        assert.equal(
+          await page.getByRole('button', { name: 'Metric · °C', exact: true }).getAttribute('aria-pressed'),
+          'true'
+        );
+        assert.equal(patches.length, 4);
         if (output && name === 'chromium') {
-          await page.waitForTimeout(250);
-          await page.screenshot({ path: `${output}/settings-light.png` });
+          await page.screenshot({ path: `${output}/settings-units.png`, animations: 'disabled' });
         }
         reject = true;
-        await page
-          .getByRole('group', { name: 'Units', exact: true })
-          .getByRole('button', { name: 'Metric', exact: true })
-          .dispatchEvent('click', { detail: 0 });
+        await metric.dispatchEvent('click', { detail: 0 });
         await page.getByRole('alert').filter({ hasText: 'Settings save failed' }).waitFor();
         assert.equal(await imperial.getAttribute('aria-pressed'), 'true');
-        assert.equal(patches.length, 4);
+        assert.equal(patches.length, 5);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         assert.deepEqual(errors, []);
       } finally {

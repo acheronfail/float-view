@@ -816,7 +816,7 @@
 
 {#if bmsOpen && connection}
   <FullScreenOverlay title="Battery management system" titleId="bms-overlay-title" closeLabel="Done" onclose={closeBms}>
-    <BmsView bms={connection.bms} units={backendState.settings?.unitPreference ?? 'metric'} />
+    <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'} />
   </FullScreenOverlay>
 {/if}
 

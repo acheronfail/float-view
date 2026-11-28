@@ -1275,13 +1275,16 @@ describe('announcement mock contract', () => {
         method: 'settings.update',
         params: {
           expectedRevision: 1,
-          patch: { announcements: { ...announcements, volumePercent: 101 }, unitPreference: 'imperial' },
+          patch: {
+            announcements: { ...announcements, volumePercent: 101 },
+            unitPreferences: { speed: 'imperial', distance: 'metric', elevation: 'metric', temperature: 'metric' },
+          },
         },
       })
     ).toMatchObject({ error: { code: 'invalid_request' } });
     expect(
       (backend.handle({ id: 6, method: 'state.get', params: {} }) as { result: AppState }).result.settings
-        .unitPreference
+        .unitPreferences.speed
     ).toBe('metric');
     expect(
       backend.handle({ id: 7, method: 'announcements.test', params: { kind: 'combined', text: 'other' } })

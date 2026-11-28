@@ -1,6 +1,12 @@
 import type { IconName } from '$lib/ui/icon';
 export const settingsCategories = [
   {
+    slug: 'units',
+    title: 'Units',
+    description: 'Speed, distance, elevation and temperature',
+    icon: 'ruler',
+  },
+  {
     slug: 'announcements',
     title: 'Ride announcements',
     description: 'Speed, load, footpad and battery alerts',

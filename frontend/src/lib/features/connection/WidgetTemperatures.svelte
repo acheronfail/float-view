@@ -1,13 +1,13 @@
 <script lang="ts">
-  import type { LiveSample } from '../../backend/contract';
+  import type { BmsState, LiveSample, UnitPreference } from '$lib/backend/contract';
+  import { formatTemperatureC, temperatureInUnits } from '$lib/features/measurements/format';
   import { freshBmsSnapshot } from './bms';
-  import { liveValue } from './live-values';
-  import type { BmsState } from '../../backend/contract';
   import { colorForTemperature } from './gauge-colors';
   import GaugeBar from './WidgetBar.svelte';
 
   let {
     sample,
+    units,
     bms,
     nowMs,
     idPrefix = 'temperatures',
@@ -15,6 +15,7 @@
     expanded = false,
   }: {
     sample: LiveSample | null | undefined;
+    units: UnitPreference;
     bms?: BmsState | null;
     nowMs: number;
     idPrefix?: string;
@@ -25,16 +26,13 @@
   const maximum = 100;
   const labelValues = Array.from({ length: 6 }, (_, index) => index * 20);
 
+  const unit = $derived(units === 'metric' ? '°C' : '°F');
+  const bmsSnapshot = $derived(freshBmsSnapshot(bms, Math.max(nowMs, Date.now())));
+
   function label(value: number | null | undefined) {
-    return value == null ? '—' : `${value.toFixed(1)} °C`;
+    return formatTemperatureC(value, units);
   }
 
-  const batteryTemperature = $derived(
-    liveValue('bmsHighestCellTempC', sample, 'metric', undefined, bms, Math.max(nowMs, Date.now())).value
-  );
-  const circuitryTemperature = $derived(
-    freshBmsSnapshot(bms, Math.max(nowMs, Date.now()))?.highestCircuitryTemperatureC ?? null
-  );
   const showBattery = $derived(
     bms != null && bms.status !== 'not_found' && (bms.connection != null || bms.candidates.length > 0)
   );
@@ -44,8 +42,8 @@
     { key: 'motor', name: 'Motor', value: sample?.motorTempC },
     ...(showBattery
       ? [
-          { key: 'bms', name: 'BMS', value: circuitryTemperature },
-          { key: 'battery', name: 'Cells', value: batteryTemperature },
+          { key: 'bms', name: 'BMS', value: bmsSnapshot?.highestCircuitryTemperatureC },
+          { key: 'battery', name: 'Cells', value: bmsSnapshot?.highestCellTemperatureC },
         ]
       : []),
   ]);
@@ -55,14 +53,18 @@
   <section class="dashboard-temperatures h-full min-h-0 w-full" aria-label="Temperatures">
     <div class="temperature-content" class:with-bms={showBattery} class:expanded>
       <h2 class="temperature-title live-widget-title">
-        <span class="full-title">Temperatures °C</span><span class="short-title">Temps °C</span>
+        <span class="full-title">Temperatures {unit}</span><span class="short-title">Temps {unit}</span>
       </h2>
       <div class="temperature-readings">
         {#each readings as reading (reading.key)}
           <div class="temperature-reading">
             <p class="temperature-label font-semibold">
               <span class="text-muted">{reading.name}</span><span class="font-mono tabular-nums"
-                >{reading.value == null ? '—' : reading.value.toFixed(1)}<span class="temperature-unit"> °C</span></span
+                >{reading.value == null ? '—' : temperatureInUnits(reading.value, units).toFixed(1)}<span
+                  class="temperature-unit"
+                >
+                  {unit}</span
+                ></span
               >
             </p>
             <GaugeBar
@@ -101,7 +103,7 @@
           showTicks
           showLabels={index === readings.length - 1}
           tickValues={labelValues}
-          format={(value) => `${value}°`}
+          format={(value) => `${Math.round(temperatureInUnits(value, units))}°`}
           compact={showBattery}
           heightClass={showBattery ? 'h-3' : 'h-5'}
           fillClass="bg-linear-to-r from-green-600 to-[var(--temperature-color)]"

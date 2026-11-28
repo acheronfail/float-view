@@ -389,7 +389,7 @@ pub(crate) fn settings(v: &store::Settings) -> f::Settings {
         ride_resume_window_minutes: v.ride_resume_window_minutes,
         theme_preference: v.theme_preference.clone(),
         accent_preference: v.accent_preference.clone(),
-        unit_preference: v.unit_preference.clone(),
+        unit_preferences: v.unit_preferences,
         live_widget_slots: v.live_widget_slots.clone(),
         session_display_options: v.session_display_options.clone(),
         history_gap_threshold_seconds: v.history_gap_threshold_seconds,

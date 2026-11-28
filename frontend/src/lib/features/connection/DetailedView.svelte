@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { defaultUnitPreferences } from '$lib/backend/contract';
   import { backendState } from '$lib/backend/state.svelte';
   import { formatDistanceM, formatSpeedKph, formatTemperatureC } from '$lib/features/measurements/format';
   import { batteryPresentation } from './battery';
@@ -29,7 +30,7 @@
   const sample = $derived(connection?.latestSample);
   const session = $derived(connection?.activeSession);
   const location = $derived(connection?.latestLocation);
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences ?? defaultUnitPreferences);
   const dimmed = $derived(connection ? readingsAreDimmed(connection) : false);
   const routeDescription = $derived(controllerRouteDescription(connection?.controllerConnection ?? null));
 
@@ -46,15 +47,15 @@
   }
 
   function speed(value: number | null | undefined) {
-    return formatSpeedKph(value, units);
+    return formatSpeedKph(value, units.speed);
   }
 
   function temperature(value: number | null | undefined) {
-    return formatTemperatureC(value, units);
+    return formatTemperatureC(value, units.temperature);
   }
 
   function distance(value: number | null | undefined) {
-    return formatDistanceM(value, units);
+    return formatDistanceM(value, units.distance);
   }
 
   function duration(value: number | null | undefined) {

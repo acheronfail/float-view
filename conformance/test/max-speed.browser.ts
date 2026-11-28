@@ -61,7 +61,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('button', { name: 'Max speed', exact: true }).tap();
       await page.getByRole('button', { name: 'Add widget', exact: true }).tap();
       await custom.getByRole('button', { name: 'Save dashboard', exact: true }).tap();
-      await custom.getByText('Press and hold any widget to arrange your dashboard.', { exact: true }).waitFor();
+      await custom
+        .getByText('Press and hold any widget or the background to arrange your dashboard.', { exact: true })
+        .waitFor();
       assert.match(await custom.innerText(), /24\.3/);
       const saved = await client.request('boardProfile.get', { savedDeviceId });
       assert.equal(saved.values.liveWidgetSlots?.[0], 'maxSpeedKph');
@@ -72,7 +74,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const settings = (await client.request('state.get', {})).settings;
       await client.request('settings.update', {
         expectedRevision: settings.revision,
-        patch: { unitPreference: 'imperial' },
+        patch: { unitPreferences: { ...settings.unitPreferences, speed: 'imperial' } },
       });
       await page.reload();
       await custom.getByText('mph', { exact: true }).waitFor();

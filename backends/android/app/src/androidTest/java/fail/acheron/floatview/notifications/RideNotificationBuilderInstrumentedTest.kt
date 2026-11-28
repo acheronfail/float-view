@@ -27,7 +27,7 @@ class RideNotificationBuilderInstrumentedTest {
     private val state = LiveActivityState(
         generation = 7, observedAt = 100000, source = "motor", percentage = 82.0,
         distanceMeters = 1609.344, batteryPercent = 67.0, batteryVoltage = 75.56,
-        highestTemperatureC = 54.0, temperatureSource = "Motor", imperial = true,
+        highestTemperatureC = 54.0, temperatureSource = "Motor", imperialDistance = true, imperialTemperature = true,
         status = null, footpadLeft = "active", footpadRight = "warning",
     )
 

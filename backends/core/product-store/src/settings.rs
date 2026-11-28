@@ -21,12 +21,58 @@ pub struct Settings {
     pub minimum_session_distance: f64,
     pub theme_preference: String,
     pub accent_preference: String,
-    pub unit_preference: String,
+    #[serde(alias = "unitPreference", deserialize_with = "read_unit_preferences")]
+    pub unit_preferences: UnitPreferences,
     pub live_widget_slots: [String; 5],
     pub history_gap_threshold_seconds: Option<f64>,
     pub location_recording_enabled: bool,
     pub include_gps_location_when_exporting: bool,
 }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UnitPreference {
+    #[default]
+    Metric,
+    Imperial,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitPreferences {
+    pub speed: UnitPreference,
+    pub distance: UnitPreference,
+    pub elevation: UnitPreference,
+    pub temperature: UnitPreference,
+}
+
+impl UnitPreferences {
+    pub fn uniform(preference: UnitPreference) -> Self {
+        Self {
+            speed: preference,
+            distance: preference,
+            elevation: preference,
+            temperature: preference,
+        }
+    }
+}
+
+fn read_unit_preferences<'de, D>(deserializer: D) -> std::result::Result<UnitPreferences, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum StoredPreferences {
+        Current(UnitPreferences),
+        Global(UnitPreference),
+    }
+
+    match StoredPreferences::deserialize(deserializer)? {
+        StoredPreferences::Current(preferences) => Ok(preferences),
+        StoredPreferences::Global(preference) => Ok(UnitPreferences::uniform(preference)),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AnnouncementSettings {
@@ -97,7 +143,7 @@ impl Default for Settings {
             minimum_session_distance: 100.,
             theme_preference: "system".into(),
             accent_preference: "teal".into(),
-            unit_preference: "metric".into(),
+            unit_preferences: UnitPreferences::default(),
             live_widget_slots: ["empty", "powerW", "elapsedMs", "odometerM", "distanceM"]
                 .map(str::to_owned),
             history_gap_threshold_seconds: None,
@@ -172,7 +218,9 @@ impl ProductStore {
                 "sessionDisplayOptions"
                     if serde_json::from_value::<SessionDisplayOptions>(value.clone()).is_ok() => {}
                 "liveWidgetSlots" if valid_live_widget_slots(&value) => {}
-                "unitPreference" if matches!(value.as_str(), Some("metric" | "imperial")) => {}
+                "unitPreferences"
+                    if value.is_object()
+                        && serde_json::from_value::<UnitPreferences>(value.clone()).is_ok() => {}
                 "safetyDisclaimerAccepted"
                 | "locationRecordingEnabled"
                 | "includeGpsLocationWhenExporting"
@@ -228,7 +276,6 @@ pub(crate) fn read(db: &rusqlite::Connection) -> Result<Settings> {
             .live_widget_slots
             .iter()
             .all(|v| LIVE_WIDGET_FIELDS.contains(&v.as_str()))
-        || !matches!(value.unit_preference.as_str(), "metric" | "imperial")
         || value
             .history_gap_threshold_seconds
             .is_some_and(|v| !v.is_finite() || !(0.1..=3_600.).contains(&v))

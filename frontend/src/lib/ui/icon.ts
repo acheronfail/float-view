@@ -28,6 +28,7 @@ export const iconClasses = {
   'map-pin': 'i-lucide-map-pin',
   'map-pin-off': 'i-lucide-map-pin-off',
   route: 'i-lucide-route',
+  ruler: 'i-lucide-ruler',
   settings: 'i-lucide-settings',
   signal: 'i-lucide-signal',
   'signal-high': 'i-lucide-signal-high',

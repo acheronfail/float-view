@@ -506,7 +506,10 @@ export async function exerciseAutoConnect(
     await expectError(
       current.request('settings.update', {
         expectedRevision: state.settings.revision,
-        patch: { autoConnectSavedDeviceId: value, unitPreference: 'metric' } as never,
+        patch: {
+          autoConnectSavedDeviceId: value,
+          unitPreferences: { speed: 'metric', distance: 'metric', elevation: 'metric', temperature: 'metric' },
+        } as never,
       }),
       typeof value === 'string' ? 'not_found' : 'invalid_request'
     );
@@ -573,7 +576,7 @@ async function exerciseProductMethods(
       minimumSessionDistance: 100,
       themePreference: 'dark',
       accentPreference: 'teal',
-      unitPreference: 'imperial',
+      unitPreferences: { speed: 'imperial', distance: 'metric', elevation: 'imperial', temperature: 'metric' },
       sessionDisplayOptions: { bothFootpadsOff: true, oneFootpadOff: false },
       liveWidgetSlots: ['empty', 'headlights', 'leds', 'elapsedMs', 'distanceM'],
     },
@@ -610,7 +613,27 @@ async function exerciseProductMethods(
       'invalid_request'
     );
   }
-  assert.equal(settings.unitPreference, 'imperial');
+  assert.deepEqual(settings.unitPreferences, {
+    speed: 'imperial',
+    distance: 'metric',
+    elevation: 'imperial',
+    temperature: 'metric',
+  });
+  for (const patch of [
+    { unitPreference: 'imperial' },
+    { unitPreferences: null },
+    { unitPreferences: ['metric', 'metric', 'metric', 'metric'] },
+    { unitPreferences: { speed: 'metric' } },
+    { unitPreferences: { ...settings.unitPreferences, speed: 'knots' } },
+    { unitPreferences: { ...settings.unitPreferences, extra: 'metric' } },
+    { unitPreferences: { ...settings.unitPreferences, temperature: ['imperial'] }, minimumSessionDistance: 999 },
+  ]) {
+    await expectError(
+      client.request('settings.update', { expectedRevision: settings.revision, patch } as never),
+      'invalid_request'
+    );
+  }
+  assert.deepEqual((await client.request('state.get', {})).settings, settings);
   assert.deepEqual(settings.liveWidgetSlots, ['empty', 'headlights', 'leds', 'elapsedMs', 'distanceM']);
   for (const invalid of [[], ['speedKph'], ['speedKph', 'powerW', 'motorTempC', 'unknown', 'distanceM'], null]) {
     await expectError(
@@ -630,6 +653,7 @@ async function exerciseProductMethods(
       settings.sessionDisplayOptions
     );
     assert.deepEqual((await client.request('state.get', {})).settings.liveWidgetSlots, settings.liveWidgetSlots);
+    assert.deepEqual((await client.request('state.get', {})).settings.unitPreferences, settings.unitPreferences);
   }
   const locationSettings = await client.request('settings.update', {
     expectedRevision: settings.revision,
@@ -1936,7 +1960,7 @@ export function assertState(state: AppState) {
     'safetyDisclaimerAccepted',
     'sessionDisplayOptions',
     'themePreference',
-    'unitPreference',
+    'unitPreferences',
   ]);
   assert.ok(
     ['disabled', 'notDetermined', 'foregroundOnly', 'authorized', 'denied', 'restricted', 'unavailable'].includes(
@@ -1946,7 +1970,13 @@ export function assertState(state: AppState) {
   assert.ok(['available', 'foregroundOnly', 'unavailable'].includes(state.location.backgroundCapture));
   assert.ok(['system', 'light', 'dark'].includes(state.settings.themePreference));
   assert.ok(['purple', 'blue', 'teal', 'amber', 'rose'].includes(state.settings.accentPreference));
-  assert.ok(['metric', 'imperial'].includes(state.settings.unitPreference));
+  assert.deepEqual(Object.keys(state.settings.unitPreferences).sort(), [
+    'distance',
+    'elevation',
+    'speed',
+    'temperature',
+  ]);
+  assert.ok(Object.values(state.settings.unitPreferences).every((value) => value === 'metric' || value === 'imperial'));
   assert.equal(state.settings.liveWidgetSlots.length, 5);
   assert.ok(state.settings.liveWidgetSlots.every((field) => liveWidgetFields.includes(field)));
   if (state.activeConnection) {
@@ -2465,7 +2495,10 @@ async function exerciseAnnouncements(client: ConformanceClient, initial: AppStat
     await expectError(
       client.request('settings.update', {
         expectedRevision: updated.revision,
-        patch: { announcements: { ...updated.announcements, lowerOtherAudio: false }, unitPreference: 'imperial' },
+        patch: {
+          announcements: { ...updated.announcements, lowerOtherAudio: false },
+          unitPreferences: { speed: 'imperial', distance: 'metric', elevation: 'imperial', temperature: 'metric' },
+        },
       }),
       'unavailable'
     );

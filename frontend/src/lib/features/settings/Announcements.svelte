@@ -25,7 +25,7 @@
   let savePromise: Promise<boolean> | null = null;
   const settings = $derived(backendState.settings);
   const audio = $derived(backendState.snapshot?.announcementAudio);
-  const imperial = $derived(settings?.unitPreference === 'imperial');
+  const imperial = $derived(settings?.unitPreferences.speed === 'imperial');
   const factor = $derived(imperial ? 0.621371192237334 : 1);
   const inputClass = 'mt-1 block w-full rounded-lg border bg-elevated px-3 py-2 text-foreground';
   const fieldErrors = $derived({

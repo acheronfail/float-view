@@ -10,7 +10,7 @@
     type BmsState,
     type LiveWidgetField,
     type LiveSample,
-    type UnitPreference,
+    type UnitPreferences,
   } from '$lib/backend/contract';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import {
@@ -48,7 +48,7 @@
     slot: number;
     selected: LiveWidgetField;
     sample: LiveSample | null | undefined;
-    units: UnitPreference;
+    units: UnitPreferences;
     estimatedLevel?: number | null;
 
     bms?: BmsState | null;

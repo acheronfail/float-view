@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
@@ -317,9 +319,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const beforeUnitChange = await client.request('state.get', {});
       await client.request('settings.update', {
         expectedRevision: beforeUnitChange.settings.revision,
-        patch: { unitPreference: 'imperial' },
+        patch: { unitPreferences: { ...beforeUnitChange.settings.unitPreferences, speed: 'imperial' } },
       });
-      await client.waitForState((s) => s.settings.unitPreference === 'imperial');
+      await client.waitForState((s) => s.settings.unitPreferences.speed === 'imperial');
       await page.getByLabel('Speed threshold (mph)', { exact: true }).waitFor();
       await page.getByText('Enter a speed from 0.001 to 124.274 mph.', { exact: true }).waitFor();
       assert.match(await speedHint.innerText(), /124\.274 mph/);
@@ -332,7 +334,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await repeat.blur();
       await page.locator('#announcement-interval-error').waitFor();
       assert.deepEqual((await client.request('state.get', {})).settings.announcements, savedBeforeErrors);
-      await speedHint.locator('..').screenshot({ path: `/private/tmp/float-view-announcement-inline-${name}.png` });
+      await speedHint.locator('..').screenshot({ path: join(tmpdir(), `float-view-announcement-inline-${name}.png`) });
       const mphInput = page.getByLabel('Speed threshold (mph)', { exact: true });
       await mphInput.fill('20');
       assert.equal(await speedHint.count(), 0);

@@ -1,11 +1,14 @@
 <script lang="ts">
   import { backendState } from '$lib/backend/state.svelte';
+  import { metresPerFoot } from '$lib/features/measurements/format';
   import Icon from '$lib/ui/Icon.svelte';
   import SectionTitle from '$lib/ui/SectionTitle.svelte';
   import OnOffSetting from './OnOffSetting.svelte';
   import RideContinuity from './RideContinuity.svelte';
   import { navigationLink } from '$lib/ui/navigation-link';
   const inputClass = 'mt-1 block w-full rounded-lg border border-outline bg-elevated px-3 py-2 text-foreground';
+  const imperialDistance = $derived(backendState.settings?.unitPreferences.distance === 'imperial');
+  const metresPerUnit = $derived(imperialDistance ? metresPerFoot : 1);
 </script>
 
 {#if backendState.settings}
@@ -45,18 +48,20 @@
       <p class="mt-2 text-sm text-muted">Adjust recording detail and how gaps appear in charts.</p>
 
       <label class="mt-5 block text-sm text-muted">
-        Minimum ride distance (meters)
+        Minimum ride distance ({imperialDistance ? 'feet' : 'meters'})
         <input
           class={inputClass}
           type="number"
           inputmode="numeric"
           min="0"
-          max="1000000"
-          step="10"
-          value={backendState.settings.minimumSessionDistance}
+          max={Math.round(1_000_000 / metresPerUnit)}
+          step={imperialDistance ? 'any' : 10}
+          value={imperialDistance
+            ? Number((backendState.settings.minimumSessionDistance / metresPerUnit).toFixed(2))
+            : backendState.settings.minimumSessionDistance}
           onchange={(event) =>
             backendState.updateSessionSettings({
-              minimumSessionDistance: Number(event.currentTarget.value),
+              minimumSessionDistance: Number(event.currentTarget.value) * metresPerUnit,
             })}
         />
       </label>

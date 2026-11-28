@@ -376,7 +376,7 @@
         .map((f) => ({
           elapsedMs: f.elapsedMs,
           firmware: false,
-          label: footpadFaultLabel(f),
+          label: footpadFaultLabel(f, backendState.settings?.unitPreferences.speed),
           icon: footpadFaultIcon(f.state),
         })),
       ...firmwareFaults.flatMap((f) =>

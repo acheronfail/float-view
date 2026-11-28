@@ -2971,7 +2971,8 @@ mod tests {
             assert!(initial.percentage.is_none());
             assert!(initial.battery_voltage.is_none());
             t.drain();
-            t.service.policy.settings.unit_preference = "imperial".into();
+            t.service.policy.settings.unit_preferences.distance =
+                float_view_product_store::UnitPreference::Imperial;
             for sequence in 1..=100 {
                 let mut sample = samples::sample(sequence, sequence * 100);
                 sample.duty_cycle = Some(0.42);
@@ -3029,7 +3030,8 @@ mod tests {
                 serde_json::to_value(state).unwrap()["battery_voltage"],
                 75.56
             );
-            assert!(state.imperial);
+            assert!(state.imperial_distance);
+            assert!(!state.imperial_temperature);
             assert!(
                 !effects
                     .iter()
@@ -5055,7 +5057,7 @@ mod tests {
         a.speed_enabled = true;
         let request = crate::operations::Operation::UpdateSettings {
             revision: 0,
-            patch_json: serde_json::json!({"announcements":a,"unitPreference":"imperial"})
+            patch_json: serde_json::json!({"announcements":a,"unitPreferences":{"speed":"imperial","distance":"metric","elevation":"metric","temperature":"metric"}})
                 .to_string(),
         };
         assert!(matches!(
@@ -5063,7 +5065,10 @@ mod tests {
             Err(Failure::Unavailable)
         ));
         assert_eq!(t.service.store.settings().unwrap().revision, 0);
-        assert_eq!(t.service.policy.settings.unit_preference, "metric");
+        assert_eq!(
+            t.service.policy.settings.unit_preferences.speed,
+            float_view_product_store::UnitPreference::Metric
+        );
     }
     #[test]
     fn announcement_backpressure_drops_audio_without_failing_telemetry() {

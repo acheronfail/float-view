@@ -1,4 +1,5 @@
-import type { BmsState, LiveSample, LiveWidgetField, UnitPreference } from '$lib/backend/contract';
+import { temperatureInUnits } from '$lib/features/measurements/format';
+import type { BmsState, LiveSample, LiveWidgetField, UnitPreference, UnitPreferences } from '$lib/backend/contract';
 import { driveLoadComponents } from './gauge';
 import { freshBmsSnapshot } from './bms';
 import { liveValue, type LocationElevation } from './live-values';
@@ -38,7 +39,7 @@ export function retainLivePoints(points: LiveChartPoint[], now: number): LiveCha
 export function liveChartReading(
   field: LiveChartField,
   sample: LiveSample | null | undefined,
-  units: UnitPreference,
+  units: UnitPreferences,
   bms?: BmsState | null,
   nowMs: number = Date.now(),
   estimatedLevel?: number | null
@@ -61,15 +62,15 @@ export function liveChartReading(
   return {
     name: 'BMS circuitry temperature',
     label: 'BMS',
-    unit: units === 'metric' ? '°C' : '°F',
+    unit: units.temperature === 'metric' ? '°C' : '°F',
     digits: 1,
-    value: displayTemperature(celsius, units),
+    value: displayTemperature(celsius, units.temperature),
   };
 }
 export function liveChartGeometry(
   points: LiveChartPoint[],
   fields: LiveChartField[],
-  units: UnitPreference,
+  units: UnitPreferences,
   now: number,
   options: { rawReadings?: boolean } = {}
 ) {
@@ -88,9 +89,9 @@ export function liveChartGeometry(
             point.location
           ).value
         : field === 'bmsCircuitryTempC'
-          ? displayTemperature(point.bmsTemperatures?.circuitryC, units)
+          ? displayTemperature(point.bmsTemperatures?.circuitryC, units.temperature)
           : field === 'bmsHighestCellTempC'
-            ? displayTemperature(point.bmsTemperatures?.cellsC, units)
+            ? displayTemperature(point.bmsTemperatures?.cellsC, units.temperature)
             : liveChartReading(
                 field,
                 point.sample,
@@ -135,7 +136,7 @@ export function liveChartGeometry(
 
 function displayTemperature(celsius: number | null | undefined, units: UnitPreference) {
   if (celsius == null || !Number.isFinite(celsius)) return null;
-  return units === 'metric' ? celsius : celsius * 1.8 + 32;
+  return temperatureInUnits(celsius, units);
 }
 
 export function liveChartColor(field: LiveChartField, index: number): string {

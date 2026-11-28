@@ -7,7 +7,7 @@ import {
   type DashboardRange,
   type DashboardSize,
   type DashboardDimensions,
-  type UnitPreference,
+  type UnitPreferences,
 } from './contract.ts';
 
 /** Hard accepted bounds and useful initial domains, in metric display units. Keep Rust validation in sync. */
@@ -51,15 +51,16 @@ export function dashboardDomain(field: DashboardReading): { bounds: DashboardRan
 export function dashboardRangeValue(
   field: DashboardReading,
   value: number,
-  units: UnitPreference,
+  units: UnitPreferences,
   inverse = false
 ): number {
-  if (units === 'metric') return value;
-  if (field.endsWith('TempC')) return inverse ? (value - 32) / 1.8 : value * 1.8 + 32;
+  if (field.endsWith('TempC') && units.temperature === 'imperial') {
+    return inverse ? (value - 32) / 1.8 : value * 1.8 + 32;
+  }
   const factor =
-    field === 'speedKph' || field === 'maxSpeedKph'
-      ? 0.621371
-      : field === 'distanceM' || field === 'odometerM'
+    (field === 'speedKph' || field === 'maxSpeedKph') && units.speed === 'imperial'
+      ? 0.621371192237334
+      : (field === 'distanceM' || field === 'odometerM') && units.distance === 'imperial'
         ? 1000 / 1609.344
         : 1;
   return inverse ? value / factor : value * factor;

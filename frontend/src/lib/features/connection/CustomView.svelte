@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { defaultUnitPreferences } from '$lib/backend/contract';
   import { tick, untrack } from 'svelte';
   import { beforeNavigate, goto } from '$app/navigation';
   import { createMotion } from '$lib/ui/motion';
@@ -36,7 +37,7 @@
   } = $props();
   const { appear: appearSurface, exit: exitSurface } = createMotion();
   const boardId = $derived(connection.savedDeviceId);
-  const units = $derived(backendState.settings?.unitPreference ?? 'metric');
+  const units = $derived(backendState.settings?.unitPreferences ?? defaultUnitPreferences);
   let profile = $state<BoardProfile | null>(null);
   let accepted = $state<CustomDashboard | null>(null);
   let draft = $state<CustomDashboard | null>(null);

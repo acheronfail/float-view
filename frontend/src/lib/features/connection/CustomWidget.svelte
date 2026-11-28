@@ -2,7 +2,7 @@
   import './widget-title.css';
   import WidgetThemeToggle from './WidgetThemeToggle.svelte';
   import WidgetRideMarker from './WidgetRideMarker.svelte';
-  import type { DashboardWidget, UnitPreference } from '$lib/backend/contract';
+  import type { DashboardWidget, UnitPreferences } from '$lib/backend/contract';
   import { dashboardDomain, dashboardRangeValue, dashboardDimensions } from '$lib/backend/custom-dashboard';
   import { backendState } from '$lib/backend/state.svelte';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
@@ -31,7 +31,7 @@
     widget: DashboardWidget;
     connection: DashboardConnection;
     history: LiveHistory;
-    units: UnitPreference;
+    units: UnitPreferences;
     nowMs: number;
     preview?: boolean;
     previewInteractions?: PreviewInteractions;
@@ -274,7 +274,7 @@
   {:else if widget.kind === 'visual'}
     {#if widget.visual === 'speedGauge'}<WidgetGauge
         {sample}
-        {units}
+        units={units.speed}
         liveBox={false}
         idPrefix={`custom-${widget.id}`}
       />
@@ -288,6 +288,7 @@
         idPrefix={`custom-${widget.id}`}
       />
     {:else if widget.visual === 'temperatures'}<WidgetTemperatures
+        units={units.temperature}
         dashboard
         expanded={!compact}
         {sample}

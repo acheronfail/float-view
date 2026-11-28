@@ -15,7 +15,7 @@
 <section aria-label="Settings" class="space-y-6 py-4">
   <Appearance />
   <nav aria-label="Settings categories" class="space-y-4">
-    {#each [settingsCategories.slice(0, 3), settingsCategories.slice(3)] as group, groupIndex (groupIndex)}
+    {#each [settingsCategories.slice(0, 4), settingsCategories.slice(4)] as group, groupIndex (groupIndex)}
       <ul class="divide-y divide-outline overflow-hidden rounded-2xl border border-outline bg-surface">
         {#each group as category (category.slug)}
           <li>

@@ -7,7 +7,7 @@ import DetailedView from './DetailedView.svelte';
 const { state } = vi.hoisted(() => ({
   state: {
     snapshot: null as AppState | null,
-    settings: { unitPreference: 'metric' },
+    settings: { unitPreferences: { speed: 'metric', distance: 'metric', elevation: 'metric', temperature: 'metric' } },
   },
 }));
 vi.mock('$lib/backend/state.svelte', () => ({ backendState: state }));

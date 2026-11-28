@@ -964,6 +964,14 @@ export interface SessionPrunePreview {
 export type AccentPreference = 'purple' | 'blue' | 'teal' | 'amber' | 'rose';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type UnitPreference = 'metric' | 'imperial';
+export const measurementKinds = ['speed', 'distance', 'elevation', 'temperature'] as const;
+export type UnitPreferences = Record<(typeof measurementKinds)[number], UnitPreference>;
+export const defaultUnitPreferences: Readonly<UnitPreferences> = {
+  speed: 'metric',
+  distance: 'metric',
+  elevation: 'metric',
+  temperature: 'metric',
+};
 
 export const liveWidgetFields = [
   'empty',
@@ -1081,7 +1089,7 @@ export interface Settings {
   minimumSessionDistance: number;
   themePreference: ThemePreference;
   accentPreference: AccentPreference;
-  unitPreference: UnitPreference;
+  unitPreferences: UnitPreferences;
   /** Layout used only for guest connections; saved boards use BoardProfileValues. */
   liveWidgetSlots: LiveWidgetSlots;
   historyGapThresholdSeconds: number | null;

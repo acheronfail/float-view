@@ -1,3 +1,5 @@
+import type { UnitPreference } from '$lib/backend/contract';
+import { formatSpeedKph } from '$lib/features/measurements/format';
 import type { FootpadState, PackageMode, SessionMetadata } from '$lib/backend/contract';
 import type { SessionReviewController } from '$lib/backend/session-controller';
 
@@ -98,14 +100,14 @@ export class FootpadFaultDetector {
   }
 }
 
-export function footpadFaultLabel(fault: FootpadFault) {
+export function footpadFaultLabel(fault: FootpadFault, units: UnitPreference = 'metric') {
   const state =
     fault.state === 'none'
       ? 'Both footpads inactive'
       : fault.state === 'left'
         ? 'Right footpad inactive; left active'
         : 'Left footpad inactive; right active';
-  return `${state} above 2 km/h at ${(fault.elapsedMs / 1000).toFixed(1)} seconds`;
+  return `${state} above ${units === 'metric' ? '2 km/h' : formatSpeedKph(2, units)} at ${(fault.elapsedMs / 1000).toFixed(1)} seconds`;
 }
 
 export function footpadFaultIcon(state: FootpadFault['state']) {

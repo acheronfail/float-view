@@ -1,4 +1,4 @@
-import { emptySpeedCalibration } from '../src/lib/backend/contract.ts';
+import { defaultUnitPreferences, emptySpeedCalibration, measurementKinds } from '../src/lib/backend/contract.ts';
 import type { SessionExportProgress } from '../src/lib/backend/contract.ts';
 import type { ConnectionContextEvent } from '../src/lib/backend/contract.ts';
 import { MockDiagnostics } from './diagnostics.ts';
@@ -465,7 +465,7 @@ export class MockBackend {
       minimumSessionDistance: 100,
       themePreference: 'system',
       accentPreference: 'teal',
-      unitPreference: 'metric',
+      unitPreferences: { ...defaultUnitPreferences },
       sessionDisplayOptions: { bothFootpadsOff: false, oneFootpadOff: false },
       liveWidgetSlots: [...defaultLiveWidgetSlots],
       historyGapThresholdSeconds: null,
@@ -1189,7 +1189,7 @@ export class MockBackend {
           'minimumSessionDistance',
           'themePreference',
           'accentPreference',
-          'unitPreference',
+          'unitPreferences',
           'liveWidgetSlots',
           'sessionDisplayOptions',
           'historyGapThresholdSeconds',
@@ -1245,6 +1245,7 @@ export class MockBackend {
             (patch.rideResumeWindowMinutes as number) > 1440)
         )
           return failure(id, 'invalid_request', 'Resume window must be 1–1440 whole minutes');
+        const preferences = asObject(patch.unitPreferences);
         const historyGap = patch.historyGapThresholdSeconds;
         if (
           !Object.keys(patch).length ||
@@ -1261,7 +1262,10 @@ export class MockBackend {
             (!Array.isArray(patch.liveWidgetSlots) ||
               patch.liveWidgetSlots.length !== 5 ||
               patch.liveWidgetSlots.some((field) => !liveWidgetFields.includes(field)))) ||
-          ('unitPreference' in patch && !['metric', 'imperial'].includes(String(patch.unitPreference))) ||
+          ('unitPreferences' in patch &&
+            (!preferences ||
+              Object.keys(preferences).length !== measurementKinds.length ||
+              !measurementKinds.every((kind) => preferences[kind] === 'metric' || preferences[kind] === 'imperial'))) ||
           ('historyGapThresholdSeconds' in patch &&
             historyGap !== null &&
             (typeof historyGap !== 'number' ||

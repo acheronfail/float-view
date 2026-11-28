@@ -163,6 +163,18 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           (bar.lastElementChild as HTMLElement)?.style.getPropertyValue('--temperature-color') === 'rgb(220, 38, 38)'
         );
       });
+      const { settings } = await client.request('state.get', {});
+      const mixed = await client.request('settings.update', {
+        expectedRevision: settings.revision,
+        patch: { unitPreferences: { ...settings.unitPreferences, temperature: 'imperial' } },
+      });
+      await battery.and(page.locator('[aria-valuetext="113.0 °F"]')).waitFor();
+      assert.equal(await battery.getAttribute('aria-valuenow'), '45');
+      await client.request('settings.update', {
+        expectedRevision: mixed.revision,
+        patch: { unitPreferences: settings.unitPreferences },
+      });
+      await battery.and(page.locator('[aria-valuetext="45.0 °C"]')).waitFor();
       const dialog = page.getByRole('dialog', { name: 'Battery management system', exact: true });
       await shortcut.click({ button: 'right' });
       await shortcut.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 2 });

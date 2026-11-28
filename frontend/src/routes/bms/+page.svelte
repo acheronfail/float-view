@@ -52,7 +52,7 @@
 
 <section aria-labelledby="app-title" class="flex flex-1 flex-col gap-4 px-4 py-3 sm:px-6">
   {#if connection?.deviceKind === 'bms'}
-    <BmsView bms={connection.bms} units={backendState.settings?.unitPreference ?? 'metric'} />
+    <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'} />
   {:else}
     <p class="text-muted">Identifying battery management system…</p>
   {/if}
