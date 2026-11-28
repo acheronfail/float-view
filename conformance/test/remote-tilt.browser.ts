@@ -261,11 +261,30 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await setup.tap();
       const editor = page.getByRole('dialog', { name: 'Configure Refloat' });
       await dialog.waitFor({ state: 'hidden' });
-      await editor.getByText('Remote Tilt settings are ready to review and write.').waitFor();
-      await editor.getByRole('heading', { name: 'Remote · Remote Tiltback', exact: true }).waitFor();
+      const stagedNotice = editor.getByRole('status').filter({ hasText: 'Remote Tilt changes staged.' });
+      await stagedNotice.waitFor();
+      const remoteSection = editor.getByRole('heading', { name: 'Remote · Remote Tiltback', exact: true });
+      await remoteSection.waitFor();
       const write = editor.getByRole('button', { name: 'Write configuration', exact: true });
       await write.and(page.locator('button:enabled')).waitFor();
+      assert.match((await write.getAttribute('aria-describedby')) ?? '', /\brefloat-tilt-setup-status\b/);
       await screenshot('08-settings-staged');
+      await page.setViewportSize({ width: 390, height: 480 });
+      const noticeBox = (await stagedNotice.boundingBox())!;
+      const writeBox = (await write.boundingBox())!;
+      assert.ok(noticeBox.y + noticeBox.height <= writeBox.y);
+      assert.ok(writeBox.y + writeBox.height <= 480);
+      assert.ok(
+        await remoteSection.evaluate((heading) => {
+          const scroller = heading.closest('.overflow-y-auto');
+          if (!scroller) return false;
+          scroller.scrollTop = scroller.scrollHeight;
+          return scroller.scrollTop > 0;
+        })
+      );
+      assert.deepEqual(await stagedNotice.boundingBox(), noticeBox);
+      assert.deepEqual(await write.boundingBox(), writeBox);
+      await page.setViewportSize({ width: 390, height: 844 });
       await write.tap();
       const review = page.getByRole('alertdialog', { name: 'Write persistent Refloat configuration?' });
       for (const label of ['Remote Type:', 'Tiltback Angle Limit:', 'Maximum Move Speed:'])
