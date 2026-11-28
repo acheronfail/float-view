@@ -5,6 +5,7 @@
   import type { RefloatConfigurationField as RefloatConfigurationFieldContract } from '$lib/backend/contract';
   import { backendState } from '$lib/backend/state.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
+  import Icon from '$lib/ui/Icon.svelte';
   import InformationDialog from '$lib/ui/InformationDialog.svelte';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
   import RefloatConfigurationField from './RefloatConfigurationField.svelte';
@@ -26,6 +27,7 @@
   let tiltSetupState = $state<'prepared' | 'needsCurrent' | 'written' | null>(null);
   let writeConfirmation = $state(false);
   let writeError = $state<string | null>(null);
+  const tiltDraftStaged = $derived(tiltSetupState === 'prepared' && controller.diff.length > 0);
   const readinessWarning = $derived(
     controller.loading ? null : (controller.error ?? controller.writeUnavailableReason)
   );
@@ -221,11 +223,7 @@
       if (scroller && !controller.loading) controller.setPosition({ scrollTop: Math.max(0, scroller.scrollTop) });
     }}
   >
-    {#if tiltSetupState === 'prepared' && controller.diff.length > 0}
-      <p role="status" class="text-sm text-muted">Remote Tilt settings are ready to review and write.</p>
-    {:else if tiltSetupState === 'written'}
-      <p role="status" class="text-sm text-muted">Refloat configuration written and verified.</p>
-    {:else if tiltSetupState === 'needsCurrent'}
+    {#if tiltSetupState === 'needsCurrent'}
       <p role="status" class="text-sm text-muted">
         Finish any pending changes and load current board settings before setting up Remote Tilt.
       </p>
@@ -335,10 +333,27 @@
           {/if}
         </div>
       {/if}
+      {#if tiltDraftStaged}
+        <p
+          id="refloat-tilt-setup-status"
+          role="status"
+          class="flex items-start gap-2 rounded-md border border-warning/50 bg-warning/10 p-2 text-sm"
+        >
+          <Icon name="triangle-alert" class="mt-0.5 shrink-0 text-base text-warning" />
+          <span><strong>Remote Tilt changes staged.</strong> Select Write configuration to review and apply them.</span>
+        </p>
+      {:else if tiltSetupState === 'written'}
+        <p role="status" class="text-sm text-muted">Refloat configuration written and verified.</p>
+      {/if}
       <button
         type="button"
         class="min-h-11 touch-manipulation rounded-md bg-accent-fill px-3 py-2 text-sm leading-tight text-on-accent disabled:opacity-50"
-        aria-describedby={readinessWarning ? 'refloat-write-readiness' : undefined}
+        aria-describedby={[
+          readinessWarning && 'refloat-write-readiness',
+          tiltDraftStaged && 'refloat-tilt-setup-status',
+        ]
+          .filter(Boolean)
+          .join(' ') || undefined}
         disabled={!controller.canWrite || controller.loading || backendState.busy}
         onpointerdown={(event) => activateFromPointer(event, confirmWrite)}
         onclick={(event) => activateFromKeyboardOrAssistiveClick(event, confirmWrite)}>Write configuration</button
