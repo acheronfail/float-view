@@ -263,9 +263,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await batteryConfig.getByText('XR (VTC6 / 30Q)', { exact: true }).waitFor();
       await review.tap();
       await batteryDialog.waitFor();
-      await batteryDialog
-        .getByRole('combobox', { name: 'Battery', exact: true })
-        .selectOption('onewheel-gt-molicel-p42a');
+      await batteryDialog.getByRole('button', { name: /^Battery: / }).tap();
+      await batteryDialog.getByRole('searchbox', { name: 'Search battery presets' }).fill('onewheel gt p42a');
+      await batteryDialog.getByRole('button', { name: 'GT (Molicel P42A)', exact: true }).tap();
       await client.waitForState((s) => s.activeConnection?.batteryEstimate.level != null);
       await review.waitFor({ state: 'hidden' });
       await batteryDialog.getByRole('button', { name: 'Done', exact: true }).click();

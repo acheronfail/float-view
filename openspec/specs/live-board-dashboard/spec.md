@@ -702,7 +702,7 @@ The live power widget and detailed view SHALL prefer the authoritative estimated
 
 ### Requirement: Saved board battery estimation controls
 
-The saved-board editor SHALL provide a Basic/Advanced segmented control shared with the battery-only modal. Basic SHALL offer a manufacturer-grouped select of named battery variants and a concise summary of actual configured values. Advanced SHALL offer bounded cell-profile choices, series/parallel inputs, optional full-pack capacity, and display-empty voltage per cell, explaining the 3.0 V default and that it changes the displayed estimate, not firmware protection thresholds. Selecting a preset SHALL use its configured generic profile internally when a dedicated curve is absent; Basic SHALL NOT display a generic/approximation label, missing-curve warning, or extra confirmation for this case. Controls SHALL use existing revisioned save behavior, be accessible to keyboard and primary-pointer input on desktop and touch, and preserve configuration across view recreation. Missing estimation configuration SHALL NOT introduce a general profile-completeness warning or block unrelated board operations; the contextual live battery setup warning SHALL remain distinct.
+The board editor and battery modal SHALL share a Basic/Advanced segmented control and revisioned saves. Basic SHALL offer searchable presets and summarize configured values. Advanced SHALL provide bounded cell profile, S/P counts, optional pack capacity, and display-empty voltage. It SHALL explain that the 3.0 V default and overrides affect the displayed estimate only. Both modes SHALL support keyboard and primary-pointer operation and retain saved settings across view recreation.
 
 #### Scenario: Configure a saved board
 
@@ -713,6 +713,28 @@ The saved-board editor SHALL provide a Basic/Advanced segmented control shared w
 
 - **WHEN** the user activates or changes an estimation control with keyboard or primary touch input
 - **THEN** the intended interaction occurs once without duplicate saves caused by synthesized clicks
+
+#### Scenario: Generic profile and incomplete setup
+
+- **WHEN** a preset lacks a dedicated curve
+- **THEN** Basic applies its generic curve without displaying approximation wording, a missing-curve warning or extra confirmation
+- **WHEN** estimation configuration is incomplete
+- **THEN** the contextual live battery setup warning remains distinct from general profile completeness, and unrelated board operations remain available
+
+### Requirement: Search and browse battery presets
+
+Basic SHALL group presets by manufacturer and show each pack's cell, series and parallel counts, and nominal capacity when available. Search SHALL filter by manufacturer, pack name, cell, or S/P counts and leave configuration unchanged until explicit selection. The custom option SHALL remain available before and after filtering.
+
+#### Scenario: Find a particular pack variant
+
+- **WHEN** a rider searches for `19s2p rs50`
+- **THEN** the list shows matching manufacturer groups and specifications
+- **AND** explicit activation applies the chosen preset through the existing save path
+
+#### Scenario: No matching preset
+
+- **WHEN** search finds no match
+- **THEN** Basic displays an empty state and offers Custom / not listed, which opens Advanced without saving a preset
 
 ### Requirement: Contextual battery configuration modal
 
