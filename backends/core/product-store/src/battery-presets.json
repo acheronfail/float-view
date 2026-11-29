@@ -230,6 +230,16 @@
     "nominalCapacityAh": 10.0
   },
   {
+    "id": "the-board-garage-fas-pack-molicel-p45b",
+    "label": "FAS Pack (Molicel P45B)",
+    "manufacturer": "The Board Garage",
+    "cellLabel": "Molicel P45B",
+    "seriesCount": 30,
+    "parallelCount": 1,
+    "batteryCellProfileId": "molicel-p45b",
+    "nominalCapacityAh": 4.5
+  },
+  {
     "id": "the-board-garage-fas-pack-molicel-p50b",
     "label": "FAS Pack (Molicel P50B)",
     "manufacturer": "The Board Garage",
@@ -288,6 +298,26 @@
     "parallelCount": 2,
     "batteryCellProfileId": "molicel-p45b",
     "nominalCapacityAh": 9.0
+  },
+  {
+    "id": "the-board-garage-19s2p-molicel-p50b",
+    "label": "19s2p (Molicel P50B)",
+    "manufacturer": "The Board Garage",
+    "cellLabel": "Molicel P50B",
+    "seriesCount": 19,
+    "parallelCount": 2,
+    "batteryCellProfileId": "generic-linear",
+    "nominalCapacityAh": 10.0
+  },
+  {
+    "id": "the-board-garage-19s2p-reliance-rs50",
+    "label": "19s2p (Reliance RS50)",
+    "manufacturer": "The Board Garage",
+    "cellLabel": "Reliance RS50",
+    "seriesCount": 19,
+    "parallelCount": 2,
+    "batteryCellProfileId": "reliance-rs50",
+    "nominalCapacityAh": 10.0
   },
   {
     "id": "the-board-garage-xr-me4t-pack-samsung-50s",

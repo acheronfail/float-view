@@ -1,7 +1,7 @@
 // Development backend reads the service-owned catalog; no browser-owned pack policy.
 import { readFileSync } from 'node:fs';
 import type { BatteryPreset, BoardProfileValues } from '../src/lib/backend/contract.ts';
-export const batteryPresetCatalogVersion = 'packs-2026-09-30-v1';
+export const batteryPresetCatalogVersion = 'packs-2026-11-30-v1';
 export const batteryPresets: BatteryPreset[] = JSON.parse(
   readFileSync(new URL('../../backends/core/product-store/src/battery-presets.json', import.meta.url), 'utf8')
 );

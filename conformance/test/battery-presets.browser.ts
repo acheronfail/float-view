@@ -160,6 +160,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           s.activeConnection.batteryEstimate.level != null
       );
       assert.equal(estimated.activeConnection!.batteryEstimate.mode, 'voltage_only');
+      await basic.tap();
+      await select.selectOption({ label: '19s2p (Reliance RS50)' });
+      const preset = await saved((v) => v.batteryPresetId === 'the-board-garage-19s2p-reliance-rs50');
+      assert.equal(preset.values.seriesCount, 19);
+      assert.equal(preset.values.parallelCount, 2);
+      assert.equal(preset.values.batteryCapacityAh, 10);
+      assert.equal(preset.values.batteryCellProfileId, 'reliance-rs50');
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

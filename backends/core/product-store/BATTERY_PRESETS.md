@@ -34,12 +34,15 @@ Seed the following bounded, variant-specific selection catalog. Each row's capac
 | Indy Speed Control — 18s2p               | 18S2P | Molicel P45B    | 9               | `molicel-p45b`   |
 | Indy Speed Control — Smart Link 32s2p    | 32S2P | Reliance RS50   | 10              | `generic-linear` |
 | Indy Speed Control — Smart Link 30s2p    | 30S2P | Reliance RS50   | 10              | `generic-linear` |
+| The Board Garage — FAS Pack              | 30S1P | Molicel P45B    | 4.5             | `molicel-p45b`   |
 | The Board Garage — FAS Pack              | 30S1P | Molicel P50B    | 5               | `generic-linear` |
 | The Board Garage — '777' VOW GT          | 24S2P | Molicel P45B    | 9               | `molicel-p45b`   |
 | The Board Garage — GT ME4T Pack          | 20S2P | Samsung 50S     | 10              | `samsung-50s`    |
 | The Board Garage — Extra Regular Pack    | 20S2P | Molicel P30B    | 6               | `generic-linear` |
 | The Board Garage — Regular Pack          | 20S2P | Molicel P28A    | 5.6             | `molicel-p28a`   |
 | The Board Garage — 19s2p                 | 19S2P | Molicel P45B    | 9               | `molicel-p45b`   |
+| The Board Garage — 19s2p                 | 19S2P | Molicel P50B    | 10              | `generic-linear` |
+| The Board Garage — 19s2p                 | 19S2P | Reliance RS50   | 10              | `reliance-rs50`  |
 | The Board Garage — XR ME4T Pack          | 18S2P | Samsung 50S     | 10              | `samsung-50s`    |
 | The Board Garage — Power Pack            | 18S2P | Molicel P45B    | 9               | `molicel-p45b`   |
 | Z Battery Solutions — Speed Pack         | 20S2P | Molicel P28A    | 5.6             | `molicel-p28a`   |
@@ -59,5 +62,7 @@ Seed the following bounded, variant-specific selection catalog. Each row's capac
 | Chi — CBSP                               | 15S1P | Molicel P42A    | 4.2             | `molicel-p42a`   |
 | Chi — Quart - Standard                   | 15S1P | Molicel P42A    | 4.2             | `molicel-p42a`   |
 | Chi — Quart - S Edition                  | 15S1P | Samsung 50S     | 5               | `samsung-50s`    |
+
+On 2026-11-30, The Board Garage’s listings confirmed 9 Ah for the 19S2P P45B and 10 Ah for the 19S2P P50B and RS50 variants. The 19S2P battery, BMS and charger combo uses the same 10 Ah RS50 pack. The FAS 30S1P listing specifies 4.5 Ah for P45B and 5 Ah for P50B. [19S2P Custom Battery Pack](https://theboardgarage.com/store/p/16xkl1qeo8egtdusri4yw4t73hfcqy) · [19S2P Combo](https://theboardgarage.com/store/p/19s2p-jlc-video-battery-pack-bms-charger-combo) · [30S1P FAS Pack](https://theboardgarage.com/store/p/30s1p-high-voltage-race-battery)
 
 Add cell-specific alternatives confirmed by the manufacturer pages: Indy 18S2P P50B (10 Ah, generic), Chi 32.1 P45B (4.5 Ah, `molicel-p45b`) and Samsung 50S (5 Ah, `samsung-50s`). Add a CBXR Original Sanyo GA variant (15S3P, 10.5 Ah, generic), keeping it separate from M35A. These are explicit choices, not automatic cell detection. Unlisted variants use Custom. Exclude the researched 40S1P entry because it exceeds the existing 36S contract; this change does not broaden pack limits or support early LiFePO4 Onewheel chemistries with Li-ion curves. Keep source URL, retrieval date, and nominal-capacity derivation beside the implementation catalog as development provenance, not Basic UI copy. Test every row's bounds, unique identity, profile resolution, and nominal-capacity arithmetic.
