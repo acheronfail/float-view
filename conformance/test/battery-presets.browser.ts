@@ -60,8 +60,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const dialog = page.getByRole('dialog');
       const basic = page.getByRole('button', { name: 'Basic', exact: true });
       const advanced = page.getByRole('button', { name: 'Advanced', exact: true });
-      const select = page.getByRole('combobox', { name: 'Battery', exact: true });
-      await select.waitFor();
+      const picker = dialog.getByRole('button', { name: /^Battery: / });
+      const search = dialog.getByRole('searchbox', { name: 'Search battery presets' });
+      const choose = async (label: string, query: string) => {
+        await picker.tap();
+        await search.fill(query);
+        await dialog.getByRole('button', { name: label, exact: true }).tap();
+      };
+      await picker.waitFor();
       assert.equal(await basic.getAttribute('aria-pressed'), 'true');
       await advanced.click({ button: 'right' });
       assert.equal(await basic.getAttribute('aria-pressed'), 'true');
@@ -93,14 +99,32 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await series.fill('18');
       await basic.tap();
       assert.equal(patches.length, before);
+      await picker.focus();
+      await picker.press('Enter');
+      assert.equal(await search.evaluate((el) => document.activeElement === el), true);
+      assert.equal(await dialog.getByRole('group', { name: 'Floatwheel', exact: true }).count(), 1);
+      await search.fill('Board Garage 19 S 2 P RS50');
+      const rs50Row = dialog.getByRole('button', { name: '19s2p (Reliance RS50)', exact: true });
+      await rs50Row.waitFor();
+      assert.match(await rs50Row.innerText(), /19S2P.*10 Ah nominal/s);
+      assert.equal(await dialog.getByRole('group', { name: 'Floatwheel', exact: true }).count(), 0);
+      await rs50Row.click({ button: 'right' });
+      assert.equal(patches.length, before);
+      await search.fill('unlisted example');
+      await dialog.getByRole('status').filter({ hasText: 'No matching batteries' }).waitFor();
+      await dialog.getByRole('button', { name: 'Custom / not listed', exact: true }).waitFor();
+      await search.press('Escape');
+      await search.waitFor({ state: 'hidden' });
+      assert.equal(await picker.evaluate((el) => document.activeElement === el), true);
+      assert.equal(patches.length, before);
       reject = true;
-      await select.selectOption('floatwheel-adv2-samsung-50s');
+      await choose('ADV2 (Samsung 50S)', 'adv2');
       await dialog.getByRole('alert').filter({ hasText: 'Preset save failed' }).waitFor();
       assert.equal((await client.request('boardProfile.get', { savedDeviceId: id })).values.batteryPresetId, undefined);
       reject = false;
-      // A known curve followed rapidly by a generic mapping; selection requests contain only identity.
-      await select.selectOption('floatwheel-adv2-samsung-50s');
-      await select.selectOption('chi-chi-ve-xr-18-2-molicel-p50b');
+      // Select a known curve and then a generic mapping. Each request contains only identity.
+      await choose('ADV2 (Samsung 50S)', 'adv2');
+      await choose('CHI-VE XR 18.2 (Molicel P50B)', 'chi 18.2 p50b');
       await saved((v) => v.batteryPresetId === 'chi-chi-ve-xr-18-2-molicel-p50b');
       assert.ok(patches.every((p) => Object.keys(p).length === 1 && 'batteryPresetId' in p));
       assert.ok(!/generic|approximation/i.test(await dialog.innerText()));
@@ -125,8 +149,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.reload();
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
       await page.getByRole('button', { name: 'Configure board', exact: true }).click();
-      await select.waitFor();
-      assert.equal(await select.inputValue(), 'chi-chi-ve-xr-18-2-molicel-p50b');
+      await picker.waitFor();
+      assert.equal(await picker.innerText(), 'CHI-VE XR 18.2 (Molicel P50B)');
       await advanced.tap();
       assert.equal(await capacity.inputValue(), '');
       await page.getByRole('button', { name: 'Reset to battery defaults', exact: true }).tap();
@@ -137,9 +161,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await saved((v) => v.seriesCount === 19 && v.batteryCapacityAh === null && v.batteryPresetId === null);
       assert.equal(await capacity.inputValue(), '');
       await basic.tap();
-      assert.equal(await select.inputValue(), 'custom');
+      assert.equal(await picker.innerText(), 'Custom / not listed');
       const customBefore = patches.length;
-      await select.selectOption('custom');
+      await choose('Custom / not listed', 'unlisted example');
       await series.waitFor();
       assert.equal(patches.length, customBefore);
       // Closing from Basic flushes a valid draft that mode switching deliberately did not save.
@@ -161,8 +185,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       );
       assert.equal(estimated.activeConnection!.batteryEstimate.mode, 'voltage_only');
       await basic.tap();
-      await select.selectOption({ label: '19s2p (Reliance RS50)' });
+      await picker.tap();
+      await search.fill('19s2p rs50');
+      const beforeRs50Preset = patches.length;
+      await rs50Row.focus();
+      await rs50Row.press('Enter');
       const preset = await saved((v) => v.batteryPresetId === 'the-board-garage-19s2p-reliance-rs50');
+      assert.equal(patches.length, beforeRs50Preset + 1);
       assert.equal(preset.values.seriesCount, 19);
       assert.equal(preset.values.parallelCount, 2);
       assert.equal(preset.values.batteryCapacityAh, 10);

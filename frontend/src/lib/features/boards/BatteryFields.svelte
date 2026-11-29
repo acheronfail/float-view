@@ -3,6 +3,7 @@
   import { tick, untrack } from 'svelte';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import type { BatteryCellProfile, BatteryPreset, BoardProfileValues } from '$lib/backend/contract';
+  import BatteryPresetPicker from './BatteryPresetPicker.svelte';
   import { validSeriesCount, validParallelCount } from './autosave';
   let {
     seriesCount = $bindable(),
@@ -42,6 +43,7 @@
     )
   );
   let switching = false;
+  let cellProfileField = $state<HTMLDivElement>();
   let lastSeries = untrack(() => seriesCount);
   let lastParallel = untrack(() => parallelCount);
   const namedPreset = $derived(presets.find((p) => p.id === batteryPresetId));
@@ -69,7 +71,7 @@
   }
   function selectPreset(id: string) {
     if (id === 'custom') {
-      void switchMode('advanced');
+      void switchMode('advanced').then(() => cellProfileField?.querySelector('select')?.focus({ preventScroll: true }));
       return;
     }
     const p = presets.find((p) => p.id === id);
@@ -126,27 +128,17 @@
   />
 </div>
 {#if mode === 'basic'}
-  <div class="text-sm sm:col-span-2">
-    <span class="mb-1 block text-muted">Battery</span>
-    <SegmentedControl
-      label="Battery"
-      value={selected}
-      options={[
-        { value: '', label: 'Choose your battery', disabled: true },
-        ...presets.map((preset) => ({ value: preset.id, label: preset.label, group: preset.manufacturer })),
-        { value: 'custom', label: 'Custom / not listed' },
-      ]}
-      onchange={selectPreset}
-    />
-  </div>
-  <p class="text-sm text-muted sm:col-span-2" aria-label="Battery configuration summary">
-    {seriesCount ?? '—'}S{parallelCount ?? '—'}P
-    {#if matchingPreset}
-      · {matchingPreset.cellLabel}{/if}
-    · {batteryCapacityAh == null
-      ? 'Capacity not set'
-      : `${batteryCapacityAh} Ah${matchingPreset?.nominalCapacityAh === batteryCapacityAh ? ' nominal' : ''}`}
-  </p>
+  <BatteryPresetPicker {presets} {selected} onselect={selectPreset} />
+  {#if seriesCount != null || parallelCount != null || matchingPreset || batteryCapacityAh != null}
+    <p class="text-sm text-muted sm:col-span-2" aria-label="Battery configuration summary">
+      {seriesCount ?? '—'}S{parallelCount ?? '—'}P
+      {#if matchingPreset}
+        · {matchingPreset.cellLabel}{/if}
+      · {batteryCapacityAh == null
+        ? 'Capacity not set'
+        : `${batteryCapacityAh} Ah${matchingPreset?.nominalCapacityAh === batteryCapacityAh ? ' nominal' : ''}`}
+    </p>
+  {/if}
 {:else}
   {#if matchingPreset}
     <button
@@ -159,7 +151,7 @@
     </button>
   {/if}
 
-  <div class="text-sm sm:col-span-2">
+  <div class="text-sm sm:col-span-2" bind:this={cellProfileField}>
     <span class="mb-1 block text-muted">Battery cell profile</span>
     <SegmentedControl
       label="Battery cell profile"
