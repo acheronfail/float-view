@@ -103,6 +103,23 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await picker.press('Enter');
       assert.equal(await search.evaluate((el) => document.activeElement === el), true);
       assert.equal(await dialog.getByRole('group', { name: 'Floatwheel', exact: true }).count(), 1);
+      const garage = dialog.getByRole('group', { name: 'The Board Garage', exact: true });
+      const stickyHeading = await garage.evaluate((group) => {
+        const list = group.parentElement!;
+        const heading = group.firstElementChild!;
+        const row = group.querySelector('button')!;
+        const listTop = list.getBoundingClientRect().top;
+        list.scrollTop += group.getBoundingClientRect().top - listTop + row.offsetHeight * 3;
+        const bounds = list.getBoundingClientRect();
+        const y = bounds.top + 1;
+        const samplePositions = [1, list.clientWidth / 2, list.clientWidth - 1];
+        return {
+          top: heading.getBoundingClientRect().top - bounds.top,
+          coversTopEdge: samplePositions.every((x) => heading.contains(document.elementFromPoint(bounds.left + x, y))),
+        };
+      });
+      assert.ok(Math.abs(stickyHeading.top) < 1, `heading starts ${stickyHeading.top}px below the top of the list`);
+      assert.equal(stickyHeading.coversTopEdge, true, 'heading covers preset rows across the top of the list');
       await search.fill('Board Garage 19 S 2 P RS50');
       const rs50Row = dialog.getByRole('button', { name: '19s2p (Reliance RS50)', exact: true });
       await rs50Row.waitFor();

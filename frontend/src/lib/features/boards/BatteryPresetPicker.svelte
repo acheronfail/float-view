@@ -108,13 +108,13 @@
           />
         </label>
       </div>
-      <div class="max-h-[min(20rem,38dvh)] overflow-y-auto overscroll-contain px-2 py-1" bind:this={results}>
+      <div class="max-h-[min(20rem,38dvh)] overflow-y-auto overscroll-contain" bind:this={results}>
         {#if !groups.size}
-          <p role="status" class="px-3 py-5 text-muted">No matching batteries.</p>
+          <p role="status" class="px-5 py-5 text-muted">No matching batteries.</p>
         {/if}
         {#each groups as [manufacturer, group] (manufacturer)}
           <div role="group" aria-label={manufacturer} class="pb-1">
-            <p aria-hidden="true" class="sticky top-0 z-10 bg-surface px-2 pt-2 pb-1 text-xs font-semibold text-muted">
+            <p aria-hidden="true" class="sticky top-0 z-10 bg-surface px-4 pt-2 pb-1 text-xs font-semibold text-muted">
               {manufacturer}
             </p>
             {#each group as preset (preset.id)}
@@ -124,7 +124,7 @@
                 aria-labelledby={labelId}
                 aria-describedby={`${labelId}-details`}
                 aria-pressed={preset.id === selected}
-                class="flex min-h-12 w-full touch-pan-y items-center justify-between gap-3 rounded-md px-2 py-2 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-pressed:bg-accent-soft"
+                class="flex min-h-12 w-full touch-pan-y items-center justify-between gap-3 px-4 py-2 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-pressed:bg-accent-soft"
                 onpointerdown={(event) => activateFromPointer(event, () => choose(preset.id))}
                 onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => choose(preset.id))}
               >
