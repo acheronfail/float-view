@@ -155,7 +155,7 @@
   >
     <section aria-label="Announcement types" class="space-y-4">
       <SectionTitle title="Announcement types" />
-      {#each [{ field: 'speedEnabled', label: 'Speed', description: 'Hear your speed above a chosen threshold.' }, { field: 'loadEnabled', label: 'Load', description: 'Hear the highest duty, motor or battery utilisation.' }, { field: 'footpadEnabled', label: 'Footpad', description: 'Hear when footpad contact is lost while riding.' }, { field: 'batteryChargeEnabled', label: 'Battery voltage', description: 'Low or high battery voltage warnings while riding. Each warning repeats at most once a minute.' }] as alert (alert.field)}
+      {#each [{ field: 'speedEnabled', label: 'Speed', description: 'Hear your speed above a chosen threshold.' }, { field: 'loadEnabled', label: 'Load', description: 'Hear the highest duty, motor or battery utilisation.' }, { field: 'footpadEnabled', label: 'Footpad', description: 'Hear when footpad contact is lost while riding.' }, { field: 'batteryChargeEnabled', label: 'Battery voltage', description: 'Hear warnings while riding as battery voltage approaches the low or high limit set in your board’s Refloat configuration. Each warning repeats at most once a minute.' }] as alert (alert.field)}
         {@const field = alert.field as 'speedEnabled' | 'loadEnabled' | 'footpadEnabled' | 'batteryChargeEnabled'}
         <div class="space-y-3 pb-4 last:pb-0">
           <div>
