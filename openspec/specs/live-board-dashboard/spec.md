@@ -98,6 +98,45 @@ The live view SHALL present the active saved session's sample count, riding elap
 - **WHEN** an optional saved-session aggregate has not been established
 - **THEN** its assigned cell displays a placeholder rather than a fabricated zero
 
+### Requirement: Momentary Remote tilt surface
+
+The Live Refloat menu SHALL expose Remote tilt for capability-supported boards across all Live views. Opening it SHALL send no input. The control SHALL start centered and display the board-reported tilt angle when available. Release, cancellation, loss of availability, close and lifecycle interruption SHALL center the control and end the gesture. The view SHALL show actionable availability when an eligible board is temporarily blocked.
+
+#### Scenario: Hold and release
+
+- **WHEN** the rider begins a fresh primary gesture, drags from its origin and then releases
+- **THEN** the control follows displacement, springs to center and requests neutral without waiting for the next periodic update
+
+#### Scenario: Default slider direction
+
+- **WHEN** Remote tilt opens with its default direction
+- **THEN** moving up lowers the nose and moving down raises it
+
+#### Scenario: Touch drag anywhere on the rail
+
+- **WHEN** a touch gesture starts anywhere within the slider rail
+- **THEN** it controls the slider without scrolling the panel, even if the panel can otherwise scroll
+
+#### Scenario: Reverse slider direction
+
+- **WHEN** the user enables Reverse slider direction
+- **THEN** the labels and gesture mapping swap, any active gesture ends, and changing the option supplies no new tilt input
+
+#### Scenario: Restore the saved slider direction
+
+- **WHEN** the user returns to Remote tilt after recreating the frontend or restarting the app
+- **THEN** the panel uses the saved app-wide slider direction and opens centered
+
+#### Scenario: Stock UART arbitration
+
+- **WHEN** the rider opens Remote tilt on a compatible board
+- **THEN** the panel explains that phone input shares the board's UART remote input
+
+#### Scenario: Prepare Refloat settings in the app
+
+- **WHEN** the connected board needs Refloat setup
+- **THEN** the panel overlays the setup action on the disabled rail and offers to prepare the settings in the in-app editor for review before writing
+
 ### Requirement: Extensible live action menu
 
 The live header SHALL provide one accessible menu trigger whose menu contains the current view switch, stateful Refloat package and flywheel actions, Charts… for an active saved session, Clear fatal error only when a Refloat 1.2.x fatal latch remains after its active firmware fault has ended, Shut down controller when the VESC core profile supports the command, Configure board when saved identity exists, Disconnect, and End ride for an active saved session. LED and headlight menu items SHALL be absent. Each remaining Refloat item SHALL display its last confirmed on/off state, SHALL be disabled unless its native preconditions are currently satisfied, and SHALL remain unavailable while its action is pending. Shutdown SHALL be unavailable unless authoritative controller-action state permits it. While authoritative state reports flywheel enabled, a non-dismissible full-application modal overlay SHALL replace access to normal application interaction and SHALL expose exactly one action, Disable, which requests the safety-gated flywheel-off transition. Disabling Refloat, enabling flywheel, and shutting down the controller SHALL require explicit contextual confirmation before the backend request is sent. Every menu, confirmation, and flywheel-overlay control SHALL retain native button semantics, use primary Pointer Events with cancellation and a guarded keyboard/assistive click path, avoid double activation, and manage focus within the modal surface.

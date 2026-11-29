@@ -78,43 +78,44 @@ Before ordinary application content is presented, the frontend SHALL apply the b
 - **WHEN** application styles or modules have not yet loaded
 - **THEN** the document canvas already uses the best locally available effective theme without waiting for hydration or backend connectivity
 
-### Requirement: Persisted global unit preference
+### Requirement: Independent unit selectors
 
-Global settings SHALL contain `unitPreference` with exactly `metric` or `imperial` as valid values. Its default SHALL be `metric`, and updates SHALL use the same revision-checked, native-owned persistence semantics as other settings.
+Settings SHALL provide a Units category with independent Metric and Imperial selectors for speed, distance, elevation, and temperature. Choices SHALL use authoritative, revision-checked settings.
 
-#### Scenario: Default units
+#### Scenario: Select mixed units
 
-- **WHEN** no valid persisted unit preference exists
-- **THEN** authoritative settings expose `unitPreference` as `metric`
+- **WHEN** a rider selects Imperial for speed and leaves the other selectors on Metric
+- **THEN** only the speed selector changes and the choices survive frontend recreation
 
-#### Scenario: Imperial update
+#### Scenario: Failed settings update
 
-- **WHEN** the frontend updates the preference to `imperial` at the current settings revision
-- **THEN** subsequent authoritative state and WebView recreation preserve that preference
-
-#### Scenario: Invalid unit update
-
-- **WHEN** a settings patch contains a unit preference outside the two valid values
-- **THEN** the backend rejects the patch and leaves persisted settings unchanged
+- **WHEN** the backend rejects a choice
+- **THEN** the selectors reflect authoritative values and the page shows the update error
 
 ### Requirement: Consistent measurement presentation
 
-The frontend SHALL apply the global unit preference consistently to live and session measurements without changing canonical backend, persistence, series, sample-window, event-page, or export values. Metric presentation SHALL use kilometres per hour, kilometres or metres as appropriate, and Celsius. Imperial presentation SHALL convert those values to miles per hour, miles or feet as appropriate, and Fahrenheit. Voltage, current, duty percentage, sample counts, time, and eRPM SHALL remain unit-system independent.
+Each preference SHALL apply to its measurement in live and recorded views, dashboard ranges, announcements, and native ride summaries where applicable. Units SHALL be km/h or mph for speed, km or mi (m or ft for short distances), m or ft for elevation, and °C or °F for temperature. Voltage, current, duty percentage, sample counts, time, and eRPM SHALL be independent of unit choices. Presentation SHALL preserve canonical backend, stored, series, sample-window, event-page, and export values.
 
 #### Scenario: Metric live and session views
 
-- **WHEN** `unitPreference` is `metric`
-- **THEN** live and session speed, distance, and temperature render with the corresponding metric values and labels
+- **WHEN** all four preferences are Metric
+- **THEN** live and session measurements use their corresponding metric values and labels
 
 #### Scenario: Imperial live and session views
 
-- **WHEN** `unitPreference` is `imperial`
-- **THEN** live and session speed, distance, and temperature render with consistently converted imperial values and labels
+- **WHEN** all four preferences are Imperial
+- **THEN** live and session measurements use their corresponding imperial values and labels
 
 #### Scenario: Preference changes
 
-- **WHEN** the authoritative unit preference changes while a measurement view is rendered
-- **THEN** displayed values and labels update without mutating or refetching the underlying measurements
+- **WHEN** an authoritative unit preference changes while a measurement view is rendered
+- **THEN** the corresponding values and labels update without mutating or refetching the underlying measurements
+- **AND** other measurements retain their own settings
+
+#### Scenario: Native presentation
+
+- **WHEN** speed announcements or native ride summaries display measurements
+- **THEN** they use the respective speed, distance, and temperature choices
 
 #### Scenario: Export under imperial presentation
 
