@@ -313,12 +313,12 @@ The shared service SHALL use canonical SQLite schemas, WAL recovery and integrit
 
 ### Requirement: Complete persisted settings shape
 
-The mandatory `Settings` value SHALL contain `revision`, `idleProbeIntervalMs`, `idlePersistIntervalMs`, `ridingPersistIntervalMs`, `postRideTailMs`, `reconnectDurationMs`, `minimumSessionDistance`, `themePreference`, and `unitPreference`. `minimumSessionDistance` SHALL be expressed in meters and default to `100`; `themePreference` SHALL accept exactly `system`, `light`, or `dark`; `unitPreference` SHALL accept exactly `metric` or `imperial` and default to `metric`; `automaticSessionLinkingEnabled`, `sessionLinkWindowMs`, and `rawPacketCaptureEnabled` MUST NOT remain in the contract or persisted settings payload.
+`Settings` SHALL contain `revision`, `idleProbeIntervalMs`, `idlePersistIntervalMs`, `ridingPersistIntervalMs`, `postRideTailMs`, `reconnectDurationMs`, `minimumSessionDistance`, `themePreference`, and `unitPreferences`. `minimumSessionDistance` SHALL use meters and default to `100`. `themePreference` SHALL be `system`, `light`, or `dark`. `automaticSessionLinkingEnabled`, `sessionLinkWindowMs`, and `rawPacketCaptureEnabled` MUST NOT appear in the contract or stored settings.
 
 #### Scenario: Default settings
 
 - **WHEN** a backend creates current default settings
-- **THEN** it returns the existing timing defaults with `minimumSessionDistance` equal to `100`, `themePreference` equal to `system`, `unitPreference` equal to `metric`, and no linking or raw-packet fields
+- **THEN** it returns the existing timing defaults with `minimumSessionDistance` equal to `100`, `themePreference` equal to `system`, all unit preferences equal to `metric`, and no linking or raw-packet fields
 
 #### Scenario: Settings round trip
 
@@ -334,6 +334,43 @@ The mandatory `Settings` value SHALL contain `revision`, `idleProbeIntervalMs`, 
 
 - **WHEN** a settings patch contains `rawPacketCaptureEnabled` or another field outside the complete shape
 - **THEN** every supported backend rejects the patch and leaves persisted settings unchanged
+
+### Requirement: Complete unit preferences
+
+`unitPreferences` SHALL contain exactly `speed`, `distance`, `elevation`, and `temperature`, each set to `metric` or `imperial`. New settings SHALL default to metric for all four. A patch containing this field SHALL provide all four choices.
+
+#### Scenario: Preserve prior settings
+
+- **WHEN** the backend reads supported stored or backed-up settings with the previous global unit preference
+- **THEN** every measurement initially inherits that preference and authoritative state exposes the complete new shape
+
+#### Scenario: Mixed unit settings round trip
+
+- **WHEN** a current-revision patch supplies four valid unit choices
+- **THEN** all four choices are persisted and exposed in authoritative snapshots across reopen or backup round trips
+
+#### Scenario: Invalid unit update
+
+- **WHEN** a patch uses the former global field or submits a missing, unknown or invalid unit choice
+- **THEN** the backend rejects the entire patch and leaves settings unchanged
+
+### Requirement: Saved Remote tilt direction
+
+The complete settings object SHALL include the boolean `remoteTiltDirectionReversed`. The value SHALL default to false when absent from existing settings and SHALL use revision-checked settings updates.
+
+#### Scenario: Save slider direction
+
+- **WHEN** the client submits a valid slider direction preference with the current settings revision
+- **THEN** the backend persists the choice and publishes it in the complete settings snapshot
+
+### Requirement: Remote tilt request validation
+
+The authenticated `refloat.remoteTilt.input` operation SHALL require a lowercase UUID gesture identifier. Begin and update SHALL accept an integer UART input from -100 through 100, with positive input representing nose down under standard board configuration. End SHALL carry only the phase and gesture identifier. The backend SHALL reject malformed requests with `invalid_request` and valid requests on unsupported links with `invalid_state`.
+
+#### Scenario: Request on an unsupported setup
+
+- **WHEN** the client submits a valid tilt request on a link without verified stock UART tilt eligibility
+- **THEN** the backend returns `invalid_state` without enqueueing a write
 
 ### Requirement: Explicit live sample shape
 
