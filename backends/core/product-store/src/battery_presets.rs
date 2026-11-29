@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::sync::LazyLock;
-pub const CATALOG_VERSION: &str = "packs-2026-09-30-v1";
+pub const CATALOG_VERSION: &str = "packs-2026-11-30-v1";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preset {
@@ -103,7 +103,7 @@ mod tests {
             ("Sanyo 20700B", 4.),
             ("Sanyo GA", 3.5),
         ];
-        assert_eq!(PRESETS.len(), 52);
+        assert_eq!(PRESETS.len(), 55);
         assert!(CATALOG_VERSION.len() <= 64);
         for p in PRESETS.iter() {
             assert!(ids.insert(&p.id));

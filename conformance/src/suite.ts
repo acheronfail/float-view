@@ -1890,9 +1890,9 @@ export function assertState(state: AppState) {
   assert.equal(state.batteryCellProfiles.length, 8);
   assert.equal(new Set(state.batteryCellProfiles.map((p) => p.id)).size, 8);
   assert.ok(state.batteryCellProfiles.every((p) => p.id.length > 0 && p.label.length > 0));
-  assert.equal(state.batteryPresetCatalogVersion, 'packs-2026-09-30-v1');
-  assert.equal(state.batteryPresets.length, 52);
-  assert.equal(new Set(state.batteryPresets.map((p) => p.id)).size, 52);
+  assert.equal(state.batteryPresetCatalogVersion, 'packs-2026-11-30-v1');
+  assert.equal(state.batteryPresets.length, 55);
+  assert.equal(new Set(state.batteryPresets.map((p) => p.id)).size, 55);
   for (const p of state.batteryPresets) {
     assert.ok(p.id.length > 0 && p.id.length <= 64);
     assert.ok([p.label, p.manufacturer, p.cellLabel].every((v) => v.length > 0 && v.length <= 128));
@@ -2454,15 +2454,18 @@ async function exerciseBatteryPresets(client: ConformanceClient, id: string) {
       patch,
     });
   };
-  for (const [preset, curve, capacity] of [
-    ['floatwheel-adv2-samsung-50s', 'samsung-50s', 10],
-    ['fungineers-funwheel-x7s-molicel-p30b', 'generic-linear', 6],
+  for (const [preset, series, parallel, curve, capacity] of [
+    ['floatwheel-adv2-samsung-50s', 20, 2, 'samsung-50s', 10],
+    ['fungineers-funwheel-x7s-molicel-p30b', 20, 2, 'generic-linear', 6],
+    ['the-board-garage-fas-pack-molicel-p45b', 30, 1, 'molicel-p45b', 4.5],
+    ['the-board-garage-19s2p-molicel-p50b', 19, 2, 'generic-linear', 10],
+    ['the-board-garage-19s2p-reliance-rs50', 19, 2, 'reliance-rs50', 10],
   ] as const) {
     const revision = profile.revision;
     await update({ batteryPresetId: preset });
     assert.equal(profile.values.batteryPresetId, preset);
-    assert.equal(profile.values.seriesCount, 20);
-    assert.equal(profile.values.parallelCount, 2);
+    assert.equal(profile.values.seriesCount, series);
+    assert.equal(profile.values.parallelCount, parallel);
     assert.equal(profile.values.batteryCellProfileId, curve);
     assert.equal(profile.values.batteryCapacityAh, capacity);
     assert.equal(profile.values.batteryMinimumCellVoltageV, null);
