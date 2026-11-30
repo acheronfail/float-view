@@ -895,9 +895,21 @@
         })}>Retry chart data</button
     >{/if}
 
-  {#if hasElevation}
-    <div class="nonselectable-surface mt-3">
-      <SectionTitle title="Elevation" detail={`${elevationUnit} above WGS84 ellipsoid`} />
+  {#snippet inspectionGuide(ratio: number)}
+    <!-- A compositor transform prevents partial cursor repaints in WebKit.
+         Clip the full-width layer so it cannot widen the scroll area. -->
+    <span aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden">
+      <span
+        data-history-inspection
+        class="absolute inset-0 border-l border-dashed border-accent will-change-transform"
+        style:transform={`translate3d(min(${ratio * 100}%, calc(100% - 1px)), 0, 0)`}
+      ></span>
+    </span>
+  {/snippet}
+
+  {#snippet elevationChart()}
+    <div class="nonselectable-surface">
+      <SectionTitle title="Elevation" detail={elevationUnit === 'm' ? 'M' : elevationUnit} />
       <div class="telemetry-chart-frame mt-2 flex items-stretch gap-2">
         {#if elevation}
           <div
@@ -966,19 +978,10 @@
                 fill-opacity="0.18"
               />
             {/if}
-            {#if elevationInspection}
-              {@const x = elevationInspection.ratio * CHART_WIDTH}
-              <line
-                x1={x}
-                x2={x}
-                y1="0"
-                y2={CHART_HEIGHT}
-                stroke="var(--app-muted)"
-                stroke-dasharray="4 3"
-                vector-effect="non-scaling-stroke"
-              />
-            {/if}
           </svg>
+          {#if elevationInspection}
+            {@render inspectionGuide(elevationInspection.ratio)}
+          {/if}
           {#if elevationInspection?.point}
             <p
               class="pointer-events-none absolute top-1 z-10 max-w-full rounded border border-outline bg-elevated px-2 py-1 text-xs text-foreground"
@@ -991,6 +994,12 @@
         </div>
       </div>
       {#if !elevation}<p class="mt-1 text-xs text-muted">No altitude readings in this range.</p>{/if}
+    </div>
+  {/snippet}
+
+  {#if hasElevation && !chartGroups.some((group) => group.id === 'speedKph')}
+    <div class="mt-3">
+      {@render elevationChart()}
     </div>
   {/if}
 
@@ -1248,17 +1257,8 @@
                         />
                       {/if}
                     </svg>
-                    <!-- Move the whole overlay with a compositor transform. Updating left
-                         can leave partially repainted cursors in WebKit across data gaps.
-                         Clip the full-width layer so it cannot widen the scroll area. -->
                     {#if inspectionVisible}
-                      <span aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden">
-                        <span
-                          data-history-inspection
-                          class="absolute inset-0 border-l border-dashed border-accent will-change-transform"
-                          style:transform={`translate3d(min(${(axis.ratioAt(inspectionMs) ?? 0) * 100}%, calc(100% - 1px)), 0, 0)`}
-                        ></span>
-                      </span>
+                      {@render inspectionGuide(axis.ratioAt(inspectionMs) ?? 0)}
                     {/if}
                     <!-- Keep dots in CSS pixels: the plot SVG stretches each axis independently. -->
                     {#each tooltipEntries as entry (entry.field.name)}
@@ -1366,6 +1366,9 @@
                 </div>
               {/if}
             </div>
+            {#if hasElevation && chartGroup.id === 'speedKph'}
+              {@render elevationChart()}
+            {/if}
           {/each}
         </div>
       {/each}

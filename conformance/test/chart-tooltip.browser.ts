@@ -5,13 +5,21 @@ import { chromium, webkit, type Locator } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
-for (const [name, engine] of Object.entries({ chromium, webkit })) {
-  test(`${name}: inspection stays full height across sparse readings and gaps`, { timeout: 60_000 }, async () => {
+const engines = Object.entries({ chromium, webkit });
+for (const [name, engine, chartName] of engines.flatMap(([name, engine]) =>
+  ['Current', 'Elevation'].map((chartName) => [name, engine, chartName] as const)
+)) {
+  test(`${name}: ${chartName} guide stays full height across gaps`, { timeout: 60_000 }, async () => {
+    const isElevation = chartName === 'Elevation';
+    const chartLabel = `${chartName} over elapsed time`;
     const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
     const endpoint = getMockBootstrap(port);
     const browser = await engine.launch();
     try {
-      const page = await browser.newPage({ viewport: { width: 1100, height: 760 }, deviceScaleFactor: 2 });
+      const page = await browser.newPage({
+        viewport: isElevation ? { width: 390, height: 844 } : { width: 1100, height: 760 },
+        deviceScaleFactor: 2,
+      });
       page.setDefaultTimeout(5000);
       if (name === 'chromium')
         await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
@@ -33,14 +41,19 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await route.fulfill({ response, json: value });
       });
       await page.goto(`${endpoint.origin}/#/sessions/session-1`);
-      const chart = page.getByRole('img', { name: 'Current over elapsed time', exact: true });
+      const chart = page.getByRole('img', { name: chartLabel, exact: true });
       await chart.waitFor();
+      if (isElevation) {
+        await page.getByRole('heading', { name: 'Elevation M', exact: true }).waitFor();
+        const labels = await page
+          .getByRole('img', { name: / over elapsed time$/ })
+          .evaluateAll((charts) => charts.map((chart) => chart.getAttribute('aria-label')));
+        assert.equal(labels[labels.indexOf(chartLabel) - 1], 'Speed over elapsed time');
+      }
       await page.getByRole('button', { name: 'Show/hide the map', exact: true }).click();
       await chart.scrollIntoViewIfNeeded();
       const plot = chart.locator('..');
-      await page.waitForFunction(() =>
-        document.querySelector('svg[aria-label="Current over elapsed time"] path[stroke]')
-      );
+      await chart.locator('path[stroke]').first().waitFor({ state: 'attached' });
       await page.mouse.move(0, 0);
       const chartBox = (await chart.boundingBox())!;
       // Round outward so screenshot clipping retains the last column on fractional layouts.
@@ -54,16 +67,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       // Enter/leave both ends of a short segment and cross an internal gap.
       for (const ratio of [0.3, 0.1, 0.3, 0.5, 0.7, 0.9, 0.7, 0.5, 0.0001, 0.9999]) {
         const box = (await chart.boundingBox())!;
-        await page.mouse.move(box.x + box.width * ratio, box.y + box.height / 2);
+        // WebKit quantizes mouse coordinates to CSS pixels. Keep rounded edge positions inside the plot.
+        const x = Math.max(
+          Math.ceil(box.x),
+          Math.min(Math.round(box.x + box.width * ratio), Math.ceil(box.x + box.width) - 1)
+        );
+        await page.mouse.move(x, box.y + box.height / 2);
         await page.waitForFunction(
-          ({ ratio }) => {
-            const chart = document.querySelector('svg[aria-label="Current over elapsed time"]')!;
+          ({ x, chartLabel }) => {
+            const chart = document.querySelector(`svg[aria-label="${chartLabel}"]`)!;
             const cursor = chart.parentElement!.querySelector('[data-history-inspection]');
             if (!cursor) return false;
-            const box = chart.getBoundingClientRect();
-            return Math.abs(cursor.getBoundingClientRect().x - (box.x + box.width * ratio)) < 1;
+            return (
+              Math.abs(cursor.getBoundingClientRect().x - Math.min(x, chart.getBoundingClientRect().right - 1)) < 1
+            );
           },
-          { ratio }
+          { x, chartLabel }
         );
         const cursor = plot.locator('[data-history-inspection]');
         assert.equal(await cursor.count(), 1, 'one cursor spans the entire plot');
@@ -71,9 +90,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.ok(Math.abs(bounds.y - box.y) < 1 && Math.abs(bounds.height - box.height) < 1);
         assert.equal(await cursor.evaluate((node) => getComputedStyle(node).left), '0px');
         assert.match(await cursor.evaluate((node) => getComputedStyle(node).transform), /^matrix3?d?\(/);
-        const hasReading = ratio === 0.3 || ratio === 0.7;
-        assert.equal(await plot.getByRole('status').count(), hasReading ? 1 : 0);
-        assert.equal((await plot.locator('[data-history-point]').count()) > 0, hasReading);
+        const hasReading = ratio === 0.3 || (!isElevation && ratio === 0.7);
+        const tooltip = isElevation ? plot.getByText(/ m · /) : plot.getByRole('status');
+        assert.equal(await tooltip.count(), hasReading ? 1 : 0);
+        if (!isElevation) assert.equal((await plot.locator('[data-history-point]').count()) > 0, hasReading);
         if (!hasReading) {
           // Bounds alone pass even when WebKit paints the cursor in two pieces.
           const hovered = (await page.screenshot({ clip })).toString('base64');
@@ -110,7 +130,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               }
               return { bands, strayPixels };
             },
-            { baseline, hovered, ratio: (box.x - clip.x + box.width * ratio) / clip.width }
+            { baseline, hovered, ratio: (bounds.x - clip.x) / clip.width }
           );
           assert.ok(
             paint.bands.every(Boolean),
@@ -126,6 +146,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await stopMockServer();
     }
   });
+}
+
+for (const [name, engine] of engines) {
   test(`${name}: tooltips fit mobile charts and leave inspection dots visible`, { timeout: 60_000 }, async () => {
     const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
     const endpoint = getMockBootstrap(port);
