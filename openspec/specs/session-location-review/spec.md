@@ -254,7 +254,7 @@ Session review SHALL omit both one-footpad and both-footpads-off-at-speed marker
 
 ### Requirement: Elevation chart for recorded altitude
 
-Session review SHALL show an elevation chart when its loaded track contains recorded altitude and label the WGS84 height reference. The chart SHALL share the session elapsed-time viewport, selection, and map-filter intervals. It SHALL break the plot at missing altitude, location gaps, and excluded intervals.
+Session review SHALL show an elevation chart when its loaded track contains recorded altitude. The chart SHALL appear immediately below Speed when available and label the display unit. The chart SHALL share the session elapsed-time viewport, selection, and map-filter intervals. It SHALL break the plot at missing altitude, location gaps, and excluded intervals.
 
 #### Scenario: Session with altitude
 
