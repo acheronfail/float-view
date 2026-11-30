@@ -174,8 +174,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             await elevation.scrollIntoViewIfNeeded();
             const elevationBox = await elevation.boundingBox();
             assert.ok(elevationBox);
-            await elevation.hover({ position: { x: elevationBox.width * 0.1, y: elevationBox.height / 2 } });
-            await page.getByText('20 m · 6s', { exact: true }).waitFor();
+            await elevation.hover({
+              position: { x: elevationBox.width * (3500 / 60000), y: elevationBox.height / 2 },
+            });
+            const tooltip = elevation.locator('..').getByRole('status');
+            const value = await tooltip.getByText(/^\d+(\.\d+)? m$/).innerText();
+            assert.ok(Math.abs(Number.parseFloat(value) - 15) < 0.3, `expected about 15 m, got ${value}`);
           }
           let ordinaryRange = { startElapsedMs: 0, endElapsedMs: 60000 };
           if (hasTouch) {

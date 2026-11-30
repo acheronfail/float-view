@@ -23,6 +23,7 @@ describe('session elevation', () => {
     )!;
     expect(elevation.points.map((p) => p.startsRun)).toEqual([true, false, true, true]);
     expect(elevationPath(elevation, 320, 96).match(/M/g)).toHaveLength(3);
+    expect(inspectElevation(elevation.points, 500, 0.05, 320)).toEqual({ altitude: -2.5, ratio: 0.05 });
     expect(inspectElevation(elevation.points, 2000, 0.2, 320)).toBeNull();
     expect(inspectElevation(elevation.points, 3000, 0.3, 320)?.altitude).toBe(5);
     expect(visibleElevation([[point(10, null)]], axis)).toBeNull();
@@ -45,5 +46,10 @@ describe('session elevation', () => {
   it('keeps the plot finite for the full range of accepted values', () => {
     expect(elevationY(0, -Number.MAX_VALUE, Number.MAX_VALUE, 96)).toBe(48);
     expect(elevationY(Number.MIN_VALUE, 0, Number.MIN_VALUE, 96)).toBe(4);
+    const elevation = visibleElevation(
+      [[point(0, -Number.MAX_VALUE), point(10_000, Number.MAX_VALUE)]],
+      recordingTimeline(range)
+    )!;
+    expect(inspectElevation(elevation.points, 5000, 0.5, 320)).toEqual({ altitude: 0, ratio: 0.5 });
   });
 });

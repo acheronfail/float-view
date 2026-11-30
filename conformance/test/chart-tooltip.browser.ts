@@ -44,7 +44,7 @@ for (const [name, engine, chartName] of engines.flatMap(([name, engine]) =>
       const chart = page.getByRole('img', { name: chartLabel, exact: true });
       await chart.waitFor();
       if (isElevation) {
-        await page.getByRole('heading', { name: 'Elevation M', exact: true }).waitFor();
+        await page.getByRole('heading', { name: 'Elevation m', exact: true }).waitFor();
         const labels = await page
           .getByRole('img', { name: / over elapsed time$/ })
           .evaluateAll((charts) => charts.map((chart) => chart.getAttribute('aria-label')));
@@ -91,9 +91,31 @@ for (const [name, engine, chartName] of engines.flatMap(([name, engine]) =>
         assert.equal(await cursor.evaluate((node) => getComputedStyle(node).left), '0px');
         assert.match(await cursor.evaluate((node) => getComputedStyle(node).transform), /^matrix3?d?\(/);
         const hasReading = ratio === 0.3 || (!isElevation && ratio === 0.7);
-        const tooltip = isElevation ? plot.getByText(/ m · /) : plot.getByRole('status');
+        const tooltip = plot.getByRole('status');
         assert.equal(await tooltip.count(), hasReading ? 1 : 0);
-        if (!isElevation) assert.equal((await plot.locator('[data-history-point]').count()) > 0, hasReading);
+        const dots = plot.locator('[data-history-point]');
+        assert.equal((await dots.count()) > 0, hasReading);
+        if (isElevation && hasReading) {
+          assert.match(await tooltip.innerText(), /18s into ride\s+Elevation:\s+27\.2 m/);
+          const dot = (await dots.boundingBox())!;
+          assert.equal(dot.width, 7);
+          assert.equal(dot.height, 7);
+          assert.ok(Math.abs(dot.x + dot.width / 2 - bounds.x) < 1, 'the dot follows the guide between GPS fixes');
+          const expectedY = await chart.locator('[data-elevation-trace]').evaluate((node, x) => {
+            const path = node as SVGPathElement;
+            const transform = path.getScreenCTM()!;
+            let start = 0;
+            let end = path.getTotalLength();
+            // Find the rendered trace at the guide's screen coordinates.
+            for (let step = 0; step < 12; step++) {
+              const middle = (start + end) / 2;
+              if (path.getPointAtLength(middle).matrixTransform(transform).x < x) start = middle;
+              else end = middle;
+            }
+            return path.getPointAtLength((start + end) / 2).matrixTransform(transform).y;
+          }, bounds.x);
+          assert.ok(Math.abs(dot.y + dot.height / 2 - expectedY) < 1, 'the dot sits on the elevation trace');
+        }
         if (!hasReading) {
           // Bounds alone pass even when WebKit paints the cursor in two pieces.
           const hovered = (await page.screenshot({ clip })).toString('base64');

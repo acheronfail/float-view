@@ -50,7 +50,12 @@ export function elevationPath(
     .join('');
 }
 
-export function inspectElevation(points: readonly ElevationPoint[], elapsedMs: number, ratio: number, width: number) {
+export function inspectElevation(
+  points: readonly ElevationPoint[],
+  elapsedMs: number,
+  ratio: number,
+  width: number
+): Pick<ElevationPoint, 'altitude' | 'ratio'> | null {
   let lo = 0;
   let hi = points.length;
   while (lo < hi) {
@@ -61,7 +66,15 @@ export function inspectElevation(points: readonly ElevationPoint[], elapsedMs: n
   const prior = points[lo - 1];
   const next = points[lo];
   if (next?.elapsedMs === elapsedMs) return next;
+  if (prior && next && !next.startsRun) {
+    const fraction = (elapsedMs - prior.elapsedMs) / (next.elapsedMs - prior.elapsedMs);
+    const difference = next.altitude - prior.altitude;
+    const altitude = Number.isFinite(difference)
+      ? prior.altitude + difference * fraction
+      : prior.altitude * (1 - fraction) + next.altitude * fraction;
+    return { altitude, ratio };
+  }
   const closest = !prior || (next && elapsedMs - prior.elapsedMs > next.elapsedMs - elapsedMs) ? next : prior;
-  if (closest && ((prior && next && !next.startsRun) || Math.abs(closest.ratio - ratio) * width <= 5)) return closest;
+  if (closest && Math.abs(closest.ratio - ratio) * width <= 5) return closest;
   return null;
 }

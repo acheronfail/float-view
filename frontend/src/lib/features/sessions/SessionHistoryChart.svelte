@@ -2,7 +2,6 @@
   import { defaultUnitPreferences } from '$lib/backend/contract';
   import { displayMeasurement, displayUnit } from '$lib/features/measurements/format';
   import { faultLabel, type RideFault } from '$lib/features/faults/faults';
-  import '$lib/ui/telemetry-chart.css';
   import { compactElapsed, compactViewport, originalViewport, recordingTimeline } from './recording-time';
   import { MapSeriesLoader } from './map-series';
   import { chartMarkerGroups } from './marker-groups';
@@ -20,8 +19,8 @@
   import { ENERGY_COUNTERS, loadSessionEnergy } from './session-energy';
   import { sessionSeriesGroups } from './session-series-groups';
   import { chartDomain, chartExtrema, chartShowsMinimum } from './chart-extrema';
-  import { buildChartTooltipEntries, formatChartElapsedTime } from './chart-tooltip';
-  import { chartTouchInspection } from './chart-touch-inspection';
+  import { buildChartTooltipEntries } from './chart-tooltip';
+  import SessionHistoryPlot, { CHART_HEIGHT, CHART_WIDTH, type PlotReading } from './SessionHistoryPlot.svelte';
   import {
     formatSessionFieldValue,
     sessionChartGroups,
@@ -115,9 +114,8 @@
   let longTaskTotalMs = 0;
   let longTaskMaxMs = 0;
 
-  const CHART_WIDTH = 320;
-  const CHART_HEIGHT = 96;
   const Y_TICK_COUNT = 5;
+  const ELEVATION_COLOR = 'var(--app-accent)';
   const MIN_SELECTION_PIXELS = 8;
   const INTERACTION_MODES = ['info', 'zoom', 'pan'] as const;
   const MODE_ICONS = { info: 'info', zoom: 'zoom-in', pan: 'hand' } as const;
@@ -139,21 +137,25 @@
   );
   const units = $derived(backendState.settings?.unitPreferences ?? defaultUnitPreferences);
   const elevationUnit = $derived(displayUnit('m', units));
-  const elevationInspection = $derived.by(() => {
-    if (!inspectionVisible || !elevation) return null;
-    const ratio = axis.ratioAt(inspectionMs);
-    if (ratio === null || ratio < 0 || ratio > 1) return null;
-    return { ratio, point: inspectElevation(elevation.points, inspectionMs, ratio, width) };
+  const elevationReadings = $derived.by<PlotReading[]>(() => {
+    const ratio = inspection?.ratio;
+    if (!inspection || !elevation || ratio == null || ratio < 0 || ratio > 1) return [];
+    const point = inspectElevation(elevation.points, inspection.elapsedMs, ratio, width);
+    if (!point) return [];
+    return [
+      {
+        id: 'elevation',
+        label: 'Elevation',
+        value: `${formatElevation(point.altitude)} ${elevationUnit}`,
+        color: ELEVATION_COLOR,
+        x: point.ratio * CHART_WIDTH,
+        y: elevationY(point.altitude, elevation.min, elevation.max, CHART_HEIGHT),
+      },
+    ];
   });
 
   const duration = $derived(Math.max(1, metadata.summary.totalElapsedMs));
   const compactDuration = $derived(Math.max(1, compactElapsed(duration, metadata.recordingBreaks)));
-  const inspectionBreak = $derived.by(() => {
-    const ratio = axis.ratioAt(inspectionMs);
-    return ratio === null
-      ? null
-      : (axis.recordingSeparators.find((gap) => Math.abs(gap.ratio - ratio) * width <= 5) ?? null);
-  });
   const isZoomed = $derived(viewport.endElapsedMs - viewport.startElapsedMs < duration);
   let pointers = new SvelteMap<number, { x: number; y: number }>();
   let gestureStart: {
@@ -181,6 +183,34 @@
     };
   });
   let inspectionVisible = $derived(exactStatus !== 'idle');
+  const inspection = $derived.by(() => {
+    if (!inspectionVisible) return null;
+    const ratio = axis.ratioAt(inspectionMs);
+    return {
+      ratio,
+      elapsedMs: inspectionMs,
+      recordingBreak:
+        ratio === null
+          ? null
+          : (axis.recordingSeparators.find((gap) => Math.abs(gap.ratio - ratio) * width <= 5) ?? null),
+    };
+  });
+  const plotEvents = {
+    onpointerdown: beginGesture,
+    onpointermove: moveGesture,
+    onpointerup: endGesture,
+    onpointercancel: cancelGesture,
+    oncontextmenu: preventChartContextMenu,
+    onpointerleave: dismissInspection,
+  };
+  const plotOptions = $derived({
+    axis,
+    selection: selectionRange,
+    panEdge,
+    inspection,
+    touchInspection: filterByMap || interactionMode === 'info',
+    events: plotEvents,
+  });
 
   $effect(() => {
     if (!following) return;
@@ -260,13 +290,23 @@
     return chartGroups.filter((chartGroup) => chartGroupRequestIndex(chartGroup) === index);
   }
 
-  function chartTooltipEntries(chartGroup: SessionChartGroup, domain: NumericDomain) {
+  function chartReadings(chartGroup: SessionChartGroup, domain: NumericDomain): PlotReading[] {
     return buildChartTooltipEntries(chartGroup, result?.columns, hiddenFields, inspectionMs, domain, {
       width: CHART_WIDTH,
       height: CHART_HEIGHT,
       viewport: visibleViewport,
       intervals: chartIntervals,
       recordingBreaks: metadata.recordingBreaks,
+    }).map(({ field, point }) => {
+      const unit = field.format === 'percent' ? null : sessionFieldUnit(field.name);
+      return {
+        id: field.name,
+        label: field.displayName,
+        value: `${formatTooltipValue(field.name, point.value)}${unit ? ` ${displayUnit(unit, units)}` : ''}`,
+        color: field.color,
+        x: point.x,
+        y: point.y,
+      };
     });
   }
 
@@ -746,23 +786,6 @@
     }
   }
 
-  function tooltipStyle(pointX: number): string {
-    const ratio = Math.max(0, Math.min(1, pointX / CHART_WIDTH));
-    // Keep the crosshair and its dots clear, even when the tooltip needs to wrap.
-    const side = ratio <= 0.5 ? 'left' : 'right';
-    const inset = `calc(${Math.min(ratio, 1 - ratio) * 100}% + 0.75rem)`;
-    return `${side}: ${inset}; max-width: calc(100% - ${inset})`;
-  }
-
-  function elapsedLabel(elapsedMs: number): string {
-    const seconds = Math.floor(elapsedMs / 1000);
-    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  }
-
-  function recordingBreakLabel(start: number, end: number): string {
-    return `Recording break · ${elapsedLabel(end - start)} missing · ${elapsedLabel(start)}–${elapsedLabel(end)}`;
-  }
-
   function formatTooltipValue(fieldName: string, value: number): string {
     return formatSessionFieldValue(fieldName, displayMeasurement(value, sessionFieldUnit(fieldName) ?? '', units));
   }
@@ -895,104 +918,28 @@
         })}>Retry chart data</button
     >{/if}
 
-  {#snippet inspectionGuide(ratio: number)}
-    <!-- A compositor transform prevents partial cursor repaints in WebKit.
-         Clip the full-width layer so it cannot widen the scroll area. -->
-    <span aria-hidden="true" class="pointer-events-none absolute inset-0 overflow-hidden">
-      <span
-        data-history-inspection
-        class="absolute inset-0 border-l border-dashed border-accent will-change-transform"
-        style:transform={`translate3d(min(${ratio * 100}%, calc(100% - 1px)), 0, 0)`}
-      ></span>
-    </span>
-  {/snippet}
-
   {#snippet elevationChart()}
+    {@const domain = elevation}
     <div class="nonselectable-surface">
-      <SectionTitle title="Elevation" detail={elevationUnit === 'm' ? 'M' : elevationUnit} />
-      <div class="telemetry-chart-frame mt-2 flex items-stretch gap-2">
+      <SectionTitle title="Elevation" detail={elevationUnit} />
+      <SessionHistoryPlot
+        {...plotOptions}
+        title="Elevation"
+        gridLines={domain ? elevationTicks.map((tick) => elevationY(tick, domain.min, domain.max, CHART_HEIGHT)) : []}
+        tickLabels={elevationTicks.map(formatElevation)}
+        readings={elevationReadings}
+      >
         {#if elevation}
-          <div
-            class={`flex shrink-0 flex-col py-1 text-right text-[10px] leading-none text-muted ${elevationTicks.length > 1 ? 'justify-between' : 'justify-center'}`}
-            aria-hidden="true"
-          >
-            {#each elevationTicks as tick (tick)}<span>{formatElevation(tick)}</span>{/each}
-          </div>
+          <path
+            data-elevation-trace
+            class="telemetry-chart-trace"
+            d={elevationPath(elevation, CHART_WIDTH, CHART_HEIGHT)}
+            fill="none"
+            stroke={ELEVATION_COLOR}
+            stroke-linecap="round"
+          />
         {/if}
-        <div class="relative isolate min-w-0 flex-1">
-          <svg
-            use:chartTouchInspection={filterByMap || interactionMode === 'info'}
-            class="block h-full w-full touch-pan-y rounded bg-canvas"
-            viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="Elevation over elapsed time"
-            onpointerdown={beginGesture}
-            onpointermove={moveGesture}
-            onpointerup={endGesture}
-            onpointercancel={cancelGesture}
-            oncontextmenu={preventChartContextMenu}
-            onpointerleave={dismissInspection}
-          >
-            {#if elevation}
-              {#each elevationTicks as tick (tick)}
-                {@const y = elevationY(tick, elevation.min, elevation.max, CHART_HEIGHT)}
-                <line
-                  x1="0"
-                  x2={CHART_WIDTH}
-                  y1={y}
-                  y2={y}
-                  stroke="var(--app-muted)"
-                  stroke-opacity="0.35"
-                  stroke-dasharray="2 2"
-                  vector-effect="non-scaling-stroke"
-                />
-              {/each}
-              <path
-                data-elevation-trace
-                class="telemetry-chart-trace"
-                d={elevationPath(elevation, CHART_WIDTH, CHART_HEIGHT)}
-                fill="none"
-                stroke="var(--app-accent)"
-                stroke-linecap="round"
-              />
-            {/if}
-            {#each [...axis.separators, ...axis.recordingSeparators.map((gap) => gap.ratio)] as ratio, index (index)}
-              <line
-                x1={ratio * CHART_WIDTH}
-                x2={ratio * CHART_WIDTH}
-                y1="0"
-                y2={CHART_HEIGHT}
-                stroke="var(--app-muted)"
-                stroke-dasharray="4 3"
-                vector-effect="non-scaling-stroke"
-              />
-            {/each}
-            {#if selectionRange}
-              <rect
-                x={selectionRange.leftX}
-                y="0"
-                width={selectionRange.rightX - selectionRange.leftX}
-                height={CHART_HEIGHT}
-                fill="var(--app-accent)"
-                fill-opacity="0.18"
-              />
-            {/if}
-          </svg>
-          {#if elevationInspection}
-            {@render inspectionGuide(elevationInspection.ratio)}
-          {/if}
-          {#if elevationInspection?.point}
-            <p
-              class="pointer-events-none absolute top-1 z-10 max-w-full rounded border border-outline bg-elevated px-2 py-1 text-xs text-foreground"
-              style={tooltipStyle(elevationInspection.ratio * CHART_WIDTH)}
-            >
-              {formatElevation(elevationInspection.point.altitude)}
-              {elevationUnit} · {formatChartElapsedTime(elevationInspection.point.elapsedMs)}
-            </p>
-          {/if}
-        </div>
-      </div>
+      </SessionHistoryPlot>
       {#if !elevation}<p class="mt-1 text-xs text-muted">No altitude readings in this range.</p>{/if}
     </div>
   {/snippet}
@@ -1031,9 +978,12 @@
             {@const yTicks = chartModel?.yTicks ?? []}
             {@const yTickLabels = chartModel?.yTickLabels ?? []}
             {@const zero = chartModel?.zero ?? null}
-            {@const tooltipEntries = inspectionVisible && domain ? chartTooltipEntries(chartGroup, domain) : []}
-            {@const tooltipX =
-              tooltipEntries[0]?.point.x ?? (inspectionBreak ? inspectionBreak.ratio * CHART_WIDTH : null)}
+            {@const gridLines = yTicks.map(
+              (tick) =>
+                CHART_HEIGHT -
+                ((tick - domain.min) / Math.max(Number.EPSILON, domain.max - domain.min)) * (CHART_HEIGHT - 4) -
+                2
+            )}
             {@const unit = chartGroup.unit ? displayUnit(chartGroup.unit, units) : null}
             {@const extrema = chartExtrema(chartGroup, result?.columns, hiddenFields, visibleViewport, chartIntervals)}
             <div class="nonselectable-surface">
@@ -1046,16 +996,14 @@
               {/if}
 
               {#if domain}
-                <div class="telemetry-chart-frame mt-2 flex items-stretch gap-2">
-                  <div
-                    class="flex h-full shrink-0 flex-col justify-between text-right text-[10px] leading-none text-muted"
-                    aria-hidden="true"
-                  >
-                    {#each yTickLabels as tick (tick)}
-                      <span>{formatTooltipValue(chartGroup.fields[0]!.name, tick)}</span>
-                    {/each}
-                  </div>
-                  <div class="relative isolate min-w-0 flex-1">
+                <SessionHistoryPlot
+                  {...plotOptions}
+                  title={chartGroup.title}
+                  gridLines={zero === null ? gridLines : [...gridLines, CHART_HEIGHT - zero * (CHART_HEIGHT - 4) - 2]}
+                  tickLabels={yTickLabels.map((tick) => formatTooltipValue(chartGroup.fields[0]!.name, tick))}
+                  readings={inspectionVisible ? chartReadings(chartGroup, domain) : []}
+                >
+                  {#snippet annotations()}
                     {#each chartMarkerGroups(markers, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
                       {@const marker = group.marker}
                       <button
@@ -1093,224 +1041,36 @@
                         <span class="mx-auto block h-full w-0.5 bg-danger"></span>
                       </button>
                     {/each}
-                    <svg
-                      use:chartTouchInspection={filterByMap || interactionMode === 'info'}
-                      class="block h-full w-full touch-pan-y rounded bg-canvas"
-                      viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-                      preserveAspectRatio="none"
-                      role="img"
-                      aria-label={`${chartGroup.title} over elapsed time`}
-                      onpointerdown={(event) => {
-                        beginGesture(event);
-                      }}
-                      onpointermove={moveGesture}
-                      onpointerup={endGesture}
-                      onpointercancel={cancelGesture}
-                      oncontextmenu={preventChartContextMenu}
-                      onpointerleave={() => {
-                        dismissInspection();
-                      }}
-                    >
-                      {#if axis.recordingSeparators.length}
-                        <desc
-                          >{axis.recordingSeparators
-                            .map((gap) => recordingBreakLabel(gap.start, gap.end))
-                            .join('; ')}</desc
-                        >
-                      {/if}
-                      {#each yTicks as tick (tick)}
-                        {@const y =
-                          CHART_HEIGHT -
-                          ((tick - domain.min) / Math.max(Number.EPSILON, domain.max - domain.min)) *
-                            (CHART_HEIGHT - 4) -
-                          2}
-                        <line
-                          x1="0"
-                          x2={CHART_WIDTH}
-                          y1={y}
-                          y2={y}
-                          stroke="var(--app-muted)"
-                          stroke-opacity="0.35"
-                          stroke-dasharray="2 2"
+                  {/snippet}
+                  {#each chartGroup.fields as field (field.name)}
+                    {#if isFieldVisible(field.name)}
+                      {#each chartModel?.bands.get(field.name) ?? [] as band (band)}
+                        <path
+                          data-history-band
+                          d={band}
+                          fill={field.color}
+                          fill-opacity={inspectionVisible ? 0.2 : 0.1}
+                        />
+                      {/each}
+                    {/if}
+                  {/each}
+                  {#each chartGroup.fields as field (field.name)}
+                    {@const column = result?.columns[field.name]}
+                    {@const paths = chartModel?.paths.get(field.name) ?? []}
+                    {#if column && isFieldVisible(field.name)}
+                      {#each paths as segment (segment)}
+                        <path
+                          class="telemetry-chart-trace"
+                          d={segment}
+                          fill="none"
+                          stroke={field.color}
+                          stroke-linecap="round"
                           vector-effect="non-scaling-stroke"
                         />
                       {/each}
-                      {#if zero !== null}
-                        <line
-                          x1="0"
-                          x2={CHART_WIDTH}
-                          y1={CHART_HEIGHT - zero * (CHART_HEIGHT - 4) - 2}
-                          y2={CHART_HEIGHT - zero * (CHART_HEIGHT - 4) - 2}
-                          stroke="var(--app-muted)"
-                          stroke-opacity="0.35"
-                          stroke-dasharray="2 2"
-                          vector-effect="non-scaling-stroke"
-                        />
-                      {/if}
-                      {#each chartGroup.fields as field (field.name)}
-                        {#if isFieldVisible(field.name)}
-                          {#each chartModel?.bands.get(field.name) ?? [] as band (band)}
-                            <path
-                              data-history-band
-                              d={band}
-                              fill={field.color}
-                              fill-opacity={inspectionVisible ? 0.2 : 0.1}
-                            />
-                          {/each}
-                        {/if}
-                      {/each}
-                      {#each chartGroup.fields as field (field.name)}
-                        {@const column = result?.columns[field.name]}
-                        {@const paths = chartModel?.paths.get(field.name) ?? []}
-                        {#if column && isFieldVisible(field.name)}
-                          {#each paths as segment (segment)}
-                            <path
-                              class="telemetry-chart-trace"
-                              d={segment}
-                              fill="none"
-                              stroke={field.color}
-                              stroke-linecap="round"
-                              vector-effect="non-scaling-stroke"
-                            />
-                          {/each}
-                        {/if}
-                      {/each}
-                      {#if filterByMap}
-                        {#each axis.separators as ratio (ratio)}
-                          <line
-                            data-map-separator
-                            x1={ratio * CHART_WIDTH}
-                            x2={ratio * CHART_WIDTH}
-                            y1="0"
-                            y2={CHART_HEIGHT}
-                            stroke="var(--app-canvas)"
-                            stroke-width="4"
-                            vector-effect="non-scaling-stroke"
-                          />
-                          <line
-                            x1={ratio * CHART_WIDTH}
-                            x2={ratio * CHART_WIDTH}
-                            y1="0"
-                            y2={CHART_HEIGHT}
-                            stroke="var(--app-muted)"
-                            stroke-dasharray="4 3"
-                            vector-effect="non-scaling-stroke"
-                          />
-                        {/each}
-                      {/if}
-                      {#each axis.recordingSeparators as gap (gap.end)}
-                        <g data-recording-break data-start-elapsed-ms={gap.start} data-end-elapsed-ms={gap.end}>
-                          <title>{recordingBreakLabel(gap.start, gap.end)}</title>
-                          <line
-                            x1={gap.ratio * CHART_WIDTH}
-                            x2={gap.ratio * CHART_WIDTH}
-                            y1="0"
-                            y2={CHART_HEIGHT}
-                            stroke="var(--app-canvas)"
-                            stroke-width="5"
-                            vector-effect="non-scaling-stroke"
-                          />
-                          <line
-                            x1={gap.ratio * CHART_WIDTH}
-                            x2={gap.ratio * CHART_WIDTH}
-                            y1="0"
-                            y2={CHART_HEIGHT}
-                            stroke="var(--app-muted)"
-                            stroke-width="1.5"
-                            stroke-dasharray="4 3"
-                            vector-effect="non-scaling-stroke"
-                          />
-                        </g>
-                      {/each}
-                      {#if selectionRange}
-                        <rect
-                          x="0"
-                          y="0"
-                          width={selectionRange.leftX}
-                          height={CHART_HEIGHT}
-                          fill="var(--app-surface)"
-                          fill-opacity="0.82"
-                        />
-                        <rect
-                          x={selectionRange.rightX}
-                          y="0"
-                          width={CHART_WIDTH - selectionRange.rightX}
-                          height={CHART_HEIGHT}
-                          fill="var(--app-surface)"
-                          fill-opacity="0.82"
-                        />
-                        <line
-                          x1={selectionRange.startX}
-                          x2={selectionRange.startX}
-                          y1="0"
-                          y2={CHART_HEIGHT}
-                          stroke="var(--app-accent)"
-                          stroke-width="1.5"
-                        />
-                        <line
-                          x1={selectionRange.endX}
-                          x2={selectionRange.endX}
-                          y1="0"
-                          y2={CHART_HEIGHT}
-                          stroke="var(--app-accent)"
-                          stroke-width="1.5"
-                        />
-                      {/if}
-                    </svg>
-                    {#if inspectionVisible}
-                      {@render inspectionGuide(axis.ratioAt(inspectionMs) ?? 0)}
                     {/if}
-                    <!-- Keep dots in CSS pixels: the plot SVG stretches each axis independently. -->
-                    {#each tooltipEntries as entry (entry.field.name)}
-                      {#if inspectionVisible}
-                        <span
-                          data-history-point
-                          aria-hidden="true"
-                          class="pointer-events-none absolute size-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full border border-canvas"
-                          style={`left: ${(entry.point.x / CHART_WIDTH) * 100}%; top: ${(entry.point.y / CHART_HEIGHT) * 100}%; background: ${entry.field.color}`}
-                        ></span>
-                      {/if}
-                    {/each}
-                    {#if panEdge === 'start'}
-                      <div
-                        class="pointer-events-none absolute inset-y-0 left-0 z-20 w-1.5 rounded-l bg-warning shadow-[0_0_0.5rem_var(--app-warning)]"
-                        aria-hidden="true"
-                      ></div>
-                    {:else if panEdge === 'end'}
-                      <div
-                        class="pointer-events-none absolute inset-y-0 right-0 z-20 w-1.5 rounded-r bg-warning shadow-[0_0_0.5rem_var(--app-warning)]"
-                        aria-hidden="true"
-                      ></div>
-                    {/if}
-                    {#if inspectionVisible && tooltipX !== null}
-                      <div
-                        class="pointer-events-none absolute top-1 z-30 w-max rounded border border-outline bg-surface px-2 py-1 font-mono text-[10px] leading-tight wrap-anywhere shadow"
-                        style={tooltipStyle(tooltipX)}
-                        role="status"
-                      >
-                        <p>{formatChartElapsedTime(inspectionMs)} into ride</p>
-                        {#if inspectionBreak}<p>
-                            {recordingBreakLabel(inspectionBreak.start, inspectionBreak.end)}
-                          </p>{/if}
-                        <div class="space-y-0.5">
-                          {#each tooltipEntries as entry (entry.field.name)}
-                            <div class="flex flex-wrap gap-x-2">
-                              <span class="min-w-0 text-left" style={`color: ${entry.field.color}`}>
-                                {entry.field.displayName}:
-                              </span>
-                              <span class="ml-auto min-w-0 text-right" style={`color: ${entry.field.color}`}>
-                                {formatTooltipValue(entry.field.name, entry.point.value)}
-                                {#if sessionFieldUnit(entry.field.name) && entry.field.format !== 'percent'}
-                                  {displayUnit(sessionFieldUnit(entry.field.name) ?? '', units)}
-                                {/if}
-                              </span>
-                            </div>
-                          {/each}
-                        </div>
-                      </div>
-                    {/if}
-                  </div>
-                </div>
+                  {/each}
+                </SessionHistoryPlot>
                 <p class="mt-1 min-h-4 text-xs text-muted">
                   {#if allHidden}All lines hidden.
                   {:else if !hasColumns}Loading readings…
