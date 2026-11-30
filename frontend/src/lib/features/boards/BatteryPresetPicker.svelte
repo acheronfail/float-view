@@ -114,7 +114,11 @@
         {/if}
         {#each groups as [manufacturer, group] (manufacturer)}
           <div role="group" aria-label={manufacturer} class="pb-1">
-            <p aria-hidden="true" class="sticky top-0 z-10 bg-surface px-4 pt-2 pb-1 text-xs font-semibold text-muted">
+            <!-- Overlap the scroll clip so fractional pixel rounding cannot expose a strip of the row behind it. -->
+            <p
+              aria-hidden="true"
+              class="sticky -top-px z-10 bg-surface px-4 pt-2 pb-1 text-xs font-semibold text-muted"
+            >
               {manufacturer}
             </p>
             {#each group as preset (preset.id)}

@@ -111,14 +111,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const listTop = list.getBoundingClientRect().top;
         list.scrollTop += group.getBoundingClientRect().top - listTop + row.offsetHeight * 3;
         const bounds = list.getBoundingClientRect();
-        const y = bounds.top + 1;
+        const y = bounds.top + 0.25;
         const samplePositions = [1, list.clientWidth / 2, list.clientWidth - 1];
         return {
-          top: heading.getBoundingClientRect().top - bounds.top,
+          overlap: bounds.top - heading.getBoundingClientRect().top,
           coversTopEdge: samplePositions.every((x) => heading.contains(document.elementFromPoint(bounds.left + x, y))),
         };
       });
-      assert.ok(Math.abs(stickyHeading.top) < 1, `heading starts ${stickyHeading.top}px below the top of the list`);
+      assert.ok(stickyHeading.overlap >= 0.5, `heading overlaps the list edge by ${stickyHeading.overlap}px`);
       assert.equal(stickyHeading.coversTopEdge, true, 'heading covers preset rows across the top of the list');
       await search.fill('Board Garage 19 S 2 P RS50');
       const rs50Row = dialog.getByRole('button', { name: '19s2p (Reliance RS50)', exact: true });
@@ -174,7 +174,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await saved((v) => v.batteryCapacityAh === 10);
       assert.equal(await capacity.inputValue(), '10');
       await series.fill('19');
-      await series.press('Tab');
+      await series.blur();
       await saved((v) => v.seriesCount === 19 && v.batteryCapacityAh === null && v.batteryPresetId === null);
       assert.equal(await capacity.inputValue(), '');
       await basic.tap();
