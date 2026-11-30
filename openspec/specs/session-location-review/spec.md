@@ -275,3 +275,4 @@ Session review SHALL show an elevation chart when its loaded track contains reco
 
 - **WHEN** the rider inspects the elevation chart or changes the shared viewport or map filter
 - **THEN** its plot and selection use the same elapsed-time timeline as the other historical charts and the map uses the selected time
+- **AND** inspection uses the same tooltip and value marker styling as the telemetry charts and interpolates between adjacent readings on a continuous segment
