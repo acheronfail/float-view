@@ -76,17 +76,32 @@ test('live fault warning survives a transient fault and clears only with its lat
     await warning.waitFor();
     assert.match(await warning.innerText(), /Absolute Over Current/);
     assert.match(await warning.innerText(), /controller fault/i);
+    const output = process.env.FLOAT_VIEW_SCREENSHOTS;
+    if (output) await mkdir(output, { recursive: true });
+    const viewports = [
+      { width: 320, height: 640 },
+      { width: 390, height: 844 },
+      { width: 1280, height: 900 },
+    ];
+    const dashboard = page.getByRole('region', { name: 'Live board widgets' });
+    const gauge = dashboard.locator('.live-gauge');
+    const gaugeBoundsWithFault = [];
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      const bounds = await dashboard.boundingBox();
+      const banner = await warning.boundingBox();
+      assert.ok(bounds && banner);
+      assert.ok(banner.y < bounds.y + bounds.height && banner.y + banner.height > bounds.y);
+      gaugeBoundsWithFault.push(await gauge.boundingBox());
+      if (output) await page.screenshot({ path: `${output}/firmware-fault-${viewport.width}.png` });
+    }
     phase = 'latched';
     await page.waitForFunction(() =>
       [...document.querySelectorAll('[role="alert"]')].some((el) => el.textContent?.includes('latched'))
     );
     disabled = true;
     await page.getByRole('button', { name: 'Enable Refloat', exact: true }).waitFor();
-    for (const viewport of [
-      { width: 320, height: 640 },
-      { width: 390, height: 844 },
-      { width: 1280, height: 900 },
-    ]) {
+    for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       const layout = await warning.evaluate((el) => {
         const container = el.closest('.live-warning-layer')!.parentElement!.getBoundingClientRect();
@@ -97,12 +112,16 @@ test('live fault warning survives a transient fault and clears only with its lat
           overflow: document.documentElement.scrollWidth > innerWidth,
         };
       });
-      assert.equal(layout.fits, true, 'fault and disabled warnings fit inside the gauge');
+      assert.equal(layout.fits, true, 'fault and disabled warnings fit inside the live view');
       assert.equal(layout.overflow, false);
     }
     await page.setViewportSize({ width: 320, height: 640 });
     await mkdir(new URL('../generated/', import.meta.url), { recursive: true });
     await page.screenshot({ path: fileURLToPath(new URL('../generated/fault-warning-320.png', import.meta.url)) });
+    if (output) {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: `${output}/refloat-and-firmware-fault-390.png` });
+    }
     phase = 'unknown';
     await page.waitForFunction(() => document.body.textContent?.includes('code 255'));
     imuTimeout = true;
@@ -117,6 +136,15 @@ test('live fault warning survives a transient fault and clears only with its lat
     await timeout.waitFor();
     imuTimeout = false;
     await timeout.waitFor({ state: 'hidden' });
+    for (const [index, viewport] of viewports.entries()) {
+      await page.setViewportSize(viewport);
+      assert.deepEqual(
+        await gauge.boundingBox(),
+        gaugeBoundsWithFault[index],
+        'the fault banner does not move the gauge'
+      );
+    }
+    await page.setViewportSize({ width: 320, height: 640 });
     const menu = page.getByRole('button', { name: 'Board actions', exact: true });
     await menu.tap();
     const actions = page.getByRole('dialog', { name: 'Board actions', exact: true });

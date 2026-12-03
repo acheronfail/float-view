@@ -98,8 +98,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             state.activeConnection.refloatControls = { ...controls };
             Object.assign(state.activeConnection.latestSample, {
               rideState: 'idle',
-              packageState: 'ready',
+              packageState: controls.packageEnabled === false ? 'disabled' : 'ready',
               speedKph: 0,
+              fatalErrorLatched: controls.fatalErrorLatched,
             });
           }
           socket.send(JSON.stringify(message));
@@ -477,15 +478,31 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             const notice = page.getByRole('status').filter({ hasText: 'Refloat is disabled' });
             const enable = page.getByRole('button', { name: 'Enable Refloat', exact: true });
             await notice.waitFor();
-            for (const viewport of [
+            const viewports = [
               { width: 320, height: 568 },
               { width: 568, height: 320 },
               { width: 1280, height: 900 },
               { width: 390, height: 844 },
-            ]) {
+            ];
+            const dashboard = page.locator('[aria-label="Live board widgets"]');
+            const gauge = dashboard.locator('.live-gauge');
+            const dashboardLayout = async () => ({
+              dashboard: await dashboard.boundingBox(),
+              gauge: await gauge.boundingBox(),
+            });
+            const disabledLayouts = [];
+            for (const viewport of viewports) {
               await page.setViewportSize(viewport);
               const viewBounds = (await page.locator('section[aria-labelledby="app-title"]').boundingBox())!;
               const button = (await enable.boundingBox())!;
+              const layout = await dashboardLayout();
+              assert.ok(layout.dashboard && layout.gauge);
+              assert.ok(
+                button.y < layout.dashboard.y + layout.dashboard.height &&
+                  button.y + button.height > layout.dashboard.y,
+                'the banner overlaps the dashboard'
+              );
+              disabledLayouts.push(layout);
               assert.ok(button.height >= 44, 'enable retains a touch target');
               assert.ok(button.x >= viewBounds.x && button.y >= viewBounds.y);
               assert.ok(button.x + button.width <= viewBounds.x + viewBounds.width);
@@ -539,6 +556,17 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             assert.deepEqual(requests.at(-1), { control: 'package', enabled: true });
             complete!();
             await notice.waitFor({ state: 'hidden' });
+            for (const [index, viewport] of viewports.entries()) {
+              await page.setViewportSize(viewport);
+              assert.deepEqual(
+                await dashboardLayout(),
+                disabledLayouts[index],
+                'the banner does not move the dashboard'
+              );
+              if (output && name === 'chromium') {
+                await page.screenshot({ path: `${output}/refloat-enabled-${viewport.width}.png` });
+              }
+            }
             controls.packageEnabled = null;
             await page.waitForTimeout(100);
             assert.equal(await notice.count(), 0, 'unknown package state does not claim disabled');
