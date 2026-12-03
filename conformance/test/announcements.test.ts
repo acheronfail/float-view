@@ -112,6 +112,54 @@ test(
   }
 );
 
+test(
+  'direct: temperature announcements use live wire readings and the temperature unit',
+  { timeout: 45_000 },
+  async () => {
+    const telemetry = new InteractiveTelemetrySource();
+    telemetry.setScene('cruise');
+    telemetry.pin('controllerTempC', 76);
+    telemetry.pin('motorTempC', 87);
+    const speech: SpeechEffect[] = [];
+    const target = makeDirectTarget({ telemetry, onSpeech: (value) => speech.push(value) });
+    let client: ConformanceClient | undefined;
+    try {
+      const endpoint = await target.start();
+      client = await ConformanceClient.open(endpoint.url, endpoint.origin);
+      const { settings } = await client.request('state.get', {});
+      await client.request('settings.update', {
+        expectedRevision: settings.revision,
+        patch: {
+          safetyDisclaimerAccepted: true,
+          announcements: {
+            ...settings.announcements,
+            batteryChargeEnabled: false,
+            temperatureEnabled: true,
+            repeatIntervalSeconds: 1,
+          },
+          unitPreferences: { ...settings.unitPreferences, temperature: 'imperial' },
+        },
+      });
+      await client.request('bluetooth.requestPermission', {});
+      await client.request('bluetooth.scan', { timeoutMs: 10000 });
+      const scanned = await client.waitForState((s) => s.discoveredDevices.length > 0);
+      await client.request('device.connect', {
+        deviceId: scanned.discoveredDevices[0]!.deviceId,
+        trackingMode: 'guest',
+      });
+      const deadline = performance.now() + 10_000;
+      while (!speech.length && performance.now() < deadline) await pause(25);
+      assert.deepEqual(speech[0]?.temperatures, {
+        battery_cells: null,
+        component: { source: 'motor', degrees: 189 },
+      });
+    } finally {
+      client?.close();
+      await target.stop();
+    }
+  }
+);
+
 for (const perCell of [false, true])
   test(
     `direct: battery charge warnings use ${perCell ? 'per-cell' : 'pack'} limits and running state without a speed gate`,

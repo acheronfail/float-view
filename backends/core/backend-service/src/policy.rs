@@ -43,6 +43,26 @@ pub(crate) struct Connection {
     pub selected_can_id: Option<u8>,
     pub refloat_draft_key: Option<String>,
 }
+impl Connection {
+    pub(crate) fn fresh_bms(
+        &self,
+        state: &c::bms::Snapshot,
+        now: i64,
+        max_age_ms: i64,
+    ) -> Option<&c::bms::BmsObservation> {
+        self.bms.as_ref().filter(|bms| {
+            state.status == c::bms::Status::Attached
+                && state.route == Some(bms.route)
+                && fresh_temperature_observation(bms.observed_at_epoch_ms, now, max_age_ms)
+        })
+    }
+}
+
+pub(crate) fn fresh_temperature_observation(observed: i64, now: i64, max_age_ms: i64) -> bool {
+    now.checked_sub(observed)
+        .is_some_and(|age| (0..max_age_ms).contains(&age))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Timer {
     RideResume,

@@ -1,6 +1,11 @@
 <script lang="ts">
   import { backendState } from '$lib/backend/state.svelte';
-  import { defaultAnnouncements, type AnnouncementSettings } from '$lib/backend/contract';
+  import {
+    announcementTemperatureRanges,
+    defaultAnnouncements,
+    type AnnouncementSettings,
+  } from '$lib/backend/contract';
+  import { temperatureInUnits } from '$lib/features/measurements/format';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import OnOffSetting from './OnOffSetting.svelte';
   import SectionTitle from '$lib/ui/SectionTitle.svelte';
@@ -26,6 +31,15 @@
   const settings = $derived(backendState.settings);
   const audio = $derived(backendState.snapshot?.announcementAudio);
   const imperial = $derived(settings?.unitPreferences.speed === 'imperial');
+  const temperatureUnits = $derived(settings?.unitPreferences.temperature ?? 'metric');
+  const temperatureThresholds = [
+    { field: 'batteryTemperatureThresholdC', label: 'Battery cell threshold' },
+    { field: 'componentTemperatureThresholdC', label: 'Controller, motor and BMS circuitry threshold' },
+  ] as const;
+  function temperatureLabel(celsius: number) {
+    const value = Number(temperatureInUnits(celsius, temperatureUnits).toFixed(1));
+    return `${value} ${temperatureUnits === 'imperial' ? '°F' : '°C'}`;
+  }
   const factor = $derived(imperial ? 0.621371192237334 : 1);
   const inputClass = 'mt-1 block w-full rounded-lg border bg-elevated px-3 py-2 text-foreground';
   const fieldErrors = $derived({
@@ -155,8 +169,13 @@
   >
     <section aria-label="Announcement types" class="space-y-4">
       <SectionTitle title="Announcement types" />
-      {#each [{ field: 'speedEnabled', label: 'Speed', description: 'Hear your speed above a chosen threshold.' }, { field: 'loadEnabled', label: 'Load', description: 'Hear the highest duty, motor or battery utilisation.' }, { field: 'footpadEnabled', label: 'Footpad', description: 'Hear when footpad contact is lost while riding.' }, { field: 'batteryChargeEnabled', label: 'Battery voltage', description: 'Hear warnings while riding as battery voltage approaches the low or high limit set in your board’s Refloat configuration. Each warning repeats at most once a minute.' }] as alert (alert.field)}
-        {@const field = alert.field as 'speedEnabled' | 'loadEnabled' | 'footpadEnabled' | 'batteryChargeEnabled'}
+      {#each [{ field: 'speedEnabled', label: 'Speed', description: 'Hear your speed above a chosen threshold.' }, { field: 'loadEnabled', label: 'Load', description: 'Hear the highest duty, motor or battery utilisation.' }, { field: 'footpadEnabled', label: 'Footpad', description: 'Hear when footpad contact is lost while riding.' }, { field: 'temperatureEnabled', label: 'Temperature', description: 'Hear when battery cells, the controller, motor or BMS circuitry get hot.' }, { field: 'batteryChargeEnabled', label: 'Battery voltage', description: 'Hear warnings while riding as battery voltage approaches the low or high limit set in your board’s Refloat configuration. Each warning repeats at most once a minute.' }] as alert (alert.field)}
+        {@const field = alert.field as
+          | 'speedEnabled'
+          | 'loadEnabled'
+          | 'footpadEnabled'
+          | 'batteryChargeEnabled'
+          | 'temperatureEnabled'}
         <div class="space-y-3 pb-4 last:pb-0">
           <div>
             <OnOffSetting label={alert.label} checked={draft[field]} onchange={(value) => change({ [field]: value })} />
@@ -211,6 +230,34 @@
                   <p id="announcement-load-error" role="alert" class="mt-1 text-xs text-danger">{loadError}</p>
                 {/if}
               </div>
+            {:else if field === 'temperatureEnabled'}
+              {#each temperatureThresholds as { field: threshold, label } (threshold)}
+                {@const { min, max } = announcementTemperatureRanges[threshold]}
+                {@const selected = temperatureLabel(draft[threshold])}
+                <label class="block">
+                  {label}: {selected}
+                  <input
+                    aria-label={label}
+                    aria-valuetext={selected}
+                    class="mt-2 w-full touch-pan-y"
+                    type="range"
+                    {min}
+                    {max}
+                    step="1"
+                    value={draft[threshold]}
+                    oninput={(e) => edit({ [threshold]: e.currentTarget.valueAsNumber })}
+                    onpointerup={(e) => {
+                      if (e.isPrimary && e.button === 0) void save();
+                    }}
+                    onchange={() => void save()}
+                    onblur={() => void save()}
+                  />
+                  <span class="flex justify-between text-xs text-muted" aria-hidden="true">
+                    <span>{temperatureLabel(min)}</span>
+                    <span>{temperatureLabel(max)}</span>
+                  </span>
+                </label>
+              {/each}
             {:else if field === 'footpadEnabled'}
               <label class="block">
                 Footpad delay: {draft.footpadDelaySeconds}

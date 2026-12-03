@@ -1,6 +1,7 @@
 use super::*;
 use crate::announcements::{Battery, Outcome, Readiness, Speech, TestKind};
 use float_view_application_runtime::telemetry::NormalizedSample;
+use float_view_product_store::UnitPreference;
 
 #[allow(dead_code)]
 mod samples {
@@ -166,6 +167,46 @@ fn spoken(effects: &[Effect]) -> Option<&Speech> {
         Effect::Speak { speech } => Some(speech),
         _ => None,
     })
+}
+
+#[test]
+fn temperature_announcements_use_current_board_readings_and_shared_cooldown() {
+    use crate::announcements::TemperatureSource;
+
+    let mut t = Test::new();
+    t.activate(false);
+    t.drain();
+    t.service.policy.announcements.audio.status = Readiness::Ready;
+    t.service.policy.settings.announcements.repeat_interval_seconds = 1;
+    t.service.policy.settings.unit_preferences.temperature = UnitPreference::Imperial;
+
+    let mut sample = samples::sample(1, 100);
+    sample.controller_temp_c = Some(76.);
+    sample.motor_temp_c = Some(82.);
+    assert!(spoken(&observe(&mut t, &sample, 100)).is_none());
+    t.service.policy.settings.announcements.temperature_enabled = true;
+
+    let effects = observe(&mut t, &sample, 200);
+    let speech = spoken(&effects).unwrap();
+    assert!(speech.speed.is_none() && speech.load.is_none());
+    let temperatures = speech.temperatures.as_ref().unwrap();
+    assert!(temperatures.battery_cells.is_none());
+    let component = temperatures.component.as_ref().unwrap();
+    assert_eq!(component.source, TemperatureSource::Motor);
+    assert_eq!(component.degrees, 180);
+    t.service.complete_speech(speech.id, Outcome::Finished);
+
+    sample.motor_temp_c = Some(75.);
+    assert!(spoken(&observe(&mut t, &sample, 1199)).is_none());
+    let effects = observe(&mut t, &sample, 1200);
+    let speech = spoken(&effects).unwrap();
+    assert_eq!(
+        speech.temperatures.as_ref().unwrap().component.as_ref().unwrap().source,
+        TemperatureSource::Controller
+    );
+    t.service.complete_speech(speech.id, Outcome::Finished);
+    t.service.policy.settings.announcements.temperature_enabled = false;
+    assert!(spoken(&observe(&mut t, &sample, 2200)).is_none());
 }
 
 #[test]

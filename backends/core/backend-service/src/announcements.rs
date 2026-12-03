@@ -10,7 +10,7 @@ use float_view_application_runtime::{
     load::{self, Source, Winner},
     telemetry::{FootpadState, NormalizedSample, PackageMode},
 };
-use float_view_product_store::UnitPreference;
+use float_view_product_store::{AnnouncementSettings, UnitPreference};
 use serde::{Deserialize, Serialize};
 
 mod battery;
@@ -88,6 +88,7 @@ pub struct Speech {
     pub expires_at_ms: u64,
     pub footpad: Option<Footpad>,
     pub battery: Option<Battery>,
+    pub temperatures: Option<SpokenTemperatures>,
     pub load: Option<SpokenLoad>,
     pub speed: Option<u64>,
     pub imperial: bool,
@@ -100,6 +101,44 @@ pub struct SpokenLoad {
     pub source: Source,
     pub percent: u64,
 }
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TemperatureSource {
+    Controller,
+    Motor,
+    BmsCircuitry,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpokenTemperature {
+    pub source: TemperatureSource,
+    pub degrees: u64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpokenTemperatures {
+    pub battery_cells: Option<u64>,
+    pub component: Option<SpokenTemperature>,
+}
+
+struct Observation {
+    generation: u64,
+    at: u64,
+    load: load::Load,
+    speed: Option<f64>,
+    controller_temp_c: Option<f64>,
+    motor_temp_c: Option<f64>,
+}
+
+#[derive(Default)]
+struct RideSpeech {
+    load: Option<Winner>,
+    speed: Option<f64>,
+    temperatures: Option<SpokenTemperatures>,
+}
+
 struct Active {
     id: u64,
     deadline: u64,
@@ -113,7 +152,7 @@ pub(crate) struct State {
     pub last_published_battery_warning: Option<Battery>,
     last_attempt: Option<u64>,
     active: Option<Active>,
-    observation: Option<(u64, u64, load::Load, Option<f64>)>,
+    observation: Option<Observation>,
     flywheel: bool,
     released_at: [Option<u64>; 2],
     battery: battery::State,
@@ -134,7 +173,12 @@ impl State {
 impl BackendService {
     pub(crate) fn observe_announcement(&mut self, sample: &NormalizedSample) {
         if self.policy.active.as_ref().map(|a| a.generation)
-            != self.policy.announcements.observation.map(|o| o.0)
+            != self
+                .policy
+                .announcements
+                .observation
+                .as_ref()
+                .map(|o| o.generation)
         {
             self.policy.announcements.flywheel = false;
         }
@@ -165,15 +209,17 @@ impl BackendService {
             }
         }
         if let Some(a) = &self.policy.active {
-            self.policy.announcements.observation = Some((
-                a.generation,
-                self.policy.exchange.now,
-                load::calculate(
+            self.policy.announcements.observation = Some(Observation {
+                generation: a.generation,
+                at: self.policy.exchange.now,
+                load: load::calculate(
                     sample,
                     self.runtime.snapshot().application.current_limits.as_ref(),
                 ),
-                sample.speed_kph,
-            ));
+                speed: sample.speed_kph,
+                controller_temp_c: sample.controller_temp_c,
+                motor_temp_c: sample.motor_temp_c,
+            });
             if sample
                 .pack_voltage_v
                 .is_none_or(|v| !v.is_finite() || v <= 0.)
@@ -273,25 +319,26 @@ impl BackendService {
         })
     }
     fn speech_values(&self) -> (Option<Winner>, Option<f64>, Option<u64>) {
-        let Some((generation, at, load, speed)) = &self.policy.announcements.observation else {
+        let Some(observation) = &self.policy.announcements.observation else {
             return (None, None, None);
         };
         let runtime = self.runtime.snapshot().application;
         if self.policy.active.as_ref().is_none_or(|a| {
-            a.generation != *generation
+            a.generation != observation.generation
                 || a.state != crate::os::LinkState::Ready
                 || a.reconnect_started.is_some()
         }) || runtime.phase != float_view_application_runtime::coordinator::Phase::Ready
             || runtime.standalone_bms
-            || self.policy.exchange.now.saturating_sub(*at) >= 2000
+            || self.policy.exchange.now.saturating_sub(observation.at) >= 2000
         {
             return (None, None, None);
         }
         let settings = &self.policy.settings.announcements;
-        let winner = load.winner.filter(|w| {
+        let winner = observation.load.winner.filter(|w| {
             settings.load_enabled && w.fraction * 100. > settings.load_threshold_percent
         });
-        let speed = speed
+        let speed = observation
+            .speed
             .filter(|v| {
                 v.is_finite()
                     && v.abs() <= 200.
@@ -299,13 +346,33 @@ impl BackendService {
                     && v.abs() > settings.speed_threshold_kph
             })
             .map(f64::abs);
-        (winner, speed, Some(*generation))
+        (winner, speed, Some(observation.generation))
+    }
+    fn qualified_temperatures(&self, generation: Option<u64>) -> Option<SpokenTemperatures> {
+        generation?;
+        let settings = &self.policy.settings.announcements;
+        if !settings.temperature_enabled {
+            return None;
+        }
+        let observation = self.policy.announcements.observation.as_ref()?;
+        let active = self.policy.active.as_ref()?;
+        let runtime = self.runtime.snapshot().application;
+        let bms = active.fresh_bms(&runtime.bms, self.policy.exchange.epoch, 2_000);
+        spoken_temperatures(
+            settings,
+            bms.map(|bms| bms.highest_cell_temperature_c),
+            [
+                observation.controller_temp_c,
+                observation.motor_temp_c,
+                bms.map(|bms| bms.highest_circuitry_temperature_c()),
+            ],
+            self.policy.settings.unit_preferences.temperature,
+        )
     }
     fn emit_speech(
         &mut self,
         id: u64,
-        load: Option<Winner>,
-        speed: Option<f64>,
+        ride: RideSpeech,
         generation: Option<u64>,
         test: bool,
         battery: Option<Battery>,
@@ -323,11 +390,13 @@ impl BackendService {
                     self.qualified_footpad()
                 },
                 battery,
-                load: load.map(|w| SpokenLoad {
+                temperatures: ride.temperatures,
+                load: ride.load.map(|w| SpokenLoad {
                     source: w.source,
                     percent: (w.fraction * 100.).round() as u64,
                 }),
-                speed: speed
+                speed: ride
+                    .speed
                     .map(|v| (v * if imperial { 0.621371192237334 } else { 1. }).round() as u64),
                 imperial,
                 volume: settings.volume_percent,
@@ -382,11 +451,14 @@ impl BackendService {
         let admitted = self
             .emit_speech(
                 id,
-                (!matches!(kind, TestKind::Speed)).then_some(Winner {
-                    source: Source::Motor,
-                    fraction: 0.72,
-                }),
-                (!matches!(kind, TestKind::Load)).then_some(25.),
+                RideSpeech {
+                    load: (!matches!(kind, TestKind::Speed)).then_some(Winner {
+                        source: Source::Motor,
+                        fraction: 0.72,
+                    }),
+                    speed: (!matches!(kind, TestKind::Load)).then_some(25.),
+                    temperatures: None,
+                },
                 None,
                 true,
                 None,
@@ -480,6 +552,8 @@ impl BackendService {
             self.policy.announcements.battery.reset();
         }
         let footpad = self.qualified_footpad();
+        let temperatures = self.qualified_temperatures(generation);
+        let temperature_due = temperatures.is_some();
         // Threshold crossings stop future attempts, not an admitted phrase.
         // Invalid or stale board context still interrupts automatic speech.
         if let Some(a) = &self.policy.announcements.active {
@@ -501,17 +575,25 @@ impl BackendService {
                 && self.policy.announcements.audio.status == Readiness::Ready
                 && let Ok(id) = self.policy.exchange.id()
             {
-                let _ = self.emit_speech(id, None, None, generation, false, Some(battery));
+                let _ =
+                    self.emit_speech(id, RideSpeech::default(), generation, false, Some(battery));
             }
         }
-        if (footpad.is_some() || winner.is_some() || speed.is_some()) && self.speech_ready() {
+        if (temperature_due || footpad.is_some() || winner.is_some() || speed.is_some())
+            && self.speech_ready()
+        {
             self.policy.announcements.last_attempt = Some(now);
             if self.policy.announcements.active.is_none()
                 && self.policy.settings.announcements.volume_percent > 0
                 && self.policy.announcements.audio.status == Readiness::Ready
                 && let Ok(id) = self.policy.exchange.id()
             {
-                let _ = self.emit_speech(id, winner, speed, generation, false, None);
+                let ride = RideSpeech {
+                    load: winner,
+                    speed,
+                    temperatures,
+                };
+                let _ = self.emit_speech(id, ride, generation, false, None);
             }
         }
         let needed = self.policy.announcements.visual_battery.pending()
@@ -519,6 +601,7 @@ impl BackendService {
             || self.policy.announcements.active.is_some()
             || winner.is_some()
             || speed.is_some()
+            || temperature_due
             || self
                 .policy
                 .announcements
@@ -540,5 +623,90 @@ impl BackendService {
             Fact::SpeechFinished { id, outcome } => self.complete_speech(id, outcome),
             _ => {}
         }
+    }
+}
+
+fn spoken_temperatures(
+    settings: &AnnouncementSettings,
+    cells: Option<f64>,
+    components: [Option<f64>; 3],
+    units: UnitPreference,
+) -> Option<SpokenTemperatures> {
+    let degrees = |celsius: f64| {
+        (match units {
+            UnitPreference::Imperial => celsius * 1.8 + 32.,
+            UnitPreference::Metric => celsius,
+        })
+        .round() as u64
+    };
+    // Bound spoken readings and compare in Celsius before rounding.
+    let qualifies = |value: f64, threshold: u64| value > threshold as f64 && value <= 300.;
+    let battery_cells = cells
+        .filter(|v| qualifies(*v, settings.battery_temperature_threshold_c))
+        .map(degrees);
+    let mut hottest = None;
+    for (source, value) in [
+        TemperatureSource::Controller,
+        TemperatureSource::Motor,
+        TemperatureSource::BmsCircuitry,
+    ]
+    .into_iter()
+    .zip(components)
+    {
+        if let Some(value) =
+            value.filter(|v| qualifies(*v, settings.component_temperature_threshold_c))
+            && hottest.is_none_or(|(_, previous)| value > previous)
+        {
+            hottest = Some((source, value));
+        }
+    }
+    let component = hottest.map(|(source, value)| SpokenTemperature {
+        source,
+        degrees: degrees(value),
+    });
+    (battery_cells.is_some() || component.is_some()).then_some(SpokenTemperatures {
+        battery_cells,
+        component,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn temperature_groups_qualify_independently_and_round_after_selection() {
+        let settings = AnnouncementSettings::default();
+        assert!(
+            spoken_temperatures(
+                &settings,
+                Some(45.),
+                [Some(75.), None, Some(f64::INFINITY)],
+                UnitPreference::Metric,
+            )
+            .is_none()
+        );
+
+        let cells = spoken_temperatures(
+            &settings,
+            Some(45.1),
+            [Some(74.), None, None],
+            UnitPreference::Metric,
+        )
+        .unwrap();
+        assert_eq!(cells.battery_cells, Some(45));
+        assert!(cells.component.is_none());
+
+        let both = spoken_temperatures(
+            &settings,
+            Some(47.),
+            [Some(86.), Some(87.), Some(88.)],
+            UnitPreference::Imperial,
+        )
+        .unwrap();
+        assert_eq!(both.battery_cells, Some(117));
+        let component = both.component.unwrap();
+        assert_eq!(component.source, TemperatureSource::BmsCircuitry);
+        assert_eq!(component.degrees, 190);
     }
 }

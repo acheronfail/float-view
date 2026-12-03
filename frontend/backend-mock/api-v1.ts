@@ -18,6 +18,7 @@ import { batteryCellProfiles, emptyEstimate, MockBattery } from './battery.ts';
 import { validCustomDashboard } from '../src/lib/backend/custom-dashboard.ts';
 import {
   defaultAnnouncements,
+  announcementTemperatureRanges,
   defaultBoardAppearance,
   defaultLiveWidgetSlots,
   liveWidgetFields,
@@ -1330,10 +1331,15 @@ export class MockBackend {
           const a = patch.announcements as import('../src/lib/backend/contract.ts').AnnouncementSettings;
           if (
             !a ||
-            Object.keys(a).length !== 10 ||
+            Object.keys(a).length !== Object.keys(defaultAnnouncements).length ||
             typeof a.speedEnabled !== 'boolean' ||
             typeof a.loadEnabled !== 'boolean' ||
             typeof a.batteryChargeEnabled !== 'boolean' ||
+            typeof a.temperatureEnabled !== 'boolean' ||
+            Object.entries(announcementTemperatureRanges).some(([key, { min, max }]) => {
+              const value = a[key as keyof typeof announcementTemperatureRanges];
+              return !Number.isInteger(value) || value < min || value > max;
+            }) ||
             typeof a.footpadEnabled !== 'boolean' ||
             !Number.isInteger(a.footpadDelaySeconds) ||
             a.footpadDelaySeconds < 1 ||

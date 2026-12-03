@@ -125,6 +125,30 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.touchscreen.tap(bounds.x + 8, bounds.y + bounds.height / 2);
       await delay.blur();
       await client.waitForState((s) => s.settings.announcements.footpadDelaySeconds === 1);
+      const temperature = page.getByRole('group', { name: 'Temperature', exact: true });
+      const cellThreshold = page.getByRole('slider', { name: 'Battery cell threshold', exact: true });
+      const componentThreshold = page.getByRole('slider', { name: 'Controller, motor and BMS circuitry threshold' });
+      assert.equal(await cellThreshold.count(), 0);
+      await temperature.getByRole('button', { name: 'On', exact: true }).tap();
+      await client.waitForState((s) => s.settings.announcements.temperatureEnabled);
+      assert.equal(await cellThreshold.getAttribute('aria-valuetext'), '45 °C');
+      assert.equal(await componentThreshold.getAttribute('aria-valuetext'), '75 °C');
+      await cellThreshold.press('Home');
+      await client.waitForState((s) => s.settings.announcements.batteryTemperatureThresholdC === 30);
+      await componentThreshold.press('End');
+      await client.waitForState((s) => s.settings.announcements.componentTemperatureThresholdC === 100);
+      await temperature.getByRole('button', { name: 'Off', exact: true }).press('Enter');
+      await client.waitForState((s) => !s.settings.announcements.temperatureEnabled);
+      await cellThreshold.waitFor({ state: 'detached' });
+      const { settings: current } = await client.request('state.get', {});
+      await client.request('settings.update', {
+        expectedRevision: current.revision,
+        patch: { unitPreferences: { ...current.unitPreferences, temperature: 'imperial' } },
+      });
+      await temperature.getByRole('button', { name: 'On', exact: true }).click();
+      await client.waitForState((s) => s.settings.announcements.temperatureEnabled);
+      assert.equal(await cellThreshold.getAttribute('aria-valuetext'), '86 °F');
+      assert.equal(await componentThreshold.getAttribute('aria-valuetext'), '212 °F');
       const control = page.getByRole('group', { name: 'Lower other audio while speaking', exact: true });
       assert.equal(await control.count(), 1);
       const button = page.getByRole('button', { name: 'Test combined', exact: true });

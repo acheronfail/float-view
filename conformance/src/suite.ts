@@ -2515,6 +2515,9 @@ async function exerciseAnnouncements(client: ConformanceClient, initial: AppStat
         batteryChargeEnabled: false,
         footpadEnabled: true,
         footpadDelaySeconds: 3,
+        temperatureEnabled: true,
+        batteryTemperatureThresholdC: 30,
+        componentTemperatureThresholdC: 100,
         volumePercent: 0,
       },
     },
@@ -2524,6 +2527,24 @@ async function exerciseAnnouncements(client: ConformanceClient, initial: AppStat
   assert.equal(updated.announcements.batteryChargeEnabled, false);
   assert.equal(updated.announcements.footpadEnabled, true);
   assert.equal(updated.announcements.footpadDelaySeconds, 3);
+  assert.equal(updated.announcements.temperatureEnabled, true);
+  assert.equal(updated.announcements.batteryTemperatureThresholdC, 30);
+  assert.equal(updated.announcements.componentTemperatureThresholdC, 100);
+  for (const thresholds of [
+    { batteryTemperatureThresholdC: 29 },
+    { batteryTemperatureThresholdC: 61 },
+    { componentTemperatureThresholdC: 49 },
+    { componentTemperatureThresholdC: 101 },
+    { componentTemperatureThresholdC: 75.5 },
+  ]) {
+    await expectError(
+      client.request('settings.update', {
+        expectedRevision: updated.revision,
+        patch: { announcements: { ...updated.announcements, ...thresholds } },
+      }),
+      'invalid_request'
+    );
+  }
   assert.deepEqual(await client.request('announcements.test', { kind: 'combined' }), { outcome: 'finished' });
   assert.deepEqual(await client.request('announcements.test', { kind: 'speed' }), { outcome: 'finished' });
   assert.deepEqual(await client.request('announcements.test', { kind: 'load' }), { outcome: 'finished' });
@@ -2662,6 +2683,9 @@ export async function runAnnouncementsConformance(target: Target) {
     assert.equal(initial.settings.announcements.batteryChargeEnabled, true);
     assert.equal(initial.settings.announcements.footpadEnabled, false);
     assert.equal(initial.settings.announcements.footpadDelaySeconds, 1);
+    assert.equal(initial.settings.announcements.temperatureEnabled, false);
+    assert.equal(initial.settings.announcements.batteryTemperatureThresholdC, 45);
+    assert.equal(initial.settings.announcements.componentTemperatureThresholdC, 75);
     await exerciseAnnouncements(client, initial);
     return { target: target.name, revision: (await client.request('state.get', {})).revision };
   } finally {

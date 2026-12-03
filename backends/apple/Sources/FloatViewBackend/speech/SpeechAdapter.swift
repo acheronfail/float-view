@@ -17,6 +17,38 @@ struct SpeechRequest: Decodable, Sendable {
     var phrase: String { self == .low ? "Battery low" : "Over voltage" }
   }
   struct Load: Decodable, Sendable { let source: String; let percent: UInt64 }
+  struct Temperatures: Decodable, Sendable {
+    enum Source: String, Decodable, Sendable {
+      case controller, motor, bmsCircuitry
+
+      var label: String {
+        switch self {
+        case .controller: "Controller"
+        case .motor: "Motor"
+        case .bmsCircuitry: "BMS"
+        }
+      }
+    }
+
+    struct Component: Decodable, Sendable { let source: Source; let degrees: UInt64 }
+    let battery_cells: UInt64?
+    let component: Component?
+
+    var valid: Bool {
+      (battery_cells != nil || component != nil)
+        && (battery_cells.map { $0 <= 572 } ?? true)
+        && (component.map { $0.degrees <= 572 } ?? true)
+    }
+
+    var phrases: [String] {
+      var parts: [String] = []
+      if let battery_cells { parts.append("Battery cell temp, \(battery_cells)") }
+      if let component {
+        parts.append("\(component.source.label) temp, \(component.degrees)")
+      }
+      return parts
+    }
+  }
   let expires_at_ms: UInt64
   let id: UInt64
   let load: Load?
@@ -26,16 +58,18 @@ struct SpeechRequest: Decodable, Sendable {
   let lower_other_audio: Bool
   var footpad: Footpad? = nil
   var battery: Battery? = nil
+  var temperatures: Temperatures? = nil
   var valid: Bool {
-    id > 0 && volume <= 100 && (battery != nil || footpad != nil || load != nil || speed != nil)
-      && (battery == nil || (footpad == nil && load == nil && speed == nil))
+    id > 0 && volume <= 100 && (battery != nil || temperatures != nil || footpad != nil || load != nil || speed != nil)
+      && (battery == nil || (temperatures == nil && footpad == nil && load == nil && speed == nil))
+      && (temperatures?.valid ?? true)
       && (load.map { ["duty", "motor", "battery"].contains($0.source) && $0.percent <= 100 } ?? true)
       && (speed.map { $0 <= 200 } ?? true)
   }
 
   var phrase: String {
     if let battery { return battery.phrase }
-    var parts: [String] = []
+    var parts = temperatures?.phrases ?? []
     if let footpad { parts.append(footpad.phrase) }
     if let load {
       parts.append("\(load.source) \(load.percent) percent")

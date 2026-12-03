@@ -1845,6 +1845,9 @@ fn old_announcement_settings_default_only_absent_fields_and_preserve_preferences
     let mut old = serde_json::to_value(&expected).unwrap();
     let a = old["announcements"].as_object_mut().unwrap();
     a.remove("batteryChargeEnabled");
+    a.remove("temperatureEnabled");
+    a.remove("batteryTemperatureThresholdC");
+    a.remove("componentTemperatureThresholdC");
     a.remove("footpadEnabled");
     a.remove("footpadDelaySeconds");
     drop(store);
@@ -1857,6 +1860,9 @@ fn old_announcement_settings_default_only_absent_fields_and_preserve_preferences
         let mut a = expected.announcements.clone();
         a.footpad_enabled = true;
         a.footpad_delay_seconds = delay;
+        a.temperature_enabled = true;
+        a.battery_temperature_threshold_c = 52;
+        a.component_temperature_threshold_c = 91;
         expected = store
             .update_settings(
                 expected.revision,

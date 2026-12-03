@@ -64,6 +64,20 @@ struct SpeechRequestTests {
     }
   }
 
+  @Test func temperaturePhrasesAreShortAndBatteryCellsComeFirst() throws {
+    for (source, label) in [("controller", "Controller"), ("motor", "Motor"), ("bmsCircuitry", "BMS")] {
+      let data = Data("""
+      {"id":1,"expires_at_ms":10000,"temperatures":{"battery_cells":47,"component":{"source":"\(source)","degrees":87}},"speed":null,"load":null,"imperial":false,"volume":42,"lower_other_audio":true}
+      """.utf8)
+      let value = try JSONDecoder().decode(SpeechRequest.self, from: data)
+      #expect(value.valid)
+      #expect(value.phrase == "Battery cell temp, 47, \(label) temp, 87")
+      var mixed = value
+      mixed.battery = .low
+      #expect(!mixed.valid)
+    }
+  }
+
   @Test func missingTypedFieldsCannotDecode() {
     #expect(throws: (any Error).self) {
       _ = try JSONDecoder().decode(SpeechRequest.self, from: Data(#"{"id":1,"text":"arbitrary"}"#.utf8))
