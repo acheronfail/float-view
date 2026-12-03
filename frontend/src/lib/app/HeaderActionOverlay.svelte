@@ -13,6 +13,8 @@
   let {
     label,
     subtitle,
+    status,
+    statusClass = 'text-muted',
     actions,
     unavailable = false,
     warning,
@@ -21,6 +23,8 @@
   }: {
     label: string;
     subtitle: string;
+    status?: string;
+    statusClass?: string;
     actions: AppHeaderAction[];
     unavailable?: boolean;
     warning?: string;
@@ -30,8 +34,21 @@
 
   const titleId = $props.id();
   let dialog: HTMLDialogElement;
+  let doneButton: HTMLButtonElement;
+  let scrollArea: HTMLDivElement;
   let activationFrame: number | undefined;
-  const groups = $derived([...new Set(actions.map((action) => action.group ?? 'Actions'))]);
+  const dashboard = $derived(actions.filter((action) => action.group === 'Dashboard'));
+  const views = $derived(dashboard.filter((action) => action.selected !== undefined));
+  const shortcuts = $derived(dashboard.filter((action) => action.selected === undefined));
+  const quickControls = $derived(
+    ['Lighting', 'Refloat controls', 'Refloat settings']
+      .map((group) => actions.filter((action) => action.group === group))
+      .filter((items) => items.length > 0)
+  );
+  const board = $derived(actions.filter((action) => action.group === 'Board'));
+  const advanced = $derived(actions.filter((action) => action.group === 'Advanced'));
+  const connection = $derived(actions.filter((action) => action.group === 'Connection'));
+  const backAction = $derived(actions.find((action) => action.group === 'App'));
 
   onMount(() => () => {
     if (activationFrame !== undefined) cancelAnimationFrame(activationFrame);
@@ -39,15 +56,21 @@
   });
 
   $effect(() => {
-    if (open && !dialog.open && !unavailable) dialog.showModal();
+    if (open && !dialog.open && !unavailable) openDialog();
     if (!open && dialog.open) dialog.close();
     if (unavailable && open) close(false);
   });
 
   function show() {
     if (unavailable) return;
-    dialog.showModal();
+    openDialog();
     open = true;
+  }
+
+  function openDialog() {
+    dialog.showModal();
+    scrollArea.scrollTop = 0;
+    doneButton.focus({ preventScroll: true });
   }
 
   function close(keyboard: boolean) {
@@ -114,75 +137,184 @@
     close(true);
   }}
 >
-  <div class="app-safe-area app-safe-area-without-tabs mx-auto flex h-full min-h-0 max-w-3xl flex-col">
-    <header class="flex shrink-0 items-center justify-between gap-3 border-b border-outline pb-3">
-      <div class="min-w-0">
-        <h2 id={titleId} class="text-xl font-bold">{label}</h2>
-        <p class="mt-1 truncate text-sm text-muted">{subtitle}</p>
+  <div class="app-safe-area app-safe-area-without-tabs mx-auto flex h-full min-h-0 max-w-4xl flex-col">
+    <header
+      class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-outline pb-3 sm:pb-5"
+    >
+      <div class="min-w-0 flex-1 max-[360px]:basis-full">
+        <h2 id={titleId} class="text-xl font-bold tracking-tight sm:text-2xl">{label}</h2>
+        <div class="mt-1 flex flex-wrap items-baseline gap-x-2 text-xs sm:text-sm">
+          <span class="min-w-0 truncate font-semibold" title={subtitle}>{subtitle}</span>
+          {#if status}
+            <span class={`inline-flex min-w-0 items-baseline gap-1.5 ${statusClass}`}>
+              <span aria-hidden="true" class="size-1.5 shrink-0 self-center rounded-full bg-current"></span>
+              <span class="truncate">{status}</span>
+            </span>
+          {/if}
+        </div>
       </div>
-      <button
-        type="button"
-        class="min-h-11 shrink-0 touch-manipulation rounded-lg border border-outline px-4"
-        onpointerdown={(event) => activateFromPointer(event, () => close(false))}
-        onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => close(true))}>Done</button
-      >
-    </header>
-    <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-3">
-      <div class="space-y-4">
-        {#if warning}
-          <p class="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm" role="status">
-            {warning}
-          </p>
+      <div class="flex shrink-0 gap-2">
+        {#if backAction}
+          {@const action = backAction}
+          <button
+            type="button"
+            class="inline-flex min-h-11 touch-manipulation items-center gap-1 rounded-lg border border-accent/40 bg-accent-soft px-2.5 text-sm font-semibold text-on-accent-soft sm:px-4"
+            onpointerdown={(event) => activateFromPointer(event, () => activate(action, false))}
+            onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => activate(action, true))}
+          >
+            <Icon name="arrow-left" class="shrink-0 text-base" />
+            {action.label}
+          </button>
         {/if}
-        {#each groups as group, index (group)}
-          {@const groupActions = actions.filter((action) => (action.group ?? 'Actions') === group)}
-          {@const threeColumns =
-            groupActions.length === 3 || groupActions.some((action) => action.selected !== undefined)}
-          {@const stacked = groupActions.length === 3 && !groupActions.some((action) => action.selected !== undefined)}
-          <section aria-labelledby={`${titleId}-${index}`}>
-            <h3 id={`${titleId}-${index}`} class="mb-2 text-xs font-semibold tracking-widest text-muted uppercase">
-              {group}
-            </h3>
-            <div class="grid gap-2" class:grid-cols-3={threeColumns} class:grid-cols-2={!threeColumns}>
-              {#each groupActions as action (action.label)}
-                <button
-                  type="button"
-                  aria-label={action.label}
-                  aria-current={action.selected ? 'page' : undefined}
-                  role={typeof action.checked === 'boolean' ? 'switch' : undefined}
-                  aria-checked={typeof action.checked === 'boolean' ? action.checked : undefined}
-                  aria-describedby={action.checked === null ? `${titleId}-unknown-${action.label}` : undefined}
-                  aria-busy={action.pending || undefined}
-                  disabled={action.disabled || action.pending || action.checked === null}
-                  class={`flex min-h-14 min-w-0 touch-pan-y items-center gap-2 rounded-lg border border-outline px-3 py-2 text-left focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ${action.selected ? 'bg-accent-soft text-on-accent-soft' : 'bg-surface hover:bg-elevated'} ${stacked ? 'max-sm:flex-col max-sm:justify-center max-sm:text-center' : ''}`}
-                  class:text-danger={action.appearance === 'destructive' || action.appearance === 'danger'}
-                  class:text-warning={action.appearance === 'warning'}
-                  onpointerdown={(event) => activateFromPointer(event, () => activate(action, false))}
-                  onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => activate(action, true))}
-                >
-                  {#if action.icon}<Icon name={action.icon} class="shrink-0 text-lg" />{/if}
-                  <span class={`min-w-0 flex-1 ${stacked ? 'max-sm:flex-none' : ''}`}>
-                    <span class="block text-sm font-medium">{action.label}</span>
-                    {#if action.pending}
-                      <span class="block text-xs text-muted">Pending…</span>
-                    {:else if action.checked === null}
-                      <span id={`${titleId}-unknown-${action.label}`} class="block text-xs text-muted">Unknown</span>
-                    {:else if action.disabled}
-                      <span class="block text-xs text-muted">Unavailable</span>
-                    {/if}
-                  </span>
-                  {#if typeof action.checked === 'boolean'}
-                    <ToggleIndicator checked={action.checked} />
-                  {/if}
-                  {#if action.appearance === 'warning' && action.icon !== 'triangle-alert'}
-                    <Icon name="triangle-alert" class="shrink-0 text-lg" />
-                  {/if}
-                </button>
+        <button
+          bind:this={doneButton}
+          type="button"
+          class="min-h-11 touch-manipulation rounded-lg border border-outline bg-surface px-3 text-sm font-semibold sm:px-4"
+          onpointerdown={(event) => activateFromPointer(event, () => close(false))}
+          onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => close(true))}>Done</button
+        >
+      </div>
+    </header>
+
+    <div bind:this={scrollArea} class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain py-3 sm:py-5">
+      {#if warning}
+        <p class="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm" role="status">
+          {warning}
+        </p>
+      {/if}
+
+      <div class="grid content-start gap-3 sm:grid-cols-2 sm:grid-rows-[auto_auto_auto_1fr] sm:gap-x-6 sm:gap-y-5">
+        <section aria-label="Dashboard" class="card sm:col-start-1 sm:row-start-1">
+          {#if views.length}
+            <div
+              role="group"
+              aria-label="Dashboard view"
+              class="m-2 grid auto-cols-fr grid-flow-col gap-1 rounded-lg border border-outline bg-canvas p-0.5"
+            >
+              {#each views as action (action.label)}
+                {@render control(action, true)}
               {/each}
             </div>
+          {/if}
+          {#if shortcuts.length}
+            <div class="border-t border-outline">
+              {@render split(shortcuts)}
+            </div>
+          {/if}
+        </section>
+
+        {#if quickControls.length}
+          <section aria-label="Quick controls" class="card sm:col-start-1 sm:row-start-2">
+            {#each quickControls as items (items[0].group)}
+              <div class="border-outline not-first:border-t">
+                {@render split(items)}
+              </div>
+            {/each}
           </section>
-        {/each}
+        {/if}
+
+        <div class="contents sm:col-start-2 sm:row-span-4 sm:row-start-1 sm:grid sm:content-start sm:gap-5">
+          {@render list(board, 'Board')}
+          {@render list(advanced, 'Advanced')}
+        </div>
+
+        {#if connection.length}
+          <section aria-label="Connection" class="card sm:col-start-1 sm:row-start-3">
+            {@render split(connection)}
+          </section>
+        {/if}
       </div>
     </div>
   </div>
 </dialog>
+
+{#snippet split(items: AppHeaderAction[])}
+  <div class="grid auto-cols-fr grid-flow-col divide-x divide-outline">
+    {#each items as action (action.label)}
+      {@render control(action, false)}
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet list(items: AppHeaderAction[], name: string)}
+  {#if items.length}
+    <section aria-label={name} class="card divide-y divide-outline">
+      {#each items as action (action.label)}
+        {@render control(action, false)}
+      {/each}
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet control(action: AppHeaderAction, selector: boolean)}
+  {@const detailId = `${titleId}-${action.label.replace(/[^a-zA-Z0-9]+/g, '-')}`}
+  {@const description = action.pending
+    ? 'Pending…'
+    : action.checked === null
+      ? 'Unknown'
+      : action.disabled
+        ? (action.detail ?? action.unavailableReason ?? 'Unavailable')
+        : action.detail}
+  <button
+    type="button"
+    aria-label={action.label}
+    aria-current={action.selected ? 'page' : undefined}
+    role={typeof action.checked === 'boolean' ? 'switch' : undefined}
+    aria-checked={typeof action.checked === 'boolean' ? action.checked : undefined}
+    aria-describedby={description ? detailId : undefined}
+    aria-busy={action.pending || undefined}
+    disabled={action.disabled || action.pending || action.checked === null}
+    data-action-appearance={action.appearance}
+    class={`flex w-full min-w-0 touch-pan-y items-center gap-2 text-sm font-semibold focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 ${action.appearance === 'warning' ? 'bg-warning/5' : ''} ${action.selected ? 'border-accent/60' : ''}`}
+    class:min-h-11={selector}
+    class:min-h-12={!selector}
+    class:justify-center={selector}
+    class:rounded-md={selector}
+    class:border={selector}
+    class:border-transparent={selector && !action.selected}
+    class:px-1={selector}
+    class:px-2.5={!selector}
+    class:py-1.5={!selector}
+    class:text-left={!selector}
+    class:bg-accent-soft={action.selected}
+    class:text-on-accent-soft={action.selected}
+    class:text-warning={action.appearance === 'warning'}
+    class:text-danger={action.appearance === 'destructive' || action.appearance === 'danger'}
+    class:unselected={!action.selected}
+    onpointerdown={(event) => activateFromPointer(event, () => activate(action, false))}
+    onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => activate(action, true))}
+  >
+    {#if action.icon}
+      <Icon
+        name={action.icon}
+        class={`shrink-0 text-lg ${!action.selected && (!action.appearance || action.appearance === 'normal') ? 'text-muted' : ''}`}
+      />
+    {/if}
+    <span class:min-w-0={!selector} class:flex-1={!selector} class="leading-tight">
+      <span>{action.shortLabel ?? action.label}</span>
+      {#if description}
+        <span id={detailId} class="mt-0.5 block text-xs font-normal text-muted">
+          {description}
+        </span>
+      {/if}
+    </span>
+    {#if typeof action.checked === 'boolean'}
+      <ToggleIndicator checked={action.checked} />
+    {:else if !selector && action.checked !== null}
+      <Icon name="chevron-right" class="shrink-0 text-sm text-muted max-[340px]:hidden" />
+    {/if}
+  </button>
+{/snippet}
+
+<style>
+  .card {
+    overflow: hidden;
+    border: 1px solid var(--app-outline);
+    border-radius: 0.75rem;
+    background: var(--app-surface);
+  }
+
+  .unselected:enabled:hover {
+    background: var(--app-elevated);
+  }
+</style>

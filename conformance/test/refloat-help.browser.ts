@@ -49,7 +49,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${endpoint.origin}/`);
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
-      await page.getByRole('button', { name: 'Configure Refloat', exact: true }).tap();
+      await page.getByRole('button', { name: 'Refloat config', exact: true }).tap();
       const help = page.getByRole('button', { name: 'Show help for Duty Tiltback', exact: true });
       for (const viewport of [
         { width: 390, height: 600 },

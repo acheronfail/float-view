@@ -78,12 +78,25 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const actions = page.getByRole('dialog', { name: 'Board actions', exact: true });
       const tiltAction = actions.getByRole('button', { name: 'Remote tilt…', exact: true });
       await tiltAction.waitFor();
-      const refloatMenuEntries = actions.getByRole('button', {
-        name: /^(Configure Refloat|Tunes…|Remote tilt…)$/,
-      });
+      const disable = actions.getByRole('button', { name: 'Disable Refloat…', exact: true });
+      await disable.getByText('Disable Refloat', { exact: true }).waitFor();
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        assert.ok(await disable.evaluate((button) => button.scrollWidth <= button.clientWidth));
+        const disableBounds = await disable.boundingBox();
+        const tiltBounds = await tiltAction.boundingBox();
+        assert.ok(disableBounds && tiltBounds);
+        assert.equal(disableBounds.y, tiltBounds.y);
+        assert.ok(disableBounds.x < tiltBounds.x, 'Disable Refloat stays to the left of Remote tilt');
+      }
+      const refloatMenuEntries = actions
+        .getByRole('region', { name: 'Quick controls', exact: true })
+        .getByRole('button', {
+          name: /^(Refloat config|Tunes…|Remote tilt…)$/,
+        });
       assert.deepEqual(
         (await refloatMenuEntries.allTextContents()).map((label) => label.trim()),
-        ['Configure Refloat', 'Tunes…', 'Remote tilt…']
+        ['Remote tilt', 'Tunes', 'Refloat config']
       );
       const tiltIcon = tiltAction.locator('.i-float-view-remote-tilt');
       assert.match(await tiltIcon.evaluate((icon) => getComputedStyle(icon).maskImage), /^url\(/);

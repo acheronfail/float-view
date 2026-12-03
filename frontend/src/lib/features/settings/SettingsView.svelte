@@ -24,10 +24,7 @@
               use:navigationLink
               class="flex min-h-20 touch-manipulation items-center gap-3 px-4 py-3 hover:bg-elevated focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
             >
-              <span
-                class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent-soft text-on-accent-soft"
-                ><Icon name={category.icon} class="size-5" /></span
-              >
+              <Icon name={category.icon} class="size-5 shrink-0 text-muted" />
               <span class="min-w-0 flex-1">
                 <span class="block font-medium">{category.title}</span>
                 <span class="mt-0.5 block text-xs leading-5 text-muted">{category.description}</span>

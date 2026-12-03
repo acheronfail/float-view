@@ -139,27 +139,29 @@ The Live Refloat menu SHALL expose Remote tilt for capability-supported boards a
 
 ### Requirement: Extensible live action menu
 
-The live header SHALL provide one accessible menu trigger whose menu contains the current view switch, stateful Refloat package and flywheel actions, Charts… for an active saved session, Clear fatal error only when a Refloat 1.2.x fatal latch remains after its active firmware fault has ended, Shut down controller when the VESC core profile supports the command, Configure board when saved identity exists, Disconnect, and End ride for an active saved session. LED and headlight menu items SHALL be absent. Each remaining Refloat item SHALL display its last confirmed on/off state, SHALL be disabled unless its native preconditions are currently satisfied, and SHALL remain unavailable while its action is pending. Shutdown SHALL be unavailable unless authoritative controller-action state permits it. While authoritative state reports flywheel enabled, a non-dismissible full-application modal overlay SHALL replace access to normal application interaction and SHALL expose exactly one action, Disable, which requests the safety-gated flywheel-off transition. Disabling Refloat, enabling flywheel, and shutting down the controller SHALL require explicit contextual confirmation before the backend request is sent. Every menu, confirmation, and flywheel-overlay control SHALL retain native button semantics, use primary Pointer Events with cancellation and a guarded keyboard/assistive click path, avoid double activation, and manage focus within the modal surface.
+The live header SHALL open one accessible Board actions overlay. Actions SHALL use shared line icons and grouped cards, with dashboard choices first and Back to app and Done in the header. Refloat and controller mutations SHALL respect authoritative readiness, pending state and confirmation. The overlay SHALL contain focus and support keyboard, assistive and primary-pointer activation.
 
 #### Scenario: Open menu
 
 - **WHEN** the user activates the live header menu trigger on a ready writable connection
-- **THEN** a keyboard- and pointer-operable menu presents the applicable Refloat controls with confirmed state alongside the current view, configuration, disconnect and eligible End ride actions
+- **THEN** a keyboard- and pointer-operable menu presents the applicable Refloat controls with confirmed state alongside the current view, configuration and connection actions
+- **AND** the selected dashboard choice has a distinct fill and outline
 
 #### Scenario: Saved identity pending
 
 - **WHEN** an active connection has not yet produced a saved-device identity
-- **THEN** Configure board is unavailable while applicable live-only Refloat controls, connection state, and disconnect remain usable
+- **THEN** Board profile is unavailable while applicable live-only Refloat controls, connection state, and disconnect remain usable
 
 #### Scenario: Lighting unavailable
 
 - **WHEN** Refloat INFO reports no lighting capability
-- **THEN** configured lighting boxes show unavailable state and no lighting request is issued by the frontend
+- **THEN** the corresponding menu switches are omitted, configured lighting boxes show unavailable state and no lighting request is issued
 
 #### Scenario: Read-only or reconnecting connection
 
 - **WHEN** firmware is read-only or the active connection is not ready
-- **THEN** Refloat mutation actions are visibly unavailable while current retained state may remain displayed and disconnect remains usable
+- **THEN** Refloat mutation actions are visibly unavailable while their last confirmed state may remain displayed and disconnect remains usable
+- **AND** a pending Refloat or controller mutation keeps its control unavailable until it settles
 
 #### Scenario: Confirm package disablement
 
@@ -184,12 +186,12 @@ The live header SHALL provide one accessible menu trigger whose menu contains th
 #### Scenario: Clearable fatal latch
 
 - **WHEN** authoritative state reports a latched Refloat fatal error and no active firmware fault
-- **THEN** the menu presents Clear fatal error and removes it after the confirmed clear publishes newer state
+- **THEN** the Faults and errors action opens fault details, which offer Clear fatal error when the latch is clearable and remove it after a confirmed clear
 
 #### Scenario: Primary and keyboard activation
 
 - **WHEN** a Refloat action is activated by primary pointer or keyboard/assistive click
-- **THEN** exactly one backend request is issued, while non-primary activation and the guarded synthetic click do not double activate it
+- **THEN** exactly one backend request is issued, while non-primary activation, pointer cancellation and the guarded synthetic click do not activate it again
 
 #### Scenario: Confirm controller shutdown
 
@@ -206,13 +208,31 @@ The live header SHALL provide one accessible menu trigger whose menu contains th
 - **WHEN** an accepted shutdown powers off the controller and its attached transport
 - **THEN** the live view exits through the normal user-initiated disconnect presentation without showing an automatic-reconnect failure
 
+#### Scenario: Fault and location actions
+
+- **WHEN** firmware fault, IMU timeout or a fatal latch remains active
+- **THEN** Faults and errors appears as a warning in the board section
+- **WHEN** there are only retained fault occurrences
+- **THEN** the same action is shown with neutral styling
+- **WHEN** neither current nor retained faults exist
+- **THEN** the action is omitted
+- **WHEN** a saved connection lacks location authorization
+- **THEN** Ride location appears as a warning in the board section
+
+#### Scenario: Direct shortcuts and connection actions
+
+- **WHEN** a connected rider opens Board actions
+- **THEN** applicable lighting, Remote tilt, package, Tunes and Refloat configuration actions are directly accessible
+- **AND** Disconnect and Shut down share one split row, and ride finalization remains available through the paused ride or session surfaces
+- **AND** Back to app opens Sessions without changing the connection
+
 ### Requirement: Live board-configuration sheet
 
-Configure board SHALL open a modal bottom sheet that covers almost the entire viewport and renders the same board configuration editor as the routed Boards flow, including the optional preferred CAN ID. The sheet SHALL respect safe areas, contain focus, provide a close control, dismiss from Escape or backdrop activation, and restore focus to its trigger.
+Board profile SHALL open a modal bottom sheet that covers almost the entire viewport and renders the same board configuration editor as the routed Boards flow, including the optional preferred CAN ID. The sheet SHALL respect safe areas, contain focus, provide a close control, dismiss from Escape or backdrop activation, and restore focus to its trigger.
 
 #### Scenario: Open live configuration
 
-- **WHEN** the user selects Configure board for an identified active board
+- **WHEN** the user selects Board profile for an identified active board
 - **THEN** the sheet opens over the live dashboard and displays the board's resolved name, editable custom name, read-only platform Bluetooth identifier, optional preferred CAN ID, and remaining Board Profile fields
 
 #### Scenario: Backdrop dismissal after text edit
@@ -227,7 +247,7 @@ Configure board SHALL open a modal bottom sheet that covers almost the entire vi
 
 ### Requirement: Conditional disconnect confirmation
 
-Disconnect SHALL proceed without confirmation only when the latest persisted ride state is exactly `idle`. Disconnect SHALL pause eligible saved rides; End ride SHALL always require confirmation before finalizing and disconnecting, including when idle. Confirmation copy SHALL distinguish these outcomes. A non-idle, unknown, or unavailable latest ride state SHALL require explicit confirmation before the disconnect request is sent.
+Disconnect SHALL proceed without confirmation only when the latest persisted ride state is exactly `idle`. Disconnect SHALL pause eligible saved rides. The live menu SHALL omit End ride. Ride finalization remains available from supported ride and session surfaces. A non-idle, unknown, or unavailable latest ride state SHALL require explicit confirmation before the disconnect request is sent.
 
 #### Scenario: Idle disconnect
 

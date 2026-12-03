@@ -399,7 +399,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
       const connectedMenu = page.getByRole('dialog', { name: 'Board actions', exact: true });
       const connectedActions = (await connectedMenu.getByRole('button').allTextContents()).map((s) => s.trim());
-      assert.ok(connectedActions.includes('Configure board'));
+      assert.equal(await connectedMenu.getByRole('button', { name: 'Board profile', exact: true }).count(), 1);
       assert.equal(connectedActions.includes('Customise views'), false);
       await connectedMenu.getByRole('button', { name: 'Custom View', exact: true }).tap();
       await custom.locator('[data-dashboard-widget]').first().waitFor();

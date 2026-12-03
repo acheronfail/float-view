@@ -152,7 +152,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         chargingBms.status = 'unavailable';
         await chargingLabel.waitFor({ state: 'hidden' });
         await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
-        await page.getByRole('button', { name: 'BMS', exact: true }).tap();
+        await page.getByRole('button', { name: 'Battery management (BMS)', exact: true }).tap();
         const cellBar = page.getByRole('progressbar', { name: 'Cell 1 voltage', exact: true });
         await cellBar.waitFor();
         assert.equal(await cellBar.getAttribute('aria-valuemin'), '3');

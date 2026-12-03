@@ -76,6 +76,16 @@ test('live fault warning survives a transient fault and clears only with its lat
     await warning.waitFor();
     assert.match(await warning.innerText(), /Absolute Over Current/);
     assert.match(await warning.innerText(), /controller fault/i);
+    const menu = page.getByRole('button', { name: 'Board actions', exact: true });
+    const actions = page.getByRole('dialog', { name: 'Board actions', exact: true });
+    const historyAction = actions
+      .getByRole('region', { name: 'Board', exact: true })
+      .getByRole('button', { name: 'Faults and errors…', exact: true });
+    await menu.tap();
+    assert.equal(await historyAction.getAttribute('data-action-appearance'), 'warning');
+    await historyAction.getByText('Active firmware fault', { exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await actions.waitFor({ state: 'hidden' });
     const output = process.env.FLOAT_VIEW_SCREENSHOTS;
     if (output) await mkdir(output, { recursive: true });
     const viewports = [
@@ -145,21 +155,16 @@ test('live fault warning survives a transient fault and clears only with its lat
       );
     }
     await page.setViewportSize({ width: 320, height: 640 });
-    const menu = page.getByRole('button', { name: 'Board actions', exact: true });
     await menu.tap();
-    const actions = page.getByRole('dialog', { name: 'Board actions', exact: true });
     await actions.waitFor();
-    const historyAction = page.getByRole('button', { name: 'Faults and errors…', exact: true });
     assert.equal(await historyAction.count(), 0, 'healthy inactive timeout does not establish history');
     await page.keyboard.press('Escape');
     await actions.waitFor({ state: 'hidden' });
     timeoutHistory = true;
-    await page.reload();
-    // Wait for the restored live snapshot before tapping a header that may
-    // still be replaced during initial connection rendering.
-    await page.getByRole('button', { name: 'Enable Refloat', exact: true }).waitFor();
     await menu.tap();
     await actions.waitFor();
+    await historyAction.getByText('Past faults only', { exact: true }).waitFor();
+    assert.equal(await historyAction.getAttribute('data-action-appearance'), 'normal');
     await historyAction.tap();
     const history = page.getByRole('dialog', { name: 'Faults and errors', exact: true });
     await history.waitFor();

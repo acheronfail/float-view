@@ -105,18 +105,20 @@
     {/if}
     <h1 id={headingId} class={titleClass} {title}>{title}</h1>
     {#if subtitleSnippet}
-      <p class={subtitleClass}>{@render subtitleSnippet()}</p>
+      <p class={subtitleClass}>{@render subtitleSnippet?.()}</p>
     {:else if subtitle}
       <p class={subtitleClass}>{subtitle}</p>
     {/if}
   </div>
   <div class="app-header-actions flex shrink-0 items-center gap-2">
-    {#if accessory}{@render accessory()}{/if}
+    {@render accessory?.()}
     {#if actions?.length && menuLabel}
       {#if menuPresentation === 'overlay'}
         <HeaderActionOverlay
           label={menuLabel}
           subtitle={title}
+          status={subtitle}
+          statusClass={subtitleClass}
           {actions}
           unavailable={menuUnavailable}
           warning={menuWarning}

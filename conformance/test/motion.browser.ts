@@ -59,7 +59,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         );
         assert.equal(animated, reducedMotion === 'no-preference');
         // The menu closes before the feature surface opens; no second active modal.
-        await actions.getByRole('button', { name: 'Configure board', exact: true }).focus();
+        await actions.getByRole('button', { name: 'Board profile', exact: true }).focus();
         await page.keyboard.press('Enter');
         const panel = page.getByRole('dialog', { name: 'Board configuration', exact: true });
         await panel.waitFor();
@@ -81,7 +81,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await trigger.focus();
       await page.keyboard.press('Enter');
-      await actions.getByRole('button', { name: 'Configure Refloat', exact: true }).focus();
+      await actions.getByRole('button', { name: 'Refloat config', exact: true }).focus();
       await page.keyboard.press('Enter');
       const editor = page.getByRole('dialog', { name: 'Configure Refloat', exact: true });
       const search = editor.getByRole('searchbox');

@@ -18,11 +18,10 @@
   import RefloatTunes from '$lib/features/connection/RefloatTunes.svelte';
   import { RefloatConfigurationController } from '$lib/features/connection/refloat-configuration.svelte';
   import { liveCharging } from '$lib/features/connection/charging';
-  import { liveStatus } from '$lib/features/connection/live-status';
+  import { hasFaultHistory, liveStatus } from '$lib/features/connection/live-status';
   import { lightingMenuActions } from '$lib/features/connection/lighting';
   import FaultHistory from '$lib/features/connection/FaultHistory.svelte';
   import LiveCharts from '$lib/features/connection/LiveCharts.svelte';
-  import { hasFaultHistory } from '$lib/features/connection/live-status';
   import CustomView from '$lib/features/connection/CustomView.svelte';
   import LiveWarnings from '$lib/features/connection/LiveWarnings.svelte';
   import { createLiveHistory } from '$lib/features/connection/live-history.svelte';
@@ -47,9 +46,9 @@
   const motion = createMotion();
 
   const viewOptions = [
-    { type: 'normal', displayName: 'Live View' },
-    { type: 'detailed', displayName: 'Detailed View' },
-    { type: 'custom', displayName: 'Custom View' },
+    { type: 'normal', displayName: 'Live View', label: 'Live', icon: 'layout-dashboard' },
+    { type: 'detailed', displayName: 'Detailed View', label: 'Detailed', icon: 'list' },
+    { type: 'custom', displayName: 'Custom View', label: 'Custom', icon: 'panels-top-left' },
   ] as const;
   type View = LiveViewMode;
 
@@ -303,6 +302,20 @@
       return;
     }
 
+    const locationStatus = backendState.snapshot?.location.status;
+    const activeFault =
+      sample?.firmwareFault != null ||
+      sample?.fatalErrorLatched === true ||
+      sample?.imuTimeoutActive === true ||
+      connection.refloatControls?.fatalErrorLatched === true;
+    const faultDetail = sample?.imuTimeoutActive
+      ? 'IMU timeout'
+      : sample?.firmwareFault
+        ? 'Active firmware fault'
+        : activeFault
+          ? 'Fatal error latched'
+          : 'Past faults only';
+
     appHeader.set(headerOwner, {
       title: connection.displayName,
       titleClass: 'truncate text-3xl font-semibold',
@@ -326,8 +339,9 @@
           )
           .map((option) => ({
             label: option.displayName,
-            icon: option.type === 'detailed' ? ('list' as const) : ('layout-dashboard' as const),
-            group: 'View',
+            shortLabel: option.label,
+            icon: option.icon,
+            group: 'Dashboard',
             selected: view === option.type,
             disabled: !viewReady || viewPending,
             onactivate: async (closeMenu: () => void) => {
@@ -337,8 +351,9 @@
           })),
         {
           label: 'Live charts…',
+          shortLabel: 'Live charts',
           icon: 'chart-no-axes-combined',
-          group: 'View',
+          group: 'Dashboard',
           onactivate: (closeMenu: () => void) => {
             closeMenu();
             liveChartsOpen = true;
@@ -347,9 +362,9 @@
         ...(connection.trackingMode === 'saved' && connection.activeSession
           ? [
               {
-                label: 'Session…',
-                icon: 'chart-no-axes-combined' as const,
-                group: 'View',
+                label: 'Current ride',
+                icon: 'clock' as const,
+                group: 'Dashboard',
                 onactivate: (closeMenu: () => void) => {
                   closeMenu();
                   if (connection?.activeSession)
@@ -358,26 +373,15 @@
               },
             ]
           : []),
-        ...(connection.trackingMode === 'saved' && backendState.snapshot?.location.status !== 'authorized'
-          ? [
-              {
-                label: 'Ride location…',
-                icon: 'map-pin' as const,
-                group: 'View',
-                onactivate: (closeMenu: () => void) => {
-                  closeMenu();
-                  locationOpen = true;
-                },
-              },
-            ]
-          : []),
-        ...(hasFaultHistory(sample) || connection.refloatControls?.fatalErrorLatched === true
+        ...(activeFault || hasFaultHistory(sample)
           ? [
               {
                 label: 'Faults and errors…',
+                shortLabel: 'Faults and errors',
+                detail: faultDetail,
                 icon: 'triangle-alert' as const,
-                group: 'View',
-                appearance: 'danger' as const,
+                group: 'Board',
+                appearance: activeFault ? ('warning' as const) : ('normal' as const),
                 onactivate: (closeMenu: () => void) => {
                   closeMenu();
                   faultHistoryOpen = true;
@@ -385,10 +389,34 @@
               },
             ]
           : []),
+        ...(connection.trackingMode === 'saved' && locationStatus !== 'authorized'
+          ? [
+              {
+                label: 'Ride location…',
+                shortLabel: 'Ride location',
+                detail:
+                  locationStatus === 'disabled'
+                    ? 'Recording off'
+                    : locationStatus === 'foregroundOnly'
+                      ? 'Background access needed'
+                      : locationStatus === 'unavailable' || locationStatus === 'restricted'
+                        ? 'Recording unavailable'
+                        : 'Location permission needed',
+                icon: 'map-pin' as const,
+                group: 'Board',
+                appearance: 'warning' as const,
+                onactivate: (closeMenu: () => void) => {
+                  closeMenu();
+                  locationOpen = true;
+                },
+              },
+            ]
+          : []),
         ...lightingMenuActions(connection).map((action) => ({
           label: action.label,
+          shortLabel: action.control === 'headlights' ? 'Headlight' : undefined,
           icon: action.control === 'leds' ? ('lightbulb' as const) : ('flashlight' as const),
-          group: 'Refloat',
+          group: 'Lighting',
           checked: action.checked,
           disabled: action.disabled,
           pending: action.pending,
@@ -397,64 +425,13 @@
             void backendState.setRefloatControl(action.control, !action.checked);
           },
         })),
-        ...refloatMenuActions(connection).map((action) => ({
-          label: action.label,
-          icon: action.control === 'flywheel' ? ('rotate-cw' as const) : ('power' as const),
-          group: 'Refloat',
-          disabled: action.disabled,
-          pending: action.pending,
-          onactivate: (closeMenu: () => void) => activateRefloatAction(action, closeMenu),
-        })),
-        ...(connection.refloatConfiguration
-          ? [
-              {
-                group: 'Refloat',
-                icon: 'sliders-horizontal' as const,
-                label:
-                  connection.refloatConfiguration.availability === 'loading'
-                    ? 'Configure Refloat (loading…)'
-                    : 'Configure Refloat',
-                disabled: connection.refloatConfiguration.availability !== 'ready',
-                onactivate: (closeMenu: () => void) => {
-                  closeMenu();
-                  refloatConfigurationOpen = true;
-                },
-              },
-            ]
-          : []),
-        ...(connection.refloatConfiguration?.packageVersion && connection.refloatConfiguration.schemaFingerprint
-          ? [
-              {
-                label: 'Tunes…',
-                icon: 'sliders-vertical' as const,
-                group: 'Refloat',
-                disabled: connection.refloatConfiguration.availability !== 'ready',
-                onactivate: (closeMenu: () => void) => {
-                  closeMenu();
-                  refloatTunesOpen = true;
-                },
-              },
-            ]
-          : []),
-        ...(connection.refloatControls?.remoteTilt
-          ? [
-              {
-                label: 'Remote tilt…',
-                icon: 'remote-tilt' as const,
-                group: 'Refloat',
-                onactivate: (closeMenu: () => void) => {
-                  closeMenu();
-                  remoteTiltBoard = connection.deviceId;
-                },
-              },
-            ]
-          : []),
         ...(connection.deviceKind === 'board'
           ? [
               {
                 label: 'Calibrate speed…',
+                shortLabel: 'Calibrate speed',
                 icon: 'route' as const,
-                group: 'Board',
+                group: 'Advanced',
                 disabled: connection.state !== 'ready',
                 onactivate: (closeMenu: () => void) => {
                   closeMenu();
@@ -463,10 +440,66 @@
               },
             ]
           : []),
+        ...refloatMenuActions(connection).map((action) => ({
+          label: action.label,
+          shortLabel:
+            action.control === 'package' && action.label === 'Disable Refloat…' ? 'Disable Refloat' : undefined,
+          icon: action.control === 'flywheel' ? ('flywheel' as const) : ('power' as const),
+          group: action.control === 'package' ? 'Refloat controls' : 'Advanced',
+          appearance: action.control === 'package' && !action.enabled ? ('destructive' as const) : ('normal' as const),
+          disabled: action.disabled,
+          pending: action.pending,
+          onactivate: (closeMenu: () => void) => activateRefloatAction(action, closeMenu),
+        })),
+        ...(connection.refloatControls?.remoteTilt
+          ? [
+              {
+                label: 'Remote tilt…',
+                shortLabel: 'Remote tilt',
+                icon: 'remote-tilt' as const,
+                group: 'Refloat controls',
+                onactivate: (closeMenu: () => void) => {
+                  closeMenu();
+                  remoteTiltBoard = connection.deviceId;
+                },
+              },
+            ]
+          : []),
+        ...(connection.refloatConfiguration?.packageVersion && connection.refloatConfiguration.schemaFingerprint
+          ? [
+              {
+                label: 'Tunes…',
+                shortLabel: 'Tunes',
+                icon: 'sliders-vertical' as const,
+                group: 'Refloat settings',
+                disabled: connection.refloatConfiguration.availability !== 'ready',
+                onactivate: (closeMenu: () => void) => {
+                  closeMenu();
+                  refloatTunesOpen = true;
+                },
+              },
+            ]
+          : []),
+        ...(connection.refloatConfiguration
+          ? [
+              {
+                group: 'Refloat settings',
+                icon: 'sliders-horizontal' as const,
+                label: 'Refloat config',
+                detail: connection.refloatConfiguration.availability === 'loading' ? 'Loading…' : undefined,
+                disabled: connection.refloatConfiguration.availability !== 'ready',
+                onactivate: (closeMenu: () => void) => {
+                  closeMenu();
+                  refloatConfigurationOpen = true;
+                },
+              },
+            ]
+          : []),
         ...(connection.savedDeviceId
           ? [
               {
-                label: 'Configure board',
+                label: 'Board profile',
+                detail: savedDevice && !savedDevice.profileComplete ? 'Setup needed' : undefined,
                 icon: 'settings' as const,
                 group: 'Board',
                 appearance: savedDevice && !savedDevice.profileComplete ? ('warning' as const) : ('normal' as const),
@@ -477,7 +510,7 @@
         ...(bmsMenuVisible(connection.bms)
           ? [
               {
-                label: 'BMS',
+                label: 'Battery management (BMS)',
                 icon: 'battery' as const,
                 group: 'Board',
                 onactivate: (closeMenu: () => void) => {
@@ -488,7 +521,17 @@
             ]
           : []),
         {
+          label: 'Disconnect',
+          detail: connection.activeSession ? 'Resume ride later' : undefined,
+          icon: 'bluetooth-off',
+          group: 'Connection',
+          appearance: 'destructive' as const,
+          disabled: backendState.busy,
+          onactivate: (closeMenu: () => void) => requestDisconnect(closeMenu),
+        },
+        {
           label: 'Shut down controller',
+          shortLabel: 'Shut down',
           icon: 'power',
           group: 'Connection',
           appearance: 'destructive' as const,
@@ -499,26 +542,6 @@
             shutdownConfirmationOpen = true;
           },
         },
-        {
-          label: 'Disconnect',
-          icon: 'bluetooth-off',
-          group: 'Connection',
-          appearance: 'destructive' as const,
-          disabled: backendState.busy,
-          onactivate: (closeMenu: () => void) => requestDisconnect(closeMenu),
-        },
-        ...(connection.activeSession
-          ? [
-              {
-                label: 'End ride',
-                icon: 'flag' as const,
-                group: 'Connection',
-                appearance: 'destructive' as const,
-                disabled: backendState.busy || !connection?.activeSession,
-                onactivate: (closeMenu: () => void) => requestEndRide(closeMenu),
-              },
-            ]
-          : []),
         {
           label: 'Back to app',
           icon: 'arrow-left',
@@ -533,10 +556,8 @@
   });
   onDestroy(() => appHeader.clear(headerOwner));
 
-  let endRideRequested = $state(false);
   function requestDisconnect(closeMenu: () => void) {
     confirmationError = null;
-    endRideRequested = false;
     closeMenu();
     if (shouldConfirmDisconnect(sample?.rideState)) {
       disconnectConfirmationOpen = true;
@@ -603,27 +624,14 @@
     appHeader.focusMenu();
   }
 
-  function requestEndRide(closeMenu: () => void) {
-    closeMenu();
-    confirmationError = null;
-    endRideRequested = true;
-    disconnectConfirmationOpen = true;
-  }
   async function disconnect() {
     if (disconnecting) return;
     disconnecting = true;
     confirmationError = null;
-    const completed =
-      endRideRequested && connection?.activeSession
-        ? await backendState.endRide(connection.activeSession.sessionId)
-        : await backendState.disconnectDevice();
+    const completed = await backendState.disconnectDevice();
     disconnecting = false;
     if (!completed) {
-      confirmationError =
-        backendState.error ??
-        (endRideRequested
-          ? 'The ride could not be ended. Please try again.'
-          : 'The board could not be disconnected. Please try again.');
+      confirmationError = backendState.error ?? 'The board could not be disconnected. Please try again.';
       return;
     }
     disconnectConfirmationOpen = false;
@@ -911,13 +919,11 @@
 <ConfirmDialog
   open={disconnectConfirmationOpen}
   titleId="disconnect-confirmation-title"
-  title={endRideRequested ? 'End ride?' : 'Disconnect board?'}
-  description={endRideRequested
-    ? 'This will end the ride and disconnect the board. Reconnecting will start a new ride.'
-    : connection?.trackingMode === 'saved'
-      ? 'The board is not idle. This will disconnect the board. Your saved ride will remain available to resume.'
-      : 'The board is not idle. This will disconnect the board.'}
-  confirmLabel={endRideRequested ? 'End ride' : 'Disconnect'}
+  title="Disconnect board?"
+  description={connection?.trackingMode === 'saved'
+    ? 'The board is not idle. This will disconnect the board. Your saved ride will remain available to resume.'
+    : 'The board is not idle. This will disconnect the board.'}
+  confirmLabel="Disconnect"
   appearance="destructive"
   busy={disconnecting}
   error={confirmationError}

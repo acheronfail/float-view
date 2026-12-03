@@ -114,13 +114,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const actionOverlay = page.getByRole('dialog', { name: 'Board actions', exact: true });
       await actionOverlay.waitFor();
       const detailed = actionOverlay.getByRole('button', { name: 'Detailed View', exact: true });
-      const configureBoard = actionOverlay.getByRole('button', { name: 'Configure board', exact: true });
+      const configureBoard = actionOverlay.getByRole('button', { name: 'Board profile', exact: true });
       assert.equal(await configureBoard.locator('.i-lucide-settings').count(), 1);
-      assert.equal(await configureBoard.locator('.i-lucide-triangle-alert').count(), 1);
+      assert.equal(await configureBoard.getAttribute('data-action-appearance'), 'warning');
       for (const tile of await actionOverlay.locator('section button').all()) {
         assert.ok((await tile.locator('span[aria-hidden="true"]').count()) >= 1);
       }
-      await page.getByRole('button', { name: 'Session…', exact: true }).waitFor();
+      await page.getByRole('button', { name: 'Current ride', exact: true }).waitFor();
       const disconnectBounds = (await actionOverlay
         .getByRole('button', { name: 'Disconnect', exact: true })
         .boundingBox())!;
@@ -129,62 +129,68 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.ok((await tile.boundingBox())!.height >= 44, 'compact actions retain touch target height');
       }
 
-      assert.deepEqual(await actionOverlay.getByRole('heading', { level: 3 }).allTextContents(), [
-        'View',
-        'Refloat',
-        'Board',
-        'Connection',
-        'App',
-      ]);
-      const connectionSection = actionOverlay
-        .locator('section')
-        .filter({ has: page.getByRole('heading', { name: 'Connection', exact: true }) });
-      for (const width of [390, 768]) {
+      assert.deepEqual(await actionOverlay.getByRole('heading').allTextContents(), ['Board actions']);
+      assert.deepEqual(
+        await actionOverlay
+          .getByRole('region')
+          .evaluateAll((regions) => regions.map((region) => region.getAttribute('aria-label'))),
+        ['Dashboard', 'Quick controls', 'Board', 'Advanced', 'Connection']
+      );
+      const connectionSection = actionOverlay.getByRole('region', { name: 'Connection', exact: true });
+      const dashboardSection = actionOverlay.getByRole('region', { name: 'Dashboard', exact: true });
+      const [selected, unselected] = await dashboardSection
+        .getByRole('group', { name: 'Dashboard view' })
+        .getByRole('button')
+        .evaluateAll((buttons) => {
+          const border = (button: Element) => {
+            const style = getComputedStyle(button);
+            return { width: style.borderTopWidth, color: style.borderTopColor };
+          };
+          return [
+            border(buttons.find((button) => button.getAttribute('aria-current') === 'page')!),
+            border(buttons.find((button) => !button.hasAttribute('aria-current'))!),
+          ];
+        });
+      assert.equal(selected.width, '1px');
+      assert.equal(selected.width, unselected.width);
+      assert.notEqual(selected.color, unselected.color);
+      const quickActions = actionOverlay.getByRole('region', { name: 'Quick controls', exact: true });
+      const disconnect = connectionSection.getByRole('button', { name: 'Disconnect', exact: true });
+      const shutdown = connectionSection.getByRole('button', { name: 'Shut down controller', exact: true });
+      assert.equal(await actionOverlay.getByRole('button', { name: 'End ride', exact: true }).count(), 0);
+      await shutdown.getByText('Shut down', { exact: true }).waitFor();
+      await quickActions
+        .getByRole('button', { name: 'Disable Refloat…', exact: true })
+        .getByText('Disable Refloat', { exact: true })
+        .waitFor();
+      const flywheelIcon = actionOverlay
+        .getByRole('button', { name: 'Enable flywheel…', exact: true })
+        .locator('.i-float-view-flywheel');
+      assert.match(await flywheelIcon.evaluate((icon) => getComputedStyle(icon).maskImage), /^url\(/);
+      const tunes = quickActions.getByRole('button', { name: 'Tunes…', exact: true });
+      const refloatConfig = quickActions.getByRole('button', { name: 'Refloat config', exact: true });
+      await tunes.waitFor();
+      await refloatConfig.waitFor();
+      for (const width of [320, 390, 768]) {
         await page.setViewportSize({ width, height: 844 });
-        const tiles = await connectionSection.getByRole('button').all();
-        const bounds = await Promise.all(tiles.map((tile) => tile.boundingBox()));
-        assert.equal(bounds.length, 3);
-        if (width === 390) {
-          assert.ok(
-            await connectionSection.getByRole('button').evaluateAll((buttons) =>
-              buttons.every((button) => {
-                const tile = button.getBoundingClientRect();
-                const icon = button.firstElementChild!.getBoundingClientRect();
-                const text = button.children[1]!.getBoundingClientRect();
-                return (
-                  getComputedStyle(button).textAlign === 'center' &&
-                  Math.abs(icon.x + icon.width / 2 - (tile.x + tile.width / 2)) < 1 &&
-                  Math.abs(text.x + text.width / 2 - (tile.x + tile.width / 2)) < 1 &&
-                  Math.abs((icon.y + text.bottom) / 2 - (tile.y + tile.height / 2)) < 1
-                );
-              })
-            ),
-            'stacked icons and labels are centred horizontally and vertically'
-          );
+        for (const pair of [
+          [disconnect, shutdown],
+          [tunes, refloatConfig],
+          [
+            dashboardSection.getByRole('button', { name: 'Live charts…', exact: true }),
+            dashboardSection.getByRole('button', { name: 'Current ride', exact: true }),
+          ],
+        ]) {
+          const [left, right] = await Promise.all(pair.map((button) => button.boundingBox()));
+          assert.ok(left && right && Math.abs(left.y - right.y) < 1 && left.x < right.x);
+          for (const button of pair)
+            assert.ok(await button.evaluate((element) => element.scrollWidth <= element.clientWidth));
         }
-        assert.ok(
-          await connectionSection
-            .getByRole('button')
-            .evaluateAll((buttons) => buttons.every((button) => button.scrollWidth <= button.clientWidth)),
-          'connection labels fit within their tiles'
-        );
-        assert.ok(
-          bounds.every((box) => box && Math.abs(box.y - bounds[0]!.y) < 1),
-          'three connection actions share one row'
-        );
       }
       await page.setViewportSize({ width: 390, height: 844 });
-      const appSection = actionOverlay
-        .locator('section')
-        .filter({ has: page.getByRole('heading', { name: 'App', exact: true }) });
-      assert.equal(await appSection.getByRole('button', { name: 'Back to app', exact: true }).count(), 1);
       assert.equal(
-        await actionOverlay
-          .locator('section')
-          .first()
-          .getByRole('button', { name: 'Back to app', exact: true })
-          .count(),
-        0
+        await actionOverlay.locator('header').getByRole('button', { name: 'Back to app', exact: true }).count(),
+        1
       );
       await actionOverlay.getByRole('button', { name: 'Done', exact: true }).tap();
       await actionOverlay.waitFor({ state: 'hidden' });
@@ -471,7 +477,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           } else if (control === 'package') {
             await menu.tap();
             await actionOverlay
-              .getByRole('region', { name: 'Refloat', exact: true })
+              .getByRole('region', { name: 'Quick controls', exact: true })
               .getByRole('button', { name: 'Enable Refloat', exact: true })
               .waitFor();
             await page.keyboard.press('Escape');
