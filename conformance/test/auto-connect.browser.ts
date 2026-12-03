@@ -84,7 +84,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(count(), before + 2);
         rejectSave = true;
         await toggle.tap();
-        await page.getByRole('alert').filter({ hasText: 'Test save failure' }).waitFor();
+        await page
+          .getByRole('region', { name: 'Board settings', exact: true })
+          .getByRole('alert')
+          .filter({ hasText: 'Test save failure' })
+          .waitFor();
         assert.equal(await toggle.getAttribute('aria-checked'), 'true');
         await page.close();
       } finally {

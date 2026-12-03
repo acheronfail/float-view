@@ -59,10 +59,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       ]) {
         await page.setViewportSize(viewport);
         for (const [label, title] of [
-          ['Configure Refloat', 'Configure Refloat'],
+          ['Refloat config', 'Configure Refloat'],
           ['Tunes…', 'Tunes'],
-          ['BMS', 'Battery management system'],
-          ['Configure board', 'Board configuration'],
+          ['Battery management (BMS)', 'Battery management system'],
+          ['Board profile', 'Board configuration'],
         ]) {
           await menu.tap();
           await actionOverlay.getByRole('button', { name: label, exact: true }).tap();
@@ -216,13 +216,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         }
       }
       await menu.tap();
-      await actionOverlay.getByRole('button', { name: 'Configure Refloat', exact: true }).tap();
+      await actionOverlay.getByRole('button', { name: 'Refloat config', exact: true }).tap();
       const editor = page.getByRole('dialog', { name: 'Configure Refloat', exact: true });
       await editor.getByRole('spinbutton').first().fill('85');
       await editor.getByRole('button', { name: 'Done', exact: true }).tap();
       await editor.waitFor({ state: 'hidden' });
       await actionOverlay.waitFor();
-      await actionOverlay.getByRole('button', { name: 'Configure Refloat', exact: true }).tap();
+      await actionOverlay.getByRole('button', { name: 'Refloat config', exact: true }).tap();
       await editor.getByRole('spinbutton').first().waitFor();
       assert.equal(await editor.getByRole('spinbutton').first().inputValue(), '85', 'Done retains the draft');
       await editor.getByRole('button', { name: 'Write configuration', exact: true }).tap();
@@ -240,7 +240,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press('Escape');
       await actionOverlay.waitFor({ state: 'hidden' });
       for (const [label, title] of [
-        ['Configure Refloat', 'Configure Refloat'],
+        ['Refloat config', 'Configure Refloat'],
         ['Tunes…', 'Tunes'],
       ]) {
         for (const dismissal of ['keyboard', 'native']) {

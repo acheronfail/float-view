@@ -165,7 +165,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await dialog.getByRole('button', { name: 'Done', exact: true }).click();
       await page.reload();
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
-      await page.getByRole('button', { name: 'Configure board', exact: true }).click();
+      await page.getByRole('button', { name: 'Board profile', exact: true }).click();
       await picker.waitFor();
       assert.equal(await picker.innerText(), 'CHI-VE XR 18.2 (Molicel P50B)');
       await advanced.tap();
@@ -190,7 +190,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await dialog.getByRole('button', { name: 'Done', exact: true }).click();
       await saved((v) => v.seriesCount === 18);
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
-      await page.getByRole('button', { name: 'Configure board', exact: true }).click();
+      await page.getByRole('button', { name: 'Board profile', exact: true }).click();
       await advanced.tap();
       const cell = page.getByLabel('Battery cell profile', { exact: true });
       await cell.selectOption({ label: 'Reliance RS50' });

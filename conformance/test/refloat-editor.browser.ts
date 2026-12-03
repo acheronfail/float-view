@@ -41,7 +41,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       page.on('pageerror', (e) => errors.push(e.message));
       await page.goto(`${endpoint.origin}/`);
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
-      await page.getByRole('button', { name: 'Configure Refloat', exact: true }).tap();
+      await page.getByRole('button', { name: 'Refloat config', exact: true }).tap();
       const number = () => page.getByRole('spinbutton', { name: 'Duty Tiltback', exact: true });
       await number().fill('85');
       await page.getByRole('heading', { name: 'Duty Pushback', level: 4, exact: true }).waitFor();
@@ -317,7 +317,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${endpoint.origin}/`);
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
-      await page.getByRole('button', { name: 'Configure Refloat', exact: true }).tap();
+      await page.getByRole('button', { name: 'Refloat config', exact: true }).tap();
       const input = page.getByRole('spinbutton', { name: 'Duty Tiltback', exact: true });
       assert.equal(await input.inputValue(), '80');
       assert.equal(await input.getAttribute('max'), '90');

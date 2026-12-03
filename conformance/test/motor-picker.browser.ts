@@ -41,7 +41,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       });
       await page.goto(`${endpoint.origin}/#/live`);
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
-      await page.getByRole('button', { name: 'Configure board', exact: true }).click();
+      await page.getByRole('button', { name: 'Board profile', exact: true }).click();
       const motor = page.getByRole('combobox', { name: 'Motor', exact: true });
       await motor.waitFor();
       assert.equal(await motor.locator('option:not([disabled])').count(), 15);

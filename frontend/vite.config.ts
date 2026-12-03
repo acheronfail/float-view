@@ -157,6 +157,10 @@ export default defineConfig({
                 <circle cx="12" cy="12" r="4.5"/>
                 <path d="m3 16 5-2.2m8-3.6L21 8"/>
               </svg>`,
+              flywheel: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <circle cx="12" cy="12" r="4.5"/>
+                <path d="M12 2v5.5m0 9V22"/>
+              </svg>`,
             },
           },
           extraProperties: {

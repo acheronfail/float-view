@@ -201,7 +201,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('button', { name: 'Ride location: unavailable', exact: true }).waitFor();
       assert.match((await location.getAttribute('class'))!, /text-warning/);
       await menu.tap();
-      await page.getByRole('button', { name: 'Ride location…', exact: true }).tap();
+      const locationAction = page
+        .getByRole('region', { name: 'Board', exact: true })
+        .getByRole('button', { name: 'Ride location…', exact: true });
+      assert.equal(await locationAction.getAttribute('data-action-appearance'), 'warning');
+      await locationAction.tap();
       await panel.waitFor();
       await panel.getByText(override.reason!, { exact: true }).waitFor();
       await panel.getByRole('button', { name: 'Settings', exact: true }).tap();

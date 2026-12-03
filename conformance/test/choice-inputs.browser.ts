@@ -39,7 +39,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
       await page.goto(`${endpoint.origin}/#/live`);
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
-      await page.getByRole('button', { name: 'Configure Refloat', exact: true }).tap();
+      await page.getByRole('button', { name: 'Refloat config', exact: true }).tap();
       const section = page.getByRole('combobox', { name: 'Section', exact: true });
       await section.waitFor();
       for (const width of [280, 320, 390]) {

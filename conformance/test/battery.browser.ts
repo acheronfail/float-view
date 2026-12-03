@@ -199,7 +199,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await gauge.waitFor();
       assert.equal(await gauge.getAttribute('aria-valuenow'), percent);
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
-      await page.getByRole('button', { name: 'Configure board', exact: true }).click();
+      await page.getByRole('button', { name: 'Board profile', exact: true }).click();
       assert.equal(await selector.inputValue(), 'molicel-p45b');
       assert.equal(await minimum.inputValue(), '2.7');
       await page.getByRole('dialog').getByRole('button', { name: 'Done', exact: true }).click();
@@ -266,7 +266,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await batteryConfig.locator('.border-warning').count(), 0);
       await batteryConfig.getByText('GT (Molicel P42A)', { exact: true }).waitFor();
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
-      await page.getByRole('button', { name: 'Configure board', exact: true }).tap();
+      await page.getByRole('button', { name: 'Board profile', exact: true }).tap();
       projection = 'other-board';
       await page.getByRole('dialog').waitFor({ state: 'hidden' });
       assert.deepEqual(errors, []);

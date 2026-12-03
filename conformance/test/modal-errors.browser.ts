@@ -149,7 +149,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           button: 'Shut down',
           method: 'controller.shutdown',
         },
-        { menu: 'End ride', title: 'End ride?', button: 'End ride', method: 'session.end' },
       ]) {
         await openAction('Board actions', action.menu);
         dialog = await expectFailure(action.title, action.button, action.method);

@@ -123,7 +123,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await settings.tap();
       await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor();
       const categories = page.getByRole('navigation', { name: 'Settings categories' });
-      for (const slug of ['appearance', 'recording', 'announcements', 'connection', 'data', 'help', 'about']) {
+      for (const slug of ['units', 'recording', 'announcements', 'connection', 'data', 'help', 'about']) {
         const category = categories.locator(`a[href="#/settings/${slug}"]`);
         await category.tap();
         const back = page.locator('.app-back-control');

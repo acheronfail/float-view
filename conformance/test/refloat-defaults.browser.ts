@@ -78,7 +78,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       page.on('pageerror', (error) => errors.push(error.message));
       await page.goto(`${endpoint.origin}/`);
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
-      await page.getByRole('button', { name: 'Configure Refloat', exact: true }).tap();
+      await page.getByRole('button', { name: 'Refloat config', exact: true }).tap();
       const editor = page.getByRole('dialog', { name: 'Configure Refloat', exact: true });
       const input = editor.getByRole('spinbutton', { name: 'Duty Tiltback', exact: true });
       const reset = editor.getByRole('button', { name: 'Use default for Duty Tiltback', exact: true });

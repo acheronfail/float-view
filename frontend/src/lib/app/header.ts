@@ -4,6 +4,8 @@ import type { MenuItemAppearance } from '$lib/ui/MenuItem.svelte';
 
 export type AppHeaderAction = {
   label: string;
+  shortLabel?: string;
+  detail?: string;
   group?: string;
   unavailableReason?: string;
   icon?: IconName;

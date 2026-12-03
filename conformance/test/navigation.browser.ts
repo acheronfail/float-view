@@ -183,7 +183,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await menu.tap();
       await page
         .getByRole('dialog', { name: 'Board actions', exact: true })
-        .getByRole('button', { name: 'Configure board', exact: true })
+        .getByRole('button', { name: 'Board profile', exact: true })
         .tap();
       await displayName.fill('Unsaved live edit');
       await panel.getByRole('button', { name: 'Done', exact: true }).tap();
@@ -196,7 +196,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await menu.tap();
       await page
         .getByRole('dialog', { name: 'Board actions', exact: true })
-        .getByRole('button', { name: 'Session…', exact: true })
+        .getByRole('button', { name: 'Current ride', exact: true })
         .tap();
       const backToBoard = page.getByRole('link', { name: 'Back to board', exact: true });
       await backToBoard.waitFor();

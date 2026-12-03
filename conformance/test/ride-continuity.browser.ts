@@ -69,13 +69,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           console.error(await page.locator('body').innerText(), errors);
           throw e;
         });
-      await page.getByRole('button', { name: 'End ride', exact: true }).waitFor();
-      assert.ok(
-        await page.locator('button[aria-label="Disconnect"]').evaluate((button) => {
-          const end = document.querySelector('button[aria-label="End ride"]');
-          return !!end && !!(button.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING);
-        })
-      );
+      const actions = page.getByRole('dialog', { name: 'Board actions', exact: true });
+      await actions.waitFor();
+      assert.equal(await actions.getByRole('button', { name: 'End ride', exact: true }).count(), 0);
       await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
       const confirm = page.getByRole('alertdialog', { name: 'Disconnect board?', exact: true });
       await confirm.getByRole('button', { name: 'Disconnect', exact: true }).click();
@@ -172,25 +168,16 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const next = await client.waitForState((s) => s.activeConnection?.state === 'ready');
       await page.goto(`${endpoint.origin}/#/live`);
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
-      await page.getByRole('button', { name: 'End ride', exact: true }).click();
+      await actions.getByRole('button', { name: 'Disconnect', exact: true }).click();
+      await confirm.getByRole('button', { name: 'Disconnect', exact: true }).click();
+      await card.waitFor();
+      const nextSessionId = next.activeConnection!.activeSession!.sessionId;
+      assert.equal((await client.request('state.get', {})).pausedRide?.sessionId, nextSessionId);
+      await card.getByRole('button', { name: 'End ride', exact: true }).click();
       const ending = page.getByRole('alertdialog', { name: 'End ride?', exact: true });
-      await ending.waitFor();
-      assert.equal(
-        (await client.request('state.get', {})).activeConnection?.activeSession?.sessionId,
-        next.activeConnection!.activeSession!.sessionId
-      );
-      assert.equal(sent.filter((m) => m === 'session.end').length, 1);
-      await ending.getByRole('button', { name: 'Cancel', exact: true }).click();
-      await ending.waitFor({ state: 'hidden' });
-      assert.equal(
-        (await client.request('state.get', {})).activeConnection?.activeSession?.sessionId,
-        next.activeConnection!.activeSession!.sessionId
-      );
-      await page.getByRole('button', { name: 'Board actions', exact: true }).click();
-      await page.getByRole('button', { name: 'End ride', exact: true }).click();
       await ending.getByRole('button', { name: 'End ride', exact: true }).tap();
-      await client.waitForState((s) => s.activeConnection === null);
-      assert.equal((await client.request('state.get', {})).pausedRide, null);
+      await client.waitForState((s) => s.pausedRide === null);
+      assert.equal((await client.request('session.get', { sessionId: nextSessionId })).summary.state, 'completed');
       assert.equal(sent.filter((m) => m === 'session.end').length, 2);
       assert.deepEqual(errors, []);
     } finally {

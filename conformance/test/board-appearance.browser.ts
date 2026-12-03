@@ -53,7 +53,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.goto(`${endpoint.origin}/#/live`);
       const open = async () => {
         await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
-        await page.getByRole('button', { name: 'Configure board', exact: true }).tap();
+        await page.getByRole('button', { name: 'Board profile', exact: true }).tap();
         const preview = page.getByRole('button', { name: 'Board appearance Tap to customise', exact: true });
         await preview.waitFor();
         assert.equal(await preview.getAttribute('aria-haspopup'), 'dialog');
