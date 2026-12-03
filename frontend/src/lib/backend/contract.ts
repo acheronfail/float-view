@@ -223,6 +223,9 @@ export interface AnnouncementSettings {
   speedEnabled: boolean;
   loadEnabled: boolean;
   batteryChargeEnabled: boolean;
+  temperatureEnabled: boolean;
+  batteryTemperatureThresholdC: number;
+  componentTemperatureThresholdC: number;
   footpadEnabled: boolean;
   footpadDelaySeconds: number;
   speedThresholdKph: number;
@@ -231,10 +234,17 @@ export interface AnnouncementSettings {
   volumePercent: number;
   lowerOtherAudio: boolean;
 }
+export const announcementTemperatureRanges = {
+  batteryTemperatureThresholdC: { min: 30, max: 60 },
+  componentTemperatureThresholdC: { min: 50, max: 100 },
+} as const;
 export const defaultAnnouncements: AnnouncementSettings = {
   speedEnabled: false,
   loadEnabled: false,
   batteryChargeEnabled: true,
+  temperatureEnabled: false,
+  batteryTemperatureThresholdC: 45,
+  componentTemperatureThresholdC: 75,
   footpadEnabled: false,
   footpadDelaySeconds: 1,
   speedThresholdKph: 25,

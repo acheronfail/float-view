@@ -29,6 +29,10 @@ export type SpeechEffect = {
   id: number;
   battery: 'low' | 'overVoltage' | null;
   footpad: 'left' | 'right' | 'both' | null;
+  temperatures: {
+    battery_cells: number | null;
+    component: { source: 'controller' | 'motor' | 'bmsCircuitry'; degrees: number } | null;
+  } | null;
   load: { source: 'duty' | 'motor' | 'battery'; percent: number } | null;
   speed: number | null;
 };

@@ -84,6 +84,12 @@ pub struct AnnouncementSettings {
     pub footpad_enabled: bool,
     #[serde(default = "default_battery_charge_enabled")]
     pub battery_charge_enabled: bool,
+    #[serde(default)]
+    pub temperature_enabled: bool,
+    #[serde(default = "default_battery_temperature_threshold")]
+    pub battery_temperature_threshold_c: u64,
+    #[serde(default = "default_component_temperature_threshold")]
+    pub component_temperature_threshold_c: u64,
     #[serde(default = "default_footpad_delay")]
     pub footpad_delay_seconds: u64,
     pub speed_threshold_kph: f64,
@@ -98,7 +104,10 @@ impl Default for AnnouncementSettings {
             speed_enabled: false,
             load_enabled: false,
             footpad_enabled: false,
-            battery_charge_enabled: true,
+            battery_charge_enabled: default_battery_charge_enabled(),
+            temperature_enabled: false,
+            battery_temperature_threshold_c: default_battery_temperature_threshold(),
+            component_temperature_threshold_c: default_component_temperature_threshold(),
             footpad_delay_seconds: 1,
             speed_threshold_kph: 25.,
             load_threshold_percent: 65.,
@@ -117,6 +126,8 @@ impl AnnouncementSettings {
             && self.load_threshold_percent > 0.
             && self.load_threshold_percent <= 100.
             && (1..=60).contains(&self.repeat_interval_seconds)
+            && (30..=60).contains(&self.battery_temperature_threshold_c)
+            && (50..=100).contains(&self.component_temperature_threshold_c)
             && self.volume_percent <= 100
             && (1..=5).contains(&self.footpad_delay_seconds)
     }
@@ -197,6 +208,9 @@ impl ProductStore {
                 }
                 "announcements"
                     if value.get("batteryChargeEnabled").is_some()
+                        && value.get("temperatureEnabled").is_some()
+                        && value.get("batteryTemperatureThresholdC").is_some()
+                        && value.get("componentTemperatureThresholdC").is_some()
                         && value.get("footpadEnabled").is_some()
                         && value.get("footpadDelaySeconds").is_some()
                         && serde_json::from_value::<AnnouncementSettings>(value.clone())
@@ -382,6 +396,14 @@ fn default_resume_window() -> u64 {
 
 fn default_battery_charge_enabled() -> bool {
     true
+}
+
+fn default_battery_temperature_threshold() -> u64 {
+    45
+}
+
+fn default_component_temperature_threshold() -> u64 {
+    75
 }
 
 fn default_footpad_delay() -> u64 {

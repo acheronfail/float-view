@@ -82,11 +82,6 @@ fn highest_temperature(values: [Option<f64>; 5]) -> (Option<&'static str>, Optio
     winner
 }
 
-fn fresh_temperature_observation(observed: i64, now: i64) -> bool {
-    now.checked_sub(observed)
-        .is_some_and(|age| (0..5_000).contains(&age))
-}
-
 impl BackendService {
     pub(crate) fn live_activity(&self) -> Option<LiveActivity> {
         let active = self.policy.active.as_ref()?;
@@ -119,14 +114,7 @@ impl BackendService {
             });
         }
         let sample = active.latest.as_ref();
-        let bms = active.bms.as_ref().filter(|bms| {
-            runtime.bms.status == float_view_application_runtime::coordinator::bms::Status::Attached
-                && runtime.bms.route == Some(bms.route)
-                && fresh_temperature_observation(
-                    bms.observed_at_epoch_ms,
-                    self.policy.exchange.epoch,
-                )
-        });
+        let bms = active.fresh_bms(&runtime.bms, self.policy.exchange.epoch, 5_000);
         let (temperature_source, highest_temperature_c) = highest_temperature([
             sample.and_then(|s| s.controller_temp_c),
             sample.and_then(|s| s.motor_temp_c),
@@ -239,8 +227,14 @@ mod tests {
             values[index] = Some(70.);
             assert_eq!(highest_temperature(values), (Some(source), Some(70.)));
         }
-        assert!(fresh_temperature_observation(100, 5099));
-        assert!(!fresh_temperature_observation(100, 5100));
-        assert!(!fresh_temperature_observation(100, 99));
+        assert!(crate::policy::fresh_temperature_observation(
+            100, 5099, 5_000
+        ));
+        assert!(!crate::policy::fresh_temperature_observation(
+            100, 5100, 5_000
+        ));
+        assert!(!crate::policy::fresh_temperature_observation(
+            100, 99, 5_000
+        ));
     }
 }

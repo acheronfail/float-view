@@ -3,7 +3,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 class SpeechRequestTest {
-    private fun value() = JSONObject("""{"id":1,"expires_at_ms":10000,"battery":null,"footpad":null,"load":{"source":"motor","percent":78},"speed":32,"imperial":false,"volume":42,"lower_other_audio":true}""")
+    private fun value() = JSONObject("""{"id":1,"expires_at_ms":10000,"battery":null,"temperatures":null,"footpad":null,"load":{"source":"motor","percent":78},"speed":32,"imperial":false,"volume":42,"lower_other_audio":true}""")
     @Test fun combinedPhrasePreservesRustWinnerAndGain() {
         val request = SpeechRequest.decode(value())!!
         assertEquals("motor 78 percent, 32 kilometres per hour", request.phrase)
@@ -28,6 +28,16 @@ class SpeechRequestTest {
         assertNull(SpeechRequest.decode(value().also { it.remove("footpad") }))
         assertNull(SpeechRequest.decode(value().put("load", JSONObject.NULL).put("speed", JSONObject.NULL)))
     }
+    @Test fun temperaturePhrasesAreShortAndBatteryCellsComeFirst() {
+        for ((source, label) in listOf("controller" to "Controller", "motor" to "Motor", "bmsCircuitry" to "BMS")) {
+            val temperatures = JSONObject("""{"battery_cells":47,"component":{"source":"$source","degrees":87}}""")
+            val json = value().put("temperatures", temperatures).put("load", JSONObject.NULL).put("speed", JSONObject.NULL)
+            assertEquals("Battery cell temp, 47, $label temp, 87", SpeechRequest.decode(json)!!.phrase)
+            temperatures.getJSONObject("component").put("degrees", 573)
+            assertNull(SpeechRequest.decode(json))
+        }
+    }
+
     @Test fun batteryPhrasesAreClosedAndStandalone() {
         for ((wire, phrase) in listOf("low" to "Battery low", "overVoltage" to "Over voltage")) {
             val json = value().put("battery", wire).put("load", JSONObject.NULL).put("speed", JSONObject.NULL)
