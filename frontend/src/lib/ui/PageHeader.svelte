@@ -95,7 +95,7 @@
   <div class="min-w-0 flex-1">
     {#if backHref && !backInMenu}
       <a
-        class="app-back-control inline-flex min-h-11 touch-manipulation items-center text-accent"
+        class="app-back-control inline-flex min-h-11 touch-manipulation items-center rounded-lg px-2.5 py-1 text-accent"
         href={backHref}
         use:navigationLink
       >
