@@ -35,16 +35,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const errors: string[] = [];
       const methods: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      page.on('websocket', (socket) =>
-        socket.on('framesent', (event) => {
-          try {
-            const message = JSON.parse(String(event.payload));
-            if (message.method) methods.push(message.method);
-          } catch {
-            /* handshake */
-          }
-        })
-      );
       await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
       await page.route(`${endpoint.origin}/api/bootstrap`, (route) =>
         route.fulfill({ json: { webSocketUrl: endpoint.webSocketUrl, platform: 'web' } })
@@ -55,6 +45,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const server = socket.connectToServer();
         socket.onMessage((raw) => {
           const message = JSON.parse(String(raw));
+          if (message.method) methods.push(message.method);
           if (rejectSave && message.method === 'boardProfile.update') {
             socket.send(
               JSON.stringify({ id: message.id, error: { code: 'invalid_request', message: 'Test save failure' } })
@@ -126,8 +117,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
       await page.getByRole('button', { name: 'Detailed View', exact: true }).click();
       await page.getByRole('dialog', { name: 'Board actions', exact: true }).waitFor({ state: 'hidden' });
-      await warning.focus();
-      await page.keyboard.press('Enter');
+      await page
+        .getByRole('region', { name: 'Detailed board telemetry', exact: true })
+        .getByRole('button', { name: 'Battery setup required', exact: true })
+        .press('Enter');
       await batteryDialog.waitFor();
       const selector = page.getByLabel('Battery cell profile', { exact: true });
       const minimum = page.getByLabel('Display empty voltage per cell', { exact: true });

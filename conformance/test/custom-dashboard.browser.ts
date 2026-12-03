@@ -55,6 +55,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           failLoad = false,
           reconnecting = false,
           disabled = false,
+          faultLatched = false,
           guest = false,
           compactBms = false;
         const page = await browser.newPage({
@@ -115,6 +116,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                   latestSnapshot: null,
                 };
               if (reconnecting) state.activeConnection.state = 'reconnecting';
+              if (state.activeConnection.latestSample)
+                state.activeConnection.latestSample.fatalErrorLatched = faultLatched;
+              state.activeConnection.refloatControls.fatalErrorLatched = faultLatched;
               state.activeConnection.refloatControls.packageEnabled = !disabled;
               state.activeConnection.refloatControls.flywheelEnabled = false;
               if (guest) {
@@ -784,11 +788,16 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(await custom.locator('[data-dashboard-widget]').count(), 5);
 
         // Warnings stay on the dashboard and disappear behind all ordinary panels.
+        await enterEditing();
+        const configureSpeed = custom.getByRole('button', { name: /^Configure Speed,/ });
+        const speedBounds = await configureSpeed.boundingBox();
+        faultLatched = true;
         disabled = true;
         await page.getByText('Refloat is disabled', { exact: true }).waitFor();
         assert.equal(await page.getByText('Refloat is disabled', { exact: true }).count(), 1);
-        await enterEditing();
-        await custom.getByRole('button', { name: /^Configure Speed,/ }).click();
+        assert.ok(speedBounds);
+        assert.deepEqual(await configureSpeed.boundingBox(), speedBounds, 'the banners do not move custom widgets');
+        await configureSpeed.press('Enter');
         assert.equal(await page.getByText('Refloat is disabled', { exact: true }).isVisible(), false);
         assert.equal(await page.getByRole('dialog').locator('.live-warning-layer').count(), 0);
         assert.equal(await custom.getByRole('toolbar', { name: 'Edit dashboard' }).count(), 0);
@@ -806,6 +815,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await faults.waitFor();
         assert.equal(await faults.locator('.live-warning-layer').count(), 0);
         await faults.getByRole('button', { name: 'Done', exact: true }).click();
+        faultLatched = false;
         disabled = false;
 
         // Same-process frontend replacement restores Custom but never editing state or a mutation.

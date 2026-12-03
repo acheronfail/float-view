@@ -310,7 +310,7 @@
       bottomBorder: view === 'detailed',
       subtitle: refloatCompatibility ? 'Unsupported Refloat' : deviceState.display,
       subtitleClass: deviceState.safetyStateActive
-        ? 'text-sm text-danger'
+        ? 'truncate text-sm text-danger'
         : live
           ? 'text-sm capitalize text-success'
           : 'text-sm capitalize text-warning',
@@ -739,11 +739,7 @@
   />
 {/snippet}
 
-<section
-  aria-labelledby="app-title"
-  class="relative flex h-full min-h-0 flex-1 flex-col gap-2"
-  style="padding-top: var(--live-warning-clearance, 0px)"
->
+<section aria-labelledby="app-title" class="relative flex h-full min-h-0 flex-1 flex-col gap-2">
   {#if connection && !flywheelOverlayVisible(connection)}
     <LiveWarnings
       {connection}
