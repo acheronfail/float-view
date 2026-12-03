@@ -143,12 +143,19 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const { settings: current } = await client.request('state.get', {});
       await client.request('settings.update', {
         expectedRevision: current.revision,
-        patch: { unitPreferences: { ...current.unitPreferences, temperature: 'imperial' } },
+        patch: { unitPreferences: { ...current.unitPreferences, temperature: 'imperial' }, accentPreference: 'rose' },
       });
       await temperature.getByRole('button', { name: 'On', exact: true }).click();
       await client.waitForState((s) => s.settings.announcements.temperatureEnabled);
       assert.equal(await cellThreshold.getAttribute('aria-valuetext'), '86 °F');
       assert.equal(await componentThreshold.getAttribute('aria-valuetext'), '212 °F');
+      await page.waitForFunction(() => document.documentElement.dataset.accent === 'rose');
+      const sliderAccents = await page.getByRole('slider').evaluateAll((sliders) => {
+        const accent = document.createElement('span');
+        accent.style.color = getComputedStyle(document.documentElement).getPropertyValue('--app-accent-fill');
+        return { expected: accent.style.color, actual: sliders.map((slider) => getComputedStyle(slider).accentColor) };
+      });
+      assert.deepEqual(sliderAccents.actual, Array(4).fill(sliderAccents.expected));
       const control = page.getByRole('group', { name: 'Lower other audio while speaking', exact: true });
       assert.equal(await control.count(), 1);
       const button = page.getByRole('button', { name: 'Test combined', exact: true });

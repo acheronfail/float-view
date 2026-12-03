@@ -324,6 +324,10 @@ button:disabled {
   cursor: default;
 }
 
+input[type='range'] {
+  accent-color: var(--app-accent-fill);
+}
+
 [data-pointer-pressed]:not(:disabled, .press-feedback-none, .bg-accent-fill, .bg-danger, .bg-warning) {
   border-color: var(--app-accent);
   background-color: var(--app-accent-soft);

@@ -67,6 +67,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await page.getByRole('switch').count(), 0);
       assert.doesNotMatch(await page.locator('header').innerText(), /tracked across|Loading/);
       await screenshot('settings-home');
+      const settingsBack = page.getByRole('link', { name: 'Settings', exact: true });
       for (const title of [
         'Units',
         'Ride recording',
@@ -78,7 +79,29 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       ]) {
         await categories.getByRole('link').filter({ hasText: title }).tap();
         await page.getByRole('heading', { name: title, exact: true }).waitFor();
-        await page.getByRole('link', { name: 'Settings', exact: true }).tap();
+        if (title === 'Units') {
+          const { radius, padding } = await settingsBack.evaluate((link) => {
+            const style = getComputedStyle(link);
+            return { radius: parseFloat(style.borderTopLeftRadius), padding: parseFloat(style.paddingInlineStart) };
+          });
+          assert.ok(radius > 0 && padding > 0, 'the Back link has rounded corners and padding');
+          const bounds = (await settingsBack.boundingBox())!;
+          const background = () => settingsBack.evaluate((link) => getComputedStyle(link).backgroundColor);
+          const resting = await background();
+          const pointer = {
+            pointerType: 'touch',
+            isPrimary: true,
+            pointerId: 30,
+            button: 0,
+            clientX: bounds.x + bounds.width / 2,
+            clientY: bounds.y + bounds.height / 2,
+          };
+          await settingsBack.dispatchEvent('pointerdown', pointer);
+          assert.notEqual(await background(), resting, 'the rounded Back link shows press feedback');
+          await settingsBack.dispatchEvent('pointercancel', pointer);
+          assert.equal(await background(), resting);
+        }
+        await settingsBack.tap();
         await categories.waitFor();
       }
       await page.setViewportSize({ width: 320, height: 568 });
