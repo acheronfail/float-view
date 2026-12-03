@@ -7,6 +7,7 @@
   import { backendState } from '$lib/backend/state.svelte';
   import { formatDistanceM } from '$lib/features/measurements/format';
   import ListItem from '$lib/ui/ListItem.svelte';
+  import PressButton from '$lib/ui/PressButton.svelte';
   import BoardIcon from '$lib/features/boards/BoardIcon.svelte';
   import SectionTitle from '$lib/ui/SectionTitle.svelte';
   import SessionStorageFooter from './SessionStorageFooter.svelte';
@@ -221,9 +222,12 @@
 >
   {#if error && !groups.length}
     <p role="alert" class="text-warning">Unable to load sessions: {error}</p>
-    <button class="self-start rounded bg-surface px-3 py-2 text-sm" type="button" onclick={() => loadPage(true)}>
+    <PressButton
+      class="touch-manipulation self-start rounded bg-surface px-3 py-2 text-sm"
+      onactivate={() => loadPage(true)}
+    >
       Try again
-    </button>
+    </PressButton>
   {:else if groups.length}
     {#each groups as dateGroup (dateGroup.key)}
       <div class="flex flex-col gap-2">
@@ -251,9 +255,12 @@
     {/each}
     {#if error}
       <p role="alert" class="text-warning">Unable to load more sessions: {error}</p>
-      <button class="self-start rounded bg-surface px-3 py-2 text-sm" type="button" onclick={() => loadPage()}>
+      <PressButton
+        class="touch-manipulation self-start rounded bg-surface px-3 py-2 text-sm"
+        onactivate={() => loadPage()}
+      >
         Try again
-      </button>
+      </PressButton>
     {/if}
   {:else if loading}
     <p class="text-muted">Loading recorded sessions…</p>

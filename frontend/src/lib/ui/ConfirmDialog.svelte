@@ -110,7 +110,7 @@
   <div in:appearSurface={'content'} out:exitSurface class="fixed inset-0 z-50 grid place-items-center p-4">
     <button
       type="button"
-      class="absolute inset-0 h-full w-full cursor-default touch-none bg-black/60"
+      class="press-feedback-none absolute inset-0 h-full w-full cursor-default touch-none bg-black/60"
       aria-label={dismissLabel}
       onpointerdown={(event) => activateFromPointer(event, dismiss, { preventPointerDownDefault: true })}
       onclick={(event) => activateFromKeyboardOrAssistiveClick(event, dismiss)}

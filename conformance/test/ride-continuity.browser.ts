@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
+import { assertPressCancelsOutside } from './support/drag-from-control.ts';
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   test(`${name}: extend and end paused rides by pointer and keyboard`, { timeout: 60_000 }, async () => {
@@ -81,6 +82,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await card.getByText('After that, your next connection starts a new ride.').waitFor();
       await screenshot('paused-ride');
       const extend = card.getByRole('button', { name: 'Reset time', exact: true });
+      await assertPressCancelsOutside(extend);
       await extend.dispatchEvent('pointerdown', { pointerId: 3, pointerType: 'touch', isPrimary: false, button: 0 });
       await extend.dispatchEvent('pointerup', { pointerId: 3, pointerType: 'touch', isPrimary: false, button: 0 });
       await extend.click({ button: 'right' });
@@ -109,6 +111,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await screenshot('paused-ride-extended');
       await card.getByText(/You now have/).waitFor({ state: 'hidden' });
       const homeEnd = card.getByRole('button', { name: 'End ride', exact: true });
+      await assertPressCancelsOutside(homeEnd);
+      assert.equal(await page.getByRole('alertdialog', { name: 'End ride?', exact: true }).count(), 0);
       await homeEnd.tap();
       const homeConfirmation = page.getByRole('alertdialog', { name: 'End ride?', exact: true });
       await homeConfirmation.waitFor();

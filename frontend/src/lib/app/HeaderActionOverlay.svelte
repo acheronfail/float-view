@@ -4,8 +4,8 @@
   import { onMount } from 'svelte';
   import type { AppHeaderAction } from './header';
   import Icon from '$lib/ui/Icon.svelte';
+  import PressButton from '$lib/ui/PressButton.svelte';
   import ToggleIndicator from '$lib/ui/ToggleIndicator.svelte';
-  import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
   import { wrappedDialogFocus } from '$lib/ui/dialog';
 
   const motion = createMotion();
@@ -34,7 +34,7 @@
 
   const titleId = $props.id();
   let dialog: HTMLDialogElement;
-  let doneButton: HTMLButtonElement;
+  let doneButton = $state<HTMLButtonElement>();
   let scrollArea: HTMLDivElement;
   let activationFrame: number | undefined;
   const dashboard = $derived(actions.filter((action) => action.group === 'Dashboard'));
@@ -70,7 +70,7 @@
   function openDialog() {
     dialog.showModal();
     scrollArea.scrollTop = 0;
-    doneButton.focus({ preventScroll: true });
+    doneButton?.focus({ preventScroll: true });
   }
 
   function close(keyboard: boolean) {
@@ -109,20 +109,19 @@
   }
 </script>
 
-<button
-  bind:this={button}
-  type="button"
+<PressButton
+  bind:button
   class={`grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full border disabled:opacity-50 ${warning ? 'border-warning/40 bg-warning/10 text-warning' : 'border-outline bg-surface'}`}
   title={warning}
   aria-label={label}
   aria-haspopup="dialog"
   aria-expanded={open}
   disabled={unavailable}
-  onpointerdown={(event) => activateFromPointer(event, show, { preventPointerDownDefault: true })}
-  onclick={(event) => activateFromKeyboardOrAssistiveClick(event, show)}
+  preventPointerDownDefault
+  onactivate={show}
 >
   <Icon name="ellipsis-vertical" class="text-xl" />
-</button>
+</PressButton>
 
 <dialog
   use:backDismissal={{ close: () => close(true), enabled: open }}
@@ -156,22 +155,18 @@
       <div class="flex shrink-0 gap-2">
         {#if backAction}
           {@const action = backAction}
-          <button
-            type="button"
+          <PressButton
             class="inline-flex min-h-11 touch-manipulation items-center gap-1 rounded-lg border border-accent/40 bg-accent-soft px-2.5 text-sm font-semibold text-on-accent-soft sm:px-4"
-            onpointerdown={(event) => activateFromPointer(event, () => activate(action, false))}
-            onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => activate(action, true))}
+            onactivate={(source) => activate(action, source === 'keyboard')}
           >
             <Icon name="arrow-left" class="shrink-0 text-base" />
             {action.label}
-          </button>
+          </PressButton>
         {/if}
-        <button
-          bind:this={doneButton}
-          type="button"
+        <PressButton
+          bind:button={doneButton}
           class="min-h-11 touch-manipulation rounded-lg border border-outline bg-surface px-3 text-sm font-semibold sm:px-4"
-          onpointerdown={(event) => activateFromPointer(event, () => close(false))}
-          onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => close(true))}>Done</button
+          onactivate={(source) => close(source === 'keyboard')}>Done</PressButton
         >
       </div>
     </header>
@@ -255,8 +250,7 @@
       : action.disabled
         ? (action.detail ?? action.unavailableReason ?? 'Unavailable')
         : action.detail}
-  <button
-    type="button"
+  <PressButton
     aria-label={action.label}
     aria-current={action.selected ? 'page' : undefined}
     role={typeof action.checked === 'boolean' ? 'switch' : undefined}
@@ -265,24 +259,17 @@
     aria-busy={action.pending || undefined}
     disabled={action.disabled || action.pending || action.checked === null}
     data-action-appearance={action.appearance}
-    class={`flex w-full min-w-0 touch-pan-y items-center gap-2 text-sm font-semibold focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60 ${action.appearance === 'warning' ? 'bg-warning/5' : ''} ${action.selected ? 'border-accent/60' : ''}`}
-    class:min-h-11={selector}
-    class:min-h-12={!selector}
-    class:justify-center={selector}
-    class:rounded-md={selector}
-    class:border={selector}
-    class:border-transparent={selector && !action.selected}
-    class:px-1={selector}
-    class:px-2.5={!selector}
-    class:py-1.5={!selector}
-    class:text-left={!selector}
-    class:bg-accent-soft={action.selected}
-    class:text-on-accent-soft={action.selected}
-    class:text-warning={action.appearance === 'warning'}
-    class:text-danger={action.appearance === 'destructive' || action.appearance === 'danger'}
-    class:unselected={!action.selected}
-    onpointerdown={(event) => activateFromPointer(event, () => activate(action, false))}
-    onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => activate(action, true))}
+    class={[
+      'flex w-full min-w-0 touch-pan-y items-center gap-2 text-sm font-semibold focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60',
+      selector ? 'min-h-11 justify-center rounded-md border px-1' : 'min-h-12 px-2.5 py-1.5 text-left',
+      action.selected ? 'border-accent/60 bg-accent-soft text-on-accent-soft' : 'enabled:hover:bg-elevated',
+      {
+        'border-transparent': selector && !action.selected,
+        'bg-warning/5 text-warning': action.appearance === 'warning',
+        'text-danger': action.appearance === 'destructive' || action.appearance === 'danger',
+      },
+    ]}
+    onactivate={(source) => activate(action, source === 'keyboard')}
   >
     {#if action.icon}
       <Icon
@@ -303,7 +290,7 @@
     {:else if !selector && action.checked !== null}
       <Icon name="chevron-right" class="shrink-0 text-sm text-muted max-[340px]:hidden" />
     {/if}
-  </button>
+  </PressButton>
 {/snippet}
 
 <style>
@@ -312,9 +299,5 @@
     border: 1px solid var(--app-outline);
     border-radius: 0.75rem;
     background: var(--app-surface);
-  }
-
-  .unselected:enabled:hover {
-    background: var(--app-elevated);
   }
 </style>

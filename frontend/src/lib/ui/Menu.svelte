@@ -2,8 +2,9 @@
   import { backDismissal } from '$lib/ui/back-dismissal';
   import { createMotion } from './motion';
   import type { Snippet } from 'svelte';
-  import { activateFromKeyboardOrAssistiveClick, activateFromPointer, isPrimaryPointerActivation } from './activation';
+  import { isPrimaryPointerActivation } from './activation';
   import Icon from './Icon.svelte';
+  import PressButton from './PressButton.svelte';
 
   const { appear: appearSurface, exit: exitSurface } = createMotion();
 
@@ -55,20 +56,18 @@
   class="relative shrink-0"
   class:self-stretch={variant === 'card'}
 >
-  <button
-    bind:this={button}
-    type="button"
+  <PressButton
+    bind:button
     class={variant === 'card'
       ? 'grid h-full min-h-11 w-16 touch-pan-y place-items-center rounded-r-xl border-l border-outline text-muted hover:bg-surface disabled:opacity-50'
       : 'grid h-11 w-11 touch-manipulation place-items-center rounded-full border border-outline bg-surface'}
     {disabled}
     aria-label={label}
     aria-expanded={menuOpen}
-    onpointerdown={(event) => activateFromPointer(event, toggleMenu)}
-    onclick={(event) => activateFromKeyboardOrAssistiveClick(event, toggleMenu)}
+    onactivate={toggleMenu}
   >
     <Icon name="ellipsis-vertical" class="text-xl" />
-  </button>
+  </PressButton>
   {#if menuOpen}
     <div
       in:appearSurface={'menu'}

@@ -15,7 +15,6 @@ describe('ListItem', () => {
     expect(body).toContain('<a');
     expect(body).toContain('href="#/boards/trail-board"');
     expect(body).toContain('hover:bg-surface');
-    expect(body).toContain('active:bg-accent-soft');
     expect(body).toContain('focus-visible:outline-accent');
   });
 

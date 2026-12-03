@@ -54,8 +54,10 @@ state; feature owners manage transient UI state. Restoration must never replay m
 
 ## Shared interaction and styling
 
-Follow the [interaction policy](../../../AGENTS.md#frontend-interaction). Reuse
-[activation.ts](ui/activation.ts) for guarded pointer/keyboard activation,
+Follow the [interaction policy](../../../AGENTS.md#frontend-interaction). Use
+[PressButton](ui/PressButton.svelte) for ordinary button actions and
+[activation.ts](ui/activation.ts) for controls that need custom event wiring.
+Both share pointer press feedback, release cancellation and guarded keyboard activation. Use
 [back-dismissal.ts](ui/back-dismissal.ts) for Escape/native Back, and
 [motion.ts](ui/motion.ts) with the tokens in [app.css](../app.css). Dismissal must
 call the surface owner's existing save/cancel handler, preserving busy/error guards.
