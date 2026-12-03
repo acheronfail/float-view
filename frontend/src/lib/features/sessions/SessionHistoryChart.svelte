@@ -1159,7 +1159,7 @@
     {#if touchDevice}
       <button
         type="button"
-        class="chart-mode flex size-14 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-full border border-current text-[10px] font-bold tracking-[0.12em] uppercase shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
+        class="chart-mode flex size-14 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-full border border-current text-[10px] font-bold tracking-[0.12em] uppercase shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 data-[pointer-pressed]:scale-95"
         data-mode={interactionMode}
         aria-label={`Chart mode: ${interactionMode}. Switch to ${nextInteractionMode()} mode`}
         title={filterByMap ? 'Map controls the chart range' : `Switch to ${nextInteractionMode()} mode`}

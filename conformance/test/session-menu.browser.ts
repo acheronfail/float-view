@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
+import { assertPressCancelsOutside } from './support/drag-from-control.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 const screenshots = new URL('../generated/session-menu/', import.meta.url);
@@ -101,6 +102,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             assert.equal(await page.getByRole('alertdialog').count(), 0, `${label} opens no confirmation`);
           }
         }
+        await assertPressCancelsOutside(menu);
+        assert.equal(await menu.getAttribute('aria-expanded'), 'false');
         await menu.tap();
         await page.getByText('End the ride for more options.', { exact: true }).waitFor();
         await page.getByRole('heading', { name: 'Chart display', exact: true }).waitFor();
@@ -130,6 +133,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.screenshot({ path: fileURLToPath(new URL(`${name}-active.png`, screenshots)) });
         await assertDisabledActionsIgnoreActivation(['Delete session', 'Prune', 'Share Archive', 'Share CSV']);
         await end.click({ button: 'right' });
+        assert.equal(await page.getByRole('alertdialog', { name: 'End ride?' }).count(), 0);
+        await assertPressCancelsOutside(end);
+        assert.equal(await menu.getAttribute('aria-expanded'), 'true');
         assert.equal(await page.getByRole('alertdialog', { name: 'End ride?' }).count(), 0);
         await end.tap();
         const confirmation = page.getByRole('alertdialog', { name: 'End ride?' });

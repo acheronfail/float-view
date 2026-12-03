@@ -563,7 +563,7 @@
   .dashboard-remove:hover .delete-badge {
     background: color-mix(in srgb, var(--color-danger) 22%, var(--color-canvas));
   }
-  .dashboard-remove:active .delete-badge {
+  .dashboard-remove:global([data-pointer-pressed]) .delete-badge {
     transform: scale(0.94);
   }
   .dashboard-card.editing::before,

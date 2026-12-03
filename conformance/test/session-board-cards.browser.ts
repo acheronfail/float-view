@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
+import { assertPressCancelsOutside } from './support/drag-from-control.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
@@ -69,6 +70,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         );
       }
       assert.deepEqual(await cards.first().locator('dt').allTextContents(), ['Sessions', 'Riding time', 'Distance']);
+      await assertPressCancelsOutside(cards.first());
+      assert.ok(page.url().endsWith('#/sessions'));
       await cards.first().click({ button: 'right' });
       assert.ok(page.url().endsWith('#/sessions'));
       await cards.first().focus();

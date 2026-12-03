@@ -1,5 +1,7 @@
 export type Activation = () => void | Promise<void>;
 
+const pendingPresses = new WeakMap<EventTarget, () => void>();
+
 function isDisabled(target: EventTarget | null): boolean {
   return target instanceof EventTarget && 'disabled' in target && target.disabled === true;
 }
@@ -19,52 +21,59 @@ export function activateFromPointer(
   { preventPointerDownDefault = false }: { preventPointerDownDefault?: boolean } = {}
 ): void {
   if (!isPrimaryPointerActivation(event) || isDisabled(event.currentTarget)) return;
-  if (preventPointerDownDefault) event.preventDefault();
   const target = event.currentTarget;
-  if (!(target instanceof EventTarget)) {
-    void action();
-    return;
-  }
+  if (!target) return;
+  if (preventPointerDownDefault) event.preventDefault();
+  pendingPresses.get(target)?.();
+
+  const element = typeof Element !== 'undefined' && target instanceof Element ? target : null;
   const pointerId = event.pointerId;
-  let settled = false;
+  const matches = (next: Event) => 'pointerId' in next && next.pointerId === pointerId;
   const cleanup = () => {
+    pendingPresses.delete(target);
+    element?.removeAttribute('data-pointer-pressed');
     target.removeEventListener('pointerup', finish);
     target.removeEventListener('pointercancel', cancel);
+    target.removeEventListener('pointerleave', cancel);
     target.removeEventListener('lostpointercapture', cancel);
     target.removeEventListener('pointermove', move);
   };
   const cancel = (next: Event) => {
     if ('pointerId' in next && next.pointerId !== pointerId) return;
-    settled = true;
     cleanup();
   };
   const finish = (next: Event) => {
-    if (settled || !('pointerId' in next) || next.pointerId !== pointerId || ('isPrimary' in next && !next.isPrimary)) {
-      return;
-    }
-    if (moved(next)) {
-      cancel(next);
-      return;
-    }
-    settled = true;
+    if (!matches(next)) return;
     cleanup();
-    if (isDisabled(target)) return;
+    if (
+      ('isPrimary' in next && !next.isPrimary) ||
+      isDisabled(target) ||
+      (element && !element.isConnected) ||
+      moved(next)
+    )
+      return;
     void action();
   };
-  const moved = (next: Event) =>
-    'clientX' in next &&
-    'clientY' in next &&
-    Math.hypot(Number(next.clientX) - event.clientX, Number(next.clientY) - event.clientY) > 10;
-  const move = (next: Event) => {
-    if ('pointerId' in next && next.pointerId === pointerId && moved(next)) cancel(next);
+  const moved = (next: Event) => {
+    if (!('clientX' in next) || !('clientY' in next)) return false;
+    const x = Number(next.clientX);
+    const y = Number(next.clientY);
+    if (Math.hypot(x - event.clientX, y - event.clientY) > 10) return true;
+    // Pointer capture keeps events on the control even after the pointer leaves it.
+    const bounds = element?.getBoundingClientRect();
+    return !!bounds && (x < bounds.left || x >= bounds.right || y < bounds.top || y >= bounds.bottom);
   };
+  const move = (next: Event) => {
+    if (matches(next) && moved(next)) cleanup();
+  };
+  pendingPresses.set(target, cleanup);
+  element?.setAttribute('data-pointer-pressed', '');
   target.addEventListener('pointerup', finish);
   target.addEventListener('pointercancel', cancel);
+  target.addEventListener('pointerleave', cancel);
   target.addEventListener('lostpointercapture', cancel);
   target.addEventListener('pointermove', move);
-  if ('setPointerCapture' in target && typeof target.setPointerCapture === 'function') {
-    target.setPointerCapture(pointerId);
-  }
+  if (event.isTrusted && element?.isConnected) element.setPointerCapture(pointerId);
 }
 
 export function activateFromKeyboardOrAssistiveClick(event: MouseEvent, action: Activation): void {

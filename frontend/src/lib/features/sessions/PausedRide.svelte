@@ -3,7 +3,8 @@
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import type { PausedRide } from '$lib/backend/contract';
   import { backendState } from '$lib/backend/state.svelte';
-  import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
+  import PressButton from '$lib/ui/PressButton.svelte';
+  const actionClass = 'min-h-11 touch-manipulation rounded border border-outline px-3 text-sm disabled:opacity-50';
   let { ride }: { ride: PausedRide } = $props();
   let now = $state(Date.now());
   let pending = $state(false);
@@ -58,20 +59,14 @@
     <p class="text-sm text-muted">After that, your next connection starts a new ride.</p>
   {/if}
   <div class="flex flex-wrap gap-2">
-    <button
-      type="button"
-      class="min-h-11 touch-manipulation rounded border border-outline px-3 text-sm"
-      disabled={pending || backendState.busy || minutes === 0}
-      onpointerdown={(event) => activateFromPointer(event, extend)}
-      onclick={(event) => activateFromKeyboardOrAssistiveClick(event, extend)}>Reset time</button
+    <PressButton class={actionClass} disabled={pending || backendState.busy || minutes === 0} onactivate={extend}
+      >Reset time</PressButton
     >
-    <button
-      type="button"
-      bind:this={endButton}
-      class="min-h-11 touch-manipulation rounded border border-outline px-3 text-sm"
+    <PressButton
+      bind:button={endButton}
+      class={actionClass}
       disabled={pending || backendState.busy}
-      onpointerdown={(event) => activateFromPointer(event, requestEnd)}
-      onclick={(event) => activateFromKeyboardOrAssistiveClick(event, requestEnd)}>End ride</button
+      onactivate={requestEnd}>End ride</PressButton
     >
   </div>
   {#if now < successUntil && minutes > 0}
