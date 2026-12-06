@@ -99,6 +99,7 @@ class FakeBackend implements RefloatConfigurationBackend {
     return {
       availability: 'ready' as const,
       writeBlockReason: null,
+      ridingTuneApplySupported: true,
       writable: true,
       packageVersion: identity.packageVersion,
       schemaFingerprint: identity.schemaFingerprint,

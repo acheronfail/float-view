@@ -26,7 +26,7 @@ pub use records::{
 /// Maximum complete Qt-compressed schema bytes, including its length prefix.
 pub const MAX_COMPRESSED_BYTES: usize = 32 * 1024;
 /// Maximum expanded `ConfigParams` XML bytes.
-pub const MAX_EXPANDED_BYTES: usize = 384 * 1024;
+pub const MAX_EXPANDED_BYTES: usize = 416 * 1024;
 /// Maximum parameter definitions in one schema.
 pub const MAX_FIELDS: usize = 512;
 /// Maximum presentation groups in one schema.
@@ -177,7 +177,7 @@ pub enum WireType {
     Decimal16 = 7,
     /// Four-byte signed scaled decimal.
     Decimal32 = 8,
-    /// Source-declared automatic decimal encoding; not serialized here.
+    /// VESC automatic 32-bit floating-point encoding.
     Decimal32Auto = 9,
 }
 
@@ -253,6 +253,9 @@ impl ConfigurationField {
         let (minimum, maximum) = match (self.field_type, self.wire_type?) {
             (FieldType::Decimal, WireType::Decimal16) => (i16::MIN as f64, i16::MAX as f64),
             (FieldType::Decimal, WireType::Decimal32) => (i32::MIN as f64, i32::MAX as f64),
+            (FieldType::Decimal, WireType::Decimal32Auto) => {
+                return Some((f32::MIN.into(), f32::MAX.into()));
+            }
             (FieldType::Integer, WireType::Uint8) => (0.0, u8::MAX as f64),
             (FieldType::Integer, WireType::Int8) => (i8::MIN as f64, i8::MAX as f64),
             (FieldType::Integer, WireType::Uint16) => (0.0, u16::MAX as f64),
@@ -335,6 +338,13 @@ struct SchemaBuilder {
 
 /// Decode and normalize one complete Qt `qCompress` schema.
 pub fn decode_qt_compressed(input: &[u8]) -> Result<ConfigurationSchema, ConfigurationError> {
+    decode_schema_profile(input).map(|(schema, _)| schema)
+}
+
+/// Decode the bounded schema and its cosmetic admission key together.
+pub fn decode_schema_profile(
+    input: &[u8],
+) -> Result<(ConfigurationSchema, String), ConfigurationError> {
     if input.len() < 4 {
         return Err(ConfigurationError::TruncatedEnvelope);
     }
@@ -360,11 +370,15 @@ pub fn decode_qt_compressed(input: &[u8]) -> Result<ConfigurationSchema, Configu
     {
         return Err(ConfigurationError::ExpandedLengthMismatch);
     }
-    parse_schema(&output)
+    parse_schema_profile(&output)
 }
 
 /// Validate and normalize one complete expanded `ConfigParams` document.
 pub fn parse_schema(xml: &[u8]) -> Result<ConfigurationSchema, ConfigurationError> {
+    parse_schema_profile(xml).map(|(schema, _)| schema)
+}
+
+fn parse_schema_profile(xml: &[u8]) -> Result<(ConfigurationSchema, String), ConfigurationError> {
     if xml.len() > MAX_EXPANDED_BYTES {
         return Err(ConfigurationError::ExpandedTooLarge);
     }
@@ -381,16 +395,37 @@ pub fn parse_schema(xml: &[u8]) -> Result<ConfigurationSchema, ConfigurationErro
     let mut contents = String::new();
     let mut element_count = 0usize;
     let mut builder = SchemaBuilder::default();
+    let mut profile = Sha256::new();
+    let mut hashed_through = 0;
+    let mut cosmetic_leaf = false;
 
     loop {
-        match reader.read_event() {
+        let event_start = reader.buffer_position() as usize;
+        let event = reader.read_event();
+        if cosmetic_leaf
+            && matches!(
+                event,
+                Ok(Event::Text(_) | Event::CData(_) | Event::GeneralRef(_))
+            )
+        {
+            profile.update(&xml[hashed_through..event_start]);
+            hashed_through = reader.buffer_position() as usize;
+        }
+        match event {
             Ok(Event::Start(start)) => {
+                if cosmetic_leaf {
+                    return Err(ConfigurationError::MalformedXml);
+                }
                 let name = std::str::from_utf8(start.name().as_ref())
                     .map_err(|_| ConfigurationError::MalformedXml)?
                     .to_owned();
                 element_count = element_count
                     .checked_add(1)
                     .ok_or(ConfigurationError::StructuralLimit)?;
+                cosmetic_leaf = stack.len() == 3
+                    && stack[0] == "ConfigParams"
+                    && stack[1] == "Params"
+                    && matches!(name.as_str(), "longName" | "description");
                 stack.push(name.clone());
                 contents.clear();
                 if stack.len() > MAX_XML_DEPTH || element_count > MAX_XML_ELEMENTS {
@@ -419,6 +454,7 @@ pub fn parse_schema(xml: &[u8]) -> Result<ConfigurationSchema, ConfigurationErro
                 }
                 accept_element(&stack, name, &contents, &mut builder)?;
                 stack.pop();
+                cosmetic_leaf = false;
                 contents.clear();
             }
             Ok(Event::Text(text)) => {
@@ -465,7 +501,10 @@ pub fn parse_schema(xml: &[u8]) -> Result<ConfigurationSchema, ConfigurationErro
     if !stack.is_empty() || element_count == 0 {
         return Err(ConfigurationError::MalformedXml);
     }
-    finish_schema(xml, builder)
+    let schema = finish_schema(xml, builder)?;
+    // Keep every original byte other than text inside the two protected paths.
+    profile.update(&xml[hashed_through..]);
+    Ok((schema, hex_digest(&profile.finalize())))
 }
 
 fn append_text(target: &mut String, value: &str) -> Result<(), ConfigurationError> {
@@ -578,17 +617,20 @@ fn finish_schema(
             normalize_field(name, raw)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let digest = Sha256::digest(xml);
-    let mut fingerprint = String::with_capacity(64);
-    for byte in digest {
-        write!(&mut fingerprint, "{byte:02x}").expect("writing into String cannot fail");
-    }
     Ok(ConfigurationSchema {
         wire_signature: wire_signature(&fields),
-        fingerprint,
+        fingerprint: hex_digest(&Sha256::digest(xml)),
         fields,
         groups: builder.groups,
     })
+}
+
+fn hex_digest(digest: &[u8]) -> String {
+    let mut hex = String::with_capacity(digest.len() * 2);
+    for byte in digest {
+        write!(&mut hex, "{byte:02x}").expect("writing into String cannot fail");
+    }
+    hex
 }
 
 fn normalize_field(name: &str, raw: &RawField) -> Result<ConfigurationField, ConfigurationError> {
@@ -877,11 +919,22 @@ pub fn decode_values(
     Ok(values)
 }
 
+// For finite normal values VESC's float32_auto has the IEEE-754 wire layout.
+const AUTO_FLOAT_ZERO_THRESHOLD: f32 = 1.5e-38;
+
 fn decode_value(
     field: &ConfigurationField,
     reader: &mut ValueReader<'_>,
 ) -> Result<ConfigurationValue, ConfigurationError> {
     match field.field_type {
+        FieldType::Decimal if field.wire_type == Some(WireType::Decimal32Auto) => {
+            let bits = reader.unsigned(4)? as u32;
+            let value = f32::from_bits(bits);
+            if !value.is_finite() || (value != 0.0 && value.abs() < AUTO_FLOAT_ZERO_THRESHOLD) {
+                return Err(ConfigurationError::InvalidValue);
+            }
+            Ok(ConfigurationValue::Decimal(value.into()))
+        }
         FieldType::Decimal => {
             let scale = field
                 .scale
@@ -974,6 +1027,20 @@ fn encode_value(
     output: &mut Vec<u8>,
 ) -> Result<(), ConfigurationError> {
     match (field.field_type, value) {
+        (FieldType::Decimal, ConfigurationValue::Decimal(number))
+            if field.wire_type == Some(WireType::Decimal32Auto) =>
+        {
+            let value = *number as f32;
+            if !value.is_finite() || !within(*number, field) {
+                return Err(ConfigurationError::InvalidValue);
+            }
+            let bits = if value.abs() < AUTO_FLOAT_ZERO_THRESHOLD {
+                0
+            } else {
+                value.to_bits()
+            };
+            output.extend_from_slice(&bits.to_be_bytes());
+        }
         (FieldType::Decimal, ConfigurationValue::Decimal(number)) => {
             let scale = field
                 .scale

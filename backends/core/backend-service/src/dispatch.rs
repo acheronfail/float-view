@@ -331,6 +331,9 @@ impl BackendService {
                     .ok_or(Failure::InvalidState)?,
             )),
             Operation::ReadConfiguration { defaults, refresh } => {
+                if !defaults && !self.runtime.current_configuration_allowed(now) {
+                    return Err(Failure::InvalidState);
+                }
                 if !refresh {
                     self.policy
                         .active
@@ -451,7 +454,7 @@ impl BackendService {
                     if !existing.identity.compatible_with(&store::TuneIdentity {
                         package_name: "refloat".into(),
                         package_version: actual.package_version,
-                        schema_fingerprint: actual.fingerprint.into(),
+                        schema_fingerprint: actual.fingerprint,
                         wire_signature: actual.wire_signature,
                     }) {
                         return Err(Failure::InvalidState);
@@ -502,7 +505,7 @@ impl BackendService {
                 if !tune.identity.compatible_with(&store::TuneIdentity {
                     package_name: "refloat".into(),
                     package_version: actual.package_version.clone(),
-                    schema_fingerprint: actual.fingerprint.into(),
+                    schema_fingerprint: actual.fingerprint.clone(),
                     wire_signature: actual.wire_signature,
                 }) {
                     return Err(Failure::InvalidState);
@@ -519,7 +522,7 @@ impl BackendService {
                         generation,
                         mutation: c::mutation::ConfigurationMutation::TuneApply,
                         package_version: actual.package_version,
-                        fingerprint: actual.fingerprint.into(),
+                        fingerprint: actual.fingerprint,
                         wire_signature: actual.wire_signature,
                         base_revision,
                         values,
@@ -730,10 +733,13 @@ impl BackendService {
         {
             return Err(Failure::InvalidState);
         }
-        if config
-            .current
-            .as_ref()
-            .is_none_or(|v| v.revision != revision)
+        if (!self
+            .runtime
+            .current_configuration_allowed(self.policy.exchange.now)
+            || config
+                .current
+                .as_ref()
+                .is_none_or(|v| v.revision != revision))
             && config
                 .defaults
                 .as_ref()

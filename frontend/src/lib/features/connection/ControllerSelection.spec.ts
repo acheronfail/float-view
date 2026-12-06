@@ -34,6 +34,7 @@ const connection: ActiveConnection = {
   connectionWarning: null,
   bms: { status: 'discovering', connection: null, candidates: [], latestSnapshot: null },
   refloatControls: null,
+  refloatSupport: null,
   refloatConfiguration: null,
   controllerActions: { shutdownAvailable: false, pendingAction: null },
   firmware: null,

@@ -20,9 +20,11 @@ const connection: ActiveConnection = {
   connectionWarning: null,
   bms: { status: 'discovering', connection: null, candidates: [], latestSnapshot: null },
   refloatControls: null,
+  refloatSupport: null,
   refloatConfiguration: {
     availability: 'ready',
     writeBlockReason: null,
+    ridingTuneApplySupported: true,
     writable: true,
     packageVersion: '1.2.3',
     schemaFingerprint: 'a'.repeat(64),

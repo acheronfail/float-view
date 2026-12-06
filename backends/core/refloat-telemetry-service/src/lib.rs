@@ -68,6 +68,23 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PublicReadGroups {
+    pub numeric: bool,
+    pub slow: bool,
+}
+
+impl PublicReadGroups {
+    pub const fn fast_mask1(self) -> u32 {
+        dynamic::PUBLIC_CORE_MASK1
+            | if self.numeric {
+                dynamic::PUBLIC_NUMERIC_MASK1
+            } else {
+                0
+            }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Configuration {
     pub service_generation: u64,
@@ -75,6 +92,7 @@ pub struct Configuration {
     pub route: Route,
     pub family: TelemetryFamily,
     pub selectable_gnss: bool,
+    pub public_reads: Option<PublicReadGroups>,
     pub alerts_available: bool,
     pub imu_timeout_available: bool,
     pub settings: Settings,
@@ -627,6 +645,7 @@ pub struct RefloatTelemetryService {
     next_fault_due_ms: Option<u64>,
     latest_compact: Option<SlowCache>,
     selectable_gnss: bool,
+    public_reads: Option<PublicReadGroups>,
     latest_firmware_fault: Option<FirmwareFault>,
     imu_timeout_active: Option<bool>,
     imu_timeout_available: bool,
@@ -687,6 +706,7 @@ impl Default for RefloatTelemetryService {
             next_fault_due_ms: None,
             latest_compact: None,
             selectable_gnss: false,
+            public_reads: None,
             latest_firmware_fault: None,
             imu_timeout_active: None,
             imu_timeout_available: false,
@@ -749,6 +769,14 @@ impl RefloatTelemetryService {
                 Some(false)
             }
             _ => None,
+        }
+    }
+
+    pub fn enable_configuration_safety_alerts(&mut self, now_ms: u64) {
+        if self.public_reads.is_some() {
+            self.alerts_available = true;
+            self.imu_timeout_available = true;
+            self.next_alerts_due_ms = Some(now_ms);
         }
     }
 
@@ -860,6 +888,13 @@ impl RefloatTelemetryService {
     ) -> Result<Vec<Effect>, ServiceError> {
         configuration.validate()?;
         let next_compact_due = match configuration.family {
+            TelemetryFamily::Selectable
+                if configuration
+                    .public_reads
+                    .is_some_and(|groups| !groups.slow) =>
+            {
+                None
+            }
             TelemetryFamily::Dynamic | TelemetryFamily::Selectable => Some(
                 now_ms
                     .checked_add(COMPACT_INTERVAL_MS)
@@ -868,6 +903,7 @@ impl RefloatTelemetryService {
             TelemetryFamily::LegacyFixed => None,
         };
         let next_fault_due = if configuration.family == TelemetryFamily::Selectable
+            && configuration.public_reads.is_none()
             && !configuration.alerts_available
         {
             Some(
@@ -888,6 +924,7 @@ impl RefloatTelemetryService {
         self.next_compact_due_ms = next_compact_due;
         self.next_fault_due_ms = next_fault_due;
         self.selectable_gnss = configuration.selectable_gnss;
+        self.public_reads = configuration.public_reads;
         self.alerts_available = configuration.alerts_available;
         self.imu_timeout_available = configuration.imu_timeout_available;
         self.imu_timeout_active = None;
@@ -1051,6 +1088,10 @@ impl RefloatTelemetryService {
             self.imu_timeout_active = alerts.imu_timeout_active;
             self.alerts_observed_at_ms = Some(now_ms);
             self.pending_request = None;
+            if self.public_reads.is_some() {
+                // Only the current IMU timeout bit is needed to authorize configuration.
+                return Ok(Vec::new());
+            }
             self.latest_firmware_fault =
                 reported_firmware_fault(alerts.active_fault_code).map(|v| v.reason);
             let elapsed_ms = self
@@ -1564,8 +1605,20 @@ impl RefloatTelemetryService {
             ),
         };
         let mut payload = match kind {
-            RequestKind::Alerts => dynamic::alerts::alerts_request(self.alerts_since_ticks),
-            RequestKind::SelectableFast => dynamic::selectable_fast_request().to_vec(),
+            RequestKind::Alerts => {
+                dynamic::alerts::alerts_request(if self.public_reads.is_some() {
+                    u32::MAX
+                } else {
+                    self.alerts_since_ticks
+                })
+            }
+            RequestKind::SelectableFast => match self.public_reads {
+                Some(groups) => dynamic::selectable_request(groups.fast_mask1(), 0).to_vec(),
+                None => dynamic::selectable_fast_request().to_vec(),
+            },
+            RequestKind::SelectableSlow if self.public_reads.is_some() => {
+                dynamic::selectable_request(0, dynamic::PUBLIC_SLOW_MASK2).to_vec()
+            }
             RequestKind::SelectableSlow => {
                 dynamic::selectable_slow_request(self.selectable_gnss).to_vec()
             }
@@ -2138,6 +2191,7 @@ mod tests {
             route,
             family,
             selectable_gnss: false,
+            public_reads: None,
             alerts_available: false,
             imu_timeout_available: false,
             settings: settings(),

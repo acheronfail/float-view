@@ -3,6 +3,7 @@ import type { RefloatVersion } from './refloat.ts';
 import { RefloatConfigurationValuesLayout } from './refloat-configuration-values.ts';
 
 export type StableRefloatConfigurationVersion = RefloatVersion;
+export type ConfigurationFixtureVersion = StableRefloatConfigurationVersion | '1.3.2-beta1';
 
 export type RefloatConfigurationOperation = 'schema' | 'current' | 'default' | 'write';
 
@@ -15,7 +16,7 @@ export interface RefloatConfigurationCounters {
 }
 
 interface ManifestRelease {
-  version: StableRefloatConfigurationVersion;
+  version: ConfigurationFixtureVersion;
   schemaFingerprintSha256: string;
   wireSignature: number;
   writeNormalization: Array<{ field: string; value: number }>;
@@ -32,6 +33,9 @@ interface Manifest {
 
 const root = new URL('../../backends/fixtures/refloat-configuration/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8')) as Manifest;
+const configurationRelease = JSON.parse(
+  readFileSync(new URL('configuration-release.json', root), 'utf8')
+) as ManifestRelease;
 const MAX_SCHEMA_BYTES = 32_768;
 const MAX_VALUE_BYTES = 1_024;
 const MAX_CHUNK_BYTES = 400;
@@ -41,7 +45,7 @@ const MAX_CHUNK_BYTES = 400;
  * commands 92–95. One instance belongs to one semantic controller identity.
  */
 export class RefloatConfigurationModel {
-  readonly version: StableRefloatConfigurationVersion;
+  readonly version: ConfigurationFixtureVersion;
   readonly fingerprint: string;
   readonly wireSignature: number;
   readonly counters: RefloatConfigurationCounters = { schema: 0, current: 0, default: 0, write: 0, rejected: 0 };
@@ -54,8 +58,11 @@ export class RefloatConfigurationModel {
   rejectionReason: string | undefined;
   private current: Uint8Array;
 
-  constructor(version: StableRefloatConfigurationVersion, uartTilt = false) {
-    const release = manifest.releases.find((item) => item.version === version);
+  constructor(version: ConfigurationFixtureVersion, uartTilt = false) {
+    const release =
+      version === configurationRelease.version
+        ? configurationRelease
+        : manifest.releases.find((item) => item.version === version);
     if (!release) throw new Error(`Missing Refloat configuration release ${version}`);
     this.version = version;
     this.fingerprint = release.schemaFingerprintSha256;

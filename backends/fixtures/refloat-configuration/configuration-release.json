@@ -1,0 +1,16 @@
+{
+  "version": "1.3.2-beta1",
+  "tag": "v1.3.2-beta1",
+  "commit": "e96ddab412de8877c79242260a925b3832b95813",
+  "releaseElfSha256": "bfa0ea9ab27ea2555c053288a67d9cf22237139b25b24e669f3ee20771e6f410",
+  "schemaFingerprintSha256": "c98860aaef742b9ce2cfde6a2317e80825f462cdd9f0bcc7c203050bf660c4c6",
+  "schemaProfileSha256": "9267fe518ade0e3daaede5bb7c91926c7f6d792fc62bcd638f65647a368df7ab",
+  "schemaSha256": "960c86d94bb5d870f0217b1bb0ebb5268e5a885c8050233446c58b404f5a863d",
+  "wireSignature": 421162011,
+  "writeNormalization": [{"field": "meta.is_default", "value": 0}],
+  "files": {
+    "schema": "schemas/1.3.2-beta1.qcompress",
+    "default": "values/1.3.2-beta1-default.bin",
+    "current": "values/1.3.2-beta1-default.bin"
+  }
+}

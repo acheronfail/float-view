@@ -595,6 +595,20 @@ pub fn decode_info(payload: &[u8]) -> Result<WireVersion, CompatibilityError> {
     Err(CompatibilityError::UnsupportedRelease)
 }
 
+/// Admit an unknown package as a candidate for documented, read-only telemetry.
+pub fn public_read_candidate(payload: &[u8]) -> Option<WireVersion> {
+    let version = decode_info_identity(payload).ok()?;
+    (payload.len() == INFO_V2_RESPONSE_BYTES
+        && payload[3] == INFO_PROTOCOL_VERSION
+        && payload[4] == INFO_REQUEST[4]
+        && payload[5..12] == *b"Refloat"
+        && payload[12..25] == [0; 13]
+        && payload[52..56] == 10_000_u32.to_be_bytes()
+        && payload[60] == 0
+        && compatibility(version).is_none())
+    .then_some(version)
+}
+
 /// Decode the INFO-v2 capability word without interpreting device identity.
 pub fn decode_info_capabilities(payload: &[u8]) -> Result<u32, CompatibilityError> {
     let _ = decode_info(payload)?;
@@ -618,9 +632,21 @@ pub const SUPPORTED_VERSIONS: [&str; 6] = [
     "1.3.1-beta3",
 ];
 
+mod schema;
+
+pub use schema::{
+    AUDITED_SCHEMAS, audited_configuration_version, runtime_configuration_version,
+    supports_limited_configuration_safety, supports_limited_configuration_writes,
+};
+
 /// Parse a canonical supported observed identity, never a range or alias.
 #[must_use]
 pub fn parse_wire_version(text: &str) -> Option<WireVersion> {
+    parse_observed_version(text).filter(|&version| compatibility(version).is_some())
+}
+
+/// Parse a bounded observed identity, including prereleases awaiting verification.
+pub fn parse_observed_version(text: &str) -> Option<WireVersion> {
     if text.len() > 32 {
         return None;
     }
@@ -638,7 +664,7 @@ pub fn parse_wire_version(text: &str) -> Option<WireVersion> {
     if parts.next().is_some() || version.to_string() != text {
         return None;
     }
-    compatibility(version).map(|_| version)
+    Some(version)
 }
 
 /// Stable patch releases share a minor contract. Prereleases remain exact.

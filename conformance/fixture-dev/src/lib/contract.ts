@@ -1,3 +1,4 @@
+import type { ConfigurationFixtureVersion } from '../../../fixture/refloat-configuration.ts';
 import type { FirmwareVersion } from '../../../fixture/firmware.ts';
 import type { RefloatVersion } from '../../../fixture/refloat.ts';
 import type { TelemetrySample, TelemetryScene } from '../../../fixture/telemetry.ts';
@@ -95,7 +96,7 @@ export interface FixtureCounters {
 
 export interface FixtureRefloatConfiguration {
   route: 'direct' | `CAN:${number}`;
-  version: RefloatVersion;
+  version: ConfigurationFixtureVersion;
   fingerprint: string;
   wireSignature: number;
   schemaBytes: number;

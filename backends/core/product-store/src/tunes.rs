@@ -140,10 +140,13 @@ impl TuneIdentity {
         let Some(minor) = tune_minor(&self.package_version) else {
             return vec![self.schema_fingerprint.clone()];
         };
-        let mut fingerprints: Vec<_> = float_view_refloat_configuration_service::CATALOG
+        let mut fingerprints: Vec<_> = float_view_refloat_configuration_service::AUDITED_SCHEMAS
             .iter()
             .filter(|entry| {
-                tune_minor(entry.version) == Some(minor)
+                entry
+                    .versions
+                    .iter()
+                    .any(|version| tune_minor(version) == Some(minor))
                     && entry.wire_signature == self.wire_signature
             })
             .map(|entry| entry.fingerprint.to_owned())

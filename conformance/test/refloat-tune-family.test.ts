@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { sameRefloatTuneIdentity } from '../../frontend/src/lib/backend/refloat-tune-policy.ts';
+import { sameRefloatTuneIdentity } from '../../frontend/backend-mock/refloat-tune-policy.ts';
 import { MockBackend } from '../../frontend/backend-mock/api-v1.ts';
 import type { RefloatTune } from '../../frontend/src/lib/backend/contract.ts';
 

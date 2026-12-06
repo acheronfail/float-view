@@ -83,6 +83,7 @@ pub struct Controls {
     pub package_enabled: Option<bool>,
     pub flywheel_enabled: Option<bool>,
     pub lighting_available: bool,
+    pub lighting_writable: bool,
     pub leds_enabled: Option<bool>,
     pub headlights_enabled: Option<bool>,
     pub fatal_error_clear_available: bool,
@@ -95,7 +96,7 @@ pub struct Controls {
     pub remote_tilt: Option<String>,
 }
 record!(ConfigurationSummary {
-    availability: String, writable: bool, write_block_reason: Option<String>, package_version: Option<String>, schema_fingerprint: Option<String>,
+    availability: String, writable: bool, riding_tune_apply_supported: bool, write_block_reason: Option<String>, package_version: Option<String>, schema_fingerprint: Option<String>,
     wire_signature: Option<u32>, current_loaded: bool, default_loaded: bool, pending_operation: Option<String>,
 });
 record!(ConfigurationIdentity {
@@ -201,6 +202,10 @@ record!(BatteryCellProfile {
     id: String,
     label: String
 });
+record!(RefloatSupport {
+    mode: String,
+    alert_history_supported: bool
+});
 record!(Connection {
     device_id: String, name: Option<String>, state: String, device_kind: Option<String>, tracking_mode: String,
     saved_device: Option<SavedBoard>, active_session: Option<Session>, latest_sample: Option<LiveSample>,
@@ -209,7 +214,7 @@ record!(Connection {
     latest_location: Option<LiveLocation>, current_limits: Option<CurrentLimits>, controller_route: Option<Route>,
     transport_firmware: Option<TransportFirmware>,
     controller_candidates: Vec<ControllerCandidate>, connection_issue: Option<ConnectionIssue>, connection_warning: Option<ConnectionIssue>, bms: Bms,
-    refloat_controls: Option<Controls>, controller_actions: ControllerActions,
+    refloat_controls: Option<Controls>, refloat_support: Option<RefloatSupport>, controller_actions: ControllerActions,
 });
 record!(PausedRide {
     session_id: String,

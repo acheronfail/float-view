@@ -19,6 +19,7 @@ fn begin(service: &mut ConfigurationService) -> (Route, Generation, Operation) {
         },
         reported_version: "1.2.3".into(),
         writable: true,
+        limited: false,
         flywheel: false,
         cached_schema: None,
     });

@@ -62,6 +62,13 @@ pub const SELECTABLE_GNSS_SPEED: u32 = 1 << 12;
 pub const SELECTABLE_GNSS_ACCURACY: u32 = 1 << 13;
 pub const SELECTABLE_GNSS_LAST_UPDATE: u32 = 1 << 14;
 
+// Public command-33 subsets used before trusting an unknown Refloat release.
+pub const PUBLIC_CORE_MASK1: u32 =
+    SELECTABLE_STATE_FLAGS | SELECTABLE_SPEED | SELECTABLE_BATTERY_VOLTAGE;
+pub const PUBLIC_NUMERIC_MASK1: u32 =
+    (0x01ff_ffff << 6) & !(SELECTABLE_SPEED | SELECTABLE_BATTERY_VOLTAGE);
+pub const PUBLIC_SLOW_MASK2: u32 = (1 << 9) - 1;
+
 pub const SELECTABLE_FAST_MASK1: u32 = SELECTABLE_EXTRA_FLAGS
     | SELECTABLE_STATE_FLAGS
     | SELECTABLE_SPEED
@@ -715,11 +722,29 @@ pub fn selectable_slow_request(include_gnss: bool) -> [u8; 12] {
 }
 
 /// Decode a command-33 response only when it exactly echoes the requested masks.
-#[allow(clippy::field_reassign_with_default)] // Assignments must retain upstream wire order.
 pub fn decode_selectable(
     expected_mask1: u32,
     expected_mask2: u32,
     payload: &[u8],
+) -> Result<SelectableSample, DynamicTelemetryError> {
+    decode_selectable_fields(expected_mask1, expected_mask2, payload, false)
+}
+
+/// Use public observations without deriving alert/fatal state on unknown firmware.
+pub fn decode_public_selectable(
+    mask1: u32,
+    mask2: u32,
+    payload: &[u8],
+) -> Result<SelectableSample, DynamicTelemetryError> {
+    decode_selectable_fields(mask1, mask2, payload, true)
+}
+
+#[allow(clippy::field_reassign_with_default)] // Assignments must retain upstream wire order.
+fn decode_selectable_fields(
+    expected_mask1: u32,
+    expected_mask2: u32,
+    payload: &[u8],
+    limited: bool,
 ) -> Result<SelectableSample, DynamicTelemetryError> {
     validate_envelope(payload, SELECTABLE_REALTIME_DATA_COMMAND)?;
     if payload.len() < 16 {
@@ -784,19 +809,27 @@ pub fn decode_selectable(
     if mask1 & SELECTABLE_STATE_FLAGS != 0 {
         let flags = read_u32(payload, index);
         index += 4;
-        if flags & 0x0c0c_0000 != 0 {
+        let reserved = flags & if limited { 0xcc0c_0000 } else { 0x0c0c_0000 };
+        if !limited && reserved != 0 {
             return Err(DynamicTelemetryError::InvalidTelemetry);
         }
-        package_mode_value = Some(package_mode(((flags >> 28) & 0x03) as u8));
-        package_state_value = Some(package_state(((flags >> 24) & 0x03) as u8));
-        footpad_state_value = Some(footpad_state(((flags >> 22) & 0x03) as u8));
-        charging = Some(flags & (1 << 21) != 0);
-        fatal_error_latched = Some(flags & (1 << 20) != 0);
-        darkride = Some(flags & (1 << 17) != 0);
-        wheelslip = Some(flags & (1 << 16) != 0);
-        setpoint_adjustment_value = Some(setpoint_adjustment(((flags >> 12) & 0x0f) as u8));
-        stop_condition_value = Some(stop_condition(((flags >> 8) & 0x0f) as u8));
-        alert_reason_value = Some(alert_reason((flags & 0xff) as u8));
+        if reserved == 0 {
+            let mode = package_mode(((flags >> 28) & 0x03) as u8);
+            package_mode_value = Some(mode);
+            if !limited || mode != PackageMode::Unknown {
+                package_state_value = Some(package_state(((flags >> 24) & 0x03) as u8));
+            }
+            footpad_state_value = Some(footpad_state(((flags >> 22) & 0x03) as u8));
+            charging = Some(flags & (1 << 21) != 0);
+            darkride = Some(flags & (1 << 17) != 0);
+            wheelslip = Some(flags & (1 << 16) != 0);
+            setpoint_adjustment_value = Some(setpoint_adjustment(((flags >> 12) & 0x0f) as u8));
+            stop_condition_value = Some(stop_condition(((flags >> 8) & 0x0f) as u8));
+            if !limited {
+                fatal_error_latched = Some(flags & (1 << 20) != 0);
+                alert_reason_value = Some(alert_reason((flags & 0xff) as u8));
+            }
+        }
     }
 
     macro_rules! take_f32 {

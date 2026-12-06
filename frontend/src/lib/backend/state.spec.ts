@@ -119,10 +119,7 @@ class FakeClient {
         const controls = this.state.activeConnection?.refloatControls;
         if (!controls) throw new Error('Missing Refloat controls');
         const field = `${request.control}Enabled` as
-          | 'packageEnabled'
-          | 'flywheelEnabled'
-          | 'ledsEnabled'
-          | 'headlightsEnabled';
+          'packageEnabled' | 'flywheelEnabled' | 'ledsEnabled' | 'headlightsEnabled';
         result = { ...controls, [field]: request.enabled };
         break;
       }
@@ -465,6 +462,7 @@ describe('BackendState', () => {
           packageEnabled: true,
           flywheelEnabled: false,
           lightingAvailable: true,
+          lightingWritable: true,
           ledsEnabled: true,
           headlightsEnabled: true,
           fatalErrorClearAvailable: true,
@@ -474,6 +472,7 @@ describe('BackendState', () => {
           fatalErrorClearable: true,
           pendingAction: null,
         },
+        refloatSupport: null,
         refloatConfiguration: null,
         controllerActions: { shutdownAvailable: true, pendingAction: null },
         activeSession: null,
@@ -742,6 +741,7 @@ describe('live box save ownership', () => {
       connectionWarning: null,
       bms: { status: 'not_found', connection: null, candidates: [], latestSnapshot: null },
       refloatControls: null,
+      refloatSupport: null,
       refloatConfiguration: null,
       controllerActions: { shutdownAvailable: false, pendingAction: null },
       activeSession: null,

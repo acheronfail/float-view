@@ -404,7 +404,7 @@ mod tests {
         snapshot.configuration.identity = Some(c::configuration::SchemaIdentity {
             package_name: "refloat",
             package_version: "1.2.0".into(),
-            fingerprint: "test",
+            fingerprint: "test".into(),
             wire_signature: 1,
         });
         snapshot.configuration.current = Some(c::configuration::LoadedValues {

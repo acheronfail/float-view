@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Materialize and check the tagged Refloat schema corpus without changing fixture authority."""
+
+import argparse
+import collections
+import hashlib
+import json
+import re
+import runpy
+import struct
+import subprocess
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = runpy.run_path(str(ROOT / "tools/generate-refloat-configuration-fixtures.py"))
+FIXTURES = ROOT / "backends/fixtures/refloat-configuration"
+AUDIT = ROOT / ".local/refloat-release-audit"
+
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args])
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def config_status(inspector, path, version, xml, schema, signature):
+    defaults = path.with_suffix(".defaults.bin")
+    defaults.write_bytes(TOOLS["encode_values"](
+        schema, {field["name"]: field["default"] for field in schema["fields"]}, signature
+    ))
+    result = subprocess.run([inspector, path, version, defaults], capture_output=True, text=True)
+    if result.returncode:
+        raise ValueError(f"{path}: {result.stderr.strip()}")
+    facts = dict(token.split("=", 1) for token in result.stdout.split())
+    if facts["fingerprint"] != digest(xml) or facts["profile"] != TOOLS["schema_profile_key"](xml):
+        raise ValueError(f"Independent fingerprint or schema profile mismatch: {path}")
+    if int(facts["wire_signature"]) != signature or int(facts["decoded_values"]) != len(schema["fields"]):
+        raise ValueError(f"Independent signature or full values decode mismatch: {path}")
+    expected_write_family = str(signature == 421_162_011).lower()
+    if facts["limited_write_family"] != expected_write_family:
+        raise ValueError(f"Unexpected configuration wire family: {path}")
+    if "audited_version" in facts:
+        return "audited-profile"
+    if "runtime_version" not in facts:
+        return "unresolved-identity"
+    return "runtime-1.3-wire" if expected_write_family == "true" else "runtime-read-only"
+
+
+def lighting_command(code):
+    command = int(re.search(rb"COMMAND_LIGHTS_CONTROL\s*=\s*(\d+)", code)[1])
+    request, response = (
+        re.search(rb"^static void lights_control_" + name + rb"\(.*?^}", code, re.M | re.S)[0]
+        for name in (b"request", b"response")
+    )
+    width, mask, guard = {
+        202: (b"len < 2", b"uint8_t mask = buffer[0]", b"if (mask != 0)"),
+        20: (b"len < 5", b"uint32_t mask = buffer_get_uint32", b"if ((mask & 0xff) != 0)"),
+    }[command]
+    assert width in request and mask in request and guard in request
+    assert re.search(rb"if \(mask & 0x1\) \{[^}]+value & 0x1", request)
+    assert re.search(rb"if \(mask & 0x2\) \{[^}]+value & 0x2", request)
+    assert b"bufsize = 3" in response and b"COMMAND_LIGHTS_CONTROL" in response
+    assert re.search(rb"headlights_(?:on|enabled) << 1 \| .*->(?:on|enabled);", response)
+    return str(command)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--upstream", type=Path, default=AUDIT / "upstream.git")
+    parser.add_argument("--check", action="store_true", help="compare results with the checked-in inventory")
+    args = parser.parse_args()
+    manifest = FIXTURES / "release-corpus.tsv"
+    if not args.upstream.is_dir():
+        parser.error(f"missing fetched release tags in {args.upstream}; see {FIXTURES / 'README.md'}")
+
+    sources = {}
+    for repo in (ROOT / "vendor/refloat", args.upstream):
+        for tag in git(repo, "tag", "--list").decode().splitlines():
+            commit = git(repo, "rev-parse", f"refs/tags/{tag}^{{commit}}").decode().strip()
+            if tag in sources and sources[tag][1] != commit:
+                raise ValueError(f"Source repositories disagree about {tag}")
+            sources[tag] = (repo, commit)
+
+    cargo = ROOT / "backends/core"
+    subprocess.run(
+        ["cargo", "build", "--quiet", "--locked", "--offline", "-p",
+         "float-view-refloat-configuration-service", "--example", "inspect-board-schema"],
+        cwd=cargo, check=True,
+    )
+    metadata = subprocess.check_output(
+        ["cargo", "metadata", "--format-version", "1", "--no-deps", "--offline"], cwd=cargo
+    )
+    inspector = Path(json.loads(metadata)["target_directory"]) / "debug/examples/inspect-board-schema"
+    directory = AUDIT / "schemas"
+    directory.mkdir(parents=True, exist_ok=True)
+    release = json.loads((FIXTURES / "configuration-release.json").read_text())
+    rows = []
+    write_safety_source = 0
+    for tag, (repo, commit) in sorted(sources.items()):
+        version = git(repo, "show", f"{commit}:version").decode().strip()
+        xml = git(repo, "show", f"{commit}:{TOOLS['SOURCE_PATH']}")
+        source = git(repo, "show", f"{commit}:src/main.c")
+        wire = version if b"actual COMMAND_INFO version" in source else ".".join(version.split(".")[:2])
+        public = bool(re.search(rb"COMMAND_REALTIME_DATA\s*=\s*33\b", source))
+        schema_hash = digest(xml)
+        xml_file = directory / f"{schema_hash}.xml"
+        schema_file = xml_file.with_suffix(".qcompress")
+        xml_file.write_bytes(xml)
+        schema_file.write_bytes(struct.pack(">I", len(xml)) + zlib.compress(xml, 9))
+        schema = TOOLS["parse_schema"](xml)
+        signature = TOOLS["signature"](schema)
+        lighting = lighting_command(source)
+        assert not public or lighting == "20"
+        imu_timeout = b"alert_tracker_add(&d->alert_tracker, &d->time, ALERT_IMU_TIMEOUT" in source
+        if imu_timeout:
+            write_safety_source += 1
+        if tag == release["tag"]:
+            packed = (FIXTURES / release["files"]["schema"]).read_bytes()
+            assert commit == release["commit"]
+            assert digest(packed) == release["schemaSha256"]
+            assert zlib.decompress(packed[4:]) == xml
+            assert schema_hash == release["schemaFingerprintSha256"]
+            assert TOOLS["schema_profile_key"](xml) == release["schemaProfileSha256"]
+            assert signature == release["wireSignature"]
+            parsed = TOOLS["parse_schema"](xml)
+            defaults = {field["name"]: field["default"] for field in parsed["fields"]}
+            assert TOOLS["encode_values"](parsed, defaults, signature) == (
+                FIXTURES / release["files"]["default"]
+            ).read_bytes()
+            # Check the configuration and IMU alert interfaces used on this beta.
+            stable_repo, stable_commit = sources["v1.3.1"]
+            stable = git(stable_repo, "show", f"{stable_commit}:src/main.c")
+            def configuration_callbacks(code):
+                return code.split(b"static int get_cfg(", 1)[1].split(b"static int get_cfg_xml(", 1)[0]
+
+            assert configuration_callbacks(source) == configuration_callbacks(stable)
+            for document in ("INFO", "REALTIME_DATA", "ALERTS_LIST"):
+                path = f"doc/commands/{document}.md"
+                assert git(repo, "show", f"{commit}:{path}") == git(stable_repo, "show", f"{stable_commit}:{path}")
+        status = config_status(inspector, schema_file, wire, xml, schema, signature)
+        rows.append((tag, version, commit, wire, "33" if public else "-", schema_hash, str(len(xml)), str(signature), lighting, "yes" if imu_timeout else "no", status))
+
+    header = ("tag", "source_version", "commit", "info_version", "selectable_command",
+              "source_schema_sha256", "xml_bytes", "wire_crc32c", "lighting_command", "imu_timeout_source", "schema_validation")
+    inventory = "\n".join("\t".join(row) for row in (header, *rows)) + "\n"
+    if args.check:
+        if manifest.read_text() != inventory:
+            raise SystemExit("Refloat release corpus differs from the checked-in inventory.")
+    else:
+        manifest.write_text(inventory)
+    print(f"Checked {len(rows)} tags and {len({row[5] for row in rows})} distinct schemas.")
+    print(f"Lighting command 20 in {sum(row[8] == '20' for row in rows)} tags, "
+          f"command 202 in {sum(row[8] == '202' for row in rows)} tags.")
+    print(f"IMU timeout alert source present in {write_safety_source} tags.")
+    for status, count in sorted(collections.Counter(row[-1] for row in rows).items()):
+        print(f"  {status}: {count}")
+
+
+if __name__ == "__main__":
+    main()

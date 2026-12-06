@@ -12,6 +12,7 @@ import struct
 import subprocess
 import tempfile
 import xml.etree.ElementTree as ET
+from xml.parsers import expat
 import zlib
 from pathlib import Path
 
@@ -37,7 +38,43 @@ FIXTURE_REUSE = {"1.3.1-beta3": "1.3.1-beta2", "1.3.1": "1.3.1-beta2"}
 VERSIONS += tuple(FIXTURE_REUSE)
 SOURCE_PATH = "src/conf/settings.xml"
 MAX_COMPRESSED_BYTES = 32 * 1024
-MAX_EXPANDED_BYTES = 384 * 1024
+MAX_EXPANDED_BYTES = 416 * 1024
+
+
+def schema_profile_key(xml: bytes) -> str:
+    """Hash the pinned Qt XML after erasing text in the two cosmetic paths."""
+    parser = expat.ParserCreate()
+    path: list[str] = []
+    pieces: list[bytes] = []
+    cursor = 0
+    text_start = None
+
+    def start(name, attributes):
+        nonlocal text_start
+        del attributes
+        path.append(name)
+        if len(path) == 4 and path[:2] == ["ConfigParams", "Params"] and name in {"longName", "description"}:
+            tag_end = xml.index(b">", parser.CurrentByteIndex)
+            if xml[tag_end - 1:tag_end] != b"/":
+                text_start = tag_end + 1
+
+    def end(name):
+        nonlocal text_start, cursor
+        if text_start is not None and len(path) == 4:
+            text_end = parser.CurrentByteIndex
+            # Source fixtures serialize these leaves as plain escaped text.
+            if b"<" in xml[text_start:text_end]:
+                raise ValueError(f"unexpected nested markup in fixture {name}")
+            pieces.append(xml[cursor:text_start])
+            cursor = text_end
+            text_start = None
+        path.pop()
+
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.Parse(xml, True)
+    pieces.append(xml[cursor:])
+    return hashlib.sha256(b"".join(pieces)).hexdigest()
 
 
 def run(*args: str) -> bytes:
@@ -159,8 +196,11 @@ def encode_values(schema: dict, values: dict[str, object], wire_signature: int) 
         value = values[field["name"]]
         kind = field["type"]
         if kind == 1:
-            scaled = round(float(value) * field["wireScale"])
-            output.extend(struct.pack(">h" if field["wireType"] == 7 else ">i", scaled))
+            if field["wireType"] == 9:
+                output.extend(struct.pack(">f", value if abs(value) >= 1.5e-38 else 0))
+            else:
+                scaled = round(float(value) * field["wireScale"])
+                output.extend(struct.pack(">h" if field["wireType"] == 7 else ">i", scaled))
         elif kind == 2:
             formats = {1: ">B", 2: ">b", 3: ">H", 4: ">h", 5: ">I", 6: ">i"}
             output.extend(struct.pack(formats[field["wireType"]], int(value)))
@@ -269,6 +309,7 @@ def main() -> None:
                 "expandedBytes": int.from_bytes(compressed[:4], "big"),
                 "compressedSha256": hashlib.sha256(compressed).hexdigest(),
                 "schemaFingerprintSha256": hashlib.sha256(canonical_expanded).hexdigest(),
+                "schemaProfileSha256": schema_profile_key(canonical_expanded),
                 "normalizedExpectationSha256": schema["canonicalSha256"],
                 "wireSignature": wire_signature,
                 "wireSignatureHex": f"{wire_signature:08x}",

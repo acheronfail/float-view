@@ -61,11 +61,11 @@
   >
   {#if versionsOpen}
     <div id="supported-refloat-versions" class="mt-3 text-sm leading-6 text-muted">
-      <p class="font-medium text-foreground">Supported by this Float View build:</p>
+      <p class="font-medium text-foreground">Verified releases for this Float View build:</p>
       <p>{supportedVersions.join(', ')}</p>
       <p class="mt-2">
         All stable patch releases in the listed minor versions are supported.
-        {#if showBetas}Only the listed prereleases are supported.{/if}
+        {#if showBetas}The listed prereleases are verified. Other builds may connect with limited features.{/if}
       </p>
     </div>
   {/if}

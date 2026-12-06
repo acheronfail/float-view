@@ -765,6 +765,20 @@
     />
   {/if}
   {#if connection}
+    {#if connection.refloatSupport?.mode === 'limited'}
+      <aside role="status" class="shrink-0 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
+        <p class="font-semibold">Limited Refloat support</p>
+        <p>
+          {connection.trackingMode === 'guest'
+            ? 'Live readings are available in guest mode.'
+            : 'Live readings and ride recording are available.'}
+          {#if connection.refloatConfiguration?.writeBlockReason === 'unverifiedFirmware'}
+            Configuration is read-only.
+          {/if}
+          Live fault history is unavailable.
+        </p>
+      </aside>
+    {/if}
     {#if connection.connectionWarning}
       <aside
         role="status"

@@ -179,6 +179,7 @@ impl BackendService {
                 c::ConfigurationWriteBlockReason::Loading => "loading",
                 c::ConfigurationWriteBlockReason::Unavailable => "unavailable",
                 c::ConfigurationWriteBlockReason::ReadOnly => "read_only",
+                c::ConfigurationWriteBlockReason::UnverifiedFirmware => "unverified_firmware",
                 c::ConfigurationWriteBlockReason::Busy => "busy",
                 c::ConfigurationWriteBlockReason::Flywheel => "flywheel",
                 c::ConfigurationWriteBlockReason::ImuTimeoutActive => "imu_timeout_active",
@@ -284,7 +285,7 @@ impl BackendService {
                 config
                     .identity
                     .as_ref()
-                    .map(|i| i.fingerprint == fingerprint)
+                    .map(|i| i.fingerprint == *fingerprint)
             );
             facts["signature_matches"] = json!(
                 config

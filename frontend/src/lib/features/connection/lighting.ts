@@ -29,7 +29,7 @@ export function lightingBox(
     controls?.flywheelEnabled !== false ||
     controls.ledsEnabled === null ||
     controls.headlightsEnabled === null ||
-    !controls.writable ||
+    !controls.lightingWritable ||
     controls.pendingAction !== null;
   return {
     checked,

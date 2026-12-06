@@ -17,7 +17,6 @@
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
   import { sameRefloatIdentity, sameRefloatValue } from './refloat-configuration.svelte';
-  import { sameRefloatTuneIdentity, tuneCompatibilityVersion } from '$lib/backend/refloat-tune-policy';
   import { captureCurrentRefloatTune, overwriteCurrentRefloatTune } from './refloat-tunes';
   import { refloatConfigurationWriteUnavailableReason } from './live';
   import RefloatConfigurationDiff from './RefloatConfigurationDiff.svelte';
@@ -36,30 +35,17 @@
   let listLoading = $state(false);
   let nextCursor = $state<string | null>(null);
   let listLoaded = $state(false);
-  const packageVersion = $derived(current?.identity.packageVersion ?? connection.refloatConfiguration?.packageVersion);
-  function incompatibility(identity: RefloatConfigurationIdentity): string | null {
-    if (!current) return 'Read the board tune before applying.';
-    if (
-      tuneCompatibilityVersion(identity.packageVersion) !== tuneCompatibilityVersion(current.identity.packageVersion)
-    ) {
-      return `Requires Refloat ${tuneCompatibilityVersion(identity.packageVersion)}. This board uses ${current.identity.packageVersion}.`;
+  let compatibleTuneIds = $state<Set<string>>(new Set());
+  let compatibleIdentity = $state<RefloatConfigurationIdentity | null>(null);
+  function incompatibility(tune: RefloatTuneSummary): string | null {
+    if (!current || !compatibleIdentity || !sameRefloatIdentity(current.identity, compatibleIdentity)) {
+      return 'Read the board tune before applying.';
     }
-    if (!sameRefloatTuneIdentity(identity, current.identity)) {
-      return `This tune uses a different configuration and cannot be applied to this board.`;
+    if (!compatibleTuneIds.has(tune.tuneId)) {
+      return 'This tune uses a different Refloat version or configuration.';
     }
     return null;
   }
-  const sortedTunes = $derived(
-    [...tunes].sort((a, b) => {
-      const rank = (tune: RefloatTuneSummary) =>
-        !incompatibility(tune.identity)
-          ? 0
-          : tuneCompatibilityVersion(tune.identity.packageVersion) === tuneCompatibilityVersion(packageVersion ?? '')
-            ? 1
-            : 2;
-      return rank(a) - rank(b);
-    })
-  );
   const hasMore = $derived(!matchingComplete || !libraryComplete);
   $effect(() => {
     if (!loadMoreTarget || loading || listLoading || backendState.error || !hasMore || tunes.length >= 1000) return;
@@ -101,7 +87,7 @@
     pendingApply?.invalidated
       ? 'The board connection changed. Close this dialog and select the tune again.'
       : pendingApply
-        ? (incompatibility(pendingApply.tune.identity) ?? applyUnavailableReason)
+        ? (incompatibility(pendingApply.tune) ?? applyUnavailableReason)
         : null
   );
   function tuneChanges(
@@ -141,7 +127,7 @@
   const selectedIsActive = $derived(
     !!selected &&
       !!current &&
-      !incompatibility(selected.identity) &&
+      !incompatibility(selected) &&
       fields.every((field) => {
         const saved = selected!.values[field.name];
         const actual = current!.values[field.name];
@@ -192,6 +178,8 @@
     matchingComplete = false;
     libraryComplete = false;
     tunes = [];
+    compatibleTuneIds = new Set();
+    compatibleIdentity = source.identity;
     await loadTunes(source);
   }
 
@@ -202,7 +190,9 @@
       if (!matchingComplete) {
         const matching = await backendState.listRefloatTunes(source.identity, 50, matchingCursor);
         if (!matching) return;
+        if (!current || !sameRefloatIdentity(source.identity, current.identity)) return;
         tunes = [...tunes, ...matching.items].slice(0, 1000);
+        compatibleTuneIds = new Set([...compatibleTuneIds, ...matching.items.map(({ tuneId }) => tuneId)]);
         matchingCursor = matching.nextCursor;
         matchingComplete = !matchingCursor;
       }
@@ -222,7 +212,7 @@
 
   async function selectTune(summary: RefloatTuneSummary, trigger: HTMLElement) {
     if (switchingTuneId || managing || loading || listLoading || backendState.busy) return;
-    const reason = incompatibility(summary.identity) ?? applyUnavailableReason;
+    const reason = incompatibility(summary) ?? applyUnavailableReason;
     if (reason) {
       informationTrigger = trigger;
       information = reason;
@@ -315,7 +305,7 @@
       if (!managedTune) return;
       if (action === 'rename') openRename();
       else if (action === 'overwrite') {
-        if (incompatibility(managedTune.identity)) return;
+        if (incompatibility(managedTune)) return;
         overwriteError = null;
         overwritePreview = null;
         overwriteConfirmation = true;
@@ -323,8 +313,8 @@
           const loaded = await readCurrent(true);
           if (!loaded) {
             overwriteError = backendState.error ?? 'Could not read the current tune. Close this dialog and try again.';
-          } else if (incompatibility(managedTune.identity)) {
-            overwriteError = incompatibility(managedTune.identity);
+          } else if (incompatibility(managedTune)) {
+            overwriteError = incompatibility(managedTune);
           } else {
             overwritePreview = loaded;
           }
@@ -401,7 +391,8 @@
           },
         },
         managedTune,
-        fields.map((field) => field.name)
+        fields.map((field) => field.name),
+        overwritePreview.identity
       );
       if (!captured) {
         overwriteError = backendState.error ?? 'Could not overwrite tune. Try again.';
@@ -487,8 +478,8 @@
     onclick={(event) => activateFromKeyboardOrAssistiveClick(event, openSave)}>Save tune</button
   >
   <div class="grid gap-3" aria-label="Saved tunes">
-    {#each sortedTunes as tune (tune.tuneId)}
-      {@const reason = incompatibility(tune.identity)}
+    {#each tunes as tune (tune.tuneId)}
+      {@const reason = incompatibility(tune)}
       {@const active = selected?.tuneId === tune.tuneId && selectedIsActive}
       <div>
         <div
@@ -523,7 +514,7 @@
                 class:border-outline={!!reason}
                 class:text-muted={!!reason}
                 class:border-accent={!reason}
-                class:text-accent={!reason}>Refloat {tuneCompatibilityVersion(tune.identity.packageVersion)}</span
+                class:text-accent={!reason}>Refloat {tune.identity.packageVersion}</span
               >
             </span>
             {#if tune.description}<span class="mt-1 block text-sm">{tune.description}</span>{/if}

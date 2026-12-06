@@ -188,6 +188,10 @@ impl ApplicationRuntime {
         self.application.configuration_schema()
     }
 
+    pub fn current_configuration_allowed(&self, now_ms: u64) -> bool {
+        self.application.current_configuration_allowed(now_ms)
+    }
+
     pub fn configuration_mutation_block_reason(
         &self,
         mutation: coordinator::mutation::ConfigurationMutation,

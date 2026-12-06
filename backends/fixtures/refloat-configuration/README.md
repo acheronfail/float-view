@@ -34,3 +34,35 @@ release from INFO alone, or hand-edit generated schema/value bytes.
 The conformance-owned TypeScript model reads these immutable bytes directly.
 Native application packages do not contain these fixtures. Rust codec tests
 continue to use them as independent protocol evidence.
+
+## Tagged release corpus
+
+[release-corpus.tsv](release-corpus.tsv) pins upstream tags and their source
+schemas, including previews and dated test builds. Distinct schemas are
+materialized as XML and Qt-compatible compressed fixtures under the ignored
+`.local/refloat-release-audit/schemas/` directory. The inventory records the
+production schema and signed-default decode results checked against independent
+fingerprints, profile keys, signatures and field counts. It records the source
+INFO version, command-33, lighting command and IMU timeout implementation.
+The runtime 1.3 wire result identifies the signature family. Live writes also
+require independently qualified alert semantics and current runtime evidence.
+
+Populate the two tags absent from the current vendor checkout and recheck the
+inventory from the repository root:
+
+```sh
+mkdir -p .local/refloat-release-audit
+git init --bare .local/refloat-release-audit/upstream.git
+git -C .local/refloat-release-audit/upstream.git fetch --depth=1 \
+  https://github.com/lukash/refloat \
+  refs/tags/v1.2.4-beta1:refs/tags/v1.2.4-beta1 \
+  refs/tags/v1.3.2-beta1:refs/tags/v1.3.2-beta1
+python3 tools/audit-refloat-releases.py --check
+```
+
+[configuration-release.json](configuration-release.json) pins the exact
+command-92 bytes extracted from the published 1.3.2-beta1 ELF and the
+source-derived default value payload used by direct and CAN conformance.
+The schema's protected limits differ from 1.3.1 even though the published
+wire signatures agree. The release corpus check also compares its configuration
+callbacks and documented INFO, realtime and alert interfaces against 1.3.1.

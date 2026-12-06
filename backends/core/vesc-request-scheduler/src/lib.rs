@@ -60,6 +60,11 @@ pub enum RequestContext {
     AuxiliaryCanPing,
     RefloatInfo(Route),
     RefloatLayout(Route),
+    RefloatPublicProbe {
+        route: Route,
+        mask1: u32,
+        mask2: u32,
+    },
     RefloatTelemetry(Route),
     RefloatControl(Route),
     ControllerShutdown(Route),
@@ -103,6 +108,7 @@ impl RequestContext {
             Self::ControllerFirmware(route)
             | Self::ControllerRouteVerification(route)
             | Self::RefloatInfo(route)
+            | Self::RefloatPublicProbe { route, .. }
             | Self::RefloatLayout(route)
             | Self::RefloatTelemetry(route)
             | Self::RefloatControl(route)

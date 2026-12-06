@@ -1,4 +1,4 @@
-import { sameRefloatTuneIdentity } from '$lib/backend/refloat-tune-policy';
+import { sameRefloatIdentity } from './refloat-configuration.svelte';
 import type {
   RefloatConfigurationIdentity,
   RefloatConfigurationValue,
@@ -46,11 +46,12 @@ export interface RefloatTuneOverwriteBackend extends Pick<RefloatTuneCaptureBack
 export async function overwriteCurrentRefloatTune(
   backend: RefloatTuneOverwriteBackend,
   existing: RefloatTune,
-  tuneFieldNames: readonly string[]
+  tuneFieldNames: readonly string[],
+  reviewedIdentity = existing.identity
 ): Promise<{ current: RefloatConfigurationValues; tune: RefloatTune } | null> {
   const captured = await readCurrentTune(backend, tuneFieldNames);
   if (!captured) return null;
-  if (!sameRefloatTuneIdentity(existing.identity, captured.current.identity))
+  if (!sameRefloatIdentity(reviewedIdentity, captured.current.identity))
     throw new Error('This tune uses a different Refloat version or configuration.');
   const tune = await backend.updateRefloatTune(
     existing.tuneId,

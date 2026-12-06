@@ -38,12 +38,7 @@ export const MAX_REFLOAT_TUNE_CURSOR_BYTES = 512;
 export type BluetoothRadioState = 'unknown' | 'unsupported' | 'powered_off' | 'powered_on' | 'resetting';
 
 export type BluetoothPermissionState =
-  | 'unknown'
-  | 'not_required'
-  | 'not_determined'
-  | 'denied'
-  | 'restricted'
-  | 'granted';
+  'unknown' | 'not_required' | 'not_determined' | 'denied' | 'restricted' | 'granted';
 
 export interface BluetoothState {
   radio: BluetoothRadioState;
@@ -141,15 +136,7 @@ export type PackageState = 'disabled' | 'startup' | 'ready' | 'running' | 'unkno
 export type PackageMode = 'normal' | 'handTest' | 'flywheel' | 'unknown';
 export type FootpadState = 'none' | 'left' | 'right' | 'both' | 'unknown';
 export type StopCondition =
-  | 'none'
-  | 'pitch'
-  | 'roll'
-  | 'switchHalf'
-  | 'switchFull'
-  | 'reverseStop'
-  | 'quickStop'
-  | 'imuTimeout'
-  | 'unknown';
+  'none' | 'pitch' | 'roll' | 'switchHalf' | 'switchFull' | 'reverseStop' | 'quickStop' | 'imuTimeout' | 'unknown';
 export type SetpointAdjustment =
   | 'none'
   | 'centering'
@@ -416,17 +403,11 @@ export type RefloatControl = 'package' | 'flywheel' | 'leds' | 'headlights';
 export type RefloatPendingAction = RefloatControl | 'clearFatalError';
 
 export type RemoteTiltAvailability =
-  | 'ready'
-  | 'configurationRequired'
-  | 'motorOutputUnavailable'
-  | 'notBalancing'
-  | 'waitingForTelemetry'
-  | 'unavailable';
+  'ready' | 'configurationRequired' | 'motorOutputUnavailable' | 'notBalancing' | 'waitingForTelemetry' | 'unavailable';
 
 /** Lowercase UUID per gesture. Held input is a signed UART percentage, positive for nose down. */
 export type RemoteTiltInput =
-  | { gestureId: string; phase: 'begin' | 'update'; input: number }
-  | { gestureId: string; phase: 'end' };
+  { gestureId: string; phase: 'begin' | 'update'; input: number } | { gestureId: string; phase: 'end' };
 
 /** Complete authoritative, connection-scoped Refloat control state. */
 export interface RefloatControls {
@@ -435,6 +416,7 @@ export interface RefloatControls {
   packageEnabled: boolean | null;
   flywheelEnabled: boolean | null;
   lightingAvailable: boolean;
+  lightingWritable: boolean;
   ledsEnabled: boolean | null;
   headlightsEnabled: boolean | null;
   fatalErrorClearAvailable: boolean;
@@ -462,6 +444,7 @@ export const REFLOAT_CONFIGURATION_WRITE_BLOCK_REASONS = [
   'loading',
   'unavailable',
   'readOnly',
+  'unverifiedFirmware',
   'busy',
   'flywheel',
   'imuTimeoutActive',
@@ -480,6 +463,7 @@ export interface RefloatConfigurationSummary {
   availability: RefloatConfigurationAvailability;
   /** Capability-level writable state; this alone does not establish edited-write safety. */
   writable: boolean;
+  ridingTuneApplySupported: boolean;
   packageVersion: string | null;
   schemaFingerprint: string | null;
   wireSignature: number | null;
@@ -619,6 +603,11 @@ export interface BatteryCellProfile {
 }
 export type BatteryWarning = 'low' | 'overVoltage';
 
+export interface RefloatSupport {
+  mode: 'verified' | 'limited';
+  alertHistorySupported: boolean;
+}
+
 export interface ActiveConnection extends Device {
   deviceKind: 'board' | 'bms' | null;
   firmware: FirmwareInfo | null;
@@ -634,6 +623,7 @@ export interface ActiveConnection extends Device {
   bms: BmsState;
   /** Null only before Refloat discovery begins. Never persisted. */
   refloatControls: RefloatControls | null;
+  refloatSupport: RefloatSupport | null;
   /** Small authoritative status only; schema, values, and Tunes remain request-scoped. */
   refloatConfiguration: RefloatConfigurationSummary | null;
   /** Live-only VESC controller actions. Never persisted. */
@@ -803,13 +793,7 @@ export interface SessionPublishedSnapshot {
 }
 
 export type LocationAuthorizationStatus =
-  | 'disabled'
-  | 'notDetermined'
-  | 'foregroundOnly'
-  | 'authorized'
-  | 'denied'
-  | 'restricted'
-  | 'unavailable';
+  'disabled' | 'notDetermined' | 'foregroundOnly' | 'authorized' | 'denied' | 'restricted' | 'unavailable';
 
 export type LocationPermissionAction = 'requestPermission' | 'openSettings' | null;
 
@@ -957,13 +941,7 @@ export interface SessionListPage {
 
 export type SessionOperationKind = 'delete' | 'prunePreview' | 'prune';
 export type SessionOperationStatus =
-  | 'queued'
-  | 'running'
-  | 'reclaiming'
-  | 'cancelling'
-  | 'completed'
-  | 'cancelled'
-  | 'failed';
+  'queued' | 'running' | 'reclaiming' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
 
 export interface SessionOperationState {
   operationId: string;
@@ -1215,13 +1193,7 @@ export interface AppState {
 }
 
 export type BackendErrorCode =
-  | 'invalid_request'
-  | 'invalid_state'
-  | 'permission_required'
-  | 'not_found'
-  | 'conflict'
-  | 'unavailable'
-  | 'internal';
+  'invalid_request' | 'invalid_state' | 'permission_required' | 'not_found' | 'conflict' | 'unavailable' | 'internal';
 
 export interface BackendError {
   code: BackendErrorCode;

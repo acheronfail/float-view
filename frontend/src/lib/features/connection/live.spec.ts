@@ -24,6 +24,7 @@ const refloatControls = {
   packageEnabled: true,
   flywheelEnabled: false,
   lightingAvailable: true,
+  lightingWritable: true,
   ledsEnabled: true,
   headlightsEnabled: false,
   fatalErrorClearAvailable: true,
@@ -50,6 +51,7 @@ const connection = (state: ActiveConnection['state']): ActiveConnection => ({
   connectionWarning: null,
   bms: { status: 'discovering', connection: null, candidates: [], latestSnapshot: null },
   refloatControls: null,
+  refloatSupport: null,
   refloatConfiguration: null,
   controllerActions: { shutdownAvailable: false, pendingAction: null },
   activeSession: null,
@@ -188,7 +190,7 @@ describe('live board behavior', () => {
     expect(fatalErrorClearUnavailableReason(ready)).toContain('still active');
     ready.refloatControls = { ...refloatControls, fatalErrorClearAvailable: false };
     expect(fatalErrorClearUnavailableReason(ready)).toContain('power cycle');
-    ready.refloatControls = { ...refloatControls, writable: false };
+    ready.refloatControls = { ...refloatControls, writable: false, lightingWritable: false };
     expect(fatalErrorClearUnavailableReason(ready)).toContain('read-only');
     ready.refloatControls = { ...refloatControls, pendingAction: 'clearFatalError' };
     expect(fatalErrorClearUnavailableReason(ready)).toContain('operation');
@@ -213,7 +215,7 @@ describe('live board behavior', () => {
     expect(riding.find((item) => item.label === 'Disable Refloat…')?.disabled).toBe(true);
     expect(fatalErrorClearUnavailableReason(ready)).toContain('idle');
 
-    ready.refloatControls = { ...refloatControls, writable: false };
+    ready.refloatControls = { ...refloatControls, writable: false, lightingWritable: false };
     expect(lightingBox(ready, 'leds').disabled).toBe(true);
     expect(refloatMenuActions(ready).every((item) => item.disabled)).toBe(true);
     ready.refloatControls = { ...refloatControls };
@@ -226,6 +228,7 @@ describe('live board behavior', () => {
     ready.refloatControls = {
       ...refloatControls,
       lightingAvailable: false,
+      lightingWritable: false,
       fatalErrorActive: true,
       fatalErrorClearable: false,
       pendingAction: 'package',
@@ -243,6 +246,7 @@ describe('live board behavior', () => {
     ready.refloatConfiguration = {
       availability: 'ready',
       writeBlockReason: null,
+      ridingTuneApplySupported: true,
       writable: true,
       packageVersion: '1.2.3',
       schemaFingerprint: 'a'.repeat(64),
@@ -308,6 +312,7 @@ describe('live board behavior', () => {
     ready.refloatConfiguration = {
       availability: 'ready',
       writeBlockReason: null,
+      ridingTuneApplySupported: packageVersion !== null && !packageVersion.startsWith('1.0.'),
       writable: true,
       packageVersion,
       schemaFingerprint: 'a'.repeat(64),

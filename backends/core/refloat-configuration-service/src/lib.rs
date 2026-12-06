@@ -6,10 +6,13 @@
 
 #![forbid(unsafe_code)]
 
+use float_view_refloat_compatibility as compatibility;
 use float_view_refloat_configuration_codec::{
     ConfigurationError, ConfigurationSchema, ConfigurationValue, ConfigurationValues,
-    MAX_COMPRESSED_BYTES, decode_qt_compressed, decode_values, encode_values,
+    MAX_COMPRESSED_BYTES, decode_schema_profile, decode_values, encode_values,
 };
+
+pub use float_view_refloat_compatibility::AUDITED_SCHEMAS;
 
 /// VESC custom-configuration package index used by Refloat.
 pub const REFLOAT_INDEX: u8 = 0;
@@ -71,6 +74,7 @@ pub struct BeginFacts {
     pub firmware: FirmwareFacts,
     pub reported_version: String,
     pub writable: bool,
+    pub limited: bool,
     pub flywheel: bool,
     /// Host-loaded bytes for the exact derived cache identity, if present.
     pub cached_schema: Option<Vec<u8>>,
@@ -97,110 +101,8 @@ pub fn cache_identity(firmware: &FirmwareFacts, reported_version: &str) -> Optio
 pub struct SchemaIdentity {
     pub package_name: &'static str,
     pub package_version: String,
-    pub fingerprint: &'static str,
+    pub fingerprint: String,
     pub wire_signature: u32,
-}
-
-/// One immutable audited catalogue entry.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct CatalogEntry {
-    pub version: &'static str,
-    pub fingerprint: &'static str,
-    pub wire_signature: u32,
-}
-
-/// Exact source-derived Refloat configuration releases.
-pub const CATALOG: &[CatalogEntry] = &[
-    CatalogEntry {
-        version: "1.0.0",
-        fingerprint: "324e7f5ef1ea1b2038478af7e6f43c91d63ec06a6caf2907c5b7e6c812382ad9",
-        wire_signature: 4_090_797_430,
-    },
-    CatalogEntry {
-        version: "1.0.1",
-        fingerprint: "887e7b03c03304a2f8455e71b369b89830e8d6446a73aa598ab067ac81944526",
-        wire_signature: 4_090_797_430,
-    },
-    CatalogEntry {
-        version: "1.1.0",
-        fingerprint: "b5849e38371a65721bb48182048023d1c707012228554878ce263b1c49ee168f",
-        wire_signature: 15_843_867,
-    },
-    CatalogEntry {
-        version: "1.1.1",
-        fingerprint: "b5849e38371a65721bb48182048023d1c707012228554878ce263b1c49ee168f",
-        wire_signature: 15_843_867,
-    },
-    CatalogEntry {
-        version: "1.1.2",
-        fingerprint: "b5849e38371a65721bb48182048023d1c707012228554878ce263b1c49ee168f",
-        wire_signature: 15_843_867,
-    },
-    CatalogEntry {
-        version: "1.2.0",
-        fingerprint: "2561e00a5b6694de0ac272bae077e06050cfc00cf4ba371bb1d5d9616e137f7e",
-        wire_signature: 2_427_955_642,
-    },
-    CatalogEntry {
-        version: "1.2.1",
-        fingerprint: "9b8979a36759810a7fa9c19d01534ed52ec9ed8ac4a2d3ab3aefc594ba3b93cc",
-        wire_signature: 2_427_955_642,
-    },
-    CatalogEntry {
-        version: "1.2.2",
-        fingerprint: "d7ca6a2c06ce5701858eebfaaf224e97e08a212d1dab60b664d268a90763eb39",
-        wire_signature: 2_427_955_642,
-    },
-    CatalogEntry {
-        version: "1.2.3",
-        fingerprint: "fa40717969d1d86b429d7c78b59144b8387b4850be83a72fd3c7cf15ffecd01c",
-        wire_signature: 2_427_955_642,
-    },
-    CatalogEntry {
-        version: "1.3.0",
-        fingerprint: "62681208dc609eb19420c89df65105f018499aa9f5741f295f00d62ea5a1bceb",
-        wire_signature: 421_162_011,
-    },
-    CatalogEntry {
-        version: "1.3.1-beta2",
-        fingerprint: "6bc6bfa433f8205519bc931723e39252aa71c9f538a0ed7c200d688486c63e73",
-        wire_signature: 421_162_011,
-    },
-    CatalogEntry {
-        version: "1.3.1-beta3",
-        fingerprint: "6bc6bfa433f8205519bc931723e39252aa71c9f538a0ed7c200d688486c63e73",
-        wire_signature: 421_162_011,
-    },
-    CatalogEntry {
-        version: "1.3.1",
-        fingerprint: "6bc6bfa433f8205519bc931723e39252aa71c9f538a0ed7c200d688486c63e73",
-        wire_signature: 421_162_011,
-    },
-];
-
-/// Stable patches share audited schemas within their minor; prereleases stay exact.
-#[must_use]
-pub fn resolve_catalog(
-    reported_version: &str,
-    schema: &ConfigurationSchema,
-) -> Option<CatalogEntry> {
-    use float_view_refloat_compatibility::{VersionSuffix, parse_wire_version};
-    let observed = parse_wire_version(reported_version)?;
-    CATALOG
-        .iter()
-        .copied()
-        .filter(|entry| {
-            let same_stable_minor = parse_wire_version(entry.version).is_some_and(|source| {
-                observed.suffix == VersionSuffix::EMPTY
-                    && source.suffix == VersionSuffix::EMPTY
-                    && observed.major == source.major
-                    && observed.minor == source.minor
-            });
-            (entry.version == reported_version || same_stable_minor)
-                && entry.fingerprint == schema.fingerprint
-                && entry.wire_signature == schema.wire_signature
-        })
-        .min_by_key(|entry| entry.version != reported_version)
 }
 
 /// Published configuration availability.
@@ -407,7 +309,9 @@ pub struct ConfigurationService {
     generation: Generation,
     reported_version: Option<String>,
     can_write: bool,
-    flywheel: bool,
+    current_mode_allowed: bool,
+    limited: bool,
+    write_protocol_supported: bool,
     next_operation: u64,
     operation: Option<Operation>,
     assembly: Vec<u8>,
@@ -439,7 +343,9 @@ impl ConfigurationService {
             generation: Generation(0),
             reported_version: None,
             can_write: false,
-            flywheel: false,
+            current_mode_allowed: true,
+            limited: false,
+            write_protocol_supported: false,
             next_operation: 0,
             operation: None,
             assembly: Vec::new(),
@@ -464,8 +370,9 @@ impl ConfigurationService {
         self.route = Some(facts.route);
         self.generation = facts.generation;
         self.reported_version = Some(facts.reported_version.clone());
-        self.can_write = facts.writable;
-        self.flywheel = facts.flywheel;
+        self.limited = facts.limited;
+        self.can_write = facts.writable && !facts.limited;
+        self.current_mode_allowed = !facts.flywheel && !facts.limited;
         if facts.firmware.custom_configuration_count == REFLOAT_INDEX {
             return Transition::NONE;
         }
@@ -475,18 +382,14 @@ impl ConfigurationService {
         self.cache_identity = cache_identity.clone();
         let mut cache = None;
         if let (Some(identity), Some(bytes)) = (cache_identity, facts.cached_schema) {
-            if let Ok(decoded) = decode_qt_compressed(&bytes)
-                && let Some(entry) =
-                    resolve_catalog(self.reported_version.as_deref().unwrap_or(""), &decoded)
+            if let Ok((decoded, profile)) = decode_schema_profile(&bytes)
+                && let Some(schema_identity) = self.admit_schema(&decoded, &profile)
             {
                 self.observed_schema = Some(ObservedSchema::from(&decoded));
                 self.schema = Some(decoded);
-                self.identity = Some(schema_identity(
-                    entry,
-                    self.reported_version.as_deref().unwrap_or(""),
-                ));
+                self.identity = Some(schema_identity);
                 self.availability = Availability::Ready;
-                if self.flywheel {
+                if !self.current_mode_allowed {
                     return Transition::NONE;
                 }
                 self.pending = Some(PendingOperation::ReadCurrent);
@@ -512,6 +415,41 @@ impl ConfigurationService {
         }
     }
 
+    fn admit_schema(
+        &mut self,
+        schema: &ConfigurationSchema,
+        profile: &str,
+    ) -> Option<SchemaIdentity> {
+        let reported = self.reported_version.as_deref()?;
+        let audited_version = compatibility::audited_configuration_version(
+            reported,
+            profile,
+            &schema.fingerprint,
+            schema.wire_signature,
+        );
+        let package_version =
+            audited_version.or_else(|| compatibility::runtime_configuration_version(reported))?;
+        self.write_protocol_supported = if self.limited {
+            compatibility::supports_limited_configuration_writes(schema.wire_signature)
+        } else {
+            audited_version.is_some()
+        };
+        Some(SchemaIdentity {
+            package_name: "refloat",
+            package_version: package_version.to_owned(),
+            fingerprint: schema.fingerprint.clone(),
+            wire_signature: schema.wire_signature,
+        })
+    }
+
+    pub fn write_protocol_supported(&self) -> bool {
+        self.write_protocol_supported
+    }
+
+    pub fn set_limited_write_access(&mut self, writable: bool) {
+        self.can_write = writable;
+    }
+
     /// Clear all connection-scoped state while retaining the operation counter.
     pub fn reset(&mut self) {
         self.reset_connection();
@@ -523,11 +461,12 @@ impl ConfigurationService {
             availability: self.availability,
             writable: self.availability == Availability::Ready
                 && self.can_write
-                && !self.flywheel
+                && self.write_protocol_supported
+                && self.current_mode_allowed
                 && self.current.is_some(),
             identity: self.identity.clone(),
             observed_schema: self.observed_schema.clone(),
-            current: if self.flywheel {
+            current: if !self.current_mode_allowed {
                 None
             } else {
                 self.current.clone()
@@ -539,7 +478,7 @@ impl ConfigurationService {
 
     #[must_use]
     pub fn settled_current(&self) -> Option<&LoadedValues> {
-        if self.flywheel || self.pending.is_some() {
+        if !self.current_mode_allowed || self.pending.is_some() {
             return None;
         }
         self.current.as_ref()
@@ -550,11 +489,21 @@ impl ConfigurationService {
         self.schema.as_ref()
     }
 
+    #[must_use]
+    pub fn current_mode_allowed(&self) -> bool {
+        self.current_mode_allowed
+    }
+
     /// Enter or leave flywheel mode and emit at most one refresh request.
     pub fn set_flywheel(&mut self, active: bool) -> Transition {
-        let was_active = self.flywheel;
-        self.flywheel = active;
-        if active {
+        self.set_current_mode_allowed(!active)
+    }
+
+    /// Require confirmed normal mode on limited support before reading current values.
+    pub fn set_current_mode_allowed(&mut self, allowed: bool) -> Transition {
+        let was_allowed = self.current_mode_allowed;
+        self.current_mode_allowed = allowed;
+        if !allowed {
             self.current = None;
             if self.pending == Some(PendingOperation::ReadCurrent) {
                 self.pending = None;
@@ -565,7 +514,7 @@ impl ConfigurationService {
         let Some(route) = self.route else {
             return Transition::NONE;
         };
-        if !was_active || self.schema.is_none() || self.pending.is_some() {
+        if was_allowed || self.schema.is_none() || self.pending.is_some() {
             return Transition::NONE;
         }
         self.pending = Some(PendingOperation::ReadCurrent);
@@ -583,7 +532,10 @@ impl ConfigurationService {
 
     pub fn request_values(&mut self, defaults: bool) -> Result<Transition, ServiceError> {
         let route = self.route.ok_or(ServiceError::InvalidState)?;
-        if self.schema.is_none() || self.pending.is_some() || (!defaults && self.flywheel) {
+        if self.schema.is_none()
+            || self.pending.is_some()
+            || (!defaults && !self.current_mode_allowed)
+        {
             return Err(ServiceError::InvalidState);
         }
         self.pending = Some(if defaults {
@@ -613,7 +565,8 @@ impl ConfigurationService {
         let current = self.current.as_ref().ok_or(ServiceError::InvalidState)?;
         if self.availability != Availability::Ready
             || !self.can_write
-            || self.flywheel
+            || !self.write_protocol_supported
+            || !self.current_mode_allowed
             || self.pending.is_some()
             || identity.package_version != package_version
             || identity.fingerprint != fingerprint
@@ -776,18 +729,14 @@ impl ConfigurationService {
                 operation,
             }));
         }
-        let decoded = decode_qt_compressed(&self.assembly)?;
+        let (decoded, profile) = decode_schema_profile(&self.assembly)?;
         self.observed_schema = Some(ObservedSchema::from(&decoded));
-        let Some(entry) = resolve_catalog(self.reported_version.as_deref().unwrap_or(""), &decoded)
-        else {
+        let Some(identity) = self.admit_schema(&decoded, &profile) else {
             self.fail_active();
             return Err(ServiceError::UnauditedSchema);
         };
         self.schema = Some(decoded);
-        self.identity = Some(schema_identity(
-            entry,
-            self.reported_version.as_deref().unwrap_or(""),
-        ));
+        self.identity = Some(identity);
         self.pending = None;
         self.operation = None;
         self.availability = Availability::Ready;
@@ -798,7 +747,7 @@ impl ConfigurationService {
                 identity,
                 bytes: self.assembly.clone(),
             });
-        let request = if self.flywheel {
+        let request = if !self.current_mode_allowed {
             None
         } else {
             self.pending = Some(PendingOperation::ReadCurrent);
@@ -842,7 +791,7 @@ impl ConfigurationService {
         {
             return Err(ServiceError::StaleResponse);
         }
-        if !defaults && self.flywheel {
+        if !defaults && !self.current_mode_allowed {
             return Err(ServiceError::InvalidState);
         }
         let schema = self.schema.as_ref().ok_or(ServiceError::InvalidState)?;
@@ -882,7 +831,7 @@ impl ConfigurationService {
             || Some(operation) != self.operation
             || self.pending != Some(PendingOperation::Write)
             || command != ValuesCommand::Current
-            || self.flywheel
+            || !self.current_mode_allowed
             || self.schema.is_none()
             || self.expected_readback.is_none()
         {
@@ -928,7 +877,9 @@ impl ConfigurationService {
         self.route = None;
         self.reported_version = None;
         self.can_write = false;
-        self.flywheel = false;
+        self.current_mode_allowed = true;
+        self.limited = false;
+        self.write_protocol_supported = false;
         self.operation = None;
         self.assembly.clear();
         self.total_length = None;
@@ -943,20 +894,6 @@ impl ConfigurationService {
         self.availability = Availability::Unavailable;
         self.pending = None;
         self.cache_identity = None;
-    }
-}
-
-fn schema_identity(entry: CatalogEntry, observed: &str) -> SchemaIdentity {
-    SchemaIdentity {
-        package_name: "refloat",
-        package_version: if observed == "1.0" {
-            entry.version
-        } else {
-            observed
-        }
-        .to_owned(),
-        fingerprint: entry.fingerprint,
-        wire_signature: entry.wire_signature,
     }
 }
 

@@ -379,7 +379,10 @@ test('possible CAN conflicts are nonfatal authoritative warnings and clear on re
 
 test('unsupported Refloat recovery preserves display metadata without granting capabilities', () => {
   const backend = connectedBackend();
-  const compatibility = { reportedVersion: '1.3.1-beta', supportedVersions: ['1.0.0', '1.0.1', '1.3.0'] };
+  const compatibility = {
+    reportedVersion: '1.3.1-beta',
+    supportedVersions: ['1.0.x', '1.1.x', '1.2.x', '1.3.x', '1.3.1-beta2', '1.3.1-beta3'],
+  };
   backend.simulateConnectionFailure('unsupported_refloat', 'Unsupported package', compatibility);
   compatibility.reportedVersion = 'changed';
   const failed = state(backend);

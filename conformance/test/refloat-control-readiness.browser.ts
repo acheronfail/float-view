@@ -47,6 +47,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         packageEnabled: true,
         flywheelEnabled: false,
         lightingAvailable: true,
+        lightingWritable: true,
         ledsEnabled: true,
         headlightsEnabled: false,
         fatalErrorClearAvailable: true,

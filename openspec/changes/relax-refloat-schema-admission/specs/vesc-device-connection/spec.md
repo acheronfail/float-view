@@ -2,7 +2,7 @@
 
 ### Requirement: Exact supported compatibility families
 
-The backends SHALL retain audited VESC and Refloat profiles and permit validated public read-only Refloat fallback on supported VESC controllers. Unknown Refloat labels alone SHALL NOT reject a usable public read protocol or grant mutation authority. Existing identity, route and centralized mutation safety checks SHALL remain mandatory; stable releases SHALL NOT revoke audited beta support.
+The backends SHALL retain audited VESC and Refloat profiles and permit validated public Refloat fallback on supported VESC controllers. Unknown Refloat labels alone SHALL NOT reject a usable public read protocol or grant mutation authority. Existing identity, route and centralized mutation safety checks SHALL remain mandatory; stable releases SHALL NOT revoke audited beta support.
 
 #### Scenario: Audited VESC core profile
 
@@ -37,7 +37,7 @@ The backends SHALL retain audited VESC and Refloat profiles and permit validated
 #### Scenario: Selectable Refloat 1.3.0 session
 
 - **WHEN** a direct or CAN-routed controller reports exact stable Refloat 1.3.0
-- **THEN** the backend selects command 33 and the exact stable control profile without sending command 32 or granting audited mutation semantics to another 1.3 release
+- **THEN** the backend selects command 33 and the exact stable control profile without sending command 32 or granting audited mutation semantics to an unknown 1.3 prerelease
 
 #### Scenario: Audited Refloat 1.3.1-beta2 session
 
@@ -87,7 +87,7 @@ The backends SHALL retain audited VESC and Refloat profiles and permit validated
 
 ### Requirement: Actionable Refloat compatibility failures
 
-A confirmed unusable Refloat identity or read protocol SHALL expose bounded display version metadata including its reported suffix and the exact verified source-release list. The connection SHALL remain failed without automatic retries, telemetry or mutations. Retry and disconnect SHALL remain explicit actions, and a new connection generation SHALL clear prior failure metadata.
+A confirmed unusable Refloat identity or read protocol SHALL expose bounded display version metadata including its reported suffix and the verified stable minor ranges and exact prerelease exceptions. The connection SHALL remain failed without automatic retries, telemetry or mutations. Retry and disconnect SHALL remain explicit actions, and a new connection generation SHALL clear prior failure metadata.
 
 #### Scenario: Unsupported package
 
@@ -126,8 +126,39 @@ The shared frontend SHALL show a specific unsupported-protocol explanation namin
 #### Scenario: Ready limited connection
 
 - **WHEN** an unknown release passes public read admission
-- **THEN** no failed-connection dialog or mandatory update prompt appears; a persistent nonmodal notice describes available readings/recording and unavailable board changes
-- **AND** configuration and alert availability are presented from authoritative state without repeated confirmation on each connect
+- **THEN** no failed-connection dialog or mandatory update prompt appears; a persistent nonmodal notice describes available readings and recording
+- **AND** lighting, configuration and alert availability are presented from authoritative state without repeated confirmation on each connect
+
+### Requirement: Stable Refloat minor compatibility
+
+Stable Refloat 1.0.x, 1.1.x, 1.2.x and 1.3.x SHALL retain verified patch-family support under the maintainer's no-breaking-configuration contract. Exact beta2/beta3 support SHALL remain. Observed versions SHALL remain exact in live and saved provenance. Legacy INFO 1.0 retains its available major/minor identity.
+
+#### Scenario: Later stable patches
+
+- **WHEN** a supported VESC controller reports a stable patch within a supported Refloat minor on a direct or CAN route
+- **THEN** it can reach ready using the minor's existing telemetry and control family
+- **AND** 1.3.0 retains its pre-IMU-timeout behavior while 1.3.1 and later use IMU-timeout handling
+- **AND** bounded packet validation, configuration schema validation and mutation safety remain required
+
+#### Scenario: Unknown family or prerelease
+
+- **WHEN** INFO reports a release beyond verified families such as 1.4.0, 2.0.0 or 1.3.2-beta1
+- **THEN** a successful public read probe permits limited support. Configuration writes and lighting qualify independently under their own protocol and runtime state checks. An unusable public read protocol fails discovery
+
+### Requirement: Refloat minor support guidance
+
+Failure guidance SHALL list the verified stable minor ranges as 1.0.x, 1.1.x, 1.2.x and 1.3.x, preserve the exact reported identity, and explain that the listed stable patch families are verified. The frontend SHALL include the verified prerelease exceptions only for a board with a beta suffix.
+
+#### Scenario: Unsupported package explanation
+
+- **WHEN** a board reports an unsupported Refloat prerelease
+- **THEN** the guidance presents verified minor ranges and beta2/beta3 exceptions and explains that other builds may connect with limited features
+- **AND** existing explicit retry and disconnect recovery remains available
+
+#### Scenario: Non-beta package support guidance
+
+- **WHEN** a board reports an unsupported stable Refloat version, a numeric build suffix or a release candidate, including after a beta failure
+- **THEN** its explanation presents verified stable minor ranges without beta versions or prerelease-specific guidance
 
 ## ADDED Requirements
 
@@ -138,7 +169,7 @@ Audited profiles SHALL retain their existing VESC identity, telemetry, control a
 #### Scenario: Audited VESC semantics
 
 - **WHEN** the backend selects an audited compatibility profile
-- **THEN** the backends support audited VESC firmware 6.02, 6.05, 6.06, and 7.00 through an exact compatibility catalog mapped to one `vescCoreReadOnly` profile for the VESC-level commands Float View consumes, an exact shutdown capability for 6.05, 6.06, and 7.00, and exact Refloat control subprofiles for normal firmware. A VESC controller SHALL be supported only when `COMM_FW_VERSION` contains the complete bounded identity baseline, reports `HW_TYPE_VESC`, matches an exact catalog entry, and the selected route subsequently proves compatible Refloat INFO and release-selected telemetry behavior. Both zero and nonzero test-version markers on an audited version select read/write access. Unrecognised VESC and Refloat versions SHALL remain ineligible for writes. Validated limited Refloat support does not broaden VESC admission. Read operations SHALL remain allowed on compatible connections, while Refloat writes and shutdown SHALL pass a centralized capability and safety check before encoding. A bounded four-byte hardware-CRC suffix MAY be absent or present according to the audited release fixture, but its value, the hardware or firmware display name, and the controller UUID MUST NOT broaden compatibility or shutdown availability.
+- **THEN** the backends support audited VESC firmware 6.02, 6.05, 6.06, and 7.00 through an exact compatibility catalog mapped to one `vescCoreReadOnly` profile for the VESC-level commands Float View consumes, an exact shutdown capability for 6.05, 6.06, and 7.00, and exact Refloat control subprofiles for normal firmware. A VESC controller SHALL be supported only when `COMM_FW_VERSION` contains the complete bounded identity baseline, reports `HW_TYPE_VESC`, matches an exact catalog entry, and the selected route subsequently proves compatible Refloat INFO and release-selected telemetry behavior. Both zero and nonzero test-version markers on an audited version select read/write access. Unrecognized VESC versions SHALL remain ineligible for writes. Limited Refloat connections SHALL qualify each permitted write independently. Validated limited Refloat support does not broaden VESC admission. Read operations SHALL remain allowed on compatible connections, while Refloat writes and shutdown SHALL pass a centralized capability and safety check before encoding. A bounded four-byte hardware-CRC suffix MAY be absent or present according to the audited release fixture, but its value, the hardware or firmware display name, and the controller UUID MUST NOT broaden compatibility or shutdown availability.
 
 #### Scenario: Audited Refloat semantics
 
@@ -158,7 +189,7 @@ An unknown Refloat release SHALL receive limited support only after bounded vali
 
 - **WHEN** a supported VESC controller reports a valid unknown Refloat version such as beta4, stable 1.4.2 or 1.4.0 and passes the public core probe
 - **THEN** it reaches ready with limited support and its actual bounded version/suffix, without a release registration or an alias to an audited version
-- **AND** connecting and app-side recording are available while board mutations remain unavailable
+- **AND** connecting and app-side recording are available while other board controls remain unavailable. Configuration writes require a matching audited configuration profile
 
 #### Scenario: Candidate is not yet a usable connection
 

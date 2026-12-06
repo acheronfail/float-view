@@ -65,6 +65,7 @@ const writeBlockMessages: Record<RefloatConfigurationWriteBlockReason, string> =
   reconnecting: 'Wait for the board to reconnect before writing.',
   loading: 'Wait for the Refloat configuration to finish loading.',
   unavailable: 'Configuration is unavailable. Retry loading the configuration.',
+  unverifiedFirmware: 'This Refloat build supports reading settings only.',
   readOnly: 'This firmware supports reading only. Connect to a board with supported writable firmware.',
   busy: 'Wait for the current board operation to finish before writing.',
   flywheel: 'Exit flywheel mode, then read current values before writing.',

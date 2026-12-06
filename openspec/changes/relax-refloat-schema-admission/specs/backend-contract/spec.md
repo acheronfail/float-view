@@ -2,7 +2,7 @@
 
 ### Requirement: Small authoritative configuration availability
 
-`ActiveConnection.refloatConfiguration` SHALL remain a small authoritative availability summary with exact observed schema identity and request-scoped bulk results. It SHALL additionally expose boolean `ridingTuneApplySupported` from backend capability policy. Limited support SHALL keep writability and riding-Tune support false, independently of readable schema/values; live changes SHALL publish complete monotonic snapshots.
+`ActiveConnection.refloatConfiguration` SHALL remain a small authoritative availability summary with exact observed schema identity and request-scoped bulk results. It SHALL additionally expose boolean `ridingTuneApplySupported` from backend capability policy. Limited support SHALL expose configuration write eligibility under the independently qualified configuration protocol. Riding Tune application SHALL remain unavailable on limited connections. Live changes SHALL publish complete monotonic snapshots.
 
 #### Scenario: Ready configuration
 
@@ -26,8 +26,8 @@
 
 #### Scenario: Limited readable configuration
 
-- **WHEN** a limited connection has a valid matching read profile and fresh normal-mode current values
-- **THEN** the summary can be ready/current-loaded while writable and ridingTuneApplySupported remain false; `writeBlockReason` reports `unverifiedFirmware` when no discovery/loading/unavailable condition takes priority
+- **WHEN** a limited connection has a validated runtime schema and fresh normal-mode current values
+- **THEN** if the limited write protocol is unqualified, the summary can be ready/current-loaded while writable and ridingTuneApplySupported remain false. `writeBlockReason` reports `unverifiedFirmware` when no discovery/loading/unavailable condition takes priority
 
 #### Scenario: Backend-owned riding Tune capability
 
@@ -37,7 +37,7 @@
 
 ### Requirement: Bounded Refloat control contract
 
-`ActiveConnection.refloatControls` SHALL be null before Refloat discovery begins and otherwise SHALL contain `status` as `loading`, `ready`, or `unavailable`; `writable`; nullable `packageEnabled` and `flywheelEnabled`; `lightingAvailable`; nullable `ledsEnabled` and `headlightsEnabled`; `fatalErrorClearAvailable`; nullable `fatalErrorLatched`, `fatalErrorActive`, and `fatalErrorClearable`; and nullable `pendingAction` from `package`, `flywheel`, `leds`, `headlights`, or `clearFatalError`. `refloat.control.set` SHALL accept exactly one `control` from `package`, `flywheel`, `leds`, or `headlights` and one boolean `enabled`. `refloat.fatalError.clear` SHALL accept empty parameters. A successful method SHALL return the complete confirmed `RefloatControls`; unsafe, read-only, stale, unavailable, or competing requests SHALL use the existing stable error vocabulary and MUST NOT return optimistic partial state.
+`ActiveConnection.refloatControls` SHALL be null before Refloat discovery begins and otherwise SHALL contain `status` as `loading`, `ready`, or `unavailable`; `writable`; nullable `packageEnabled` and `flywheelEnabled`; `lightingAvailable` and `lightingWritable`; nullable `ledsEnabled` and `headlightsEnabled`; `fatalErrorClearAvailable`; nullable `fatalErrorLatched`, `fatalErrorActive`, and `fatalErrorClearable`; and nullable `pendingAction` from `package`, `flywheel`, `leds`, `headlights`, or `clearFatalError`. `refloat.control.set` SHALL accept exactly one `control` from `package`, `flywheel`, `leds`, or `headlights` and one boolean `enabled`. `refloat.fatalError.clear` SHALL accept empty parameters. A successful method SHALL return the complete confirmed `RefloatControls`; unsafe, read-only, stale, unavailable, or competing requests SHALL use the existing stable error vocabulary and MUST NOT return optimistic partial state.
 
 #### Scenario: Idempotent requested value
 
@@ -56,7 +56,7 @@
 
 #### Scenario: Control unavailable
 
-- **WHEN** a control is requested before controls are ready, during reconnect, for absent lighting or fatal capability, on read-only firmware, on a limited Refloat connection, or while flywheel mode prohibits that mutation
+- **WHEN** a control is requested before controls are ready, during reconnect, for absent lighting or fatal capability, on read-only firmware, for a control without qualified support on a limited Refloat connection, or while flywheel mode prohibits that mutation
 - **THEN** the backend returns `invalid_state` without changing board or authoritative control state
 
 #### Scenario: Flywheel disable remains actionable
@@ -78,8 +78,8 @@
 #### Scenario: Validated limited support
 
 - **WHEN** a public read probe succeeds for an unknown Refloat release
-- **THEN** the complete ready snapshot reports limited support with the actual firmware identity, unavailable/non-writable controls and configuration availability derived independently
-- **AND** alertHistorySupported is false, active fault/fatal/timeout state remains unknown and an empty history does not imply absence of alerts
+- **THEN** the complete ready snapshot reports limited support with the actual firmware identity, lighting and configuration availability derived independently
+- **AND** alertHistorySupported is false, active fault and fatal state remain unknown, and IMU timeout state requires independent runtime evidence and an empty history does not imply absence of alerts
 
 #### Scenario: Verified support
 

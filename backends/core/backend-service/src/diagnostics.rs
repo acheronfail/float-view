@@ -1281,7 +1281,7 @@ mod tests {
         let current = config.current.unwrap();
         crate::operations::Operation::WriteConfiguration {
             package_version: identity.package_version,
-            fingerprint: identity.fingerprint.into(),
+            fingerprint: identity.fingerprint,
             signature: identity.wire_signature,
             revision: current.revision,
             values: current
@@ -1647,7 +1647,7 @@ mod tests {
         assert!(!values.as_object().unwrap().is_empty());
         assert_eq!(serde_json::from_slice::<Value>(&draft).unwrap(), values);
         assert!(!String::from_utf8(draft).unwrap().contains("PRIVATE"));
-        assert!(records.iter().any(|r| matches!(r.facts.get(&Key::SchemaFingerprint),Some(Datum::Fingerprint(v)) if v==identity.fingerprint)));
+        assert!(records.iter().any(|r| matches!(r.facts.get(&Key::SchemaFingerprint),Some(Datum::Fingerprint(v)) if v==&identity.fingerprint)));
         assert!(records.iter().all(Record::valid));
         let completion = s.begin_diagnostic_report(1, None).unwrap().run().unwrap();
         let preview = s.complete_diagnostic_report(completion).unwrap();

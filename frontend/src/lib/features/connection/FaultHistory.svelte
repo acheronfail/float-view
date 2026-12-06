@@ -111,6 +111,9 @@
         {/if}
       </div>
     {/if}
+    {#if connection?.refloatSupport?.mode === 'limited'}
+      <p class="text-sm text-muted">Live fault history is unavailable with this Refloat build.</p>
+    {/if}
     <p class="text-sm text-muted">
       Recent faults and errors from this ride. Times are approximate; older events may have no ride time.
     </p>

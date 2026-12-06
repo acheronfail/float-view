@@ -424,6 +424,7 @@ function encodeInfoV2(version: string): Uint8Array {
   payload.set([major, minor, patch], 25);
   // Stable builds pass the undelimited patch through; prereleases carry their suffix.
   payload.set(new TextEncoder().encode(version.split('-')[1] ?? String(patch)), 28);
+  new DataView(payload.buffer).setUint32(52, 10_000);
   return payload;
 }
 

@@ -32,14 +32,14 @@ pub(crate) fn route(route: c::discovery::Route) -> f::Route {
         c::discovery::Route::Can(can_id) => f::Route::Can { can_id },
     }
 }
-pub(crate) fn configuration(
-    s: &c::configuration::Snapshot,
-    reason: Option<c::ConfigurationWriteBlockReason>,
-) -> f::ConfigurationSummary {
+pub(crate) fn configuration(runtime: &c::Snapshot) -> f::ConfigurationSummary {
+    let s = &runtime.configuration;
     f::ConfigurationSummary {
         availability: camel(s.availability),
         writable: s.writable,
-        write_block_reason: reason.map(camel),
+        write_block_reason: runtime.configuration_write_block_reason.map(camel),
+        riding_tune_apply_supported: runtime.phase == c::Phase::Ready
+            && runtime.mutations.riding_tune_apply_supported,
         package_version: s.identity.as_ref().map(|i| i.package_version.to_string()),
         schema_fingerprint: s.identity.as_ref().map(|i| i.fingerprint.to_string()),
         wire_signature: s.identity.as_ref().map(|i| i.wire_signature),
@@ -265,6 +265,22 @@ impl BackendService {
                     latest_snapshot: a.bms.as_ref().map(bms),
                 },
                 refloat_controls: controls(&runtime),
+                refloat_support: if runtime.limited_refloat {
+                    Some(f::RefloatSupport {
+                        mode: "limited".into(),
+                        alert_history_supported: false,
+                    })
+                } else if runtime.phase == c::Phase::Ready {
+                    runtime
+                        .discovery
+                        .refloat_profile
+                        .map(|profile| f::RefloatSupport {
+                            mode: "verified".into(),
+                            alert_history_supported: profile.control.fatal_clear_available,
+                        })
+                } else {
+                    None
+                },
                 controller_actions: f::ControllerActions {
                     shutdown_available: runtime.mutations.controller_actions.shutdown_available,
                     pending_action: runtime
@@ -330,10 +346,7 @@ impl BackendService {
                     .unwrap_or_else(|| "readOnly".into()),
             }),
             package_version: p.active.as_ref().and_then(|a| a.package_version.clone()),
-            configuration: configuration(
-                &runtime.configuration,
-                runtime.configuration_write_block_reason,
-            ),
+            configuration: configuration(&runtime),
             saved_boards: p.boards.clone(),
             settings: settings(&p.settings),
             permissions: self.permission_rows(),
@@ -425,6 +438,7 @@ pub(crate) fn controls(runtime: &c::Snapshot) -> Option<f::Controls> {
         package_enabled: v.package_enabled,
         flywheel_enabled: v.flywheel_enabled,
         lighting_available: v.lighting_available,
+        lighting_writable: v.lighting_writable,
         leds_enabled: v.leds_enabled,
         headlights_enabled: v.headlights_enabled,
         fatal_error_clear_available: v.fatal_error_clear_available,

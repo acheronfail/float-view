@@ -71,6 +71,7 @@ export interface ComposedBoardConfiguration {
   controller: ControllerIdentity;
   firmware: FirmwareVariant;
   refloat: RefloatCodec;
+  limitedRefloat?: boolean;
   refloatControls: RefloatControlModel;
   refloatConfiguration: RefloatConfigurationModel;
   topology: TopologyStrategy;

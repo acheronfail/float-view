@@ -140,7 +140,7 @@ impl BackendService {
             facts["base_revision"] = json!(revision);
             // A syntactically valid client string could still be a credential.
             // Only known schema digests are safe to retain as requested identity.
-            if c::configuration::CATALOG
+            if c::compatibility::AUDITED_SCHEMAS
                 .iter()
                 .any(|entry| entry.fingerprint == fingerprint)
             {

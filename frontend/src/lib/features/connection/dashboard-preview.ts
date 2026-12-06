@@ -115,6 +115,7 @@ export function dashboardPreview(savedDeviceId: string): DashboardConnection {
       packageEnabled: true,
       flywheelEnabled: false,
       lightingAvailable: true,
+      lightingWritable: true,
       ledsEnabled: true,
       headlightsEnabled: false,
       fatalErrorClearAvailable: false,

@@ -245,7 +245,7 @@ test('strict fixture rejects riding writes/current reads, unsafe app-data, and m
     Uint8Array.of(36, 101, 99),
     Uint8Array.of(13),
     Uint8Array.of(16),
-    Uint8Array.of(17),
+    Uint8Array.of(17, 0),
     Uint8Array.of(18),
     Uint8Array.of(255),
   ]) {

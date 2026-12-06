@@ -85,6 +85,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               controllerCandidates: [],
               refloatControls: null,
               refloatConfiguration: null,
+              refloatSupport: null,
               bms: { status: 'attached', connection: { kind: 'direct' }, candidates: [], latestSnapshot: null },
             });
           }

@@ -55,6 +55,7 @@ pub struct Controls {
     pub package_enabled: Option<bool>,
     pub flywheel_enabled: Option<bool>,
     pub lighting_available: bool,
+    pub lighting_writable: bool,
     pub leds_enabled: Option<bool>,
     pub headlights_enabled: Option<bool>,
     pub fatal_error_clear_available: bool,
@@ -184,6 +185,7 @@ pub enum ConfigurationBlockReason {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Snapshot {
     pub configured: bool,
+    pub riding_tune_apply_supported: bool,
     pub generation: scheduler::Generation,
     pub route: Option<scheduler::Route>,
     pub controls: Option<Controls>,
@@ -217,6 +219,12 @@ pub enum Effect {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     Configure(ConfigureFacts),
+    ConfigureLimited {
+        generation: scheduler::Generation,
+        route: scheduler::Route,
+        firmware: FirmwareIdentity,
+    },
+    EnableLimitedConfigurationSafety,
     ObserveTelemetry {
         generation: scheduler::Generation,
         sample: Box<telemetry::NormalizedSample>,
@@ -273,6 +281,7 @@ pub struct DeviceMutationCoordinator {
     generation: scheduler::Generation,
     route: Option<scheduler::Route>,
     profile: Option<compatibility::ControlProfile>,
+    lighting: control::LightingProfile,
     riding_tune_apply: bool,
     writable: bool,
     shutdown_supported: bool,
@@ -322,6 +331,7 @@ impl DeviceMutationCoordinator {
             generation: scheduler::Generation(0),
             route: None,
             profile: None,
+            lighting: control::LightingProfile::StableCommand20,
             riding_tune_apply: false,
             writable: false,
             shutdown_supported: false,
@@ -350,6 +360,7 @@ impl DeviceMutationCoordinator {
         }
         Snapshot {
             configured: self.configured,
+            riding_tune_apply_supported: self.riding_tune_apply && self.writable,
             generation: self.generation,
             route: self.route,
             controls,
@@ -367,7 +378,28 @@ impl DeviceMutationCoordinator {
 
     pub fn apply(&mut self, command: Command) -> Result<Vec<Effect>, CoordinatorError> {
         match command {
-            Command::Configure(facts) => self.configure(facts),
+            Command::Configure(facts) => self.configure(
+                facts.generation,
+                facts.route,
+                &facts.firmware,
+                Some(facts.refloat),
+                facts.connection_ready,
+            ),
+            Command::ConfigureLimited {
+                generation,
+                route,
+                firmware,
+            } => self.configure(generation, route, &firmware, None, true),
+            Command::EnableLimitedConfigurationSafety => {
+                if !self.configured || self.profile.is_some() {
+                    return Err(CoordinatorError::InvalidState);
+                }
+                self.imu_timeout_available = true;
+                if let Some(controls) = self.controls.as_mut() {
+                    controls.imu_timeout_available = true;
+                }
+                Ok(vec![Effect::Publish(self.snapshot())])
+            }
             Command::ObserveTelemetry { generation, sample } => {
                 self.observe_telemetry(generation, *sample)
             }
@@ -396,26 +428,40 @@ impl DeviceMutationCoordinator {
         }
     }
 
-    fn configure(&mut self, facts: ConfigureFacts) -> Result<Vec<Effect>, CoordinatorError> {
-        validate_route(facts.route)?;
-        if !vesc_compatibility::supports(&facts.firmware) {
+    fn configure(
+        &mut self,
+        generation: scheduler::Generation,
+        route: scheduler::Route,
+        firmware: &FirmwareIdentity,
+        refloat: Option<compatibility::CompatibilityProfile>,
+        connection_ready: bool,
+    ) -> Result<Vec<Effect>, CoordinatorError> {
+        validate_route(route)?;
+        if !vesc_compatibility::supports(firmware) {
             return Err(CoordinatorError::UnsupportedController);
         }
-        let writable = facts.connection_ready
-            && vesc_compatibility::permits(vesc_compatibility::Operation::Write, &facts.firmware);
-        let shutdown_supported =
-            facts.connection_ready && vesc_compatibility::supports_shutdown(&facts.firmware);
+        let writable = connection_ready
+            && vesc_compatibility::permits(vesc_compatibility::Operation::Write, firmware);
+        let shutdown_supported = connection_ready
+            && refloat.is_some()
+            && vesc_compatibility::supports_shutdown(firmware);
         let prior = self.pending.map(|pending| pending.token);
         self.configured = true;
-        self.connection_ready = facts.connection_ready;
-        self.generation = facts.generation;
-        self.route = Some(facts.route);
-        self.profile = Some(facts.refloat.control);
-        self.imu_timeout_available = facts.refloat.imu_timeout_available;
-        // Refloat 1.0.x reinitializes balancing on configuration writes. All
-        // admitted later wire families preserve STATE_RUNNING (1.1.0+).
-        self.riding_tune_apply =
-            facts.refloat.telemetry != compatibility::TelemetryProfile::LegacyFixed;
+        self.connection_ready = connection_ready;
+        self.generation = generation;
+        self.route = Some(route);
+        self.profile = refloat.map(|profile| profile.control);
+        // All source-audited command-33 builds use the modern zero-mask query.
+        self.lighting = self
+            .profile
+            .map_or(control::LightingProfile::StableCommand20, |profile| {
+                lighting_profile(profile.lighting)
+            });
+        self.imu_timeout_available = refloat.is_some_and(|profile| profile.imu_timeout_available);
+        // Refloat 1.0.x reinitializes balancing on configuration writes.
+        self.riding_tune_apply = refloat.is_some_and(|profile| {
+            profile.telemetry != compatibility::TelemetryProfile::LegacyFixed
+        });
         self.writable = writable;
         self.shutdown_supported = shutdown_supported;
         self.ride_state = telemetry::RideState::Unknown;
@@ -426,24 +472,27 @@ impl DeviceMutationCoordinator {
         self.last_lighting_sequence = None;
         self.lighting_probe_started = false;
         self.pending = None;
-        let fatal_available = facts.refloat.control.fatal_clear_available;
+        let fatal_available = self
+            .profile
+            .is_some_and(|profile| profile.fatal_clear_available);
         self.controls = Some(Controls {
-            status: if facts.connection_ready {
+            status: if connection_ready {
                 ControlStatus::Loading
             } else {
                 ControlStatus::Unavailable
             },
-            writable,
+            writable: writable && refloat.is_some(),
             package_enabled: None,
             flywheel_enabled: None,
-            lighting_available: true,
+            lighting_available: refloat.is_some(),
+            lighting_writable: writable && refloat.is_some(),
             leds_enabled: None,
             headlights_enabled: None,
             fatal_error_clear_available: fatal_available,
             imu_timeout_available: self.imu_timeout_available,
-            fatal_error_latched: (!fatal_available).then_some(false),
-            fatal_error_active: (!fatal_available).then_some(false),
-            fatal_error_clearable: (!fatal_available).then_some(false),
+            fatal_error_latched: (refloat.is_some() && !fatal_available).then_some(false),
+            fatal_error_active: (refloat.is_some() && !fatal_available).then_some(false),
+            fatal_error_clearable: (refloat.is_some() && !fatal_available).then_some(false),
             pending_action: None,
         });
         let mut effects = Vec::with_capacity(2);
@@ -479,6 +528,16 @@ impl DeviceMutationCoordinator {
         self.last_telemetry_sequence = Some(sample.sequence);
         self.ride_state = sample.ride_state;
         self.imu_timeout_active = sample.imu_timeout_active;
+        if self.profile.is_none() {
+            self.package_state = sample.package_state;
+            self.package_mode = sample.package_mode;
+            controls.lighting_writable = self.writable
+                && controls.lighting_available
+                && self.package_mode == Some(telemetry::PackageMode::Normal);
+            controls.flywheel_enabled = sample
+                .package_mode
+                .map(|mode| mode == telemetry::PackageMode::Flywheel);
+        }
         if let Some(state) = sample.package_state {
             self.package_state = Some(state);
             controls.package_enabled = Some(state != telemetry::PackageState::Disabled);
@@ -538,14 +597,17 @@ impl DeviceMutationCoordinator {
         {
             return Ok(vec![Effect::Diagnostic(Diagnostic::NonMonotonicLighting)]);
         }
-        let profile = self.profile.ok_or(CoordinatorError::InvalidState)?;
-        let state = control::decode_lighting_response(payload, lighting_profile(profile.lighting))
+        let state = control::decode_lighting_response(payload, self.lighting)
             .map_err(|_| CoordinatorError::InvalidLightingResponse)?;
         let controls = self
             .controls
             .as_mut()
             .ok_or(CoordinatorError::InvalidState)?;
         self.last_lighting_sequence = Some(observation_sequence);
+        controls.lighting_available = true;
+        controls.lighting_writable = self.writable
+            && (self.profile.is_some()
+                || self.package_mode == Some(telemetry::PackageMode::Normal));
         controls.leds_enabled = Some(state.leds_enabled);
         controls.headlights_enabled = Some(state.headlights_enabled);
         refresh_status(self.connection_ready, controls);
@@ -567,21 +629,22 @@ impl DeviceMutationCoordinator {
         if !self.is_current(generation) {
             return Ok(vec![Effect::Diagnostic(Diagnostic::StaleEvent)]);
         }
-        if !self.connection_ready || self.pending.is_some() {
+        if !self.connection_ready
+            || (self.profile.is_none() && self.lighting_probe_started)
+            || self.pending.is_some()
+        {
             return Ok(Vec::new());
         }
         let controls = self
             .controls
             .as_ref()
             .ok_or(CoordinatorError::InvalidState)?;
-        let profile = self.profile.ok_or(CoordinatorError::InvalidState)?;
         let route = self.route.ok_or(CoordinatorError::InvalidState)?;
         let current = control::LightingState {
             leds_enabled: controls.leds_enabled.unwrap_or(false),
             headlights_enabled: controls.headlights_enabled.unwrap_or(false),
         };
-        let payload =
-            control::lighting_request(lighting_profile(profile.lighting), None, false, current);
+        let payload = control::lighting_request(self.lighting, None, false, current);
         let refloat_command = payload.as_slice().get(2).copied();
         let payload = routed_payload(route, payload.as_slice())?;
         // Only the first probe shares schema priority. Missing or malformed
@@ -612,7 +675,17 @@ impl DeviceMutationCoordinator {
         target: BooleanControl,
         enabled: bool,
     ) -> Result<Vec<Effect>, CoordinatorError> {
-        self.validate_mutable(generation)?;
+        let lighting = matches!(target, BooleanControl::Leds | BooleanControl::Headlights);
+        if lighting && self.profile.is_none() {
+            if !self.is_current(generation)
+                || self.pending.is_some()
+                || !self.limited_lighting_allowed()
+            {
+                return Err(CoordinatorError::InvalidState);
+            }
+        } else {
+            self.validate_mutable(generation)?;
+        }
         let controls = self
             .controls
             .as_ref()
@@ -684,7 +757,6 @@ impl DeviceMutationCoordinator {
                         .headlights_enabled
                         .ok_or(CoordinatorError::InvalidState)?,
                 };
-                let profile = self.profile.ok_or(CoordinatorError::InvalidState)?;
                 let (kind, target) = match target {
                     BooleanControl::Leds => (PendingKind::Leds, control::LightingTarget::Leds),
                     BooleanControl::Headlights => {
@@ -694,12 +766,7 @@ impl DeviceMutationCoordinator {
                 };
                 (
                     kind,
-                    control::lighting_request(
-                        lighting_profile(profile.lighting),
-                        Some(target),
-                        enabled,
-                        current,
-                    ),
+                    control::lighting_request(self.lighting, Some(target), enabled, current),
                     true,
                 )
             }
@@ -893,6 +960,7 @@ impl DeviceMutationCoordinator {
     fn validate_mutable(&self, generation: scheduler::Generation) -> Result<(), CoordinatorError> {
         if !self.is_current(generation)
             || !self.connection_ready
+            || self.profile.is_none()
             || !self.writable
             || self.pending.is_some()
             || self.controls.as_ref().is_none_or(|controls| {
@@ -911,15 +979,71 @@ impl DeviceMutationCoordinator {
         generation: scheduler::Generation,
         mutation: ConfigurationMutation,
     ) -> Option<ConfigurationBlockReason> {
+        if self.pending.is_some()
+            && self.is_current(generation)
+            && self.connection_ready
+            && self.writable
+        {
+            return Some(ConfigurationBlockReason::Busy);
+        }
+        self.configuration_safety_block(generation, mutation)
+    }
+
+    pub fn configuration_writes_permitted(&self) -> bool {
+        self.writable && (self.profile.is_some() || self.imu_timeout_available)
+    }
+
+    fn limited_lighting_allowed(&self) -> bool {
+        self.connection_ready
+            && self.package_mode == Some(telemetry::PackageMode::Normal)
+            && self
+                .controls
+                .as_ref()
+                .is_some_and(|controls| controls.lighting_writable)
+    }
+
+    pub fn limited_lighting_write_pending(
+        &self,
+        generation: scheduler::Generation,
+        route: scheduler::Route,
+    ) -> bool {
+        self.is_current(generation)
+            && self.route == Some(route)
+            && self.limited_lighting_allowed()
+            && self.pending.is_some_and(|pending| {
+                matches!(
+                    pending.token.kind,
+                    PendingKind::Leds | PendingKind::Headlights
+                )
+            })
+    }
+
+    /// Recheck a reserved write without treating its own lease as competing work.
+    pub fn configuration_lease_valid(&self, token: MutationToken) -> bool {
+        let mutation = match token.kind {
+            PendingKind::ConfigurationWrite => ConfigurationMutation::Write,
+            PendingKind::TuneApply => ConfigurationMutation::TuneApply,
+            _ => return false,
+        };
+        self.pending.is_some_and(|pending| pending.token == token)
+            && self
+                .configuration_safety_block(token.generation, mutation)
+                .is_none()
+    }
+
+    fn configuration_safety_block(
+        &self,
+        generation: scheduler::Generation,
+        mutation: ConfigurationMutation,
+    ) -> Option<ConfigurationBlockReason> {
         use ConfigurationBlockReason as R;
         if !self.is_current(generation) || !self.connection_ready {
             return Some(R::Reconnecting);
         }
-        if !self.writable {
+        if !self.configuration_writes_permitted()
+            || (self.profile.is_none() && mutation == ConfigurationMutation::WheelDiameter)
+        {
             return Some(R::ReadOnly);
-        }
-        if self.pending.is_some() {
-            return Some(R::Busy);
         }
         if self.package_mode == Some(telemetry::PackageMode::Flywheel) {
             return Some(R::Flywheel);
@@ -1128,6 +1252,9 @@ mod tests {
             Some(R::ReadOnly)
         );
         c.writable = true;
+        c.profile = compatibility::parse_wire_version("1.3.0")
+            .and_then(compatibility::compatibility)
+            .map(|profile| profile.control);
         assert_eq!(
             c.configuration_block_reason(generation, write),
             Some(R::StateUnknown)

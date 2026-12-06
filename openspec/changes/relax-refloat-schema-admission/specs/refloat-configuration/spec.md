@@ -4,7 +4,7 @@
 
 ### Requirement: Bounded runtime custom-configuration schema
 
-For every audited or validated limited connection, the backend and simulator SHALL retrieve bounded Qt-compressed custom-configuration index `0` through command 92 and normalize its actual metadata. Audited non-legacy admission SHALL follow the selected shared schema profile; limited connections SHALL match a known read profile without gaining write authority. INFO `1.0` SHALL retain exact full-fingerprint resolution to 1.0.0 or 1.0.1; an unknown legacy fingerprint SHALL remain unavailable.
+For every audited or validated limited connection, the backend and simulator SHALL retrieve bounded Qt-compressed custom-configuration index `0` through command 92 and normalize its actual metadata. A valid schema with a concrete observed version SHALL be available for inspection without a known schema profile. Each current or default result SHALL require complete signature-checked decoding. INFO `1.0` SHALL retain exact full-fingerprint resolution to 1.0.0 or 1.0.1; an unknown legacy fingerprint SHALL remain unavailable.
 
 #### Scenario: Valid Refloat 1.3.0 schema
 
@@ -44,7 +44,7 @@ For every audited or validated limited connection, the backend and simulator SHA
 
 #### Scenario: Unsupported package
 
-- **WHEN** an unknown package has not passed public read admission or its syntactically valid schema matches no known read profile
+- **WHEN** an unknown package has not passed public read admission
 - **THEN** configuration remains unavailable; parsing alone grants neither connection support nor write authority
 
 #### Scenario: Preserve the actual normalized metadata
@@ -55,7 +55,7 @@ For every audited or validated limited connection, the backend and simulator SHA
 
 ### Requirement: Configuration lifecycle and schema cache
 
-Configuration state SHALL remain generation-scoped and independent of WebView lifetime. Cached raw schema bytes SHALL pass the same validation and profile admission as downloaded bytes. Cache keys/envelopes SHALL retain exact firmware, hardware, package, custom index and nonzero hardware-configuration CRC. Cache reuse SHALL NOT replace actual full-fingerprint identity or establish current-value/write authority.
+Configuration state SHALL remain generation-scoped and independent of WebView lifetime. Cached raw schema bytes SHALL pass the same validation and identity resolution as downloaded bytes. Cache keys/envelopes SHALL retain exact firmware, hardware, package, custom index and nonzero hardware-configuration CRC. Cache reuse SHALL NOT replace actual full-fingerprint identity or establish current-value/write authority.
 
 #### Scenario: Frontend recreation
 
@@ -65,11 +65,11 @@ Configuration state SHALL remain generation-scoped and independent of WebView li
 #### Scenario: Valid cache hit
 
 - **WHEN** an exact connection identity and nonzero hardware CRC match a previously validated cached schema
-- **THEN** the backend revalidates its bytes, recomputes full fingerprint, admission key and wire signature, checks the applicable profile and connection support mode, and proceeds to a fresh current-value read only with authoritative normal mode
+- **THEN** the backend revalidates its bytes, recomputes full fingerprint, admission key and wire signature, checks applicable write eligibility and connection support mode, and reads current values under the connection mode rules. Limited support waits for fresh authoritative normal mode
 
 #### Scenario: Corrupt cache
 
-- **WHEN** cached bytes fail decompression, XML validation, signature reconstruction or selected-profile admission
+- **WHEN** cached bytes fail decompression, XML validation, signature reconstruction or legacy identity resolution
 - **THEN** that entry is discarded and the backend attempts a bounded command-92 fetch without enabling writes from the cache
 
 #### Scenario: Refloat replacement
@@ -142,9 +142,9 @@ Every configuration summary SHALL include nullable `writeBlockReason`, identifyi
 
 ## ADDED Requirements
 
-### Requirement: Profile-based cosmetic schema admission
+### Requirement: Profile-based cosmetic matching for audited writes
 
-For a usable non-legacy connection, schema admission SHALL compare a known shared profile key that excludes only contents of text-only `ConfigParams/Params/<parameter>/longName` and `description` leaves. All other expanded XML bytes SHALL remain protected. The full fingerprint and wire signature SHALL remain the active schema identity. A match SHALL NOT grant mutation semantics to an unaudited release.
+For a verified non-legacy connection, audited write eligibility SHALL compare a known shared profile key that excludes only contents of text-only `ConfigParams/Params/<parameter>/longName` and `description` leaves. All other expanded XML bytes SHALL remain protected. The full fingerprint and wire signature SHALL remain the active schema identity. A match SHALL NOT grant mutation semantics to an unaudited release.
 
 #### Scenario: Label or help edit
 
@@ -154,12 +154,12 @@ For a usable non-legacy connection, schema admission SHALL compare a known share
 #### Scenario: Same CRC with changed semantics
 
 - **WHEN** a schema changes a field identity/order, type/encoding, scale, bounds, default, step, precision, units, enum choices, grouping, an ignored codec property such as `maxLen`, or any other protected XML byte
-- **THEN** profile admission rejects it even if the wire CRC is unchanged; a source audit and explicit profile update are required before values or writes become available
+- **THEN** it cannot qualify for the existing audited write policy even if the wire signature is unchanged; valid runtime schema and value reads remain available
 
 #### Scenario: Excluded text still validates
 
 - **WHEN** a proposed label/help edit exceeds limits, introduces prohibited XML or uses a nested-element shape instead of a supported text-only leaf
-- **THEN** the schema fails validation or admission before any value load/write; matching the protected remainder cannot bypass validation
+- **THEN** the schema fails validation before any value load or write; matching the protected remainder cannot bypass validation
 
 #### Scenario: Lookalike elements stay protected
 
@@ -173,18 +173,20 @@ For a usable non-legacy connection, schema admission SHALL compare a known share
 
 #### Scenario: Configuration rejection remains local
 
-- **WHEN** an admitted controller has a valid INFO/telemetry profile but its schema fails selected-profile admission
+- **WHEN** an admitted controller has a valid INFO/telemetry profile but its schema fails validation or legacy identity resolution
 - **THEN** configuration remains unavailable without values or configuration-write traffic while independently admitted telemetry and controls retain their existing policy
 
-### Requirement: Limited configuration reads without write authority
+### Requirement: Limited configuration authority
 
-A limited connection matching a known shared schema profile SHALL expose the actual schema and validated default/current reads under existing mode and value rules. Configuration failure SHALL remain local to configuration. Matching a profile, wire signature or full fingerprint SHALL NOT authorize device writes, Tune application or controls.
+A limited connection SHALL expose validated runtime schema metadata and signed values without a release audit. Configuration writes and idle Tune apply SHALL require independently qualified protocol and runtime safety evidence, exact schema identity and current revision, and complete signed readback.
 
-#### Scenario: Unknown version with a familiar schema
+#### Scenario: Unknown version with a supported wire family
 
-- **WHEN** an unknown version has validated public telemetry and a fully valid schema matches a known read profile
-- **THEN** schema/default reads become available and current reads require fresh authoritative normal mode; all payloads retain exact signature, extent, type and bounds validation
-- **AND** the actual observed version/full fingerprint is published, configuration remains non-writable, riding-Tune support is false and board write/apply requests fail without mutation traffic
+- **WHEN** an unknown version has validated public telemetry and a valid runtime schema
+- **THEN** schema and signed default reads become available and signed current reads require fresh authoritative normal mode
+- **AND** limited writes require the recognized wire signature and the Refloat 1.x release line from the introduction of the IMU timeout alert. A clear alert mask on a build predating that alert cannot grant write authority
+- **AND** writes require a writable controller in fresh normal, idle and ready state, a fresh inactive result from the bounded active-only exchange, and values within the board’s schema constraints
+- **AND** compatible limited Tunes may apply while idle with the same guards and readback
 
 #### Scenario: Unknown or flywheel mode
 
@@ -205,3 +207,10 @@ A limited connection matching a known shared schema profile SHALL expose the act
 
 - **WHEN** configuration is read or saved from a limited version or cosmetic full-fingerprint variant
 - **THEN** existing exact identity and fresh-current rules govern app-local data operations, stored Tunes remain preserved and no conversion or application outside the audited Tune family is enabled
+
+
+#### Scenario: Published beta with different limits
+
+- **WHEN** Refloat 1.3.2-beta1 passes public read admission and supplies its published schema
+- **THEN** the runtime schema supplies its limits and full identity, while its signature identifies the same configuration wire family as 1.3.1
+- **AND** an eligible edited write or Tune apply requires VESC write access, fresh inactive IMU timeout state, idle normal mode and complete signed readback

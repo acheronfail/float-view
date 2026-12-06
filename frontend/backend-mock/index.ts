@@ -720,6 +720,10 @@ if (isMain) {
 }
 
 /** Canonical connection-recovery browser fixture; no HTTP test endpoint. */
+export function simulateLimitedRefloat(packageVersion: string): void {
+  activeMockBackend?.simulateLimitedRefloat(packageVersion);
+}
+
 export function simulateConnectionFailure(
   code: import('../src/lib/backend/contract.ts').ConnectionIssueCode,
   message: string,

@@ -204,6 +204,9 @@ export class VescSimulator {
     const at = this.now();
     if (board.topology.kind === 'direct') {
       if (!board.shutdown.available) return undefined;
+      if (command === 62 && payload.length === 1) {
+        return { response: Uint8Array.of(62), request: { at, command, kind: 'can-ping' } };
+      }
       if (command === 0) {
         return {
           response: board.firmware.payload,
@@ -242,6 +245,12 @@ export class VescSimulator {
     const command = payload[0];
     if (command === undefined) return this.reject('Empty controller request');
     if (!board.shutdown.available) return undefined;
+    if (
+      board.limitedRefloat &&
+      ([13, 156].includes(command) || (command === 36 && ![0, 20, 33, 35].includes(payload[2] ?? -1)))
+    ) {
+      return this.reject('Request is unavailable in the limited Refloat fixture');
+    }
     if (command === 0) {
       return {
         response: board.firmware.payload,

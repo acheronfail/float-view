@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { chromium, webkit } from 'playwright';
+import { chromium, webkit, type Browser } from 'playwright';
 import {
   startMockServer,
   stopMockServer,
   getMockBootstrap,
   simulateConnectionFailure,
+  simulateLimitedRefloat,
 } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
 
@@ -24,8 +25,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
       const endpoint = getMockBootstrap(port);
       const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
-      const browser = await engine.launch();
+      let browser: Browser | undefined;
       try {
+        browser = await engine.launch();
         await client.request('bluetooth.scan', { timeoutMs: 100 });
         const scan = await client.waitForState((s) => s.discoveredDevices.length > 0);
         const deviceId = scan.discoveredDevices[0]!.deviceId;
@@ -75,7 +77,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const dialog = page.getByRole('alertdialog', { name: 'Refloat version unsupported', exact: true });
         await dialog.waitFor();
         assert.match(await dialog.innerText(), /running Refloat 1\.4\.0/);
-        assert.equal(await page.getByText('Unsupported Refloat', { exact: true }).count(), 1);
+        assert.equal(await page.getByText('Unsupported Refloat', { exact: true }).filter({ visible: true }).count(), 1);
         assert.equal(await page.getByText('Reconnecting', { exact: true }).count(), 0);
         assert.equal(await page.getByText('export diagnostic logs in Settings').count(), 0);
         const disclosure = dialog.getByRole('button', { name: 'View supported versions', exact: true });
@@ -88,7 +90,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         // Updating the same failed connection reveals beta guidance only for a beta board.
         simulateConnectionFailure('unsupported_refloat', 'Unsupported package', compatibility);
         await dialog.getByText(/running Refloat 1\.3\.1-beta/).waitFor();
-        assert.match(await dialog.innerText(), /Only the listed prereleases are supported/);
+        assert.match(await dialog.innerText(), /The listed prereleases are verified/);
         assert.match(await dialog.innerText(), /1\.3\.1-beta2/);
         assert.match(await dialog.innerText(), /1\.3\.1-beta3/);
         // Stable Makefile suffixes and release candidates must not reveal beta suggestions.
@@ -113,6 +115,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(retries, 0);
         await retry.tap();
         await client.waitForState((s) => s.activeConnection?.state === 'ready');
+        simulateLimitedRefloat('1.3.2-beta1');
+        await page.getByText('Limited Refloat support', { exact: true }).waitFor();
+        assert.equal(await dialog.count(), 0);
+        assert.equal(await page.getByText(/Live readings are available in guest mode/).count(), 1);
+        await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
+        const actions = page.getByRole('dialog', { name: 'Board actions', exact: true });
+        const headlights = actions.getByRole('switch', { name: 'Headlights', exact: true });
+        await headlights.and(page.locator(':enabled')).waitFor();
+        assert.equal(await headlights.getAttribute('aria-checked'), 'true');
+        await headlights.tap();
+        await client.waitForState((s) => s.activeConnection?.refloatControls?.headlightsEnabled === false);
+        assert.equal(await actions.getByText('Enable flywheel…', { exact: true }).count(), 0);
+        await page.keyboard.press('Escape');
+        await actions.waitFor({ state: 'hidden' });
+        await page.reload();
+        await page.getByText('Limited Refloat support', { exact: true }).waitFor();
         simulateConnectionFailure('unsupported_refloat', 'Unsupported package', compatibility);
         await dialog.waitFor();
         assert.equal(retries, 1);
@@ -130,7 +148,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.ok(page.url().endsWith('#/'));
         assert.deepEqual(errors, []);
       } finally {
-        await browser.close();
+        await browser?.close();
         client.close();
         await stopMockServer();
       }

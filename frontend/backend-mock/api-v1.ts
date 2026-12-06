@@ -2,11 +2,7 @@ import { defaultUnitPreferences, emptySpeedCalibration, measurementKinds } from 
 import type { SessionExportProgress } from '../src/lib/backend/contract.ts';
 import type { ConnectionContextEvent } from '../src/lib/backend/contract.ts';
 import { MockDiagnostics } from './diagnostics.ts';
-import {
-  supportsRidingTuneApply,
-  sameRefloatTuneIdentity,
-  tunePackageVersion,
-} from '../src/lib/backend/refloat-tune-policy.ts';
+import { supportsRidingTuneApply, sameRefloatTuneIdentity, tunePackageVersion } from './refloat-tune-policy.ts';
 import { validBoardAppearance } from '../src/lib/backend/board-appearance.ts';
 import { validRefloatEditorDraft } from '../src/lib/backend/refloat-editor-draft.ts';
 import type { RefloatEditorDraft } from '../src/lib/backend/contract.ts';
@@ -214,6 +210,7 @@ const readyRefloatControls = (overrides: Partial<RefloatControls> = {}): Refloat
   packageEnabled: true,
   flywheelEnabled: false,
   lightingAvailable: true,
+  lightingWritable: true,
   ledsEnabled: true,
   headlightsEnabled: true,
   fatalErrorClearAvailable: true,
@@ -224,6 +221,19 @@ const readyRefloatControls = (overrides: Partial<RefloatControls> = {}): Refloat
   pendingAction: null,
   ...overrides,
 });
+
+const limitedRefloatControls = (active: ActiveConnection, configurationSafety: boolean) =>
+  readyRefloatControls({
+    writable: false,
+    packageEnabled: null,
+    flywheelEnabled: active.latestSample?.packageMode === 'normal' ? false : null,
+    lightingWritable: active.firmware?.accessMode === 'readWrite' && active.latestSample?.packageMode === 'normal',
+    fatalErrorClearAvailable: false,
+    imuTimeoutAvailable: configurationSafety,
+    fatalErrorLatched: null,
+    fatalErrorActive: null,
+    fatalErrorClearable: null,
+  });
 
 const discoveredBoard = {
   deviceId: 'mock-board',
@@ -487,6 +497,8 @@ export class MockBackend {
   private calibrationWritable = true;
   private calibrationDeadline: number | null = null;
   private refloatTimeoutOnce = false;
+  private limitedFixtureVersion: string | null = null;
+  private limitedFixtureWritable = false;
   private shutdownOutcome: 'no-op' | 'disconnect' = 'no-op';
   private refloatCurrentRevision = 1;
   private refloatCurrentValues: Record<string, RefloatConfigurationValue>;
@@ -819,9 +831,11 @@ export class MockBackend {
               connectionWarning: null,
               bms: { status: 'discovering', connection: null, candidates: [], latestSnapshot: null },
               refloatControls: readyRefloatControls(),
+              refloatSupport: { mode: 'verified', alertHistorySupported: true },
               refloatConfiguration: {
                 availability: 'ready',
                 writeBlockReason: null,
+                ridingTuneApplySupported: true,
                 writable: true,
                 packageVersion: refloatIdentity.packageVersion,
                 schemaFingerprint: refloatIdentity.schemaFingerprint,
@@ -890,6 +904,7 @@ export class MockBackend {
           activeConnection: {
             ...active,
             state: 'identifying',
+            refloatSupport: null,
             controllerConnection: { kind: 'can', canId },
             controllerCandidates: [],
             connectionIssue: null,
@@ -1085,7 +1100,7 @@ export class MockBackend {
         if (
           params.deviceId !== this.state.activeConnection?.deviceId ||
           this.state.activeConnection?.state !== 'ready' ||
-          JSON.stringify(params.draft.identity) !== JSON.stringify(refloatIdentity)
+          !sameRefloatIdentity(params.draft.identity, this.configurationIdentity())
         )
           return failure(id, 'invalid_state', 'Configuration changed');
         if (params.baseRevision !== this.refloatCurrentRevision && params.baseRevision !== 1)
@@ -1189,7 +1204,7 @@ export class MockBackend {
         const schema = page === null ? undefined : pages[page];
         if (!schema || page === null) return failure(id, 'invalid_request', 'Schema cursor is invalid');
         return success(id, {
-          identity: refloatIdentity,
+          identity: { ...refloatIdentity, packageVersion: summary.packageVersion ?? refloatIdentity.packageVersion },
           ...schema,
           nextCursor: page + 1 < pages.length ? encodeRefloatPageCursor(page + 1) : null,
         });
@@ -1211,7 +1226,11 @@ export class MockBackend {
           (params.refresh === false && active.state !== 'ready')
         )
           return failure(id, 'invalid_state', 'Configuration is unavailable');
-        if (params.source === 'current' && active.refloatControls?.flywheelEnabled) {
+        if (
+          params.source === 'current' &&
+          (active.refloatControls?.flywheelEnabled ||
+            (active.refloatSupport?.mode === 'limited' && active.latestSample?.packageMode !== 'normal'))
+        ) {
           return failure(id, 'invalid_state', 'Current configuration is unavailable in flywheel mode');
         }
         const source = params.source;
@@ -1225,12 +1244,16 @@ export class MockBackend {
                 ...summary,
                 currentLoaded: source === 'current' || summary.currentLoaded,
                 defaultLoaded: source === 'default' || summary.defaultLoaded,
-                writable: source === 'current' ? active.firmware?.accessMode === 'readWrite' : summary.writable,
+                writable:
+                  source === 'current'
+                    ? (active.refloatSupport?.mode !== 'limited' || this.limitedFixtureWritable) &&
+                      active.firmware?.accessMode === 'readWrite'
+                    : summary.writable,
               },
             },
           });
         return success(id, {
-          identity: refloatIdentity,
+          identity: { ...refloatIdentity, packageVersion: summary.packageVersion ?? refloatIdentity.packageVersion },
           revision: source === 'current' ? this.refloatCurrentRevision : 1,
           source,
           values,
@@ -1251,17 +1274,18 @@ export class MockBackend {
       case 'refloat.tune.delete':
         return this.deleteRefloatTune(id, params);
       case 'refloat.tune.apply': {
+        const identity = this.configurationIdentity();
         const tune = string(params.tuneId) ? this.tunes.get(String(params.tuneId)) : undefined;
         if (!tune) return failure(id, 'not_found', 'Tune was not found');
         if (integer(params.expectedRevision) !== tune.revision) return failure(id, 'conflict', 'Tune revision changed');
-        if (!sameRefloatTuneIdentity(tune.identity, refloatIdentity) || !validRefloatTuneValues(tune.values))
+        if (!sameRefloatTuneIdentity(tune.identity, identity) || !validRefloatTuneValues(tune.values))
           return failure(id, 'invalid_state', 'Tune configuration is incompatible');
         return this.writeRefloatConfiguration(
           id,
           {
-            packageVersion: refloatIdentity.packageVersion,
-            schemaFingerprint: refloatIdentity.schemaFingerprint,
-            wireSignature: refloatIdentity.wireSignature,
+            packageVersion: identity.packageVersion,
+            schemaFingerprint: identity.schemaFingerprint,
+            wireSignature: identity.wireSignature,
             baseRevision: params.baseRevision,
             values: { ...this.refloatCurrentValues, ...tune.values },
           },
@@ -1897,6 +1921,8 @@ export class MockBackend {
       this.refloatDrafts.delete(active.deviceId);
       if (this.uiCheckpoint?.live?.deviceId === active.deviceId) this.uiCheckpoint = null;
     }
+    const limited =
+      this.limitedFixtureVersion !== null && active.firmware?.packageVersion === this.limitedFixtureVersion;
     const refloatControls =
       state === 'reconnecting'
         ? {
@@ -1905,6 +1931,7 @@ export class MockBackend {
             packageEnabled: null,
             flywheelEnabled: null,
             lightingAvailable: false,
+            lightingWritable: false,
             ledsEnabled: null,
             headlightsEnabled: null,
             fatalErrorClearAvailable: false,
@@ -1914,13 +1941,19 @@ export class MockBackend {
             fatalErrorClearable: null,
             pendingAction: null,
           }
-        : readyRefloatControls();
+        : limited
+          ? limitedRefloatControls(active, this.limitedFixtureWritable)
+          : readyRefloatControls();
     this.change({
       ...this.state,
       activeConnection: {
         ...active,
         state,
         refloatControls,
+        refloatSupport:
+          state === 'ready' && active.deviceKind === 'board'
+            ? { mode: limited ? 'limited' : 'verified', alertHistorySupported: !limited }
+            : null,
         controllerActions: {
           shutdownAvailable: shutdownAvailable({ ...active, state, refloatControls }),
           pendingAction: null,
@@ -1932,7 +1965,11 @@ export class MockBackend {
   simulateRefloatControls(patch: Partial<RefloatControls>): void {
     const active = this.state.activeConnection;
     if (!active?.refloatControls) return;
-    const refloatControls = { ...active.refloatControls, ...patch };
+    const refloatControls = {
+      ...active.refloatControls,
+      ...(patch.writable === undefined ? {} : { lightingWritable: patch.writable }),
+      ...patch,
+    };
     this.change({
       ...this.state,
       activeConnection: {
@@ -1955,6 +1992,30 @@ export class MockBackend {
       this.refloatCurrentValues['remote.max_move_speed'] = { type: 'integer', value: 5 };
     }
     if (this.remoteTiltEnabled) this.change(this.state);
+  }
+
+  simulateLimitedRefloat(packageVersion: string, matchingSchema = false): void {
+    const active = this.state.activeConnection;
+    if (!active?.firmware || !active.refloatConfiguration) return;
+    this.limitedFixtureVersion = packageVersion;
+    this.limitedFixtureWritable = matchingSchema;
+    this.change({
+      ...this.state,
+      activeConnection: {
+        ...active,
+        firmware: { ...active.firmware, packageVersion },
+        refloatSupport: { mode: 'limited', alertHistorySupported: false },
+        refloatControls: limitedRefloatControls(active, matchingSchema),
+        refloatConfiguration: {
+          ...active.refloatConfiguration,
+          packageVersion,
+          writable: matchingSchema && active.firmware.accessMode === 'readWrite',
+          currentLoaded: active.latestSample?.packageMode === 'normal' && active.refloatConfiguration.currentLoaded,
+          ridingTuneApplySupported: false,
+        },
+        controllerActions: { shutdownAvailable: false, pendingAction: null },
+      },
+    });
   }
 
   simulateRefloatTimeout(): void {
@@ -2024,6 +2085,7 @@ export class MockBackend {
           connectionIssue: null,
           bms: { status: 'attached', connection: { kind: 'direct' }, candidates: [], latestSnapshot: snapshot },
           refloatControls: null,
+          refloatSupport: null,
           refloatConfiguration: null,
           controllerActions: { shutdownAvailable: false, pendingAction: null },
           activeSession: null,
@@ -2060,6 +2122,7 @@ export class MockBackend {
         activeConnection: {
           ...active,
           state: 'identifying',
+          refloatSupport: null,
           savedDeviceId: active.trackingMode === 'saved' ? active.savedDeviceId : null,
           controllerConnection: null,
           controllerCandidates: [],
@@ -2080,6 +2143,8 @@ export class MockBackend {
       activeConnection: {
         ...active,
         state: 'ready',
+        refloatSupport:
+          active.refloatSupport ?? (active.firmware ? { mode: 'verified', alertHistorySupported: true } : null),
         controllerConnection: { kind: 'can', canId },
         transportFirmware: {
           vescVersion: '6.06',
@@ -2103,6 +2168,7 @@ export class MockBackend {
       activeConnection: {
         ...active,
         state: 'selecting_controller',
+        refloatSupport: null,
         controllerConnection: null,
         controllerCandidates: this.pendingCandidates,
         connectionIssue: null,
@@ -2151,6 +2217,7 @@ export class MockBackend {
         activeConnection: {
           ...active,
           state: 'failed',
+          refloatSupport: null,
           connectionIssue: {
             code,
             message: message.slice(0, 1_024),
@@ -2171,11 +2238,20 @@ export class MockBackend {
     return this.sessionCatalog.find((item) => item.sessionId === sessionId);
   }
 
+  private configurationIdentity(): RefloatConfigurationIdentity {
+    return {
+      ...refloatIdentity,
+      packageVersion:
+        this.state.activeConnection?.refloatConfiguration?.packageVersion ?? refloatIdentity.packageVersion,
+    };
+  }
+
   private writeRefloatConfiguration(id: number, params: Record<string, unknown>, tuneApply = false): Response {
+    const identity = this.configurationIdentity();
     const active = this.state.activeConnection;
     const summary = active?.refloatConfiguration;
     const values = asObject(params.values);
-    const ridingTune = tuneApply && supportsRidingTuneApply(summary?.packageVersion);
+    const ridingTune = tuneApply && summary?.ridingTuneApplySupported;
     const sample = active?.latestSample;
     const stateAllowed = ridingTune
       ? (sample?.rideState === 'idle' || sample?.rideState === 'riding') &&
@@ -2200,13 +2276,14 @@ export class MockBackend {
       active.refloatControls?.pendingAction !== null ||
       active.controllerActions.pendingAction !== null ||
       !stateAllowed ||
+      (active.refloatSupport?.mode === 'limited' && sample?.imuTimeoutActive !== false) ||
       sample?.packageMode !== 'normal'
     )
       return failure(id, 'invalid_state', 'Configuration write is unavailable');
     if (
-      params.packageVersion !== refloatIdentity.packageVersion ||
-      params.schemaFingerprint !== refloatIdentity.schemaFingerprint ||
-      params.wireSignature !== refloatIdentity.wireSignature ||
+      params.packageVersion !== identity.packageVersion ||
+      params.schemaFingerprint !== identity.schemaFingerprint ||
+      params.wireSignature !== identity.wireSignature ||
       params.baseRevision !== this.refloatCurrentRevision
     )
       return failure(id, 'conflict', 'Configuration identity or base revision changed');
@@ -2234,7 +2311,7 @@ export class MockBackend {
       },
     });
     return success(id, {
-      identity: refloatIdentity,
+      identity: identity,
       revision: this.refloatCurrentRevision,
       source: 'current',
       values: this.refloatCurrentValues,
@@ -2281,7 +2358,7 @@ export class MockBackend {
       typeof name !== 'string' ||
       description === undefined ||
       !identity ||
-      !sameRefloatIdentity(identity, refloatIdentity) ||
+      !sameRefloatIdentity(identity, this.configurationIdentity()) ||
       integer(params.sourceRevision) !== this.refloatCurrentRevision ||
       !values ||
       !validRefloatTuneValues(values)
@@ -2326,7 +2403,8 @@ export class MockBackend {
       typeof name !== 'string' ||
       description === undefined ||
       !values ||
-      (!unchanged && (!sameRefloatTuneIdentity(current.identity, refloatIdentity) || !validRefloatTuneValues(values)))
+      (!unchanged &&
+        (!sameRefloatTuneIdentity(current.identity, this.configurationIdentity()) || !validRefloatTuneValues(values)))
     ) {
       return failure(id, 'invalid_request', 'Tune update parameters are invalid');
     }
@@ -2354,13 +2432,14 @@ export class MockBackend {
   private setRefloatControl(id: number, control: RefloatControl, enabled: boolean): Response {
     const active = this.state.activeConnection;
     const controls = active?.refloatControls;
+    const lighting = control === 'leds' || control === 'headlights';
     if (
       !active ||
       active.state !== 'ready' ||
       !controls ||
       controls.status === 'unavailable' ||
       controls.flywheelEnabled === null ||
-      !controls.writable
+      !(lighting ? controls.lightingWritable : controls.writable)
     ) {
       return failure(id, 'invalid_state', 'Refloat controls are not writable');
     }
@@ -2981,8 +3060,7 @@ export class MockBackend {
           liveWidgetSlots:
             next.activeConnection.trackingMode === 'saved'
               ? ((this.profiles.get(next.activeConnection.savedDeviceId ?? '')?.values.liveWidgetSlots as
-                  | LiveWidgetSlots
-                  | undefined) ?? [...defaultLiveWidgetSlots])
+                  LiveWidgetSlots | undefined) ?? [...defaultLiveWidgetSlots])
               : next.settings.liveWidgetSlots,
         },
       };
@@ -2992,9 +3070,39 @@ export class MockBackend {
         ...next,
         activeConnection: {
           ...updatedActive,
+          refloatControls:
+            updatedActive.refloatSupport?.mode === 'limited' && updatedActive.refloatControls
+              ? {
+                  ...updatedActive.refloatControls,
+                  flywheelEnabled: updatedActive.latestSample?.packageMode === 'normal' ? false : null,
+                  lightingWritable:
+                    updatedActive.firmware?.accessMode === 'readWrite' &&
+                    updatedActive.latestSample?.packageMode === 'normal',
+                }
+              : updatedActive.refloatControls,
+          latestSample:
+            updatedActive.refloatSupport?.mode === 'limited' && updatedActive.latestSample
+              ? {
+                  ...updatedActive.latestSample,
+                  alertReason: null,
+                  firmwareFault: null,
+                  imuTimeoutActive: this.limitedFixtureWritable
+                    ? (updatedActive.latestSample.imuTimeoutActive ?? false)
+                    : null,
+                  fatalErrorLatched: null,
+                  lastFirmwareFault: null,
+                  faultHistory: [],
+                  imuTimeoutHistory: [],
+                }
+              : updatedActive.latestSample,
           refloatConfiguration: {
             ...updatedActive.refloatConfiguration,
             writeBlockReason: configurationWriteBlockReason(updatedActive),
+            ridingTuneApplySupported:
+              updatedActive.state === 'ready' &&
+              updatedActive.firmware?.accessMode === 'readWrite' &&
+              updatedActive.refloatSupport?.mode === 'verified' &&
+              supportsRidingTuneApply(updatedActive.refloatConfiguration.packageVersion),
           },
         },
       };
@@ -3020,7 +3128,7 @@ export class MockBackend {
       const reason =
         c.status === 'applied'
           ? 'applied'
-          : !this.calibrationWritable
+          : !this.calibrationWritable || active.refloatSupport?.mode === 'limited'
             ? 'unsupportedSetup'
             : active.latestSample?.rideState !== 'idle'
               ? 'stopRiding'
@@ -3224,6 +3332,7 @@ function refloatControlField(
 function shutdownAvailable(active: ActiveConnection): boolean {
   return (
     active.state === 'ready' &&
+    active.refloatSupport?.mode !== 'limited' &&
     active.firmware?.accessMode === 'readWrite' &&
     ['6.05', '6.06', '7.00'].includes(active.firmware.vescVersion) &&
     active.latestSample?.rideState === 'idle' &&
@@ -3330,6 +3439,8 @@ function configurationWriteBlockReason(active: ActiveConnection): RefloatConfigu
   if (active.state !== 'ready') return 'reconnecting';
   if (summary.availability === 'loading') return 'loading';
   if (summary.availability !== 'ready') return 'unavailable';
+  if (active.refloatSupport?.mode === 'limited' && !active.refloatControls?.imuTimeoutAvailable)
+    return 'unverifiedFirmware';
   if (active.firmware?.accessMode !== 'readWrite') return 'readOnly';
   if (
     summary.pendingOperation !== null ||

@@ -9,6 +9,8 @@ import type { FirmwareVersion } from '../fixture/firmware.ts';
 import type { TelemetrySource } from '../fixture/telemetry.ts';
 import { FixtureRun, type FixtureCommand } from '../fixture/session.ts';
 import type { Target } from '../src/suite.ts';
+import { VescSimulator } from '../fixture/simulator.ts';
+import type { ComposedBoardConfiguration } from '../fixture/boards.ts';
 
 type Effect = {
   effect: string;
@@ -44,6 +46,7 @@ export function makeDirectTarget(options?: {
   refloatVersion?: RefloatVersion;
   uartTilt?: boolean;
   firmware?: FirmwareVersion;
+  board?: ComposedBoardConfiguration;
   onWrite?(bytes: Uint8Array): void;
   storageRoot?: string;
   onSpeech(speech: SpeechEffect): void;
@@ -63,13 +66,27 @@ export function makeDirectTarget(options?: {
   let locationTimer: NodeJS.Timeout | undefined;
   let locationObservations = 0;
   let busy = false;
+  const board = options?.board ? new VescSimulator(options.board) : null;
   let fixture = new FixtureRun();
   let session = fixture.create(options?.telemetry, options?.refloatVersion, options?.uartTilt, options?.firmware);
   let fixtureDevice: string | undefined;
   let operation = 0,
     generation = 0;
   async function simulate(command: FixtureCommand['command'], e: Effect) {
+    if (command === 'write' && board) {
+      const bytes = Uint8Array.from(e.bytes ?? []);
+      options?.onWrite?.(bytes);
+      const responses = board.receive(bytes);
+      for (const progress of ['submitted', e.mode === 'with_response' ? 'acknowledged' : 'available']) {
+        await fact({ fact: 'write_progress', generation: e.generation, operation: e.operation, progress });
+      }
+      for (const { frame } of responses) {
+        await fact({ fact: 'bytes', generation: e.generation, bytes: Array.from(frame) });
+      }
+      return;
+    }
     if (command === 'connect') {
+      board?.reset();
       generation++;
       fixtureDevice = e.device_id;
     }

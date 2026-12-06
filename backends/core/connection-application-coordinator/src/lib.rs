@@ -41,6 +41,7 @@ const FORWARD_CAN_COMMAND: u8 = 34;
 const PING_CAN_COMMAND: u8 = 62;
 const CUSTOM_APP_DATA_COMMAND: u8 = 36;
 const REFLOAT_INFO_COMMAND: u8 = 0;
+const CURRENT_MODE_FRESHNESS_MS: u64 = 1_500;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Generation(pub u64);
@@ -82,7 +83,7 @@ pub struct ActivationFacts {
     pub generation: Generation,
     pub selected: discovery::RoutedIdentity,
     pub transport: firmware::FirmwareIdentity,
-    pub compatibility: compatibility::CompatibilityProfile,
+    pub compatibility: Option<compatibility::CompatibilityProfile>,
     pub refloat_version: compatibility::WireVersion,
     pub configuration_cache_identity: Option<configuration::CacheIdentity>,
     pub inventory: Vec<discovery::RoutedIdentity>,
@@ -96,6 +97,7 @@ pub enum ConfigurationWriteBlockReason {
     Loading,
     Unavailable,
     ReadOnly,
+    UnverifiedFirmware,
     Busy,
     Flywheel,
     ImuTimeoutActive,
@@ -114,6 +116,7 @@ pub struct Snapshot {
     pub generation: Generation,
     pub phase: Phase,
     pub standalone_bms: bool,
+    pub limited_refloat: bool,
     pub awaiting_activation: Option<ActivationFacts>,
     pub discovery: discovery::Snapshot,
     pub scheduler: scheduler::Snapshot,
@@ -452,6 +455,7 @@ pub struct ConnectionApplicationCoordinator {
     reported_refloat_version: Option<String>,
     refloat_version: Option<compatibility::WireVersion>,
     refloat_gnss: bool,
+    public_reads: Option<telemetry::PublicReadGroups>,
     dynamic_layout: Option<dynamic::DynamicLayout>,
     configuration_token: Option<mutation::MutationToken>,
     last_now_ms: Option<u64>,
@@ -491,6 +495,7 @@ impl Default for ConnectionApplicationCoordinator {
             reported_refloat_version: None,
             refloat_version: None,
             refloat_gnss: false,
+            public_reads: None,
             dynamic_layout: None,
             configuration_token: None,
             last_now_ms: None,
@@ -630,19 +635,24 @@ impl ConnectionApplicationCoordinator {
 
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
+        let mut configuration = self.configuration.snapshot();
+        if !self.current_configuration_allowed(self.last_now_ms.unwrap_or(0)) {
+            configuration.current = None;
+        }
         Snapshot {
             reported_refloat_version: self.reported_refloat_version.clone(),
             possible_can_id_conflict: self.reply_health.warned,
             generation: self.generation,
             phase: self.phase,
             standalone_bms: self.standalone_bms,
+            limited_refloat: self.phase == Phase::Ready && self.public_reads.is_some(),
             awaiting_activation: self.awaiting_activation.clone(),
             discovery: self.discovery.snapshot(),
             scheduler: self.scheduler.snapshot(),
             telemetry: self.telemetry.snapshot(),
             bms: self.bms.snapshot(),
             mutations: self.mutations.snapshot(),
-            configuration: self.configuration.snapshot(),
+            configuration,
             configuration_write_block_reason: self.configuration_write_block_reason(),
             wheel_diameter: self.motor.snapshot.clone(),
             wheel_diameter_write_available: self
@@ -684,6 +694,15 @@ impl ConnectionApplicationCoordinator {
             configuration::Availability::Loading => return Some(R::Loading),
             configuration::Availability::Unavailable => return Some(R::Unavailable),
             configuration::Availability::Ready => {}
+        }
+        if !self.configuration_write_supported() {
+            return Some(R::UnverifiedFirmware);
+        }
+        if !self.mutations.configuration_writes_permitted() {
+            return Some(R::ReadOnly);
+        }
+        if !self.current_configuration_allowed(now_ms) {
+            return Some(R::StateUnknown);
         }
         if self.imu_timeout_available() {
             match self.telemetry.imu_timeout_state(now_ms) {
@@ -1090,34 +1109,56 @@ impl ConnectionApplicationCoordinator {
         };
         let scheduler_generation = self.scheduler.snapshot().generation;
         let route = scheduler_route(activation.selected.route)?;
-        let family = telemetry_family(activation.compatibility.telemetry);
+        let verified = activation.compatibility;
+        let family = verified.map_or(telemetry::TelemetryFamily::Selectable, |profile| {
+            telemetry_family(profile.telemetry)
+        });
         let configuration = telemetry::Configuration {
             service_generation: self.generation.0,
             scheduler_generation,
             route,
             family,
             selectable_gnss: self.refloat_gnss,
-            alerts_available: activation.compatibility.control.fatal_clear_available,
-            imu_timeout_available: activation.compatibility.imu_timeout_available,
+            public_reads: self.public_reads,
+            alerts_available: verified.is_some_and(|profile| profile.control.fatal_clear_available),
+            imu_timeout_available: verified.is_some_and(|profile| profile.imu_timeout_available),
             settings: self.settings,
         };
         configuration.validate()?;
 
         let mut effects = Vec::new();
-        let child =
-            self.mutations
-                .apply(mutation::Command::Configure(mutation::ConfigureFacts {
-                    generation: scheduler_generation,
-                    route,
-                    firmware: activation.selected.identity.clone(),
-                    refloat: activation.compatibility,
-                    connection_ready: true,
-                }))?;
-        self.process_mutation(child, now_ms, &mut effects)?;
-        self.remote_tilt_app_config = remote_tilt::app_config_layout(
-            activation.refloat_version,
-            &activation.selected.identity,
-        );
+        if let Some(profile) = verified {
+            let child =
+                self.mutations
+                    .apply(mutation::Command::Configure(mutation::ConfigureFacts {
+                        generation: scheduler_generation,
+                        route,
+                        firmware: activation.selected.identity.clone(),
+                        refloat: profile,
+                        connection_ready: true,
+                    }))?;
+            self.process_mutation(child, now_ms, &mut effects)?;
+            self.remote_tilt_app_config = remote_tilt::app_config_layout(
+                activation.refloat_version,
+                &activation.selected.identity,
+            );
+            push_effect(
+                &mut effects,
+                Effect::ReplaceTimer {
+                    token: TimerToken::Mutation(MutationTimerToken::LightingRefresh(
+                        scheduler_generation,
+                    )),
+                    interval_ms: mutation::LIGHTING_TIMEOUT_MS,
+                },
+            )?;
+        } else {
+            let child = self.mutations.apply(mutation::Command::ConfigureLimited {
+                generation: scheduler_generation,
+                route,
+                firmware: activation.selected.identity.clone(),
+            })?;
+            self.process_mutation(child, now_ms, &mut effects)?;
+        }
         let child = self.configuration.begin(configuration::BeginFacts {
             route: configuration_route(route),
             generation: configuration::Generation(scheduler_generation.0),
@@ -1128,6 +1169,7 @@ impl ConnectionApplicationCoordinator {
                 .snapshot()
                 .controls
                 .is_some_and(|controls| controls.writable),
+            limited: verified.is_none(),
             flywheel: false,
             cached_schema: cached_configuration_schema,
         });
@@ -1136,16 +1178,6 @@ impl ConnectionApplicationCoordinator {
             current_limits_request_facts(route, scheduler_generation)?,
             now_ms,
             &mut effects,
-        )?;
-        let refresh_generation = scheduler_generation;
-        push_effect(
-            &mut effects,
-            Effect::ReplaceTimer {
-                token: TimerToken::Mutation(MutationTimerToken::LightingRefresh(
-                    refresh_generation,
-                )),
-                interval_ms: mutation::LIGHTING_TIMEOUT_MS,
-            },
         )?;
         let child = self.telemetry.apply(telemetry::Command::Start {
             configuration,
@@ -1178,6 +1210,13 @@ impl ConnectionApplicationCoordinator {
 
         self.awaiting_activation = None;
         self.phase = Phase::Ready;
+        self.enable_limited_configuration_safety(now_ms, &mut effects)?;
+        if verified.is_none() {
+            let child = self.mutations.apply(mutation::Command::RefreshLighting {
+                generation: scheduler_generation,
+            })?;
+            self.process_mutation(child, now_ms, &mut effects)?;
+        }
         self.publish_state(&mut effects)?;
         Ok(effects)
     }
@@ -1190,6 +1229,9 @@ impl ConnectionApplicationCoordinator {
         now_ms: u64,
     ) -> Result<Vec<Effect>, CoordinatorError> {
         let scheduler_generation = self.ready_generation(generation, now_ms)?;
+        if self.public_reads.is_some() && !self.current_configuration_allowed(now_ms) {
+            return Err(mutation::CoordinatorError::InvalidState.into());
+        }
         if control == mutation::BooleanControl::Package
             || (control == mutation::BooleanControl::Flywheel && enabled)
         {
@@ -1242,6 +1284,9 @@ impl ConnectionApplicationCoordinator {
         now_ms: u64,
     ) -> Result<Vec<Effect>, CoordinatorError> {
         self.ready_generation(generation, now_ms)?;
+        if !defaults && !self.current_configuration_allowed(now_ms) {
+            return Err(configuration::ServiceError::InvalidState.into());
+        }
         let child = self.configuration.request_values(defaults)?;
         let mut effects = Vec::new();
         self.process_configuration(child, now_ms, &mut effects)?;
@@ -1261,6 +1306,9 @@ impl ConnectionApplicationCoordinator {
         now_ms: u64,
     ) -> Result<Vec<Effect>, CoordinatorError> {
         let scheduler_generation = self.ready_generation(generation, now_ms)?;
+        if !self.current_configuration_allowed(now_ms) {
+            return Err(mutation::CoordinatorError::InvalidState.into());
+        }
         self.require_inactive_imu_timeout(now_ms)?;
         let transition = self.configuration.request_write(
             package_version,
@@ -1286,10 +1334,27 @@ impl ConnectionApplicationCoordinator {
         Ok(effects)
     }
 
+    pub fn current_configuration_allowed(&self, now_ms: u64) -> bool {
+        self.public_reads.is_none()
+            || (self.configuration.current_mode_allowed()
+                && self
+                    .last_telemetry_ms
+                    .is_some_and(|at| now_ms.saturating_sub(at) <= CURRENT_MODE_FRESHNESS_MS))
+    }
+
+    fn configuration_write_supported(&self) -> bool {
+        self.configuration.write_protocol_supported()
+            && (self.public_reads.is_none()
+                || self
+                    .refloat_version
+                    .is_some_and(compatibility::supports_limited_configuration_safety))
+    }
+
     fn imu_timeout_available(&self) -> bool {
         self.refloat_version
             .and_then(compatibility::compatibility)
             .is_some_and(|profile| profile.imu_timeout_available)
+            || (self.public_reads.is_some() && self.configuration_write_supported())
     }
 
     fn require_inactive_imu_timeout(&self, now_ms: u64) -> Result<(), CoordinatorError> {
@@ -1408,6 +1473,7 @@ impl ConnectionApplicationCoordinator {
         self.reported_refloat_version = None;
         self.refloat_version = None;
         self.refloat_gnss = false;
+        self.public_reads = None;
         self.dynamic_layout = None;
         self.preferred_controller_can_id = None;
         self.routing_hint = None;
@@ -1495,18 +1561,14 @@ impl ConnectionApplicationCoordinator {
 
     fn prepare_activation(&mut self, effects: &mut Vec<Effect>) -> Result<(), CoordinatorError> {
         let snapshot = self.discovery.snapshot();
-        let (Some(selected), Some(transport), Some(profile)) = (
-            snapshot.selected,
-            snapshot.transport,
-            snapshot.refloat_profile,
-        ) else {
+        let (Some(selected), Some(transport)) = (snapshot.selected, snapshot.transport) else {
             return Ok(());
         };
         let facts = ActivationFacts {
             generation: self.generation,
             selected: selected.clone(),
             transport,
-            compatibility: profile,
+            compatibility: snapshot.refloat_profile,
             refloat_version: self
                 .refloat_version
                 .ok_or(CoordinatorError::InvalidPayload)?,
@@ -1592,7 +1654,44 @@ impl ConnectionApplicationCoordinator {
                             ..
                         }
                     ) && !self.wheel_diameter_authorized(now_ms);
+                    let unverified_mutation = self.public_reads.is_some()
+                        && matches!(
+                            request.context,
+                            scheduler::RequestContext::ControllerShutdown(_)
+                                | scheduler::RequestContext::WheelDiameter {
+                                    stage: scheduler::WheelDiameterStage::Write,
+                                    ..
+                                }
+                        );
+                    let unverified_control = self.public_reads.is_some()
+                        && matches!(request.context, scheduler::RequestContext::RefloatControl(route)
+                            if !self.current_configuration_allowed(now_ms)
+                                || !self.mutations.limited_lighting_write_pending(request.generation, route));
+                    let unverified_configuration_write = self.public_reads.is_some()
+                        && matches!(
+                            request.context,
+                            scheduler::RequestContext::RefloatConfigurationWrite { .. }
+                        )
+                        && (!self.configuration_write_supported()
+                            || !self.current_configuration_allowed(now_ms)
+                            || !self.configuration_token.is_some_and(|token| {
+                                self.mutations.configuration_lease_valid(token)
+                            }));
+                    let stale_current_mode = matches!(
+                        request.context,
+                        scheduler::RequestContext::RefloatConfigurationValues {
+                            defaults: false,
+                            ..
+                        }
+                    ) && !self.current_configuration_allowed(now_ms);
+                    if stale_current_mode {
+                        self.configuration.set_current_mode_allowed(false);
+                    }
                     if invalid_diameter
+                        || unverified_mutation
+                        || unverified_control
+                        || unverified_configuration_write
+                        || stale_current_mode
                         || (guarded && self.require_inactive_imu_timeout(now_ms).is_err())
                     {
                         let mut cancelled = self.scheduler.cancel_matching(
@@ -1681,6 +1780,11 @@ impl ConnectionApplicationCoordinator {
             scheduler::RequestContext::RefloatInfo(_) => {
                 self.complete_refloat_info(outcome, now_ms, effects)
             }
+            scheduler::RequestContext::RefloatPublicProbe {
+                route,
+                mask1,
+                mask2,
+            } => self.complete_public_probe(route, mask1, mask2, outcome, now_ms, effects),
             scheduler::RequestContext::RefloatLayout(_) => {
                 self.complete_refloat_layout(outcome, now_ms, effects)
             }
@@ -1756,39 +1860,45 @@ impl ConnectionApplicationCoordinator {
         now_ms: u64,
         effects: &mut Vec<Effect>,
     ) -> Result<(), CoordinatorError> {
+        let observation = matches!(
+            request.context,
+            scheduler::RequestContext::RefloatLighting(_)
+        );
         match outcome {
             scheduler::Completion::Response(payload) => {
-                let child = self.mutations.apply(mutation::Command::ObserveLighting {
+                match self.mutations.apply(mutation::Command::ObserveLighting {
                     generation: request.generation,
                     observation_sequence: request.sequence,
                     payload,
-                })?;
-                self.process_mutation(child, now_ms, effects)
+                }) {
+                    Ok(child) => return self.process_mutation(child, now_ms, effects),
+                    Err(mutation::CoordinatorError::InvalidLightingResponse) => {}
+                    Err(error) => return Err(error.into()),
+                }
             }
-            scheduler::Completion::Sent => Ok(()),
-            scheduler::Completion::TimedOut
-            | scheduler::Completion::QueueFull
-            | scheduler::Completion::Cancelled
-            | scheduler::Completion::StaleGeneration => {
-                let Some(token) = self.mutations.snapshot().pending.filter(|token| {
-                    matches!(
-                        token.kind,
-                        mutation::PendingKind::Package
-                            | mutation::PendingKind::Flywheel
-                            | mutation::PendingKind::Leds
-                            | mutation::PendingKind::Headlights
-                            | mutation::PendingKind::ClearFatalError
-                    )
-                }) else {
-                    return Ok(());
-                };
-                let child = self.mutations.apply(mutation::Command::Fail {
-                    token,
-                    reason: mutation::FailureReason::RequestFailed,
-                })?;
-                self.process_mutation(child, now_ms, effects)
-            }
+            scheduler::Completion::Sent => return Ok(()),
+            _ => {}
         }
+        if observation {
+            return Ok(());
+        }
+        let Some(token) = self.mutations.snapshot().pending.filter(|token| {
+            matches!(
+                token.kind,
+                mutation::PendingKind::Package
+                    | mutation::PendingKind::Flywheel
+                    | mutation::PendingKind::Leds
+                    | mutation::PendingKind::Headlights
+                    | mutation::PendingKind::ClearFatalError
+            )
+        }) else {
+            return Ok(());
+        };
+        let child = self.mutations.apply(mutation::Command::Fail {
+            token,
+            reason: mutation::FailureReason::RequestFailed,
+        })?;
+        self.process_mutation(child, now_ms, effects)
     }
 
     fn complete_current_limits(
@@ -1885,6 +1995,23 @@ impl ConnectionApplicationCoordinator {
             }
             return Ok(());
         };
+        if matches!(
+            context,
+            configuration::RequestContext::Values {
+                defaults: false,
+                ..
+            }
+        ) && !self.current_configuration_allowed(now_ms)
+        {
+            self.configuration.set_current_mode_allowed(false);
+            push_effect(
+                effects,
+                Effect::Failure(Failure::Configuration(
+                    configuration::ServiceError::InvalidState,
+                )),
+            )?;
+            return self.publish_state(effects);
+        }
         let response = match configuration_response(&payload) {
             Ok(response) => response,
             Err(_) => {
@@ -2131,6 +2258,19 @@ impl ConnectionApplicationCoordinator {
                         self.process_discovery(transition, now_ms, effects)
                     }
                     None => {
+                        if let (Some(version), Some(route)) = (
+                            compatibility::public_read_candidate(&payload),
+                            self.discovery.snapshot().route,
+                        ) {
+                            self.refloat_version = Some(version);
+                            return self.probe_public_read(
+                                scheduler_route(route)?,
+                                dynamic::PUBLIC_CORE_MASK1,
+                                0,
+                                now_ms,
+                                effects,
+                            );
+                        }
                         let transition = self
                             .discovery
                             .mark_failure(discovery::IssueCode::UnsupportedRefloat);
@@ -2147,6 +2287,79 @@ impl ConnectionApplicationCoordinator {
             scheduler::Completion::Cancelled | scheduler::Completion::StaleGeneration => Ok(()),
             scheduler::Completion::Sent => {
                 push_effect(effects, Effect::Diagnostic(Diagnostic::UnexpectedResponse))
+            }
+        }
+    }
+
+    fn probe_public_read(
+        &mut self,
+        route: scheduler::Route,
+        mask1: u32,
+        mask2: u32,
+        now_ms: u64,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), CoordinatorError> {
+        let payload = dynamic::selectable_request(mask1, mask2);
+        self.enqueue(
+            scheduler::RequestFacts {
+                payload: routed_scheduler_payload(route, &payload)?,
+                expected_response: expected_response(&payload)?,
+                priority: scheduler::Priority::ControllerIdentification,
+                context: scheduler::RequestContext::RefloatPublicProbe {
+                    route,
+                    mask1,
+                    mask2,
+                },
+                timeout_ms: telemetry::REQUEST_TIMEOUT_MS,
+                generation: self.scheduler.snapshot().generation,
+                expects_response: true,
+            },
+            now_ms,
+            effects,
+        )
+    }
+
+    fn complete_public_probe(
+        &mut self,
+        route: scheduler::Route,
+        mask1: u32,
+        mask2: u32,
+        outcome: scheduler::Completion,
+        now_ms: u64,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), CoordinatorError> {
+        if matches!(
+            outcome,
+            scheduler::Completion::Cancelled | scheduler::Completion::StaleGeneration
+        ) {
+            return Ok(());
+        }
+        let usable = matches!(outcome, scheduler::Completion::Response(payload)
+            if dynamic::decode_public_selectable(mask1, mask2, &payload).is_ok());
+        match mask1 {
+            dynamic::PUBLIC_CORE_MASK1 if usable => {
+                self.public_reads = Some(telemetry::PublicReadGroups::default());
+                self.probe_public_read(route, dynamic::PUBLIC_NUMERIC_MASK1, 0, now_ms, effects)
+            }
+            dynamic::PUBLIC_CORE_MASK1 => {
+                let transition = self
+                    .discovery
+                    .mark_failure(discovery::IssueCode::UnsupportedRefloat);
+                self.process_discovery(transition, now_ms, effects)
+            }
+            dynamic::PUBLIC_NUMERIC_MASK1 => {
+                if let Some(groups) = self.public_reads.as_mut() {
+                    groups.numeric = usable;
+                    self.probe_public_read(route, 0, dynamic::PUBLIC_SLOW_MASK2, now_ms, effects)?;
+                }
+                Ok(())
+            }
+            _ => {
+                if let Some(groups) = self.public_reads.as_mut() {
+                    groups.slow = usable;
+                    self.prepare_activation(effects)?;
+                }
+                Ok(())
             }
         }
     }
@@ -2222,11 +2435,17 @@ impl ConnectionApplicationCoordinator {
                     .ok()
                     .map(telemetry::DecodedTelemetry::Legacy)
             }
-            telemetry::RequestKind::SelectableFast => {
-                dynamic::decode_selectable(dynamic::SELECTABLE_FAST_MASK1, 0, &payload)
+            telemetry::RequestKind::SelectableSlow if self.public_reads.is_some() => {
+                dynamic::decode_public_selectable(0, dynamic::PUBLIC_SLOW_MASK2, &payload)
                     .ok()
                     .map(telemetry::DecodedTelemetry::Selectable)
             }
+            telemetry::RequestKind::SelectableFast => match self.public_reads {
+                Some(groups) => dynamic::decode_public_selectable(groups.fast_mask1(), 0, &payload),
+                None => dynamic::decode_selectable(dynamic::SELECTABLE_FAST_MASK1, 0, &payload),
+            }
+            .ok()
+            .map(telemetry::DecodedTelemetry::Selectable),
             telemetry::RequestKind::SelectableSlow => dynamic::decode_selectable(
                 dynamic::SELECTABLE_SLOW_MASK1,
                 dynamic::SELECTABLE_SLOW_MASK2
@@ -2245,6 +2464,7 @@ impl ConnectionApplicationCoordinator {
             telemetry::RequestKind::Alerts => {
                 dynamic::alerts::decode_alerts_for_profile(&payload, self.imu_timeout_available())
                     .ok()
+                    .filter(|alerts| self.public_reads.is_none() || alerts.records.is_empty())
                     .map(telemetry::DecodedTelemetry::Alerts)
             }
             telemetry::RequestKind::Layout => None,
@@ -2427,12 +2647,40 @@ impl ConnectionApplicationCoordinator {
         Ok(())
     }
 
+    fn enable_limited_configuration_safety(
+        &mut self,
+        now_ms: u64,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), CoordinatorError> {
+        if self.phase != Phase::Ready
+            || self.public_reads.is_none()
+            || !self.configuration_write_supported()
+            || self
+                .mutations
+                .snapshot()
+                .controls
+                .is_some_and(|controls| controls.imu_timeout_available)
+        {
+            return Ok(());
+        }
+        let child = self
+            .mutations
+            .apply(mutation::Command::EnableLimitedConfigurationSafety)?;
+        let writable = self.mutations.configuration_writes_permitted();
+        self.configuration.set_limited_write_access(writable);
+        if writable {
+            self.telemetry.enable_configuration_safety_alerts(now_ms);
+        }
+        self.process_mutation(child, now_ms, effects)
+    }
+
     fn process_configuration(
         &mut self,
         transition: configuration::Transition,
         now_ms: u64,
         effects: &mut Vec<Effect>,
     ) -> Result<(), CoordinatorError> {
+        self.enable_limited_configuration_safety(now_ms, effects)?;
         if let Some(cache) = transition.cache {
             push_effect(
                 effects,
@@ -2515,20 +2763,33 @@ impl ConnectionApplicationCoordinator {
                     push_effect(effects, Effect::PublishFaultHistory(observation))?;
                 }
                 telemetry::Effect::Publish(sample) => {
+                    if !self.current_configuration_allowed(now_ms) {
+                        self.configuration.set_current_mode_allowed(false);
+                    }
                     self.last_telemetry_ms = Some(now_ms);
                     self.remote_tilt_balancing = sample.package_state
                         == Some(telemetry::PackageState::Running)
                         && sample.package_mode == Some(telemetry::PackageMode::Normal);
-                    let mutation_effects =
-                        self.mutations.apply(mutation::Command::ObserveTelemetry {
-                            generation: self.scheduler.snapshot().generation,
-                            sample: sample.clone(),
-                        })?;
-                    self.process_mutation(mutation_effects, now_ms, effects)?;
+                    if self.mutations.snapshot().configured {
+                        let mutation_effects =
+                            self.mutations.apply(mutation::Command::ObserveTelemetry {
+                                generation: self.scheduler.snapshot().generation,
+                                sample: sample.clone(),
+                            })?;
+                        self.process_mutation(mutation_effects, now_ms, effects)?;
+                    }
+                    if self.public_reads.is_some() {
+                        let transition = self.configuration.set_current_mode_allowed(
+                            sample.package_mode == Some(telemetry::PackageMode::Normal),
+                        );
+                        self.process_configuration(transition, now_ms, effects)?;
+                    }
                     if let Some(mode) = sample.package_mode {
                         let flywheel = mode == telemetry::PackageMode::Flywheel;
-                        let transition = self.configuration.set_flywheel(flywheel);
-                        self.process_configuration(transition, now_ms, effects)?;
+                        if self.public_reads.is_none() {
+                            let transition = self.configuration.set_flywheel(flywheel);
+                            self.process_configuration(transition, now_ms, effects)?;
+                        }
                         if flywheel {
                             let scheduler_effects = self.scheduler.cancel_matching(
                                 &scheduler::CancellationSelector::FlywheelProhibited {
@@ -3132,6 +3393,7 @@ mod tests {
                         route,
                         family: telemetry::TelemetryFamily::Selectable,
                         selectable_gnss: false,
+                        public_reads: None,
                         alerts_available: false,
                         imu_timeout_available: false,
                         settings: telemetry::Settings::new(500, 5_000).unwrap(),

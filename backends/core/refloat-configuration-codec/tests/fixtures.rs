@@ -298,3 +298,59 @@ fn complete_write_preserves_unchanged_decimal_values_with_binary_roundoff() {
         );
     }
 }
+
+#[test]
+fn schema_profile_ignores_only_text_inside_the_two_parameter_leaves() {
+    use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
+    use float_view_refloat_configuration_codec::decode_schema_profile;
+    use std::io::{Read, Write};
+
+    fn pack(xml: &str) -> Vec<u8> {
+        let mut encoder = ZlibEncoder::new(
+            (xml.len() as u32).to_be_bytes().to_vec(),
+            Compression::default(),
+        );
+        encoder.write_all(xml.as_bytes()).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    let fixture = std::fs::read(fixture_root().join("schemas/1.3.1-beta2.qcompress")).unwrap();
+    let mut xml = String::new();
+    ZlibDecoder::new(&fixture[4..])
+        .read_to_string(&mut xml)
+        .unwrap();
+    let (baseline, key) = decode_schema_profile(&fixture).unwrap();
+    assert_eq!(
+        key,
+        "8395e642dd9ed2f5edb95036534acb72b764ec350889ffd6beeb0454266f223b"
+    );
+    let cosmetic = xml.replacen(
+        "<longName>Angle P</longName>",
+        "<longName><![CDATA[Gain <P>]]>&amp; text</longName>",
+        1,
+    );
+    assert_ne!(cosmetic, xml);
+    let (schema, cosmetic_key) = decode_schema_profile(&pack(&cosmetic)).unwrap();
+    assert_eq!(schema.wire_signature, baseline.wire_signature);
+    assert_ne!(schema.fingerprint, baseline.fingerprint);
+    assert_eq!(cosmetic_key, key);
+
+    for (from, to) in [
+        ("<maxLen>0</maxLen>", "<maxLen>5</maxLen>"),
+        ("<longName>Angle P", "<longName xml:lang=\"fr\">Angle P"),
+        ("<longName>Angle P", "<longName><!-- comment -->Angle P"),
+        ("<cDefine></cDefine>", "<cDefine>PROTECTED</cDefine>"),
+        ("    <Params>", "  <Params>"),
+        ("<valString>RefloatConfig", "<valString>RefloatSettings"),
+        ("<Grouping>", "<Grouping><!-- protected -->"),
+    ] {
+        let amended = xml.replacen(from, to, 1);
+        assert_ne!(amended, xml, "{from}");
+        let (schema, amended_key) = decode_schema_profile(&pack(&amended)).unwrap();
+        assert_eq!(schema.wire_signature, baseline.wire_signature);
+        assert_ne!(amended_key, key, "{from}");
+    }
+
+    let nested = xml.replacen("<longName>Angle P", "<longName><inner/>Angle P", 1);
+    assert!(decode_schema_profile(&pack(&nested)).is_err());
+}

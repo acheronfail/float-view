@@ -5,9 +5,9 @@ use float_view_refloat_configuration_codec::{
     ConfigurationValue, decode_qt_compressed, decode_values,
 };
 use float_view_refloat_configuration_service::{
-    Availability, BeginFacts, CATALOG, CacheEffect, ConfigurationService, FirmwareFacts,
+    AUDITED_SCHEMAS, Availability, BeginFacts, CacheEffect, ConfigurationService, FirmwareFacts,
     Generation, Operation, PendingOperation, RequestContext, RequestEffect, Response, Route,
-    ServiceError, Transition, ValueSource, ValuesCommand, resolve_catalog,
+    ServiceError, Transition, ValueSource, ValuesCommand,
 };
 
 fn root() -> PathBuf {
@@ -44,6 +44,7 @@ fn facts(
         },
         reported_version: version.into(),
         writable: true,
+        limited: false,
         flywheel: false,
         cached_schema,
     }
@@ -86,20 +87,16 @@ fn load_current(version: &str, route: Route, generation: Generation) -> Configur
 
 #[test]
 fn every_catalogue_release_and_legacy_patch_is_admitted_from_exact_cache() {
-    assert_eq!(CATALOG.len(), 13);
-    for entry in CATALOG {
-        let compressed = bytes(&format!(
-            "schemas/{}.qcompress",
-            fixture_version(entry.version)
-        ));
-        let schema = decode_qt_compressed(&compressed).expect("schema");
-        assert_eq!(resolve_catalog(entry.version, &schema), Some(*entry));
-        let reported = if entry.version.starts_with("1.0.") {
+    for version in AUDITED_SCHEMAS
+        .iter()
+        .flat_map(|entry| entry.versions.iter().copied())
+    {
+        let compressed = bytes(&format!("schemas/{}.qcompress", fixture_version(version)));
+        let reported = if version.starts_with("1.0.") {
             "1.0"
         } else {
-            entry.version
+            version
         };
-        assert_eq!(resolve_catalog(reported, &schema), Some(*entry));
 
         let mut service = ConfigurationService::new();
         let transition = service.begin(facts(reported, Route(41), Generation(9), Some(compressed)));
@@ -116,7 +113,7 @@ fn every_catalogue_release_and_legacy_patch_is_admitted_from_exact_cache() {
                 .identity
                 .expect("identity")
                 .package_version,
-            entry.version
+            version
         );
         assert_eq!(service.snapshot().availability, Availability::Ready);
     }
@@ -210,7 +207,7 @@ fn rounded_write_is_verified_against_wire_values_instead_of_submitted_precision(
         let write = service
             .request_write(
                 &identity.package_version,
-                identity.fingerprint,
+                &identity.fingerprint,
                 identity.wire_signature,
                 current.revision,
                 &draft,
@@ -306,7 +303,7 @@ fn selected_native_read_default_write_verify_and_conflict_transitions_match() {
     assert_eq!(
         service.request_write(
             "wrong",
-            identity.fingerprint,
+            &identity.fingerprint,
             identity.wire_signature,
             base,
             &draft
@@ -316,7 +313,7 @@ fn selected_native_read_default_write_verify_and_conflict_transitions_match() {
     let write = service
         .request_write(
             &identity.package_version,
-            identity.fingerprint,
+            &identity.fingerprint,
             identity.wire_signature,
             base,
             &map_ordered_draft,
@@ -369,7 +366,7 @@ fn selected_native_read_default_write_verify_and_conflict_transitions_match() {
     let write = service
         .request_write(
             &identity.package_version,
-            identity.fingerprint,
+            &identity.fingerprint,
             identity.wire_signature,
             current.revision,
             &map_ordered_draft,
@@ -468,7 +465,7 @@ fn flywheel_fail_abort_and_reset_match_native_recovery() {
 }
 
 #[test]
-fn unaudited_schema_retains_only_its_observed_identity_until_reset() {
+fn unaudited_schema_has_exact_read_only_identity_until_reset() {
     let route = Route(42);
     let generation = Generation(9);
     let source = bytes("schemas/1.2.3.qcompress");
@@ -486,31 +483,40 @@ fn unaudited_schema_retains_only_its_observed_identity_until_reset() {
             panic!("schema request")
         };
         let end = (offset + length).min(source.len());
-        match service.accept(
-            Response::SchemaChunk {
-                index: 0,
-                total: source.len(),
-                offset,
-                bytes: source[offset..end].to_vec(),
-            },
-            RequestContext::Schema {
-                route,
-                index: 0,
-                offset,
-                operation,
-            },
-            generation,
-        ) {
-            Ok(next) => transition = next,
-            Err(ServiceError::UnauditedSchema) => break,
-            other => panic!("unexpected {other:?}"),
+        transition = service
+            .accept(
+                Response::SchemaChunk {
+                    index: 0,
+                    total: source.len(),
+                    offset,
+                    bytes: source[offset..end].to_vec(),
+                },
+                RequestContext::Schema {
+                    route,
+                    index: 0,
+                    offset,
+                    operation,
+                },
+                generation,
+            )
+            .unwrap();
+        if end == source.len() {
+            assert!(matches!(
+                transition.request,
+                Some(RequestEffect::Values {
+                    defaults: false,
+                    ..
+                })
+            ));
+            break;
         }
     }
     let snapshot = service.snapshot();
     let observed = snapshot.observed_schema.unwrap();
     assert_eq!(observed.fingerprint, expected.fingerprint);
     assert_eq!(observed.wire_signature, expected.wire_signature);
-    assert!(snapshot.identity.is_none());
+    assert_eq!(snapshot.identity.unwrap().package_version, "1.3.0");
+    assert!(!service.write_protocol_supported());
     assert!(!snapshot.writable);
     assert!(snapshot.current.is_none());
     service.reset();
@@ -518,7 +524,7 @@ fn unaudited_schema_retains_only_its_observed_identity_until_reset() {
 }
 
 #[test]
-fn stable_minor_schema_admission_retains_observed_patch_and_rejects_other_families() {
+fn stable_minor_schema_admission_retains_observed_patch_and_reads_other_families() {
     for (version, fixture) in [
         ("1.0.255", "1.0.1"),
         ("1.1.255", "1.1.2"),
@@ -526,17 +532,17 @@ fn stable_minor_schema_admission_retains_observed_patch_and_rejects_other_famili
         ("1.3.2", "1.3.1-beta2"),
     ] {
         let compressed = bytes(&format!("schemas/{fixture}.qcompress"));
-        let schema = decode_qt_compressed(&compressed).unwrap();
-        assert!(resolve_catalog(version, &schema).is_some());
-        for invalid in ["1.4.0", "2.0.0", "1.3.2-beta4", "1.03.2"] {
-            assert!(resolve_catalog(invalid, &schema).is_none());
-        }
-        let mut altered = schema.clone();
-        altered.fingerprint = "a".repeat(64);
-        assert!(resolve_catalog(version, &altered).is_none());
-        altered = schema.clone();
-        altered.wire_signature ^= 1;
-        assert!(resolve_catalog(version, &altered).is_none());
+        let mut service = ConfigurationService::new();
+        let first = service.begin(facts(
+            "1.03.2",
+            Route(42),
+            Generation(2),
+            Some(compressed.clone()),
+        ));
+        assert!(matches!(
+            first.request,
+            Some(RequestEffect::SchemaChunk { offset: 0, .. })
+        ));
         for cached in [false, true] {
             let mut service = ConfigurationService::new();
             let mut transition = service.begin(facts(
@@ -587,6 +593,23 @@ fn stable_minor_schema_admission_retains_observed_patch_and_rejects_other_famili
             }
         }
     }
-    let schema = decode_qt_compressed(&bytes("schemas/1.2.3.qcompress")).unwrap();
-    assert!(resolve_catalog("1.3.2", &schema).is_none());
+    let mut service = ConfigurationService::new();
+    let first = service.begin(facts(
+        "1.3.2",
+        Route(42),
+        Generation(2),
+        Some(bytes("schemas/1.2.3.qcompress")),
+    ));
+    assert!(matches!(
+        first.request,
+        Some(RequestEffect::Values {
+            defaults: false,
+            ..
+        })
+    ));
+    assert_eq!(
+        service.snapshot().identity.unwrap().package_version,
+        "1.3.2"
+    );
+    assert!(!service.write_protocol_supported());
 }

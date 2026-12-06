@@ -1,9 +1,5 @@
 import { validatePermissions } from '../../frontend/src/lib/backend/permissions.ts';
-import {
-  supportsRidingTuneApply,
-  tunePackageVersion,
-  tuneCompatibilityVersion,
-} from '../../frontend/src/lib/backend/refloat-tune-policy.ts';
+import { tunePackageVersion, tuneCompatibilityVersion } from '../../frontend/backend-mock/refloat-tune-policy.ts';
 import assert from 'node:assert/strict';
 import {
   liveWidgetFields,
@@ -1790,7 +1786,7 @@ export async function exerciseRefloatConfiguration(
     }
   } else if (
     ready.writable &&
-    supportsRidingTuneApply(current.identity.packageVersion) &&
+    ready.ridingTuneApplySupported &&
     client.currentState()?.activeConnection?.latestSample?.rideState === 'riding' &&
     client.currentState()?.activeConnection?.latestSample?.packageState === 'running' &&
     client.currentState()?.activeConnection?.latestSample?.packageMode === 'normal'
@@ -2095,6 +2091,17 @@ export function assertState(state: AppState) {
     assert.ok(snapshot.reportedCanId >= 0 && snapshot.reportedCanId <= 253);
   }
 
+  if (active.refloatSupport !== null) {
+    assert.equal(active.state, 'ready');
+    assert.deepEqual(Object.keys(active.refloatSupport).sort(), ['alertHistorySupported', 'mode']);
+    assert.ok(['verified', 'limited'].includes(active.refloatSupport.mode));
+    assert.equal(typeof active.refloatSupport.alertHistorySupported, 'boolean');
+    if (active.refloatSupport.mode === 'limited') {
+      assert.equal(active.refloatSupport.alertHistorySupported, false);
+      assert.equal(active.refloatControls?.writable, false);
+      assert.equal(active.controllerActions.shutdownAvailable, false);
+    }
+  }
   if (active.refloatControls) {
     const controls = active.refloatControls;
     assert.deepEqual(Object.keys(controls).sort(), [
@@ -2107,18 +2114,34 @@ export function assertState(state: AppState) {
       'imuTimeoutAvailable',
       'ledsEnabled',
       'lightingAvailable',
+      'lightingWritable',
       'packageEnabled',
       'pendingAction',
+      ...(controls.remoteTilt !== undefined ? ['remoteTilt'] : []),
       'status',
       'writable',
     ]);
     assert.ok(['loading', 'ready', 'unavailable'].includes(controls.status));
     assert.equal(typeof controls.imuTimeoutAvailable, 'boolean');
+    if (controls.remoteTilt !== undefined) {
+      assert.ok(
+        [
+          'configurationRequired',
+          'motorOutputUnavailable',
+          'unavailable',
+          'notBalancing',
+          'waitingForTelemetry',
+          'ready',
+        ].includes(controls.remoteTilt)
+      );
+    }
     assert.ok(
       controls.pendingAction === null ||
         ['package', 'flywheel', 'leds', 'headlights', 'clearFatalError'].includes(controls.pendingAction)
     );
+    assert.equal(typeof controls.lightingWritable, 'boolean');
     if (!controls.lightingAvailable) {
+      assert.equal(controls.lightingWritable, false);
       assert.equal(controls.ledsEnabled, null);
       assert.equal(controls.headlightsEnabled, null);
     }
@@ -2134,6 +2157,7 @@ export function assertState(state: AppState) {
       'defaultLoaded',
       'packageVersion',
       'pendingOperation',
+      'ridingTuneApplySupported',
       'schemaFingerprint',
       'wireSignature',
       'writable',
@@ -2155,8 +2179,11 @@ export function assertState(state: AppState) {
           'loading',
           'unavailable',
           'readOnly',
+          'unverifiedFirmware',
           'busy',
           'flywheel',
+          'imuTimeoutActive',
+          'imuTimeoutUnconfirmed',
           'riding',
           'stateUnknown',
           'packageNotReady',

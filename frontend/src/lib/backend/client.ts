@@ -169,6 +169,7 @@ export class ApiClient {
       try {
         validatePermissions(envelope.data.permissions);
         validateConfigurationSummary(envelope.data.activeConnection?.refloatConfiguration);
+        validateRefloatSupport(envelope.data.activeConnection);
       } catch {
         this.failProtocol('Backend sent an invalid result');
         return;
@@ -212,6 +213,7 @@ export class ApiClient {
         if (request.method === 'state.get') {
           validatePermissions((envelope.result as AppState)?.permissions);
           validateConfigurationSummary((envelope.result as AppState)?.activeConnection?.refloatConfiguration);
+          validateRefloatSupport((envelope.result as AppState)?.activeConnection);
         }
         if (request.method === 'refloat.configuration.open') validateConfigurationSummary(envelope.result);
         if (request.method === 'permissions.recover') validatePermissions(envelope.result);
@@ -298,8 +300,24 @@ export function connectApiClient(
 
 function validateConfigurationSummary(summary: unknown): void {
   if (summary == null) return;
-  const reason = (summary as Record<string, unknown>).writeBlockReason;
+  const { writeBlockReason: reason, ridingTuneApplySupported } = summary as Record<string, unknown>;
+  if (typeof ridingTuneApplySupported !== 'boolean') {
+    throw new ApiProtocolError('Invalid riding Tune capability');
+  }
   if (reason !== null && !REFLOAT_CONFIGURATION_WRITE_BLOCK_REASONS.some((value) => value === reason)) {
     throw new ApiProtocolError('Invalid configuration write-block reason');
+  }
+}
+
+function validateRefloatSupport(active: AppState['activeConnection'] | undefined): void {
+  if (!active || active.refloatSupport === null) return;
+  const support = active.refloatSupport;
+  if (
+    !support ||
+    (support.mode !== 'verified' && support.mode !== 'limited') ||
+    typeof support.alertHistorySupported !== 'boolean' ||
+    (support.mode === 'limited' && support.alertHistorySupported)
+  ) {
+    throw new ApiProtocolError('Invalid Refloat support');
   }
 }

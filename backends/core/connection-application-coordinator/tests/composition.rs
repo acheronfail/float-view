@@ -157,9 +157,9 @@ fn refloat_1_3_stable_patches_and_known_betas_are_admitted_through_express_can()
             .expect("beta2 activation");
         assert_eq!(activation.refloat_version.to_string(), version);
         assert_eq!(activation.selected.route, Route::Can(1));
-        assert!(activation.compatibility.imu_timeout_available);
+        assert!(activation.compatibility.unwrap().imu_timeout_available);
         assert_eq!(
-            activation.compatibility.telemetry,
+            activation.compatibility.unwrap().telemetry,
             TelemetryProfile::Selectable
         );
     }

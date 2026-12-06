@@ -1,4 +1,3 @@
-import { supportsRidingTuneApply } from '$lib/backend/refloat-tune-policy';
 import type {
   ActiveConnection,
   ControllerCandidate,
@@ -81,7 +80,7 @@ export function refloatConfigurationWriteUnavailableReason(
   if (sample.imuTimeoutActive === true) return 'Wait for the IMU timeout to clear before applying a Tune.';
   if (connection.refloatControls?.imuTimeoutAvailable && sample.imuTimeoutActive !== false)
     return 'Wait for the board to confirm IMU timeout status before applying a Tune.';
-  if (operation === 'applyTune' && supportsRidingTuneApply(summary.packageVersion)) {
+  if (operation === 'applyTune' && summary.ridingTuneApplySupported) {
     if (
       (sample.rideState !== 'idle' && sample.rideState !== 'riding') ||
       (sample.packageState !== 'ready' && sample.packageState !== 'running') ||
@@ -148,7 +147,7 @@ export function fatalErrorClearUnavailableReason(connection: ActiveConnection | 
 
 export function refloatMenuActions(connection: ActiveConnection): RefloatMenuAction[] {
   const controls = connection.refloatControls;
-  if (!controls || controls.status === 'unavailable') return [];
+  if (!controls || controls.status === 'unavailable' || connection.refloatSupport?.mode === 'limited') return [];
   const actionable =
     connection.state === 'ready' &&
     controls.flywheelEnabled !== null &&

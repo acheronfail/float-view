@@ -66,7 +66,7 @@ The backends and simulator SHALL preserve complete source-faithful audited telem
 
 ### Requirement: Audited beta3 telemetry and control compatibility
 
-In addition to existing audited releases, the shared backend and simulator SHALL admit exact Refloat 1.3.1-beta3 using beta2's selectable telemetry, product controls, IMU-timeout alerts, history and mutation safety rules. The full beta3 identity SHALL survive live display, saved session context and reconnect. Unaudited releases SHALL receive only independently validated limited read support; stable release admission SHALL NOT retire beta3 capabilities.
+In addition to existing audited releases, the shared backend and simulator SHALL admit exact Refloat 1.3.1-beta3 using beta2's selectable telemetry, product controls, IMU-timeout alerts, history and mutation safety rules. The full beta3 identity SHALL survive live display, saved session context and reconnect. Unaudited releases SHALL validate public telemetry independently of configuration support; stable release admission SHALL NOT retire beta3 capabilities.
 
 #### Scenario: Beta3 direct or CAN discovery
 
@@ -85,16 +85,16 @@ In addition to existing audited releases, the shared backend and simulator SHALL
 
 ### Requirement: Audited custom configuration exception
 
-The existing Refloat read and product-control allowlists SHALL additionally permit only VESC custom-configuration commands 92–95 for audited Refloat configuration index `0`, and commands 92–94 for matching limited read profiles under `refloat-configuration`. Refloat app-data tuning, Handtest, remote, RC-move, motor-control, recording, history, unknown custom indexes, malformed custom payloads, and every other mutation SHALL remain unsupported.
+The existing Refloat read and product-control allowlists SHALL additionally permit only VESC custom-configuration commands 92–95 for audited Refloat configuration index `0`, and commands 92–95 under the runtime schema and write protocol policies for limited support in `refloat-configuration`. Refloat app-data tuning, Handtest, remote, RC-move, motor-control, recording, history, unknown custom indexes, malformed custom payloads, and every other mutation SHALL remain unsupported.
 
 #### Scenario: Allowed schema and values read
 
-- **WHEN** an audited controller or validated limited controller with a matching read profile receives a valid route-correct command 92, 93, or 94 for index `0`
+- **WHEN** an audited controller or validated limited controller with applicable schema and mode evidence receives a valid route-correct command 92, 93, or 94 for index `0`
 - **THEN** the simulator returns only the actual connection schema chunk or complete signed value payload
 
 #### Scenario: Allowed verified write
 
-- **WHEN** an audited writable idle controller in authoritatively normal package mode receives a complete valid command 95 payload through the specified configuration lifecycle
+- **WHEN** an audited or eligible schema-matched writable idle controller in authoritatively normal package mode receives a complete valid command 95 payload through the specified configuration lifecycle
 - **THEN** the simulator updates disposable configuration state for later command-93 verification
 
 #### Scenario: Flywheel mutation remains rejected
@@ -147,7 +147,7 @@ Limited support SHALL use recognized Refloat INFO v2 and the documented command-
 #### Scenario: No internal or unstable fallback probes
 
 - **WHEN** a valid unknown release is evaluated or polled
-- **THEN** only recognized public telemetry probes are attempted; commands 10, 31/32, 35, recorder commands and mutation-family queries are not probed to discover compatibility
+- **THEN** discovery uses only public telemetry probes. After a configuration profile matches, its bounded command-35 read may provide fresh IMU timeout evidence for write safety without exposing alert history
 
 ### Requirement: Unknown limited status remains unknown
 
@@ -161,6 +161,6 @@ Limited telemetry SHALL preserve independent valid numeric observations when cat
 
 #### Scenario: Unavailable alert authority
 
-- **WHEN** a limited connection has no independently verified alert profile
+- **WHEN** a limited connection has no qualified configuration and IMU protocol family
 - **THEN** active firmware faults, fatal and IMU-timeout state stay unavailable, alert history stays empty/unavailable, and no healthy, inactive or recovered event is inferred
 - **AND** an observed stop-condition code alone does not establish active timeout state

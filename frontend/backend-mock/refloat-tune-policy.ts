@@ -1,4 +1,4 @@
-import type { RefloatConfigurationIdentity } from './contract.ts';
+import type { RefloatConfigurationIdentity } from '../src/lib/backend/contract.ts';
 
 /** Stable supported minors preserve running state from Refloat 1.1 onward. */
 export function supportsRidingTuneApply(packageVersion: string | null | undefined): boolean {
