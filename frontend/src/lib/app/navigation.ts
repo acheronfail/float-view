@@ -1,5 +1,8 @@
 import type { IconName } from '$lib/ui/icon';
 
+const { version, revision } = __FLOAT_VIEW_BUILD_INFO__;
+const developmentLabel = revision ? `Development build ${revision.slice(0, 7)}` : 'Development build';
+
 export const bottomTabs = [
   {
     label: 'connect',
@@ -23,7 +26,7 @@ export const bottomTabs = [
     routeId: '/settings',
     icon: 'settings',
     title: 'Settings',
-    subtitle: __FLOAT_VIEW_BUILD_INFO__.version ?? 'Development build',
+    subtitle: version ?? developmentLabel,
     subtitleClass: 'text-sm wrap-anywhere text-muted',
   },
 ] as const satisfies readonly {

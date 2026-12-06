@@ -47,7 +47,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       }
       assert.equal(await appearance.getByRole('heading').count(), 0);
       const version = await page.locator('header p').innerText();
-      assert.match(version, /^(?:v\d+\.\d+\.\d+(?:-\S+)?|Development build)$/);
+      assert.match(version, /^(?:v\d+\.\d+\.\d+(?:-\S+)?|Development build(?: [0-9a-f]{7})?)$/);
       const tabs = page.getByRole('navigation', { name: 'Primary' });
       await dragFromControl(tabs.getByRole('link', { name: 'sessions', exact: true }));
       assert.match(page.url(), /#\/settings$/);
@@ -314,6 +314,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await aboutHeading.waitFor();
       assert.equal(await aboutHeading.evaluate((heading) => getComputedStyle(heading).position), 'sticky');
       assert.equal(await page.getByText(version, { exact: true }).count(), 0);
+      if (version.startsWith('Development build')) {
+        const revision = await page
+          .locator('section', { has: page.getByRole('heading', { name: 'Source revision', exact: true }) })
+          .locator('p')
+          .allTextContents();
+        const shortRevision = revision[0]?.slice(0, 7);
+        assert.equal(version, shortRevision ? `Development build ${shortRevision}` : 'Development build');
+      }
       await screenshot('settings-about');
       for (const removedOrUnknown of ['appearance', 'missing']) {
         await page.goto(`${endpoint.origin}/#/settings/${removedOrUnknown}`);
