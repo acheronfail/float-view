@@ -140,6 +140,16 @@
     "nominalCapacityAh": 2.8
   },
   {
+    "id": "indy-speed-control-32s1p-reliance-rs50",
+    "label": "32s1p (Reliance RS50)",
+    "manufacturer": "Indy Speed Control",
+    "cellLabel": "Reliance RS50",
+    "seriesCount": 32,
+    "parallelCount": 1,
+    "batteryCellProfileId": "reliance-rs50",
+    "nominalCapacityAh": 5
+  },
+  {
     "id": "indy-speed-control-32s1p-molicel-p45b",
     "label": "32s1p (Molicel P45B)",
     "manufacturer": "Indy Speed Control",
