@@ -60,6 +60,7 @@ Seed the following bounded, variant-specific selection catalog. Each row's capac
 | Onewheel — XR Classic | 18S2P | Molicel P30B | 6 | `generic-linear` |
 | Onewheel — XR / PintX | 15S2P | VTC6 / 30Q | 6 | `generic-linear` |
 | Onewheel — Pint | 15S1P | Murata VTC5D | 2.8 | `generic-linear` |
+| Indy Speed Control — 32s1p | 32S1P | Reliance RS50 | 5 | `generic-linear` |
 | Indy Speed Control — 32s1p | 32S1P | Molicel P45B | 4.5 | `molicel-p45b` |
 | Indy Speed Control — 30s1p | 30S1P | Molicel P45B | 4.5 | `molicel-p45b` |
 | Indy Speed Control — 20s2p GT Pack | 20S2P | Molicel P45B | 9 | `molicel-p45b` |
