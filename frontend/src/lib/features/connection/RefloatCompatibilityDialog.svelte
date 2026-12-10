@@ -21,10 +21,6 @@
     onexit: Activation;
   } = $props();
   let versionsOpen = $state(false);
-  const showBetas = $derived(compatibility.reportedVersion.includes('-beta'));
-  const supportedVersions = $derived(
-    compatibility.supportedVersions.filter((version) => showBetas || !version.includes('-'))
-  );
   $effect(() => {
     if (!open) versionsOpen = false;
   });
@@ -61,11 +57,10 @@
   >
   {#if versionsOpen}
     <div id="supported-refloat-versions" class="mt-3 text-sm leading-6 text-muted">
-      <p class="font-medium text-foreground">Verified releases for this Float View build:</p>
-      <p>{supportedVersions.join(', ')}</p>
+      <p class="font-medium text-foreground">Supported Refloat versions</p>
+      <p>{compatibility.supportedVersions.join(', ')}</p>
       <p class="mt-2">
-        All stable patch releases in the listed minor versions are supported.
-        {#if showBetas}The listed prereleases are verified. Other builds may connect with limited features.{/if}
+        These ranges include stable and prerelease patches. Other versions may connect with limited features.
       </p>
     </div>
   {/if}

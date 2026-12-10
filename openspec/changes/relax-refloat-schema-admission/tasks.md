@@ -24,9 +24,15 @@
 - [x] Qualify limited configuration writes by the 1.3 wire family and independent fresh IMU evidence, with idle-only Tune apply and signed readback.
 - [x] Verify feature isolation, including direct and CAN traffic, mock and frontend availability.
 
+## Patch-family compatibility and Board actions notice
+
+- [x] Extend verified protocol selection to prerelease patches within supported minors, preserving known protocol differences, the reported identity and independent schema/Tune checks.
+- [x] Use the published 1.3.2-beta1 schema for verified writes and cover full patch admission and genuine limited fallback across direct and CAN simulation.
+- [x] Move the limited-support explanation into Board actions and verify warning, touch, keyboard and reconnect presentation.
+
 ## 4. Evidence and completion
 
-- [x] 4.1 Extend existing independent direct/CAN conformance with unknown beta4, stable 1.4.2 and 1.4.0 identities, usable/unusable public reads, optional feature isolation and independent lighting and configuration mutation assertions. Verify retained beta2/beta3 capabilities after existing stable admission. Reuse source fixtures and small variations; add payloads only for new bytes/semantics and retain supported-data fixtures.
+- [x] 4.1 Extend existing independent direct/CAN conformance with unknown 1.4.x prerelease and stable identities, usable/unusable public reads, optional feature isolation and independent lighting and configuration mutation assertions. Verify retained beta2/beta3 capabilities after existing stable admission. Reuse source fixtures and small variations; add payloads only for new bytes/semantics and retain supported-data fixtures.
 - [ ] 4.2 Run focused affected Rust crates/consumers, warnings-denied Clippy and formatting, frontend checks and relevant browser tests, TypeScript fixture checks, direct/mock contract conformance and affected Apple/Android boundary checks. Select and record any required physical interoperability checkpoint separately from synthetic future-version evidence, preserving local raw evidence and safe restoration. Fix failures caused by the change and record actual coverage/limits.
 - [ ] 4.3 Review the final scope for one compatibility owner, bounded public reads, no unqualified mutations, exact observed identity and no beta retirement, duplicate registry, schema migration or storage/archive format change. Update brief procedures/source comments, reconcile tasks/specs, validate affected canonical specs, confirm readiness for spec sync after implementation and required checks complete.
 
@@ -34,11 +40,11 @@
 
 - The 58 tagged releases contain 38 distinct schemas. All 58 source schemas and independently encoded defaults pass the production bounded parser and signed value decoder, including the three schemas above the previous limit. The corpus tracks INFO, command 33, lighting and IMU timeout source evidence separately from schema compatibility.
 - The corpus confirms 30 tags use legacy lighting command 202 and 28 use modern command 20. Both families keep the zero-mask status read and the LED/headlight bit assignments.
-- The published 1.3.2-beta1 schema agrees with its ELF and tagged source. It uses the 1.3.1 wire signature with different limits. Direct and CAN cases cover its guarded write and restoration by Tune, unknown releases with unmatched or malformed schema/lighting, early alert layouts, riding Tune denial, active and missing IMU safety evidence, reconnect, and independent lighting toggles.
-- All 24 direct/CAN cases passed. Affected Rust tests, warnings-denied Clippy, Apple FFI/Android JNI Rust boundary tests, frontend/build and fixture checks, canonical direct and mock conformance, Chromium compatibility and lighting, and strict OpenSpec validation passed.
+- The published 1.3.2-beta1 schema agrees with its ELF and tagged source. It uses the 1.3.1 wire signature with different limits. Verified direct and CAN cases confirm exact identity, IMU alert history, fatal-error clear, guarded writes and Tune readback on 1.3.2-beta1 and a 1.3.1-beta4 identity using the shared fixture.
+- All 28 direct/CAN compatibility cases passed, including limited feature isolation, reconnect and rejected writes. The affected Rust and Apple FFI/Android JNI tests, warnings-denied Clippy, frontend build/checks and 43 focused tests, TypeScript/fixture checks, canonical direct and mock conformance, Chromium touch/keyboard and OpenSpec change validation passed. Affected canonical specs retain their existing editorial warnings.
 
 ## Remaining checkpoints
 
-- Run the native app against a physical 1.3.2-beta1 board. Confirm discovery, advancing telemetry and recording, schema/current/default reads, lighting toggle and restoration, guarded configuration write and Tune readback, restoration of original settings, and independent authority after reconnect. No connected board was available for this checkpoint.
-- Run the WebKit browser case on a host with its matching ICU runtime. This Linux runner could not launch WebKit because `libicudata.so.76` was missing. Native Swift and Android host suites need their platform toolchains.
+- Run the native app against a physical 1.3.2-beta1 board. Confirm discovery, advancing telemetry and recording, available fault history, schema/current/default reads, lighting toggle and restoration, guarded configuration write and Tune readback, restoration of original settings, and independent authority after reconnect. No connected board was available for this checkpoint.
+- Run the WebKit browser case on a host with its matching ICU runtime. The updated test passed in Chromium, and WebKit could not launch because `libicudata.so.76` was missing. Native Swift and Android host suites need their platform toolchains.
 - Keep this change active until the remaining checks are complete. Then sync the deltas, validate the affected canonical specs and archive the change.

@@ -299,7 +299,7 @@ pub struct ControlProfile {
 /// One exact source release and its reported wire/profile mapping.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CompatibilityEntry {
-    /// Whether this audited release reports IMU timeouts.
+    /// Whether this release reports IMU timeouts.
     pub imu_timeout_available: bool,
     /// Audited source package release.
     pub source: SourceVersion,
@@ -575,7 +575,7 @@ pub fn decode_info_identity(payload: &[u8]) -> Result<WireVersion, Compatibility
     .with_suffix(VersionSuffix::from_wire(&payload[28..48])?))
 }
 
-/// Decode an INFO identity eligible for exact audited-release lookup.
+/// Decode an INFO identity for patch-family lookup.
 pub fn decode_info(payload: &[u8]) -> Result<WireVersion, CompatibilityError> {
     let version = decode_info_identity(payload)?;
     if version.suffix == VersionSuffix::EMPTY {
@@ -622,15 +622,8 @@ pub fn decode_info_capabilities(payload: &[u8]) -> Result<u32, CompatibilityErro
     ))
 }
 
-/// User-facing stable minor ranges and exact prerelease exceptions.
-pub const SUPPORTED_VERSIONS: [&str; 6] = [
-    "1.0.x",
-    "1.1.x",
-    "1.2.x",
-    "1.3.x",
-    "1.3.1-beta2",
-    "1.3.1-beta3",
-];
+/// User-facing minor ranges for stable and prerelease patches.
+pub const SUPPORTED_VERSIONS: [&str; 4] = ["1.0.x", "1.1.x", "1.2.x", "1.3.x"];
 
 mod schema;
 
@@ -645,7 +638,7 @@ pub fn parse_wire_version(text: &str) -> Option<WireVersion> {
     parse_observed_version(text).filter(|&version| compatibility(version).is_some())
 }
 
-/// Parse a bounded observed identity, including prereleases awaiting verification.
+/// Parse a bounded observed identity, including versions outside supported families.
 pub fn parse_observed_version(text: &str) -> Option<WireVersion> {
     if text.len() > 32 {
         return None;
@@ -667,14 +660,19 @@ pub fn parse_observed_version(text: &str) -> Option<WireVersion> {
     Some(version)
 }
 
-/// Stable patch releases share a minor contract. Prereleases remain exact.
-/// Source entries retain evidence and the 1.3.1 IMU-timeout capability boundary.
+/// Stable and prerelease patches share a minor contract. Keep the observed suffix
+/// and the source-defined capability boundaries within a minor.
 #[must_use]
 pub fn compatibility(version: WireVersion) -> Option<CompatibilityProfile> {
-    COMPATIBILITY_ENTRIES
+    let suffix = version.suffix.as_str();
+    if !suffix.is_empty() && !suffix.as_bytes()[0].is_ascii_alphabetic() {
+        // Numeric Makefile artifacts are normalized only by INFO decoding.
+        return None;
+    }
+    let entry = COMPATIBILITY_ENTRIES
         .iter()
         .filter(|entry| match version.patch {
-            Some(patch) if version.suffix == VersionSuffix::EMPTY => {
+            Some(patch) => {
                 entry.wire.suffix == VersionSuffix::EMPTY
                     && entry.wire.major == version.major
                     && entry.wire.minor == version.minor
@@ -682,12 +680,19 @@ pub fn compatibility(version: WireVersion) -> Option<CompatibilityProfile> {
             }
             _ => entry.wire == version,
         })
-        .max_by_key(|entry| entry.source.patch)
-        .map(|entry| CompatibilityProfile {
-            imu_timeout_available: entry.imu_timeout_available,
-            telemetry: entry.telemetry,
-            control: entry.control,
-        })
+        .max_by_key(|entry| entry.source.patch)?;
+    let mut control = entry.control;
+    // Upstream stabilized the lighting command in 1.2.0-beta4 (ae71510).
+    if (version.major, version.minor, version.patch) == (1, 2, Some(0))
+        && matches!(suffix, "beta1" | "beta2" | "beta3")
+    {
+        control.lighting = LightingProfile::LegacyCommand202;
+    }
+    Some(CompatibilityProfile {
+        imu_timeout_available: entry.imu_timeout_available,
+        telemetry: entry.telemetry,
+        control,
+    })
 }
 
 /// Decode one INFO response and atomically publish its exact supported decision.
@@ -910,23 +915,46 @@ mod tests {
     }
 
     #[test]
-    fn only_audited_beta_suffixes_are_admitted() {
-        for (suffix, accepted) in [
-            ("beta1", false),
-            ("beta2", true),
-            ("beta3", true),
-            ("beta4", false),
-            ("", true),
+    fn prereleases_share_their_patch_profile_and_preserve_the_suffix() {
+        for (minor, patch, suffix) in [
+            (0, 2, "alpha1"),
+            (1, 3, "preview.2"),
+            (2, 4, "beta1"),
+            (3, 0, "beta2"),
+            (3, 1, "beta1"),
+            (3, 1, "beta4"),
+            (3, 2, "beta1"),
+            (3, 255, "rc.1"),
         ] {
-            let mut payload = info_v2(1, 3, 1);
+            let mut payload = info_v2(1, minor, patch);
             payload[28..28 + suffix.len()].copy_from_slice(suffix.as_bytes());
+            let stable = WireVersion::patched(1, minor, patch);
+            let prerelease = stable.with_suffix(VersionSuffix::new(suffix).unwrap());
+            assert_eq!(decode_info(&payload), Ok(prerelease));
+            assert_eq!(compatibility(prerelease), compatibility(stable));
+            let CompatibilityRecordOutcome::Record(record) = decode_info_record(&payload) else {
+                panic!("expected a supported prerelease");
+            };
             assert_eq!(
-                matches!(
-                    decode_info_record(&payload),
-                    CompatibilityRecordOutcome::Record(_)
-                ),
-                accepted
+                parse_compatibility_record(record.as_bytes()).unwrap().0,
+                prerelease
             );
+        }
+    }
+
+    #[test]
+    fn early_1_2_betas_keep_the_legacy_lighting_command() {
+        for (suffix, lighting) in [
+            ("beta1", LightingProfile::LegacyCommand202),
+            ("beta2", LightingProfile::LegacyCommand202),
+            ("beta3", LightingProfile::LegacyCommand202),
+            ("beta4", LightingProfile::StableCommand20),
+        ] {
+            let version = parse_wire_version(&format!("1.2.0-{suffix}")).unwrap();
+            let profile = compatibility(version).unwrap();
+            assert_eq!(profile.control.lighting, lighting);
+            assert_eq!(profile.telemetry, TelemetryProfile::DynamicAlerts);
+            assert!(profile.control.fatal_clear_available);
         }
     }
 
@@ -941,17 +969,15 @@ mod tests {
     }
 
     #[test]
-    fn stable_suffix_exception_rejects_prereleases_mismatches_and_unknown_versions() {
+    fn stable_suffix_exception_rejects_mismatches_and_unknown_families() {
         for (version, suffix) in [
-            ((1, 3, 0), "beta"),
-            ((1, 3, 0), "beta2"),
-            ((1, 3, 0), "rc.1"),
             ((1, 3, 0), "0-beta2"),
             ((1, 3, 0), "00"),
             ((1, 3, 0), "1"),
             ((1, 2, 3), "0"),
             ((1, 3, 1), "0"),
             ((1, 4, 2), "2"),
+            ((1, 4, 2), "beta1"),
             ((2, 0, 0), "0"),
         ] {
             let mut payload = info_v2(version.0, version.1, version.2);
@@ -968,16 +994,16 @@ mod tests {
     }
 
     #[test]
-    fn display_identity_preserves_bounded_suffix_without_admitting_prereleases() {
-        let mut payload = info_v2(1, 3, 1);
+    fn display_identity_preserves_bounded_suffix_outside_supported_families() {
+        let mut payload = info_v2(1, 4, 1);
         payload[28..32].copy_from_slice(b"beta");
         let identity = decode_info_identity(&payload).unwrap();
-        assert_eq!(identity.to_string(), "1.3.1-beta");
+        assert_eq!(identity.to_string(), "1.4.1-beta");
         assert_eq!(
             decode_info(&payload),
             Err(CompatibilityError::UnsupportedRelease)
         );
-        payload[27] = 0; // A beta of an otherwise supported version must also fail closed.
+        payload[27] = 0;
         assert_eq!(
             decode_info(&payload),
             Err(CompatibilityError::UnsupportedRelease)
@@ -1171,14 +1197,7 @@ mod tests {
             assert!(compatibility(version).is_some());
         }
         for text in [
-            "1.2",
-            "1.4.0",
-            "1.2.3-beta2",
-            "^1.2.3",
-            ">=1.1",
-            "1.2.00",
-            "1.2.256",
-            "1.2.3-",
+            "1.2", "1.4.0", "^1.2.3", ">=1.1", "1.2.00", "1.2.256", "1.2.3-",
         ] {
             assert_eq!(parse_wire_version(text), None);
         }

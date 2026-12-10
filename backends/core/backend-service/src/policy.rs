@@ -2781,7 +2781,7 @@ mod tests {
             let mut info = vec![0; 61];
             info[..5].copy_from_slice(&[36, 101, 0, 2, 0]);
             info[5..12].copy_from_slice(b"refloat");
-            info[25..28].copy_from_slice(&[1, 3, 1]);
+            info[25..28].copy_from_slice(&[1, 4, 1]);
             info[28..32].copy_from_slice(b"beta");
             let generation = t.service.runtime.snapshot().application.generation;
             // A rejection during an existing recovery must supersede its presentation and timers.
@@ -2806,7 +2806,7 @@ mod tests {
             let issue = active.connection_issue.unwrap();
             assert_eq!(issue.code, "unsupported_refloat");
             let compatibility = issue.refloat_compatibility.unwrap();
-            assert_eq!(compatibility.reported_version, "1.3.1-beta");
+            assert_eq!(compatibility.reported_version, "1.4.1-beta");
             assert_eq!(
                 compatibility.supported_versions.len(),
                 c::compatibility::SUPPORTED_VERSIONS.len()

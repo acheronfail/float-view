@@ -1,7 +1,7 @@
 <script lang="ts">
   import { navigationLink } from './navigation-link';
   import type { Snippet } from 'svelte';
-  import type { AppHeaderAction } from '$lib/app/header';
+  import type { AppHeaderAction, AppHeaderPatch } from '$lib/app/header';
   import Icon from './Icon.svelte';
   import Menu from './Menu.svelte';
   import HeaderActionOverlay from '$lib/app/HeaderActionOverlay.svelte';
@@ -21,6 +21,7 @@
     menuPresentation,
     menuUnavailable = false,
     menuWarning,
+    menuNotice,
     menuOpen = $bindable(false),
     backHref,
     backLabel = 'Back',
@@ -41,6 +42,7 @@
     menuPresentation?: 'overlay';
     menuUnavailable?: boolean;
     menuWarning?: string;
+    menuNotice?: AppHeaderPatch['menuNotice'];
     menuOpen?: boolean;
     backHref?: string;
     backLabel?: string;
@@ -122,6 +124,7 @@
           {actions}
           unavailable={menuUnavailable}
           warning={menuWarning}
+          notice={menuNotice}
           bind:button
           bind:open={menuOpen}
         />

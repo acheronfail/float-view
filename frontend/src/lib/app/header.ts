@@ -33,6 +33,7 @@ export type AppHeaderPatch = {
   menuPresentation?: 'overlay';
   menuUnavailable?: boolean;
   menuWarning?: string;
+  menuNotice?: { title: string; detail: string };
   menu?: AppHeaderAction[];
 };
 

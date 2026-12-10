@@ -303,12 +303,20 @@ impl Diagnostics {
             if let Some(patch) = version.patch {
                 facts.insert(Key::PackagePatch, Datum::Count(u64::from(patch)));
             }
-            let suffix = match version.suffix.as_str() {
-                "beta2" => Code::Beta2,
-                "beta3" => Code::Beta3,
-                _ => Code::StableRelease,
+            let suffix = match (
+                version.major,
+                version.minor,
+                version.patch,
+                version.suffix.as_str(),
+            ) {
+                (1, 3, Some(1), "beta2") => Some(Code::Beta2),
+                (1, 3, Some(1), "beta3") => Some(Code::Beta3),
+                (_, _, _, "") => Some(Code::StableRelease),
+                _ => None,
             };
-            facts.insert(Key::PackageSuffix, Datum::Code(suffix));
+            if let Some(suffix) = suffix {
+                facts.insert(Key::PackageSuffix, Datum::Code(suffix));
+            }
         }
         if kind == Kind::Native
             && let Some(version) = data.get("os_version").and_then(Value::as_str)

@@ -144,7 +144,13 @@ Every configuration summary SHALL include nullable `writeBlockReason`, identifyi
 
 ### Requirement: Profile-based cosmetic matching for audited writes
 
-For a verified non-legacy connection, audited write eligibility SHALL compare a known shared profile key that excludes only contents of text-only `ConfigParams/Params/<parameter>/longName` and `description` leaves. All other expanded XML bytes SHALL remain protected. The full fingerprint and wire signature SHALL remain the active schema identity. A match SHALL NOT grant mutation semantics to an unaudited release.
+For a verified non-legacy connection, audited write eligibility SHALL compare a known shared profile key that excludes only contents of text-only `ConfigParams/Params/<parameter>/longName` and `description` leaves. All other expanded XML bytes SHALL remain protected. The full fingerprint and wire signature SHALL remain the active schema identity. A match SHALL require a verified protocol profile for the schema’s supported minor.
+
+#### Scenario: Published beta with different limits
+
+- **WHEN** Refloat 1.3.2-beta1 supplies its published schema and complete signed values
+- **THEN** normal verified write and compatible Tune policy apply using its own limits and full identity
+- **AND** the shared wire signature does not make its schema interchangeable with the 1.3.1 Tune family
 
 #### Scenario: Label or help edit
 
@@ -154,7 +160,7 @@ For a verified non-legacy connection, audited write eligibility SHALL compare a 
 #### Scenario: Same CRC with changed semantics
 
 - **WHEN** a schema changes a field identity/order, type/encoding, scale, bounds, default, step, precision, units, enum choices, grouping, an ignored codec property such as `maxLen`, or any other protected XML byte
-- **THEN** it cannot qualify for the existing audited write policy even if the wire signature is unchanged; valid runtime schema and value reads remain available
+- **THEN** it cannot qualify as a cosmetic match for that profile even if the wire signature is unchanged. Valid runtime schema and value reads remain available
 
 #### Scenario: Excluded text still validates
 
@@ -207,10 +213,3 @@ A limited connection SHALL expose validated runtime schema metadata and signed v
 
 - **WHEN** configuration is read or saved from a limited version or cosmetic full-fingerprint variant
 - **THEN** existing exact identity and fresh-current rules govern app-local data operations, stored Tunes remain preserved and no conversion or application outside the audited Tune family is enabled
-
-
-#### Scenario: Published beta with different limits
-
-- **WHEN** Refloat 1.3.2-beta1 passes public read admission and supplies its published schema
-- **THEN** the runtime schema supplies its limits and full identity, while its signature identifies the same configuration wire family as 1.3.1
-- **AND** an eligible edited write or Tune apply requires VESC write access, fresh inactive IMU timeout state, idle normal mode and complete signed readback

@@ -1001,7 +1001,7 @@ describe('deterministic mock backend', () => {
     request('device.connect', { deviceId: 'mock-board', trackingMode: 'guest' });
     backend.publishTelemetry();
     backend.simulateRideState('idle');
-    backend.simulateLimitedRefloat('1.3.2-beta1');
+    backend.simulateLimitedRefloat('1.4.0-beta1');
     expect(request('state.get')).toMatchObject({
       result: {
         activeConnection: {
@@ -1016,7 +1016,7 @@ describe('deterministic mock backend', () => {
       },
     });
     expect(request('refloat.configuration.read', { source: 'current' })).toMatchObject({
-      result: { identity: { packageVersion: '1.3.2-beta1' } },
+      result: { identity: { packageVersion: '1.4.0-beta1' } },
     });
     for (const [method, params] of [
       ['refloat.control.set', { control: 'flywheel', enabled: false }],
@@ -1045,13 +1045,13 @@ describe('deterministic mock backend', () => {
     request('device.connect', { deviceId: 'mock-board', trackingMode: 'guest' });
     backend.publishTelemetry();
     backend.simulateRideState('idle');
-    backend.simulateLimitedRefloat('1.3.2-beta1', true);
+    backend.simulateLimitedRefloat('1.4.0-beta1', true);
     const current = (
       request('refloat.configuration.read', { source: 'current' }) as {
         result: RefloatConfigurationValues;
       }
     ).result;
-    expect(current.identity.packageVersion).toBe('1.3.2-beta1');
+    expect(current.identity.packageVersion).toBe('1.4.0-beta1');
     expect(request('refloat.configuration.open')).toMatchObject({
       result: { writable: true, ridingTuneApplySupported: false, writeBlockReason: null },
     });

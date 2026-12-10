@@ -2,7 +2,7 @@
   import { backDismissal } from '$lib/ui/back-dismissal';
   import { createMotion } from '$lib/ui/motion';
   import { onMount } from 'svelte';
-  import type { AppHeaderAction } from './header';
+  import type { AppHeaderAction, AppHeaderPatch } from './header';
   import Icon from '$lib/ui/Icon.svelte';
   import PressButton from '$lib/ui/PressButton.svelte';
   import ToggleIndicator from '$lib/ui/ToggleIndicator.svelte';
@@ -18,6 +18,7 @@
     actions,
     unavailable = false,
     warning,
+    notice,
     button = $bindable(),
     open = $bindable(false),
   }: {
@@ -28,11 +29,13 @@
     actions: AppHeaderAction[];
     unavailable?: boolean;
     warning?: string;
+    notice?: AppHeaderPatch['menuNotice'];
     button?: HTMLButtonElement;
     open?: boolean;
   } = $props();
 
   const titleId = $props.id();
+  const noticeId = `${titleId}-notice`;
   let dialog: HTMLDialogElement;
   let doneButton = $state<HTMLButtonElement>();
   let scrollArea: HTMLDivElement;
@@ -111,9 +114,10 @@
 
 <PressButton
   bind:button
-  class={`grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full border disabled:opacity-50 ${warning ? 'border-warning/40 bg-warning/10 text-warning' : 'border-outline bg-surface'}`}
-  title={warning}
+  class={`grid h-11 w-11 shrink-0 touch-manipulation place-items-center rounded-full border disabled:opacity-50 ${notice || warning ? 'border-warning/40 bg-warning/10 text-warning' : 'border-outline bg-surface'}`}
+  title={notice?.title ?? warning}
   aria-label={label}
+  aria-describedby={notice ? noticeId : undefined}
   aria-haspopup="dialog"
   aria-expanded={open}
   disabled={unavailable}
@@ -122,6 +126,9 @@
 >
   <Icon name="ellipsis-vertical" class="text-xl" />
 </PressButton>
+{#if notice}
+  <span id={noticeId} class="sr-only">{notice.title}</span>
+{/if}
 
 <dialog
   use:backDismissal={{ close: () => close(true), enabled: open }}
@@ -172,6 +179,12 @@
     </header>
 
     <div bind:this={scrollArea} class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain py-3 sm:py-5">
+      {#if notice}
+        <div class="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm" role="status">
+          <p class="font-semibold">{notice.title}</p>
+          <p>{notice.detail}</p>
+        </div>
+      {/if}
       {#if warning}
         <p class="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm" role="status">
           {warning}

@@ -37,7 +37,7 @@ The backends SHALL retain audited VESC and Refloat profiles and permit validated
 #### Scenario: Selectable Refloat 1.3.0 session
 
 - **WHEN** a direct or CAN-routed controller reports exact stable Refloat 1.3.0
-- **THEN** the backend selects command 33 and the exact stable control profile without sending command 32 or granting audited mutation semantics to an unknown 1.3 prerelease
+- **THEN** the backend selects command 33 and the exact stable control profile without sending command 32. Compatible prereleases select the same patch profile with their own identity
 
 #### Scenario: Audited Refloat 1.3.1-beta2 session
 
@@ -87,11 +87,11 @@ The backends SHALL retain audited VESC and Refloat profiles and permit validated
 
 ### Requirement: Actionable Refloat compatibility failures
 
-A confirmed unusable Refloat identity or read protocol SHALL expose bounded display version metadata including its reported suffix and the verified stable minor ranges and exact prerelease exceptions. The connection SHALL remain failed without automatic retries, telemetry or mutations. Retry and disconnect SHALL remain explicit actions, and a new connection generation SHALL clear prior failure metadata.
+A confirmed unusable Refloat identity or read protocol SHALL expose bounded display version metadata including its reported suffix and the verified minor ranges. The connection SHALL remain failed without automatic retries, telemetry or mutations. Retry and disconnect SHALL remain explicit actions, and a new connection generation SHALL clear prior failure metadata.
 
 #### Scenario: Unsupported package
 
-- **WHEN** a controller reports Refloat 1.3.1-beta but fails public read admission
+- **WHEN** a controller reports Refloat 1.4.0-beta1 but fails public read admission
 - **THEN** the current complete snapshot retains that display version and the audited verified release list without admitting the package or creating a session
 
 #### Scenario: Missing or malformed INFO
@@ -126,39 +126,39 @@ The shared frontend SHALL show a specific unsupported-protocol explanation namin
 #### Scenario: Ready limited connection
 
 - **WHEN** an unknown release passes public read admission
-- **THEN** no failed-connection dialog or mandatory update prompt appears; a persistent nonmodal notice describes available readings and recording
+- **THEN** no failed-connection dialog or mandatory update prompt appears; the Board actions trigger displays an accessible warning indicator and the dismissible menu describes available readings, recording and feature restrictions
 - **AND** lighting, configuration and alert availability are presented from authoritative state without repeated confirmation on each connect
 
 ### Requirement: Stable Refloat minor compatibility
 
-Stable Refloat 1.0.x, 1.1.x, 1.2.x and 1.3.x SHALL retain verified patch-family support under the maintainer's no-breaking-configuration contract. Exact beta2/beta3 support SHALL remain. Observed versions SHALL remain exact in live and saved provenance. Legacy INFO 1.0 retains its available major/minor identity.
+Stable and prerelease patches within Refloat 1.0.x, 1.1.x, 1.2.x and 1.3.x SHALL select their verified family profile and preserve known wire differences. Observed versions SHALL remain exact in live and saved provenance. Legacy INFO 1.0 retains its available major/minor identity.
 
 #### Scenario: Later stable patches
 
-- **WHEN** a supported VESC controller reports a stable patch within a supported Refloat minor on a direct or CAN route
+- **WHEN** a supported VESC controller reports a stable or prerelease patch within a supported Refloat minor on a direct or CAN route
 - **THEN** it can reach ready using the minor's existing telemetry and control family
 - **AND** 1.3.0 retains its pre-IMU-timeout behavior while 1.3.1 and later use IMU-timeout handling
 - **AND** bounded packet validation, configuration schema validation and mutation safety remain required
 
 #### Scenario: Unknown family or prerelease
 
-- **WHEN** INFO reports a release beyond verified families such as 1.4.0, 2.0.0 or 1.3.2-beta1
+- **WHEN** INFO reports a release beyond verified families such as 1.4.0, 2.0.0 or 1.4.0-beta1
 - **THEN** a successful public read probe permits limited support. Configuration writes and lighting qualify independently under their own protocol and runtime state checks. An unusable public read protocol fails discovery
 
 ### Requirement: Refloat minor support guidance
 
-Failure guidance SHALL list the verified stable minor ranges as 1.0.x, 1.1.x, 1.2.x and 1.3.x, preserve the exact reported identity, and explain that the listed stable patch families are verified. The frontend SHALL include the verified prerelease exceptions only for a board with a beta suffix.
+Failure guidance SHALL list verified minor ranges, preserve the exact reported identity, and explain that the listed ranges cover stable and prerelease patches.
 
 #### Scenario: Unsupported package explanation
 
 - **WHEN** a board reports an unsupported Refloat prerelease
-- **THEN** the guidance presents verified minor ranges and beta2/beta3 exceptions and explains that other builds may connect with limited features
+- **THEN** the guidance presents verified minor ranges and explains that other builds may connect with limited features
 - **AND** existing explicit retry and disconnect recovery remains available
 
 #### Scenario: Non-beta package support guidance
 
 - **WHEN** a board reports an unsupported stable Refloat version, a numeric build suffix or a release candidate, including after a beta failure
-- **THEN** its explanation presents verified stable minor ranges without beta versions or prerelease-specific guidance
+- **THEN** its explanation presents the same verified minor ranges and preserves the reported version
 
 ## ADDED Requirements
 

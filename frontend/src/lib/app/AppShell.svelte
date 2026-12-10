@@ -405,6 +405,7 @@
       menuPresentation={appHeader.menuPresentation}
       menuUnavailable={appHeader.menuUnavailable}
       menuWarning={appHeader.menuWarning}
+      menuNotice={appHeader.menuNotice}
       bind:menuOpen
     />
 
