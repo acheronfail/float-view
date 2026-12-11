@@ -4,7 +4,7 @@
 
 ### Requirement: Bounded runtime custom-configuration schema
 
-For every audited or validated limited connection, the backend and simulator SHALL retrieve bounded Qt-compressed custom-configuration index `0` through command 92 and normalize its actual metadata. A valid schema with a concrete observed version SHALL be available for inspection without a known schema profile. Each current or default result SHALL require complete signature-checked decoding. INFO `1.0` SHALL retain exact full-fingerprint resolution to 1.0.0 or 1.0.1; an unknown legacy fingerprint SHALL remain unavailable.
+The backend and simulator SHALL retrieve and validate bounded Qt-compressed schemas at custom-configuration index `0` through command 92. Verified and limited connections with concrete observed versions SHALL expose valid schemas without requiring a known profile. Current and default values SHALL require complete signature-checked decoding. Legacy INFO `1.0` SHALL require a full-fingerprint match to 1.0.0 or 1.0.1.
 
 #### Scenario: Valid Refloat 1.3.0 schema
 
@@ -34,7 +34,7 @@ For every audited or validated limited connection, the backend and simulator SHA
 #### Scenario: Legacy wire signature collision
 
 - **WHEN** Refloat 1.0.0 and 1.0.1 have the same serialization signature but distinct audited full-schema metadata
-- **THEN** their schema fingerprints and saved-configuration namespaces remain distinct
+- **THEN** their schema fingerprints remain distinct while audited stable-minor Tunes may be shared with target-schema validation
 
 #### Scenario: Malicious expanded document
 
@@ -94,7 +94,7 @@ Configuration state SHALL remain generation-scoped and independent of WebView li
 
 ### Requirement: Exact beta3 configuration support
 
-Exact Refloat 1.3.1-beta3 SHALL use its selected shared schema-admission profile and the normal bounded codec, cache, verified-write and Tune policies. Beta2, beta3 and stable 1.3.1 SHALL retain their audited shared `1.3.1` Tune family, with matching full fingerprint and wire signature. Supported stored data SHALL remain readable.
+Exact Refloat 1.3.1-beta3 SHALL use its selected shared schema-admission profile and the normal bounded codec, cache, verified-write and Tune policies. Beta2, beta3 and stable 1.3.1 SHALL retain their shared `1.3.1` Tune identity and audited stable-minor Tune compatibility. Supported stored data SHALL remain readable.
 
 #### Scenario: Beta3 schema and verified writes
 
@@ -103,7 +103,7 @@ Exact Refloat 1.3.1-beta3 SHALL use its selected shared schema-admission profile
 
 #### Scenario: Matching schema does not authorize another release's Tune
 
-- **WHEN** beta3 is connected and a saved unaudited beta4 Tune has the same schema fingerprint and wire signature
+- **WHEN** beta3 is connected and a saved 1.3.1-beta4 Tune has the same schema fingerprint and wire signature
 - **THEN** that Tune remains retained but is not offered or applied as compatible with beta3
 
 #### Scenario: Audited beta and stable Tunes are interchangeable
@@ -139,6 +139,42 @@ Every configuration summary SHALL include nullable `writeBlockReason`, identifyi
 
 - **WHEN** a limited connection has readable configuration but lacks verified mutation semantics
 - **THEN** the summary reports `unverifiedFirmware` when not superseded by discovery/loading/unavailable conditions, and the UI does not infer write or Tune permission from a successful read
+
+### Requirement: Stable minor configuration admission
+
+Verified stable and prerelease patches SHALL use their minor's audited schema profiles for write admission. Valid runtime schemas SHALL remain readable when no write profile matches. Configuration and cache identities SHALL preserve the exact observed patch. Legacy INFO 1.0 SHALL retain fingerprint-selected source identity. Saved Tunes SHALL follow their existing compatibility policy.
+
+#### Scenario: Later patch reuses known schema
+
+- **WHEN** stable 1.2.255, stable 1.3.2 or a supported prerelease supplies an audited schema from its minor
+- **THEN** configuration reads and guarded writes are available with the observed patch version and unchanged full fingerprint/signature
+- **AND** reconnect and cached-schema validation apply the same policy
+
+#### Scenario: Schema validation remains local and strict
+
+- **WHEN** a verified patch supplies a valid runtime schema outside the write profiles for its minor, or the XML is malformed
+- **THEN** a valid runtime schema may be read with complete signature-checked values while writes stay blocked; invalid XML remains unavailable
+
+#### Scenario: Tune identity remains exact
+
+- **WHEN** a stable patch uses a saved Tune from another patch of its supported minor
+- **THEN** the Tune retains its exact saved version and fingerprint while compatibility follows the audited stable-minor family
+
+#### Scenario: Cross-patch Tune application
+
+- **WHEN** a 1.3.0 Tune is opened on 1.3.1 or a later supported stable 1.3.x board with an audited schema and equal wire signature, or the direction is reversed
+- **THEN** it is available for review, confirmed application and overwrite without rewriting its saved identity
+- **AND** the target's exact configuration identity authorizes a complete target-schema write with fresh-base checks and mandatory readback
+
+#### Scenario: Preserved data and bounded pagination
+
+- **WHEN** existing patch-labelled Tunes are listed in small pages, overwritten or exported and imported
+- **THEN** compatible records are neither omitted nor duplicated and IDs, source identities, values and timestamps remain intact except for explicit user edits
+
+#### Scenario: Invalid portable values
+
+- **WHEN** a compatible-family Tune has missing, extra, mistyped or out-of-range target fields
+- **THEN** apply and overwrite reject it without device traffic or a partial saved update
 
 ## ADDED Requirements
 
@@ -212,4 +248,4 @@ A limited connection SHALL expose validated runtime schema metadata and signed v
 #### Scenario: Saved identity remains exact
 
 - **WHEN** configuration is read or saved from a limited version or cosmetic full-fingerprint variant
-- **THEN** existing exact identity and fresh-current rules govern app-local data operations, stored Tunes remain preserved and no conversion or application outside the audited Tune family is enabled
+- **THEN** exact identity and fresh-current rules govern app-local data operations, and schema admission grants no new Tune schema equivalence

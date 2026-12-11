@@ -442,8 +442,9 @@ Software conformance SHALL exercise complete detailed telemetry for every audite
 
 #### Scenario: Compatibility rejection
 
-- **WHEN** conformance supplies an unknown version, an unaudited prerelease version, or a dynamic layout missing a required semantic ID
+- **WHEN** conformance supplies an unknown version with unusable public reads or an audited dynamic layout missing a required semantic ID
 - **THEN** Apple and Android reject it before ready with the same unsupported-Refloat outcome
+- **AND** a valid unknown version with a proven public core exchange instead becomes limited without inheriting other controls or alert history
 
 #### Scenario: Slow compact polling
 
@@ -1080,7 +1081,7 @@ The repository SHALL prove exact Refloat 1.3.0 compatibility, complete bounded c
 #### Scenario: Prove configuration and Tune isolation
 
 - **WHEN** generated 1.3.0 schema/value fixtures exercise direct and CAN schema paging, current/default reads, an eligible write, mandatory readback, cache identity, save, list, and apply
-- **THEN** only the exact audited 1.3.0 fingerprint and signature are accepted and no saved configuration is migrated or offered across the 1.2.3/1.3.0 boundary
+- **THEN** the selected schema profile governs write admission, the actual full fingerprint and wire signature are projected unchanged, and saved Tunes follow the existing compatibility policy without rewriting their source identity
 
 #### Scenario: Preserve older releases
 
@@ -1230,8 +1231,8 @@ Canonical conformance SHALL exercise exact beta2 admission, the existing selecta
 
 #### Scenario: Adjacent identities and malformed alerts
 
-- **WHEN** a fixture reports beta1, beta4, stable 1.3.2, malformed suffixes, or invalid beta2 command-35 records
-- **THEN** admission or the malformed response fails at its boundary without write traffic, partial history, or stale-generation state
+- **WHEN** a fixture reports a valid unknown 1.4.0-beta1 or stable 1.4.2 identity, malformed suffixes, or invalid beta2 command-35 records
+- **THEN** valid unknown identities may pass limited public read admission without gaining write authority from the read probe, while malformed identity/alerts fail at their respective boundaries without partial history or stale-generation state
 
 #### Scenario: Saved and guest histories
 
@@ -1314,3 +1315,84 @@ Focused checks SHALL verify simultaneous independently authenticated listeners, 
 
 - **WHEN** native HTML embeds saved appearance and browser storage is missing, inaccessible or stale
 - **THEN** the earliest startup script uses saved preferences, including system appearance resolution, and app initialization preserves them
+
+### Requirement: Cosmetic schema admission evidence
+
+Canonical conformance SHALL prove the cosmetic admission boundary, actual schema identity, legacy resolution and retained write/Tune safety through independent source-derived fixtures and focused shared-service cases. Identical fixture artifacts SHALL be reused; a new release label alone SHALL NOT require duplicated payloads or an exhaustive profile-test copy.
+
+#### Scenario: Cosmetic and protected-property matrix
+
+- **WHEN** source-derived schema mutations change allowed label/help text and each protected property class, including properties absent from the normalized codec
+- **THEN** independent expected keys and outcomes distinguish admitted cosmetics from rejected changes, even under identical wire CRCs; malformed, oversized and path-lookalike cases never bypass validation
+
+#### Scenario: Service lifecycle and isolation
+
+- **WHEN** direct/CAN cases exercise a cosmetic variant through cold fetch, cache hit/miss/corruption, reconnect, schema paging, values, edited write and same-identity Tune apply
+- **THEN** actual metadata/full fingerprints survive projection, old revisions/identities cannot authorize writes, existing mutation/timeout/flywheel gates hold and success still requires complete readback
+
+#### Scenario: Release and stored-data independence
+
+- **WHEN** a validated limited release supplies a runtime schema, or supported historical beta data is read independently of live firmware admission
+- **THEN** qualified write protocol and fresh runtime state can grant guarded writes and idle Tune apply, while stored data and existing Tune compatibility rules remain intact
+
+### Requirement: Independent future-version limited support evidence
+
+Canonical conformance SHALL verify unknown-version public reads, feature isolation, exact provenance and independent configuration and lighting authority through the shared service and public contract on direct/CAN routes. Future identity fixtures SHALL be bounded variations of independently pinned source evidence, not production-policy-derived compatibility oracles.
+
+#### Scenario: Future release matrix
+
+- **WHEN** fixtures identify as 1.4.0-beta1, a release candidate outside supported minors, stable 1.4.2 and stable 1.4.0 with valid INFO v2 and the compatible public core read protocol
+- **THEN** each reaches ready and records actual bounded identity without a runtime release entry, while only qualified configuration and lighting changes can succeed
+- **AND** saved/guest tracking, reconnect, frontend recreation and supported session/export/archive reads retain their existing boundaries
+
+#### Scenario: Verified prerelease patches
+
+- **WHEN** direct and CAN fixtures identify as Refloat 1.3.1-beta4 and 1.3.2-beta1
+- **THEN** the connection reports verified support and the exact version, retrieves alert history, and permits guarded configuration writes and Tune readback using the supplied audited schema
+
+#### Scenario: Core admission failure matrix
+
+- **WHEN** fixtures supply wrong package name, malformed/unsupported INFO, invalid echo/tick/extent, mismatched masks, truncated/trailing/nonfinite core values, stale route/generation or no core response
+- **THEN** bounded failure occurs before readiness or durable activation and no partial sample or device mutation frame is emitted
+- **AND** unknown VESC identities still fail at their existing boundary before Refloat fallback
+
+#### Scenario: Feature isolation and unknown state
+
+- **WHEN** proven core telemetry is accompanied by an invalid optional group, incompatible/missing schema or unknown categorical values
+- **THEN** independent numeric observations/recording continue, unavailable values/status remain null/unknown, and unknown ride state does not accumulate riding time
+- **AND** no unrelated alert or internal-layout probes, invented clear events or repeated failed optional probes occur
+
+#### Scenario: Independent limited mutation authority
+
+- **WHEN** a limited fixture supplies valid signed settings for the supported write family and fresh independent safety evidence
+- **THEN** edited writes and compatible idle Tune apply require complete readback
+- **AND** a valid zero-mask reply alone qualifies lighting status, and the trace contains only independently qualified writes for the requested lighting bits or configuration
+- **AND** missing or malformed lighting cannot block configuration and an unsupported write family cannot block signed settings reads or qualified lighting
+
+#### Scenario: Tagged release corpus
+
+- **WHEN** source XML and configuration defaults are collected from the pinned upstream tags
+- **THEN** production bounded schema and signed-value decoders agree with independently derived fingerprints, wire signatures and field counts
+- **AND** the audit verifies each tag's lighting command, mask width, zero-mask status behavior and flag positions
+
+#### Scenario: Authoritative frontend availability
+
+- **WHEN** mock/direct cases publish verified, limited, loading, failed, reconnecting and BMS snapshots
+- **THEN** client and both hosts agree on the small support summary, configuration/Tune/alert availability and write-block reason
+- **AND** the frontend uses those facts without version eligibility lists, permits limited recording, shows the notice only inside Board actions, and preserves single pointer/non-primary/keyboard activation semantics
+
+### Requirement: Audited beta support survives stable release admission
+
+Conformance SHALL preserve beta2/beta3 live capabilities and stored-data access when a stable release is introduced. Shared profile or fixture cleanup SHALL NOT require removing still-working audited mappings or duplicating fixtures for each marketing version.
+
+#### Scenario: Stable release added to shared profiles
+
+- **WHEN** stable 1.3.1 uses the shared verified profiles alongside the two audited betas
+- **THEN** beta2 and beta3 retain exact discovery, telemetry, alert safety, configuration write/readback and same-version Tune behavior
+- **AND** the audited 1.3.1 Tune family stays shared while other versions remain isolated and supported beta-created sessions, events and archives remain readable
+
+#### Scenario: Maintenance follows protocol changes
+
+- **WHEN** a later audited release has identical protocol/schema bytes
+- **THEN** evidence can reuse verified source fixtures with a small explicit mapping and focused differences; new payload/profile code is needed only for changed bytes or behavior
+- **AND** synthetic future-version evidence is not reported as physical interoperability with unreleased firmware

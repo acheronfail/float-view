@@ -2,7 +2,7 @@
 
 ### Requirement: Small authoritative configuration availability
 
-`ActiveConnection.refloatConfiguration` SHALL remain a small authoritative availability summary with exact observed schema identity and request-scoped bulk results. It SHALL additionally expose boolean `ridingTuneApplySupported` from backend capability policy. Limited support SHALL expose configuration write eligibility under the independently qualified configuration protocol. Riding Tune application SHALL remain unavailable on limited connections. Live changes SHALL publish complete monotonic snapshots.
+`ActiveConnection.refloatConfiguration` SHALL contain authoritative availability and exact schema identity. Bulk results SHALL remain request-scoped. The backend SHALL publish `ridingTuneApplySupported` in complete monotonic snapshots. Limited connections SHALL report configuration write eligibility from their independently qualified protocol and SHALL NOT offer riding Tune application.
 
 #### Scenario: Ready configuration
 
@@ -37,7 +37,18 @@
 
 ### Requirement: Bounded Refloat control contract
 
-`ActiveConnection.refloatControls` SHALL be null before Refloat discovery begins and otherwise SHALL contain `status` as `loading`, `ready`, or `unavailable`; `writable`; nullable `packageEnabled` and `flywheelEnabled`; `lightingAvailable` and `lightingWritable`; nullable `ledsEnabled` and `headlightsEnabled`; `fatalErrorClearAvailable`; nullable `fatalErrorLatched`, `fatalErrorActive`, and `fatalErrorClearable`; and nullable `pendingAction` from `package`, `flywheel`, `leds`, `headlights`, or `clearFatalError`. `refloat.control.set` SHALL accept exactly one `control` from `package`, `flywheel`, `leds`, or `headlights` and one boolean `enabled`. `refloat.fatalError.clear` SHALL accept empty parameters. A successful method SHALL return the complete confirmed `RefloatControls`; unsafe, read-only, stale, unavailable, or competing requests SHALL use the existing stable error vocabulary and MUST NOT return optimistic partial state.
+`ActiveConnection.refloatControls` SHALL be null before discovery and otherwise contain only the bounded control state. Lighting writability SHALL be independent of other controls. Successful requests SHALL return complete confirmed `RefloatControls`. Unsafe, read-only, stale, unavailable or competing requests SHALL use the existing stable error vocabulary without publishing optimistic state.
+
+#### Scenario: Bounded snapshot fields
+
+- **WHEN** the backend publishes Refloat controls
+- **THEN** it includes `status` (`loading`, `ready`, or `unavailable`), `writable`, `lightingAvailable`, `lightingWritable`, and `fatalErrorClearAvailable`
+- **AND** nullable `packageEnabled`, `flywheelEnabled`, `ledsEnabled`, `headlightsEnabled`, `fatalErrorLatched`, `fatalErrorActive`, `fatalErrorClearable` and `pendingAction` (`package`, `flywheel`, `leds`, `headlights`, or `clearFatalError`)
+
+#### Scenario: Control request parameters
+
+- **WHEN** a client requests a Refloat control change
+- **THEN** `refloat.control.set` accepts exactly one `control` from `package`, `flywheel`, `leds`, or `headlights` and one boolean `enabled`, and `refloat.fatalError.clear` accepts empty parameters
 
 #### Scenario: Idempotent requested value
 

@@ -29,7 +29,7 @@ The repository SHALL prove exact Refloat 1.3.0 compatibility, complete bounded c
 #### Scenario: Prove configuration and Tune isolation
 
 - **WHEN** generated 1.3.0 schema/value fixtures exercise direct and CAN schema paging, current/default reads, an eligible write, mandatory readback, cache identity, save, list, and apply
-- **THEN** the selected schema profile governs admission, the actual full fingerprint and wire signature are projected unchanged, and no saved configuration is migrated or offered across an exact-version or full-fingerprint boundary
+- **THEN** the selected schema profile governs write admission, the actual full fingerprint and wire signature are projected unchanged, and saved Tunes follow the existing compatibility policy without rewriting their source identity
 
 #### Scenario: Preserve older releases
 
@@ -88,7 +88,7 @@ Canonical conformance SHALL exercise exact beta2 admission, the existing selecta
 #### Scenario: Adjacent identities and malformed alerts
 
 - **WHEN** a fixture reports a valid unknown 1.4.0-beta1 or stable 1.4.2 identity, malformed suffixes, or invalid beta2 command-35 records
-- **THEN** valid unknown identities may pass limited public read admission without write authority, while malformed identity/alerts fail at their respective boundaries without partial history or stale-generation state
+- **THEN** valid unknown identities may pass limited public read admission without gaining write authority from the read probe, while malformed identity/alerts fail at their respective boundaries without partial history or stale-generation state
 
 #### Scenario: Saved and guest histories
 

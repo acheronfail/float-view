@@ -33,8 +33,8 @@
 ## 4. Evidence and completion
 
 - [x] 4.1 Extend existing independent direct/CAN conformance with unknown 1.4.x prerelease and stable identities, usable/unusable public reads, optional feature isolation and independent lighting and configuration mutation assertions. Verify retained beta2/beta3 capabilities after existing stable admission. Reuse source fixtures and small variations; add payloads only for new bytes/semantics and retain supported-data fixtures.
-- [ ] 4.2 Run focused affected Rust crates/consumers, warnings-denied Clippy and formatting, frontend checks and relevant browser tests, TypeScript fixture checks, direct/mock contract conformance and affected Apple/Android boundary checks. Select and record any required physical interoperability checkpoint separately from synthetic future-version evidence, preserving local raw evidence and safe restoration. Fix failures caused by the change and record actual coverage/limits.
-- [ ] 4.3 Review the final scope for one compatibility owner, bounded public reads, no unqualified mutations, exact observed identity and no beta retirement, duplicate registry, schema migration or storage/archive format change. Update brief procedures/source comments, reconcile tasks/specs, validate affected canonical specs, confirm readiness for spec sync after implementation and required checks complete.
+- [x] 4.2 Run focused affected Rust crates/consumers, warnings-denied Clippy and formatting, frontend checks and relevant browser tests, TypeScript fixture checks, direct/mock contract conformance and affected Apple/Android boundary checks. Select and record any required physical interoperability checkpoint separately from synthetic future-version evidence, preserving local raw evidence and safe restoration. Fix failures caused by the change and record actual coverage/limits.
+- [x] 4.3 Review the final scope for one compatibility owner, bounded public reads, no unqualified mutations, exact observed identity and no beta retirement, duplicate registry, schema migration or storage/archive format change. Update brief procedures/source comments, reconcile tasks/specs, validate affected canonical specs, confirm readiness for spec sync after implementation and required checks complete.
 
 ## Verification
 
@@ -43,8 +43,8 @@
 - The published 1.3.2-beta1 schema agrees with its ELF and tagged source. It uses the 1.3.1 wire signature with different limits. Verified direct and CAN cases confirm exact identity, IMU alert history, fatal-error clear, guarded writes and Tune readback on 1.3.2-beta1 and a 1.3.1-beta4 identity using the shared fixture.
 - All 28 direct/CAN compatibility cases passed, including limited feature isolation, reconnect and rejected writes. The affected Rust and Apple FFI/Android JNI tests, warnings-denied Clippy, frontend build/checks and 43 focused tests, TypeScript/fixture checks, canonical direct and mock conformance, Chromium touch/keyboard and OpenSpec change validation passed. Affected canonical specs retain their existing editorial warnings.
 
-## Remaining checkpoints
+## Closeout evidence
 
-- Run the native app against a physical 1.3.2-beta1 board. Confirm discovery, advancing telemetry and recording, available fault history, schema/current/default reads, lighting toggle and restoration, guarded configuration write and Tune readback, restoration of original settings, and independent authority after reconnect. No connected board was available for this checkpoint.
-- Run the WebKit browser case on a host with its matching ICU runtime. The updated test passed in Chromium, and WebKit could not launch because `libicudata.so.76` was missing. Native Swift and Android host suites need their platform toolchains.
-- Keep this change active until the remaining checks are complete. Then sync the deltas, validate the affected canonical specs and archive the change.
+- The maintainer reported successful physical Refloat testing and approved archival. The direct/CAN cases above are simulated coverage.
+- The Refloat compatibility browser check passed again in Chromium. WebKit failed to launch on this host because `libicudata.so.76` was unavailable. Native test coverage here is limited to the recorded Apple FFI and Android JNI checks.
+- All six synced canonical specs passed validation with only unchanged editorial warnings. The review preserved existing Tune compatibility, exact connection identities, and separately qualified mutation authority.

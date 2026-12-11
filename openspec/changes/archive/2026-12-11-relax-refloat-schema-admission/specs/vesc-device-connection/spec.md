@@ -111,7 +111,7 @@ The shared frontend SHALL show a specific unsupported-protocol explanation namin
 #### Scenario: Unsupported version recovery
 
 - **WHEN** an unsupported-version snapshot arrives or the frontend is recreated
-- **THEN** the dialog explains how a supported package or compatible Float View build resolves the issue and View verified releases reveals the audited catalog without disconnecting or claiming it lists every connectable version
+- **THEN** the dialog explains how a supported package or compatible Float View build resolves the issue and **View supported versions** reveals the verified minor ranges without disconnecting or claiming they cover every connectable version
 
 #### Scenario: Check again
 
@@ -160,6 +160,35 @@ Failure guidance SHALL list verified minor ranges, preserve the exact reported i
 - **WHEN** a board reports an unsupported stable Refloat version, a numeric build suffix or a release candidate, including after a beta failure
 - **THEN** its explanation presents the same verified minor ranges and preserves the reported version
 
+### Requirement: Centralized Refloat mutation authorization
+
+The sole connection-scoped mutation coordinator SHALL check access, route, generation, qualified feature protocol, package and ride state, and pending work immediately before submission. Recognized VESC test firmware SHALL use the same guards as release firmware. Limited Refloat SHALL permit only separately qualified configuration writes, idle Tune apply, and lighting. In flywheel mode only eligible command 22 disablement SHALL be permitted.
+
+#### Scenario: Competing semantic control
+
+- **WHEN** a configuration write is verifying readback and a package, flywheel, lighting, or fatal control is requested
+- **THEN** the later mutation is rejected without a second pending write
+
+#### Scenario: Competing configuration write
+
+- **WHEN** a semantic Refloat control is pending and a configuration write or Tune apply is requested
+- **THEN** the configuration mutation is rejected without changing its current base revision
+
+#### Scenario: Writable test firmware
+
+- **WHEN** audited test-version firmware opens Refloat configuration
+- **THEN** schema and current/default reads may succeed and write and Tune apply use the same capability and safety checks as release firmware
+
+#### Scenario: Flywheel mutation authorization
+
+- **WHEN** authoritative package mode is flywheel and any semantic control, command 95 write, or Tune apply is requested
+- **THEN** centralized authorization sends no mutation unless the request is the eligible exact command 22 flywheel-disable transition
+
+#### Scenario: Flywheel current read
+
+- **WHEN** authoritative package mode is flywheel and command 93 current values are requested or received late
+- **THEN** the request is not submitted or the response is discarded without creating a current revision, while schema and default reads remain eligible
+
 ## ADDED Requirements
 
 ### Requirement: Preserved audited compatibility semantics
@@ -174,7 +203,7 @@ Audited profiles SHALL retain their existing VESC identity, telemetry, control a
 #### Scenario: Audited Refloat semantics
 
 - **WHEN** the backend selects an audited compatibility profile
-- **THEN** the backends support the wire families represented by every audited Refloat source package from 1.0.0 through 1.3.0 plus exact 1.3.1-beta2 and 1.3.1-beta3 through explicit tested compatibility mappings. Refloat 1.0.x SHALL use its fixed legacy telemetry protocol, legacy lighting command 202, and shared package/flywheel controls and SHALL be detected and reported as wire version `1.0` because its INFO response does not contain a patch version. Refloat 1.1.x SHALL use its dynamic commands 31/32 protocol, legacy lighting command 202, and shared package/flywheel controls. Refloat 1.2.x SHALL use its dynamic commands 31/32 protocol with bounded alert/fault data, stable lighting command 20, shared package/flywheel controls, and clear-fatal command 36. Exact Refloat 1.3.0 and audited 1.3.1-beta2/beta3 SHALL use documented selectable command 33 without command-32 layout negotiation, stable lighting command 20, shared package/flywheel controls, and clear-fatal command 36. Beta2 and beta3 SHALL additionally recognize the IMU-timeout alert without broadening other releases.
+- **THEN** Refloat 1.0.x retains fixed legacy telemetry, lighting command 202, package and flywheel controls, and wire version `1.0` from INFO. Refloat 1.1.x retains dynamic commands 31/32 and the same controls. Refloat 1.2.x retains dynamic telemetry, bounded alert/fault data, package and flywheel controls, and clear-fatal command 36. Its lighting uses command 202 for 1.2.0-beta1 through beta3 and command 20 for the later profile. Refloat 1.3.x uses selectable command 33 without command-32 negotiation, lighting command 20, package and flywheel controls, and clear-fatal command 36. The 1.3.1-and-later profile retains IMU-timeout handling, including on audited beta2 and beta3.
 
 #### Scenario: Audited mutation submission
 
@@ -187,9 +216,9 @@ An unknown Refloat release SHALL receive limited support only after bounded vali
 
 #### Scenario: Future version uses an existing public read interface
 
-- **WHEN** a supported VESC controller reports a valid unknown Refloat version such as beta4, stable 1.4.2 or 1.4.0 and passes the public core probe
+- **WHEN** a supported VESC controller reports a valid release outside the verified families, such as 1.4.0-beta1 or 1.4.2, and passes the public core probe
 - **THEN** it reaches ready with limited support and its actual bounded version/suffix, without a release registration or an alias to an audited version
-- **AND** connecting and app-side recording are available while other board controls remain unavailable. Configuration writes require a matching audited configuration profile
+- **AND** connecting and app-side recording are available. Lighting, configuration writes and idle Tune apply require their own protocol and runtime evidence. Other board mutations remain unavailable
 
 #### Scenario: Candidate is not yet a usable connection
 

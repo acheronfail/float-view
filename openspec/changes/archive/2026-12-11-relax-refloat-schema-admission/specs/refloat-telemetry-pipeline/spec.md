@@ -81,7 +81,7 @@ In addition to existing audited releases, the shared backend and simulator SHALL
 #### Scenario: Neighboring unaudited release
 
 - **WHEN** INFO reports a valid unknown 1.4.0-beta1 or stable 1.4.2 identity, or a malformed suffix
-- **THEN** valid unknown identities can attempt bounded public reads without write authority, while malformed INFO is rejected without telemetry or write traffic
+- **THEN** valid unknown identities can attempt bounded public reads without gaining write authority from that probe, while malformed INFO is rejected without telemetry or write traffic
 
 ### Requirement: Audited custom configuration exception
 
