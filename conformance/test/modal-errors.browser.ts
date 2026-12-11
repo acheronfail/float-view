@@ -73,8 +73,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.getByRole('button', { name: menu, exact: true }).tap();
         await page.getByRole('button', { name: action, exact: true }).tap();
       };
-      const expectFailure = async (title: string, button: string, method: string) => {
-        const dialog = page.getByRole('alertdialog', { name: title, exact: true });
+      const expectFailure = async (
+        title: string,
+        button: string,
+        method: string,
+        role: 'alertdialog' | 'dialog' = 'alertdialog'
+      ) => {
+        const dialog = page.getByRole(role, { name: title, exact: true });
         failMethod = method;
         const confirm = dialog.getByRole('button', { name: button, exact: true });
         const before = attempts.length;
@@ -129,7 +134,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await client.request('bluetooth.scan', { timeoutMs: 100 });
       await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'connect', exact: true }).tap();
       await page.getByRole('button', { name: /Float View Test VESC/ }).tap();
-      dialog = await expectFailure('New device', 'Save and connect', 'device.connect');
+      dialog = await expectFailure('Connect to Float View Test VESC?', 'Save and connect', 'device.connect', 'dialog');
       failMethod = null;
       await dialog.getByRole('button', { name: 'Save and connect', exact: true }).focus();
       await page.keyboard.press('Enter');

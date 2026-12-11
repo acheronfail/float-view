@@ -850,17 +850,19 @@ The existing native session archive export/import flow SHALL carry a versioned s
 
 ### Requirement: Explicit connection tracking intent
 
-The `device.connect` method SHALL accept `{ deviceId, trackingMode }`, where `trackingMode` is exactly `saved` or `guest`. The backend SHALL reject a missing or unknown mode with `invalid_request`, retain the accepted mode on the connection generation, and use it for retries, reconnect, WebView recreation, session lifecycle, location capture, controller preference writes, and learned routing hints. The frontend SHALL send `saved` only for a known local saved-board association or an explicit Save and connect choice, and SHALL send `guest` only for an explicit Connect as guest choice.
+The `device.connect` method SHALL accept `{ deviceId, trackingMode }`, where `trackingMode` is exactly `saved` or `guest`. The backend SHALL reject a missing or unknown mode with `invalid_request` and retain the accepted mode on the connection generation for retries, reconnect, WebView recreation, session lifecycle, location capture, controller preference writes, and learned routing hints.
 
 #### Scenario: Saved intent
 
 - **WHEN** Home sends `device.connect` with `trackingMode: saved`
-- **THEN** the backend follows the saved lifecycle and may establish or resolve saved-board identity only after valid VESC identification
+- **THEN** the request reflects a known local saved-device association or an explicit choice to save before connecting
+- **AND** the backend follows the saved lifecycle and may establish or resolve saved-device identity only after valid VESC identification
 
 #### Scenario: Guest intent
 
 - **WHEN** Home sends `device.connect` with `trackingMode: guest`
-- **THEN** the backend follows the guest lifecycle and never promotes the connection to saved persistence
+- **THEN** the request reflects an explicit one-time connection choice
+- **AND** the backend follows the guest lifecycle and never promotes the connection to saved persistence
 
 #### Scenario: Invalid intent
 

@@ -10,7 +10,7 @@
   import type { IconName } from '$lib/ui/icon';
   import ListItem from '$lib/ui/ListItem.svelte';
   import BoardIcon from '$lib/features/boards/BoardIcon.svelte';
-  import NewBoardDialog from '$lib/ui/NewBoardDialog.svelte';
+  import NewDeviceDialog from '$lib/ui/NewDeviceDialog.svelte';
   import SectionTitle from '../../ui/SectionTitle.svelte';
   import Spinner from '../../ui/Spinner.svelte';
   import { discoveryNotice, discoveryLocationPermission } from './discovery-status';
@@ -101,11 +101,11 @@
     if (await backendState.connectDevice(device.deviceId, 'saved')) await goto('#/live');
   }
 
-  function cancelNewBoard() {
+  function cancelNewDevice() {
     pendingDevice = null;
   }
 
-  async function connectNewBoard(trackingMode: 'saved' | 'guest') {
+  async function connectNewDevice(trackingMode: 'saved' | 'guest') {
     const device = pendingDevice;
     if (!device) return;
     connectionError = null;
@@ -113,7 +113,7 @@
       pendingDevice = null;
       await goto('#/live');
     } else {
-      connectionError = backendState.error ?? 'The board could not be connected. Please try again.';
+      connectionError = backendState.error ?? 'The device could not be connected. Please try again.';
     }
   }
 
@@ -280,12 +280,12 @@
   {/if}
 </section>
 
-<NewBoardDialog
+<NewDeviceDialog
   open={pendingDevice !== null}
   error={connectionError}
-  boardName={pendingDevice?.name || 'This board'}
+  deviceName={pendingDevice?.name || pendingDevice?.deviceId || 'this device'}
   busy={backendState.busy}
-  oncancel={cancelNewBoard}
-  onguest={() => connectNewBoard('guest')}
-  onsave={() => connectNewBoard('saved')}
+  oncancel={cancelNewDevice}
+  onguest={() => connectNewDevice('guest')}
+  onsave={() => connectNewDevice('saved')}
 />

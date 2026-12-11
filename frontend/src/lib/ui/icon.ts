@@ -2,6 +2,7 @@ export const iconClasses = {
   info: 'i-lucide-info',
   palette: 'i-lucide-palette',
   archive: 'i-lucide-archive',
+  bookmark: 'i-lucide-bookmark',
   'circle-help': 'i-lucide-circle-help',
   flag: 'i-lucide-flag',
   'zoom-in': 'i-lucide-zoom-in',
@@ -40,6 +41,7 @@ export const iconClasses = {
   'signal-low': 'i-lucide-signal-low',
   'signal-medium': 'i-lucide-signal-medium',
   'triangle-alert': 'i-lucide-triangle-alert',
+  x: 'i-lucide-x',
 } as const;
 
 export type IconName = keyof typeof iconClasses;

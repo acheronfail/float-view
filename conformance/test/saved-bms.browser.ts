@@ -62,7 +62,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const row = (text: string) => page.getByRole('button', { name: new RegExp(text) });
       const menu = () => page.getByRole('button', { name: 'BMS actions', exact: true });
       const action = (text: string) => page.getByRole('button', { name: text, exact: true });
-      const prompt = page.getByRole('alertdialog', { name: 'New device' });
+      const prompt = page.getByRole('dialog', { name: 'Connect to VBMS32?', exact: true });
       const dialog = page.getByRole('dialog', { name: 'Rename BMS' });
       const input = dialog.getByRole('textbox', { name: 'Display name' });
       const attached = page.getByRole('region', { name: 'BMS status' }).getByText(/^attached$/i);
@@ -79,8 +79,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 
       await page.goto(`${initial.endpoint.origin}/#/`);
       await page.getByRole('heading', { name: 'Discovered devices', exact: true }).waitFor();
-      await row('VBMS32').click();
-      await prompt.getByRole('button', { name: 'Connect as guest' }).tap();
+      await page.getByText('Ready to scan', { exact: true }).waitFor();
+      const nearby = row('VBMS32');
+      const cancel = prompt.getByRole('button', { name: 'Cancel', exact: true });
+      await nearby.press('Enter');
+      await cancel.waitFor();
+      await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Cancel');
+      await page.keyboard.press('Escape');
+      await prompt.waitFor({ state: 'hidden' });
+      assert.equal(await nearby.evaluate((element) => element === document.activeElement), true);
+      await nearby.tap();
+      await cancel.tap();
+      await prompt.waitFor({ state: 'hidden' });
+      assert.equal((await initial.client.request('state.get', {})).activeConnection, null);
+
+      await nearby.click();
+      await prompt.getByRole('button', { name: 'Connect once', exact: true }).tap();
       await attached.waitFor();
       const guest = await initial.client.request('state.get', {});
       assert.equal(guest.activeConnection?.savedDeviceId, null);
