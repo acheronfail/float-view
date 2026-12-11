@@ -116,6 +116,7 @@ pub struct Snapshot {
     pub generation: Generation,
     pub phase: Phase,
     pub standalone_bms: bool,
+    pub bms_configuration: Option<configuration::BmsProfile>,
     pub limited_refloat: bool,
     pub awaiting_activation: Option<ActivationFacts>,
     pub discovery: discovery::Snapshot,
@@ -344,6 +345,11 @@ pub enum Command {
         defaults: bool,
         now_ms: u64,
     },
+    BmsConfiguration {
+        generation: Generation,
+        action: BmsConfigurationAction,
+        now_ms: u64,
+    },
     WriteConfiguration {
         generation: Generation,
         mutation: mutation::ConfigurationMutation,
@@ -365,6 +371,21 @@ pub enum Command {
     },
     Reset {
         now_ms: u64,
+    },
+}
+
+#[derive(Clone, PartialEq)]
+pub enum BmsConfigurationAction {
+    Open,
+    Read {
+        defaults: bool,
+    },
+    Write {
+        version: String,
+        fingerprint: String,
+        signature: u32,
+        revision: u64,
+        values: configuration_codec::ConfigurationValues,
     },
 }
 
@@ -445,6 +466,7 @@ pub struct ConnectionApplicationCoordinator {
     generation: Generation,
     phase: Phase,
     standalone_bms: bool,
+    bms_configuration: Option<configuration::BmsProfile>,
     settings: telemetry::Settings,
     preferred_controller_can_id: Option<u8>,
     routing_hint: Option<discovery::RoutingHint>,
@@ -482,6 +504,7 @@ impl Default for ConnectionApplicationCoordinator {
             generation: Generation(0),
             phase: Phase::Disconnected,
             standalone_bms: false,
+            bms_configuration: None,
             settings: telemetry::Settings {
                 idle_interval_ms: 1_000,
                 post_ride_tail_ms: 5_000,
@@ -622,7 +645,12 @@ impl ConnectionApplicationCoordinator {
             configuration_operation,
             outcome,
             packet: matches!(outcome, "sent" | "response").then(|| {
-                diagnostic_packet::capture(request, response, self.configuration.loaded_schema())
+                let schema = if self.standalone_bms {
+                    None
+                } else {
+                    self.configuration.loaded_schema()
+                };
+                diagnostic_packet::capture(request, response, schema)
             }),
             queue_ms: request
                 .dispatched_at_ms
@@ -646,6 +674,7 @@ impl ConnectionApplicationCoordinator {
             generation: self.generation,
             phase: self.phase,
             standalone_bms: self.standalone_bms,
+            bms_configuration: self.bms_configuration,
             limited_refloat: self.phase == Phase::Ready && self.public_reads.is_some(),
             awaiting_activation: self.awaiting_activation.clone(),
             discovery: self.discovery.snapshot(),
@@ -755,6 +784,7 @@ impl ConnectionApplicationCoordinator {
             | Command::ClearFatalError { now_ms, .. }
             | Command::ShutdownController { now_ms, .. }
             | Command::ReadConfiguration { now_ms, .. }
+            | Command::BmsConfiguration { now_ms, .. }
             | Command::WriteConfiguration { now_ms, .. }
             | Command::UpdateSettings { now_ms, .. }
             | Command::Refresh { now_ms, .. }
@@ -824,6 +854,11 @@ impl ConnectionApplicationCoordinator {
                 defaults,
                 now_ms,
             } => self.read_configuration(generation, defaults, now_ms),
+            Command::BmsConfiguration {
+                generation,
+                action,
+                now_ms,
+            } => self.configure_bms(generation, action, now_ms),
             Command::WriteConfiguration {
                 generation,
                 mutation,
@@ -1278,6 +1313,51 @@ impl ConnectionApplicationCoordinator {
         Ok(effects)
     }
 
+    fn configure_bms(
+        &mut self,
+        generation: Generation,
+        action: BmsConfigurationAction,
+        now_ms: u64,
+    ) -> Result<Vec<Effect>, CoordinatorError> {
+        let profile = self
+            .bms_configuration
+            .ok_or(configuration::ServiceError::InvalidState)?;
+        if generation != self.generation || self.phase != Phase::Ready || !self.standalone_bms {
+            return Err(configuration::ServiceError::InvalidState.into());
+        }
+        if self.configuration.snapshot().pending.is_some() {
+            return Err(configuration::ServiceError::InvalidState.into());
+        }
+        let transition = match action {
+            BmsConfigurationAction::Open if self.configuration.loaded_schema().is_some() => {
+                return Ok(Vec::new());
+            }
+            BmsConfigurationAction::Open => self.configuration.begin_bms(
+                profile,
+                configuration::Generation(self.scheduler.snapshot().generation.0),
+            ),
+            BmsConfigurationAction::Read { defaults } => {
+                self.configuration.request_values(defaults)?
+            }
+            BmsConfigurationAction::Write {
+                version,
+                fingerprint,
+                signature,
+                revision,
+                values,
+            } => self.configuration.request_write(
+                &version,
+                &fingerprint,
+                signature,
+                revision,
+                &values,
+            )?,
+        };
+        let mut effects = Vec::new();
+        self.process_configuration(transition, now_ms, &mut effects)?;
+        Ok(effects)
+    }
+
     fn read_configuration(
         &mut self,
         generation: Generation,
@@ -1468,6 +1548,7 @@ impl ConnectionApplicationCoordinator {
         self.generation = Generation(self.generation.0.wrapping_add(1));
         self.phase = Phase::Disconnected;
         self.standalone_bms = false;
+        self.bms_configuration = None;
         self.awaiting_activation = None;
         self.direct_firmware_attempt = 0;
         self.unverified_controller = None;
@@ -1596,6 +1677,15 @@ impl ConnectionApplicationCoordinator {
         effects: &mut Vec<Effect>,
     ) -> Result<(), CoordinatorError> {
         self.standalone_bms = true;
+        if identity.custom_configuration_count > 0 {
+            // Standalone activation already checked the exact supported BMS tuple.
+            self.bms_configuration = match (identity.major, identity.minor, identity.hardware_type)
+            {
+                (6, 0, 1) => Some(configuration::BmsProfile::Stock600),
+                (6, 6, 2) => Some(configuration::BmsProfile::Vbms32606),
+                _ => None,
+            };
+        }
         self.phase = Phase::Ready;
         self.awaiting_activation = None;
         push_effect(effects, Effect::StandaloneBmsIdentified(identity.clone()))?;

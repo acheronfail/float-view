@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { BmsConfigurationModel, bmsConfigurationFixtures } from '../fixture/bms-configuration.ts';
+import { FrameAssembler } from '../fixture/frame.ts';
+import { canonicalCanBms, canonicalDirectBms, softwareBmsScenarios } from '../fixture/scenarios.ts';
+import { ConformanceClient, ConformanceError } from '../src/client.ts';
+import { makeDirectTarget } from '../targets/direct.ts';
+import type { BackendResult } from '../../frontend/src/lib/backend/contract.ts';
+
+const hasError = (code: string) => (error: unknown) => error instanceof ConformanceError && error.error.code === code;
+
+for (const version of ['6.00', '6.06'] as const) {
+  test(`direct BMS ${version} settings match the pinned firmware`, { timeout: 60_000 }, async () => {
+    const model = new BmsConfigurationModel(version);
+    const localBms = {
+      ...(version === '6.00' ? canonicalDirectBms : canonicalCanBms),
+      canId: undefined,
+      settings: model,
+    };
+    const board = { ...softwareBmsScenarios['standalone-direct-vbms'].board, transport: localBms.firmware, localBms };
+    const fixture = bmsConfigurationFixtures[version];
+    const assembler = new FrameAssembler();
+    const requests: Uint8Array[] = [];
+    const target = makeDirectTarget({
+      board,
+      onWrite: (bytes) => requests.push(...assembler.append(bytes)),
+      onSpeech: () => assert.fail('Unexpected speech'),
+    });
+    const endpoint = await target.start();
+    const client = await ConformanceClient.open(endpoint.url, endpoint.origin);
+    try {
+      await assert.rejects(client.request('bms.configuration.open', {}), hasError('invalid_state'));
+      const connect = async () => {
+        await client.request('bluetooth.scan', { timeoutMs: 5000 });
+        const discovery = await client.waitForState((state) => state.discoveredDevices.length > 0);
+        await client.request('device.connect', {
+          deviceId: discovery.discoveredDevices[0]!.deviceId,
+          trackingMode: 'guest',
+        });
+        return client.waitForState((state) => state.activeConnection?.bms.status === 'attached');
+      };
+      const connected = await connect();
+      assert.ok(connected.activeConnection?.bmsConfiguration);
+      assert.ok(requests.every((packet) => [0, 96].includes(packet[0]!)));
+      const summary = await client.request('bms.configuration.open', {});
+      assert.equal(summary.schemaFingerprint, fixture.fingerprint);
+      const connectionGeneration = summary.connectionGeneration;
+      const fieldNames = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const page: BackendResult<'bms.configuration.schema'> = await client.request('bms.configuration.schema', {
+          connectionGeneration,
+          cursor,
+        });
+        for (const field of page.fields) fieldNames.add(field.name);
+        cursor = page.nextCursor;
+      } while (cursor);
+      assert.deepEqual([...fieldNames].sort(), [...fixture.fieldOrder].sort());
+      const current = await client.request('bms.configuration.read', {
+        connectionGeneration,
+        source: 'current',
+        refresh: false,
+      });
+      assert.deepEqual(current.values, fixture.currentValues);
+      const defaults = await client.request('bms.configuration.read', { connectionGeneration, source: 'default' });
+      assert.deepEqual(defaults.values, fixture.defaultValues);
+      assert.equal(model.writes, 0);
+      const request = {
+        connectionGeneration,
+        packageVersion: version,
+        schemaFingerprint: fixture.fingerprint,
+        wireSignature: fixture.signature,
+        baseRevision: current.revision,
+        values:
+          version === '6.00'
+            ? { ...current.values, send_can_status_rate_hz: { type: 'integer' as const, value: 25 } }
+            : { ...current.values, ble_name: { type: 'string' as const, value: 'BenchBMS' } },
+      };
+      await assert.rejects(client.request('bms.configuration.write', { ...request, values: {} }));
+      if (version === '6.06') {
+        await assert.rejects(
+          client.request('bms.configuration.write', {
+            ...request,
+            values: { ...request.values, ble_name: { type: 'string', value: 'ééééé' } },
+          })
+        );
+      }
+      assert.equal(model.writes, 0);
+      const written = await client.request('bms.configuration.write', request);
+      assert.equal(written.matches, true);
+      assert.deepEqual(written.values, request.values);
+      assert.equal(
+        Buffer.from(requests.find((packet) => packet[0] === 95)!.subarray(2)).toString('hex'),
+        fixture.write
+      );
+      assert.ok(requests.every((packet) => [0, 92, 93, 94, 95, 96].includes(packet[0]!)));
+
+      if (version === '6.06') {
+        model.writeMode = 'dropAck';
+        await assert.rejects(
+          client.request(
+            'bms.configuration.write',
+            {
+              ...request,
+              baseRevision: written.revision,
+              values: current.values,
+            },
+            8000
+          ),
+          hasError('unavailable')
+        );
+        assert.equal(model.writes, 2);
+        const reread = await client.request('bms.configuration.read', { connectionGeneration, source: 'current' });
+        assert.deepEqual(reread.values, current.values);
+        await client.request('device.disconnect', {});
+        await client.waitForState((state) => state.activeConnection === null);
+        await connect();
+        await client.request('bms.configuration.open', {});
+        await assert.rejects(client.request('bms.configuration.write', request), hasError('invalid_state'));
+        assert.equal(model.writes, 2);
+        await client.request('device.disconnect', {});
+        await client.waitForState((state) => state.activeConnection === null);
+        localBms.settings = new BmsConfigurationModel('6.00');
+        await connect();
+        const start = requests.length;
+        await assert.rejects(client.request('bms.configuration.open', {}), hasError('unavailable'));
+        assert.ok(requests.slice(start).every((packet) => packet[0] === 92 || packet[0] === 96));
+      }
+    } finally {
+      client.close();
+      await target.stop();
+    }
+  });
+}
+
+test('board-attached BMS configuration stays unavailable', { timeout: 45_000 }, async () => {
+  const board = softwareBmsScenarios['direct-controller-plus-can-vbms'].board;
+  const assembler = new FrameAssembler();
+  const requests: number[][] = [];
+  const target = makeDirectTarget({
+    board,
+    onWrite: (bytes) => requests.push(...assembler.append(bytes).map((packet) => [...packet])),
+    onSpeech: () => {},
+  });
+  const endpoint = await target.start();
+  const client = await ConformanceClient.open(endpoint.url, endpoint.origin);
+  try {
+    await client.request('bluetooth.scan', { timeoutMs: 5000 });
+    const discovery = await client.waitForState((state) => state.discoveredDevices.length > 0);
+    await client.request('device.connect', {
+      deviceId: discovery.discoveredDevices[0]!.deviceId,
+      trackingMode: 'guest',
+    });
+    const ready = await client.waitForState((state) => state.activeConnection?.bms.status === 'attached');
+    assert.equal(ready.activeConnection?.deviceKind, 'board');
+    assert.equal(ready.activeConnection?.bmsConfiguration, null);
+    await assert.rejects(client.request('bms.configuration.open', {}), hasError('invalid_state'));
+    assert.ok(requests.some(([command, , inner]) => command === 34 && inner === 96));
+    assert.ok(
+      requests.every(([command, , inner]) => command !== 34 || inner === undefined || inner < 92 || inner > 95)
+    );
+  } finally {
+    client.close();
+    await target.stop();
+  }
+});

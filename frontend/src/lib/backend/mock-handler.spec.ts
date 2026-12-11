@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MockBackend } from '../../../backend-mock/api-v1';
 import { defaultBoardAppearance } from './contract';
-import type { AppState, BmsSnapshot, RefloatConfigurationValues, RefloatEditorDraft } from './contract';
+import type {
+  AppState,
+  BmsConfigurationIdentity,
+  BmsConfigurationSummary,
+  BmsSnapshot,
+  RefloatConfigurationValues,
+  RefloatEditorDraft,
+} from './contract';
 
 const bmsSnapshot: BmsSnapshot = {
   observedAt: '2026-01-01T00:00:01Z',
@@ -681,7 +688,7 @@ describe('deterministic mock backend', () => {
       deviceKind: 'bms',
       batteryEstimate: { level: null, mode: 'unavailable', unavailableReason: 'not_applicable' },
       firmware: null,
-      transportFirmware: { hardwareName: 'VBMS', vescVersion: '6.00', testVersion: 0 },
+      transportFirmware: { hardwareName: 'VBMS32', vescVersion: '6.06', testVersion: 0 },
       controllerConnection: null,
       controllerCandidates: [],
       refloatControls: null,
@@ -708,6 +715,42 @@ describe('deterministic mock backend', () => {
     expect(stateOf().discoveredDevices[0]?.savedDeviceId).toBe(bms.savedDeviceId);
     connect('saved');
     expect(stateOf().activeConnection).toMatchObject({ displayName: 'Trail Pack', activeSession: null });
+  });
+
+  it('round trips full standalone BMS settings and rejects another connection generation', () => {
+    const backend = new MockBackend();
+    const request = (method: string, params: object) => backend.handle({ id: 1, method, params });
+    expect(request('bms.configuration.open', {})).toMatchObject({ error: { code: 'invalid_state' } });
+    backend.simulateStandaloneBms(bmsSnapshot);
+    request('bluetooth.scan', {});
+    request('device.connect', { deviceId: 'mock-bms', trackingMode: 'guest' });
+    const { result: summary } = request('bms.configuration.open', {}) as { result: BmsConfigurationSummary };
+    const { connectionGeneration } = summary;
+    const { result: current } = request('bms.configuration.read', { connectionGeneration, source: 'current' }) as {
+      result: RefloatConfigurationValues<BmsConfigurationIdentity>;
+    };
+    expect(current.values.ble_pin).toEqual({ type: 'integer', value: 123456 });
+    const { packageVersion, schemaFingerprint, wireSignature } = current.identity;
+    const params = {
+      connectionGeneration,
+      packageVersion,
+      schemaFingerprint,
+      wireSignature,
+      baseRevision: current.revision,
+      values: { ...current.values, wifi_sta_key: { type: 'string', value: 'fixture passphrase' } },
+    };
+    expect(
+      request('bms.configuration.write', { ...params, connectionGeneration: connectionGeneration - 1 })
+    ).toMatchObject({ error: { code: 'invalid_state' } });
+    expect(request('bms.configuration.write', { ...params, values: {} })).toMatchObject({
+      error: { code: 'invalid_request' },
+    });
+    expect(request('bms.configuration.write', params)).toMatchObject({
+      result: { values: params.values, matches: true },
+    });
+    expect(request('bms.configuration.read', { connectionGeneration, source: 'current' })).toMatchObject({
+      result: { values: params.values },
+    });
   });
 
   it('revision-checks an independent nullable preferred BMS CAN ID', () => {

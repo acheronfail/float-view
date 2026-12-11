@@ -9,7 +9,8 @@
 use float_view_refloat_compatibility as compatibility;
 use float_view_refloat_configuration_codec::{
     ConfigurationError, ConfigurationSchema, ConfigurationValue, ConfigurationValues,
-    MAX_COMPRESSED_BYTES, decode_schema_profile, decode_values, encode_values,
+    MAX_COMPRESSED_BYTES, decode_schema_profile, decode_values, encode_configuration,
+    encode_values,
 };
 
 pub use float_view_refloat_compatibility::AUDITED_SCHEMAS;
@@ -20,6 +21,55 @@ pub const REFLOAT_INDEX: u8 = 0;
 pub const MAX_SCHEMA_CHUNK_BYTES: usize = 400;
 /// Native-equivalent scheduler timeout for one commands 92–95 request.
 pub const REQUEST_TIMEOUT_MS: u64 = 3_000;
+
+/// Audited standalone BMS firmware layouts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BmsProfile {
+    Stock600,
+    Vbms32606,
+}
+
+impl BmsProfile {
+    fn identity(self) -> (&'static str, &'static str, u32) {
+        match self {
+            Self::Stock600 => (
+                "6.00",
+                "e1cf50141d5c74812d0534d404e1b00d7d5fce488d0c729a58aa44b657b71765",
+                0x6d9cb93c,
+            ),
+            Self::Vbms32606 => (
+                "6.06",
+                "80d185cada7718a6689ef050a4bf8b066674a1baab4ccc2663d46743244f6151",
+                0x3102e6f7,
+            ),
+        }
+    }
+
+    /// Source schema maxLen and matching firmware storage, excluding the terminator.
+    pub fn string_limit(self, name: &str) -> Option<usize> {
+        match (self, name) {
+            (Self::Vbms32606, "wifi_sta_ssid" | "wifi_ap_ssid" | "tcp_hub_url") => Some(35),
+            (Self::Vbms32606, "wifi_sta_key" | "wifi_ap_key" | "tcp_hub_id" | "tcp_hub_pass") => {
+                Some(25)
+            }
+            (Self::Vbms32606, "ble_name") => Some(8),
+            _ => None,
+        }
+    }
+
+    fn validate_strings(self, values: &ConfigurationValues) -> Result<(), ServiceError> {
+        for (name, value) in values {
+            if let ConfigurationValue::String(value) = value
+                && self
+                    .string_limit(name)
+                    .is_none_or(|limit| value.len() > limit)
+            {
+                return Err(ConfigurationError::InvalidValue.into());
+            }
+        }
+        Ok(())
+    }
+}
 
 /// An opaque host route identity. Rust compares it but does not interpret it.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -162,6 +212,7 @@ pub struct Snapshot {
     pub current: Option<LoadedValues>,
     pub defaults: Option<LoadedValues>,
     pub pending: Option<PendingOperation>,
+    pub bms_readback_differences: Option<Vec<String>>,
 }
 
 /// Work the host must submit through its existing scheduler and transport.
@@ -305,6 +356,8 @@ impl RequestContext {
 /// Stateful, connection-scoped configuration decision owner.
 #[derive(Debug)]
 pub struct ConfigurationService {
+    bms: Option<BmsProfile>,
+    bms_readback_differences: Option<Vec<String>>,
     route: Option<Route>,
     generation: Generation,
     reported_version: Option<String>,
@@ -339,6 +392,8 @@ impl ConfigurationService {
     #[must_use]
     pub const fn new() -> Self {
         Self {
+            bms: None,
+            bms_readback_differences: None,
             route: None,
             generation: Generation(0),
             reported_version: None,
@@ -362,6 +417,23 @@ impl ConfigurationService {
             pending: None,
             cache_identity: None,
         }
+    }
+
+    pub fn begin_bms(&mut self, profile: BmsProfile, generation: Generation) -> Transition {
+        self.reset_connection();
+        self.bms = Some(profile);
+        self.generation = generation;
+        self.route = Some(Route(0));
+        self.can_write = true;
+        self.availability = Availability::Loading;
+        self.pending = Some(PendingOperation::Schema);
+        let operation = self.start_operation();
+        Transition::request(RequestEffect::SchemaChunk {
+            route: Route(0),
+            length: MAX_SCHEMA_CHUNK_BYTES,
+            offset: 0,
+            operation,
+        })
     }
 
     /// Start a new generation and return its first bounded host action.
@@ -420,6 +492,19 @@ impl ConfigurationService {
         schema: &ConfigurationSchema,
         profile: &str,
     ) -> Option<SchemaIdentity> {
+        if let Some(bms) = self.bms {
+            let (version, fingerprint, wire_signature) = bms.identity();
+            if schema.fingerprint != fingerprint || schema.wire_signature != wire_signature {
+                return None;
+            }
+            self.write_protocol_supported = true;
+            return Some(SchemaIdentity {
+                package_name: "bms",
+                package_version: version.into(),
+                fingerprint: fingerprint.into(),
+                wire_signature,
+            });
+        }
         let reported = self.reported_version.as_deref()?;
         let audited_version = compatibility::audited_configuration_version(
             reported,
@@ -473,6 +558,7 @@ impl ConfigurationService {
             },
             defaults: self.defaults.clone(),
             pending: self.pending,
+            bms_readback_differences: self.bms_readback_differences.clone(),
         }
     }
 
@@ -575,9 +661,23 @@ impl ConfigurationService {
         {
             return Err(ServiceError::InvalidState);
         }
-        let payload = encode_values(values, schema)?;
+        let payload = if let Some(bms) = self.bms {
+            bms.validate_strings(values)?;
+            let mut observed = current.values.clone();
+            if let Some(defaults) = &self.defaults {
+                observed.extend(defaults.values.iter().cloned());
+            }
+            encode_configuration(values, schema, &observed)?
+        } else {
+            encode_values(values, schema)?
+        };
         let canonical = decode_values(&payload, schema)?;
-        self.expected_readback = Some(normalized(&canonical, &identity.package_version));
+        self.expected_readback = Some(if self.bms.is_some() {
+            canonical
+        } else {
+            normalized(&canonical, &identity.package_version)
+        });
+        self.bms_readback_differences = None;
         self.pending = Some(PendingOperation::Write);
         let operation = self.start_operation();
         Ok(Transition::request(RequestEffect::Write {
@@ -712,6 +812,8 @@ impl ConfigurationService {
             || bytes.is_empty()
             || total > MAX_COMPRESSED_BYTES
             || self.total_length.is_some_and(|known| known != total)
+            || (self.bms.is_some()
+                && bytes.len() != total.saturating_sub(offset).min(MAX_SCHEMA_CHUNK_BYTES))
         {
             return Err(ServiceError::StaleResponse);
         }
@@ -796,6 +898,9 @@ impl ConfigurationService {
         }
         let schema = self.schema.as_ref().ok_or(ServiceError::InvalidState)?;
         let decoded = decode_values(&bytes, schema)?;
+        if let Some(bms) = self.bms {
+            bms.validate_strings(&decoded)?;
+        }
         self.revision = self.revision.wrapping_add(1);
         let loaded = LoadedValues {
             revision: self.revision,
@@ -838,6 +943,9 @@ impl ConfigurationService {
             return Err(ServiceError::StaleResponse);
         }
         let decoded = decode_values(&bytes, self.schema.as_ref().expect("checked schema"))?;
+        if let Some(bms) = self.bms {
+            bms.validate_strings(&decoded)?;
+        }
         self.revision = self.revision.wrapping_add(1);
         self.current = Some(LoadedValues {
             revision: self.revision,
@@ -847,6 +955,17 @@ impl ConfigurationService {
         self.pending = None;
         self.operation = None;
         let expected = self.expected_readback.take().expect("checked readback");
+        if self.bms.is_some() {
+            self.bms_readback_differences = Some(
+                decoded
+                    .iter()
+                    .zip(expected)
+                    .filter(|((_, actual), (_, expected))| *actual != *expected)
+                    .map(|((name, _), _)| name.clone())
+                    .collect(),
+            );
+            return Ok(Transition::NONE);
+        }
         if decoded != expected {
             return Err(ServiceError::Conflict);
         }
@@ -874,6 +993,8 @@ impl ConfigurationService {
     }
 
     fn reset_connection(&mut self) {
+        self.bms = None;
+        self.bms_readback_differences = None;
         self.route = None;
         self.reported_version = None;
         self.can_write = false;

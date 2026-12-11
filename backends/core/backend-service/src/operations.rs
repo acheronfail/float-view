@@ -71,6 +71,21 @@ pub enum Operation {
         input: RemoteTiltInput,
     },
     ConfigurationSchema,
+    OpenBmsConfiguration,
+    BmsConfigurationSchema {
+        generation: u64,
+    },
+    ReadBmsConfiguration {
+        defaults: bool,
+        refresh: bool,
+        generation: u64,
+    },
+    WriteBmsConfiguration {
+        generation: u64,
+        identity: ConfigurationIdentity,
+        revision: u64,
+        values: BTreeMap<String, ConfigurationValue>,
+    },
     ReadConfiguration {
         defaults: bool,
         refresh: bool,

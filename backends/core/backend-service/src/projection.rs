@@ -37,7 +37,17 @@ pub(crate) fn configuration(runtime: &c::Snapshot) -> f::ConfigurationSummary {
     f::ConfigurationSummary {
         availability: camel(s.availability),
         writable: s.writable,
-        write_block_reason: runtime.configuration_write_block_reason.map(camel),
+        write_block_reason: if runtime.standalone_bms {
+            if s.pending.is_some() {
+                Some("busy".into())
+            } else if s.writable {
+                None
+            } else {
+                Some("currentRequired".into())
+            }
+        } else {
+            runtime.configuration_write_block_reason.map(camel)
+        },
         riding_tune_apply_supported: runtime.phase == c::Phase::Ready
             && runtime.mutations.riding_tune_apply_supported,
         package_version: s.identity.as_ref().map(|i| i.package_version.to_string()),
@@ -47,6 +57,14 @@ pub(crate) fn configuration(runtime: &c::Snapshot) -> f::ConfigurationSummary {
         default_loaded: s.defaults.is_some(),
         pending_operation: s.pending.map(camel),
     }
+}
+pub(crate) fn bms_configuration(runtime: &c::Snapshot) -> Option<f::BmsConfigurationSummary> {
+    (runtime.phase == c::Phase::Ready && runtime.bms_configuration.is_some()).then(|| {
+        f::BmsConfigurationSummary {
+            connection_generation: runtime.generation.0,
+            summary: configuration(runtime),
+        }
+    })
 }
 pub(crate) fn session(s: &store::Session) -> f::Session {
     f::Session {
@@ -348,6 +366,7 @@ impl BackendService {
             }),
             package_version: p.active.as_ref().and_then(|a| a.package_version.clone()),
             configuration: configuration(&runtime),
+            bms_configuration: bms_configuration(&runtime),
             saved_boards: p.boards.clone(),
             settings: settings(&p.settings),
             permissions: self.permission_rows(),

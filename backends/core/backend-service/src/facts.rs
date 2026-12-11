@@ -126,10 +126,14 @@ pub enum ConfigurationValue {
     String(String),
 }
 record!(ConfigurationValues { revision: u64, source: String, values: BTreeMap<String, ConfigurationValue> });
+record!(BmsConfigurationSummary {
+    connection_generation: u64,
+    summary: ConfigurationSummary
+});
 record!(ConfigurationField {
     name: String, long_name: String, field_type: u8, wire_type: Option<u8>, default_value: ConfigurationValue,
     minimum: Option<f64>, maximum: Option<f64>, step: Option<f64>, precision: Option<u32>, editor_scale: f64, edit_as_percentage: bool, wire_minimum: Option<f64>, wire_maximum: Option<f64>, scale: Option<f64>,
-    suffix: String, choices: Vec<String>, description: String, tunable: bool,
+    suffix: String, choices: Vec<String>, description: String, tunable: bool, max_string_bytes: Option<usize>,
 });
 record!(ConfigurationSubgroup { name: String, fields: Vec<String> });
 record!(ConfigurationGroup { name: String, subgroups: Vec<ConfigurationSubgroup> });
@@ -237,7 +241,7 @@ record!(Snapshot {
     battery_presets: Vec<float_view_product_store::battery_presets::Preset>,
     battery_preset_catalog_version: String,
     discovery: Discovery, active: Option<Connection>, firmware: Option<Firmware>, package_version: Option<String>,
-    configuration: ConfigurationSummary, saved_boards: Vec<SavedBoard>, settings: Settings,
+    configuration: ConfigurationSummary, bms_configuration: Option<BmsConfigurationSummary>, saved_boards: Vec<SavedBoard>, settings: Settings,
     permissions: Vec<crate::permissions::Row>,
     location: Location, maintenance: Option<Maintenance>,
 });
@@ -279,6 +283,18 @@ pub enum Completion {
     ConfigurationSummary(ConfigurationSummary),
     ConfigurationSchema(ConfigurationSchema),
     ConfigurationValues(ConfigurationValues),
+    BmsConfigurationSummary(BmsConfigurationSummary),
+    BmsConfigurationSchema {
+        schema: ConfigurationSchema,
+        identity: ConfigurationIdentity,
+        generation: u64,
+    },
+    BmsConfigurationValues {
+        values: ConfigurationValues,
+        identity: ConfigurationIdentity,
+        generation: u64,
+        changed_fields: Option<Vec<String>>,
+    },
     Tune(Tune),
     Tunes(TunePage),
     Sessions(SessionPage),

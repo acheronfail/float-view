@@ -70,6 +70,7 @@ export interface BmsConfiguration {
   pingVisible?: boolean;
   failureMode?: BmsFailureMode;
   valuesSource?: BmsValuesSource;
+  settings?: import('./bms-configuration.ts').BmsConfigurationModel;
 }
 
 export interface BmsValuesSource {

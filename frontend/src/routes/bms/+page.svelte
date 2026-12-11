@@ -5,6 +5,10 @@
   import { APP_HEADER_CONTEXT, type AppHeaderContext } from '$lib/app/header';
   import { backendState } from '$lib/backend/state.svelte';
   import BmsView from '$lib/features/connection/BmsView.svelte';
+  import RefloatConfigurationEditor from '$lib/features/connection/RefloatConfigurationEditor.svelte';
+  import { RefloatConfigurationController } from '$lib/features/connection/refloat-configuration.svelte';
+  import type { BmsConfigurationIdentity } from '$lib/backend/contract';
+  import FullScreenOverlay from '$lib/ui/FullScreenOverlay.svelte';
   import { normalizedCustomName } from '$lib/features/boards/autosave';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
   import { backDismissal } from '$lib/ui/back-dismissal';
@@ -20,6 +24,41 @@
   let saving = $state(false);
   let name = $state('');
   let renameError = $state<string | null>(null);
+  let configuration = $state<{
+    generation: number;
+    controller: RefloatConfigurationController<BmsConfigurationIdentity>;
+  } | null>(null);
+
+  function openConfiguration(generation: number) {
+    configuration = {
+      generation,
+      controller: new RefloatConfigurationController<BmsConfigurationIdentity>(
+        {
+          openRefloatConfiguration: () => backendState.openBmsConfiguration(),
+          refloatConfigurationSchema: (cursor) => backendState.bmsConfigurationSchema(generation, cursor),
+          readRefloatConfiguration: (source, refresh) => backendState.readBmsConfiguration(generation, source, refresh),
+          writeRefloatConfiguration: (identity, revision, values) =>
+            backendState.writeBmsConfiguration(identity, revision, values),
+        },
+        '',
+        'bms'
+      ),
+    };
+  }
+
+  function closeConfiguration() {
+    configuration = null;
+    void tick().then(() => appHeader.focusMenu());
+  }
+
+  $effect(() => {
+    const summary = connection?.bmsConfiguration;
+    if (configuration && summary?.connectionGeneration === configuration.generation) {
+      configuration.controller.reconcile(summary);
+    } else if (configuration) {
+      closeConfiguration();
+    }
+  });
 
   $effect(() => {
     if (!connection) return;
@@ -29,6 +68,19 @@
       subtitleClass: connection.state === 'ready' ? 'text-sm text-success' : 'text-sm capitalize text-warning',
       menuLabel: 'BMS actions',
       menu: [
+        ...(connection.deviceKind === 'bms' && connection.state === 'ready' && connection.bmsConfiguration
+          ? [
+              {
+                label: 'Configuration',
+                icon: 'sliders-horizontal' as const,
+                disabled: backendState.busy,
+                onactivate: (closeMenu: () => void) => {
+                  closeMenu();
+                  openConfiguration(connection.bmsConfiguration!.connectionGeneration);
+                },
+              },
+            ]
+          : []),
         ...(savedBms && connection.state === 'ready'
           ? [
               {
@@ -121,6 +173,19 @@
   {/if}
   {#if backendState.error && !renaming}<p role="alert" class="text-warning">{backendState.error}</p>{/if}
 </section>
+
+{#if configuration}
+  <FullScreenOverlay
+    title="Configure BMS"
+    titleId="bms-configuration-title"
+    closeLabel="Done"
+    fixedContent
+    headerShadow
+    onclose={closeConfiguration}
+  >
+    <RefloatConfigurationEditor controller={configuration.controller} titleId="bms-configuration-title" />
+  </FullScreenOverlay>
+{/if}
 
 {#if renaming && savedBms}
   <dialog

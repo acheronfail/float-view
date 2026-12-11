@@ -1,0 +1,2942 @@
+{
+  "6.00": {
+    "revision": "36cedd7fb53b4026e70d8f43ff3b212514a363de",
+    "fingerprint": "e1cf50141d5c74812d0534d404e1b00d7d5fce488d0c729a58aa44b657b71765",
+    "signature": 1838987580,
+    "schema": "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",
+    "current": "6d9cb93c680000001402000b0102000c00003c75c28f3c03126f40851eb84086b8524000000040600000404000003f4ccccd3f00000041f0000001c2003951b7174248000048fde800461c4000418000000003a9803727c5ac025802ee000001",
+    "defaults": "6d9cb93c680000000a02000b0102000c00003c75c28f3c03126f40851eb84086b8524000000040600000404000003f4ccccd3f00000041f0000001c2003951b7174248000048fde800461c4000418000000003a9803727c5ac025802ee000001",
+    "write": "6d9cb93c680000001902000b0102000c00003c75c28f3c03126f40851eb84086b8524000000040600000404000003f4ccccd3f00000041f0000001c2003951b7174248000048fde800461c4000418000000003a9803727c5ac025802ee000001",
+    "ack": "5f",
+    "fieldOrder": [
+      "controller_id",
+      "send_can_status_rate_hz",
+      "can_baud_rate",
+      "max_bal_ch",
+      "dist_bal",
+      "balance_mode",
+      "cell_num",
+      "cell_first_index",
+      "vc_balance_start",
+      "vc_balance_end",
+      "vc_charge_start",
+      "vc_charge_end",
+      "vc_charge_min",
+      "vc_balance_min",
+      "balance_max_current",
+      "min_current_ah_wh_cnt",
+      "min_current_sleep",
+      "v_charge_detect",
+      "t_charge_max",
+      "i_measure_mode",
+      "ext_shunt_res",
+      "ext_shunt_gain",
+      "ext_pch_r_top",
+      "ext_pch_r_bot",
+      "max_charge_current",
+      "sleep_timeout_reset_ms",
+      "soc_filter_const",
+      "t_bal_lim_start",
+      "t_bal_lim_end",
+      "t_charge_min",
+      "t_charge_mon_en"
+    ],
+    "wireWidths": [
+      1,
+      4,
+      1,
+      2,
+      1,
+      1,
+      2,
+      2,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      2,
+      1,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      2,
+      2,
+      2,
+      1
+    ],
+    "pages": [
+      {
+        "group": "General",
+        "subgroup": "General",
+        "fields": [
+          {
+            "name": "cell_num",
+            "label": "Number of Cells",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 1000.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Number of cells in series.",
+            "tunable": false,
+            "wireMinimum": -32768,
+            "wireMaximum": 32767,
+            "defaultValue": {
+              "type": "integer",
+              "value": 12
+            }
+          },
+          {
+            "name": "cell_first_index",
+            "label": "First Cell Index",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 1000.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Channel of the first cell.",
+            "tunable": false,
+            "wireMinimum": -32768,
+            "wireMaximum": 32767,
+            "defaultValue": {
+              "type": "integer",
+              "value": 0
+            }
+          },
+          {
+            "name": "soc_filter_const",
+            "label": "SoC Filter Constant",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 1.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1000000.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "State of Charge filter constant. Range 0.1 to 1 000 000. Lower values give more filtering. 1 000 000 disables filtering.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 1e-05
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Charging",
+        "fields": [
+          {
+            "name": "vc_charge_start",
+            "label": "Charge Start Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Start charging when the maximum cell voltage is below this voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 4.16
+            }
+          },
+          {
+            "name": "vc_charge_end",
+            "label": "Charge End Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "End charging when the maximum cell voltage is above this voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 4.21
+            }
+          },
+          {
+            "name": "vc_charge_min",
+            "label": "Charge Minimum Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Only allow charging if all cells are above this voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 2.0
+            }
+          },
+          {
+            "name": "v_charge_detect",
+            "label": "Charger Detect Threshold Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Start charging when the voltage at the charge port is above this voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 30.0
+            }
+          },
+          {
+            "name": "t_charge_min",
+            "label": "Charge Min Temp",
+            "heading": null,
+            "type": "double",
+            "minimum": -45.0,
+            "maximum": 150.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Disable charging when the cell temperature is below this value.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.0
+            }
+          },
+          {
+            "name": "t_charge_max",
+            "label": "Charge Max Temp",
+            "heading": null,
+            "type": "double",
+            "minimum": -15.0,
+            "maximum": 150.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Disable charging when the cell temperature is above this value.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 45.0
+            }
+          },
+          {
+            "name": "t_charge_mon_en",
+            "label": "Charge Temp Mon",
+            "heading": null,
+            "type": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Enable temperature monitoring during charging. This can be disabled to allow charging when a temperature sensor is broken or missing.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "boolean",
+              "value": true
+            }
+          },
+          {
+            "name": "max_charge_current",
+            "label": "Max Charge Current",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 0.1,
+            "precision": 2.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " A",
+            "choices": [],
+            "description": "Maximum allowed charge current.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 16.0
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Balancing",
+        "fields": [
+          {
+            "name": "balance_mode",
+            "label": "Balancing Mode",
+            "heading": null,
+            "type": "enum",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [
+              "BALANCE_MODE_DISABLED",
+              "BALANCE_MODE_CHARGING_ONLY",
+              "BALANCE_MODE_DURING_AND_AFTER_CHARGING",
+              "BALANCE_MODE_ALWAYS"
+            ],
+            "description": "Cell Balancing Mode. Options:\nBALANCE_MODE_DISABLED\nDo not balance cells at all.\nBALANCE_MODE_CHARGING_ONLY\nOnly balance while charging.\nBALANCE_MODE_DURING_AND_AFTER_CHARGING\nBalance cells during charging and after charging has finished. Balancing will stop as soon as the balance_max_current is exceeded.\nBALANCE_MODE_ALWAYS\nAlways allow balancing.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "integer",
+              "value": 2
+            }
+          },
+          {
+            "name": "vc_balance_start",
+            "label": "Balance Starting Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.001,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Start balancing if cell voltage is this much above the minimum cell voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.015
+            }
+          },
+          {
+            "name": "vc_balance_end",
+            "label": "Balance End Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.001,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Stop balancing when cell voltage is this much above the minimum cell voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.008
+            }
+          },
+          {
+            "name": "vc_balance_min",
+            "label": "Balance Minimum Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Only allow balancing if all cells are above this voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 3.5
+            }
+          },
+          {
+            "name": "balance_max_current",
+            "label": "Balance Maximum Current",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " A",
+            "choices": [],
+            "description": "Only allow balancing when the current magnitude is below this value.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 3.0
+            }
+          },
+          {
+            "name": "max_bal_ch",
+            "label": "Max Balance Channels",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 1000.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Maximum number of simultaneous balancing channels.",
+            "tunable": false,
+            "wireMinimum": -32768,
+            "wireMaximum": 32767,
+            "defaultValue": {
+              "type": "integer",
+              "value": 11
+            }
+          },
+          {
+            "name": "dist_bal",
+            "label": "Distributed Balancing",
+            "heading": null,
+            "type": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Enables distributed balancing between BMSes on the CAN-bus.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "boolean",
+              "value": true
+            }
+          },
+          {
+            "name": "t_bal_lim_start",
+            "label": "Temp Bal Lim Start",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 200.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Start limiting the number of balancing channels at this temperature.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 60.0
+            }
+          },
+          {
+            "name": "t_bal_lim_end",
+            "label": "Temp Bal Lim End",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 200.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Disable all balancing channels above this temperature.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 75.0
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Sleep",
+        "fields": [
+          {
+            "name": "min_current_sleep",
+            "label": "Minimum Sleep Current",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " A",
+            "choices": [],
+            "description": "Enter sleep mode when the current magnitude is below this value.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.5
+            }
+          },
+          {
+            "name": "sleep_timeout_reset_ms",
+            "label": "Sleep Timeout Reset Time",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 9999999.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 0.001,
+            "editAsPercentage": false,
+            "suffix": " s",
+            "choices": [],
+            "description": "Go to sleep if no keep-awake event has occurred for longer time than this. Examples of keep-awake events are:\nBalancing is active\nValues are polled over CAN or USB\nUSB cable plugged in\nCharging is active\nOther BMSes on the CAN-bus are charging or balancing\nVESC status messages are received\nCurrent over min_current_sleep is drawn",
+            "tunable": false,
+            "wireMinimum": -2147483648,
+            "wireMaximum": 2147483647,
+            "defaultValue": {
+              "type": "integer",
+              "value": 240000
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Counters",
+        "fields": [
+          {
+            "name": "min_current_ah_wh_cnt",
+            "label": "Minimum Counter Current",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " A",
+            "choices": [],
+            "description": "The current must be above this magnitude for the Ah and Wh couters to run.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.8
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Communication",
+        "fields": [
+          {
+            "name": "controller_id",
+            "label": "BMS ID",
+            "heading": null,
+            "type": "integer",
+            "minimum": -1.0,
+            "maximum": 255.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "BMS ID. Used to identify this VESC BMS on the CAN-bus.",
+            "tunable": false,
+            "wireMinimum": 0,
+            "wireMaximum": 255,
+            "defaultValue": {
+              "type": "integer",
+              "value": 104
+            }
+          },
+          {
+            "name": "send_can_status_rate_hz",
+            "label": "CAN Status Rate",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 2000.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " Hz",
+            "choices": [],
+            "description": "Send status messages on the CAN-bus at this rate.",
+            "tunable": false,
+            "wireMinimum": 0,
+            "wireMaximum": 4294967295,
+            "defaultValue": {
+              "type": "integer",
+              "value": 10
+            }
+          },
+          {
+            "name": "can_baud_rate",
+            "label": "CAN Baud Rate",
+            "heading": null,
+            "type": "enum",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [
+              "CAN_BAUD_125K",
+              "CAN_BAUD_250K",
+              "CAN_BAUD_500K",
+              "CAN_BAUD_1M",
+              "CAN_BAUD_10K",
+              "CAN_BAUD_20K",
+              "CAN_BAUD_50K",
+              "CAN_BAUD_75K"
+            ],
+            "description": "CAN-bus baud rate.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "integer",
+              "value": 2
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "External",
+        "fields": [
+          {
+            "name": "i_measure_mode",
+            "label": "Current Measurement Mode",
+            "heading": null,
+            "type": "enum",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [
+              "BMS",
+              "VESC CAN"
+            ],
+            "description": "Current measurement mode. Some BMS versions have optional current measurement, and can instead use the current reported by the VESCs on the CAN-bus.\nBMS\nUse BMS current sensor. Might need configuration on hardware with an external PCB.\nVESC CAN\nUse sum of currents reported by VESCs on the CAN-bus.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "integer",
+              "value": 0
+            }
+          },
+          {
+            "name": "ext_shunt_res",
+            "label": "Current Shunt Resistance",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 100.0,
+            "step": 0.1,
+            "precision": 3.0,
+            "editorScale": 1000.0,
+            "editAsPercentage": false,
+            "suffix": " mΩ",
+            "choices": [],
+            "description": "Current Shunt Resistance.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.0002
+            }
+          },
+          {
+            "name": "ext_shunt_gain",
+            "label": "Current Shunt Amp Gain",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 10000.0,
+            "step": 1.0,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Current shunt amplifier gain.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 50.0
+            }
+          },
+          {
+            "name": "ext_pch_r_top",
+            "label": "External Precharge R Div Top",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 10000000.0,
+            "step": 1.0,
+            "precision": 2.0,
+            "editorScale": 0.001,
+            "editAsPercentage": false,
+            "suffix": " kΩ",
+            "choices": [],
+            "description": "Precharge output top resistor value.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 520000.0
+            }
+          },
+          {
+            "name": "ext_pch_r_bot",
+            "label": "External Precharge R Div Bottom",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 10000000.0,
+            "step": 1.0,
+            "precision": 2.0,
+            "editorScale": 0.001,
+            "editAsPercentage": false,
+            "suffix": " kΩ",
+            "choices": [],
+            "description": "Precharge output bottom resistor value.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 10000.0
+            }
+          }
+        ]
+      }
+    ],
+    "currentValues": {
+      "controller_id": {
+        "type": "integer",
+        "value": 104
+      },
+      "send_can_status_rate_hz": {
+        "type": "integer",
+        "value": 20
+      },
+      "can_baud_rate": {
+        "type": "integer",
+        "value": 2
+      },
+      "max_bal_ch": {
+        "type": "integer",
+        "value": 11
+      },
+      "dist_bal": {
+        "type": "boolean",
+        "value": true
+      },
+      "balance_mode": {
+        "type": "integer",
+        "value": 2
+      },
+      "cell_num": {
+        "type": "integer",
+        "value": 12
+      },
+      "cell_first_index": {
+        "type": "integer",
+        "value": 0
+      },
+      "vc_balance_start": {
+        "type": "double",
+        "value": 0.014999999664723873
+      },
+      "vc_balance_end": {
+        "type": "double",
+        "value": 0.00800000037997961
+      },
+      "vc_charge_start": {
+        "type": "double",
+        "value": 4.159999847412109
+      },
+      "vc_charge_end": {
+        "type": "double",
+        "value": 4.210000038146973
+      },
+      "vc_charge_min": {
+        "type": "double",
+        "value": 2.0
+      },
+      "vc_balance_min": {
+        "type": "double",
+        "value": 3.5
+      },
+      "balance_max_current": {
+        "type": "double",
+        "value": 3.0
+      },
+      "min_current_ah_wh_cnt": {
+        "type": "double",
+        "value": 0.800000011920929
+      },
+      "min_current_sleep": {
+        "type": "double",
+        "value": 0.5
+      },
+      "v_charge_detect": {
+        "type": "double",
+        "value": 30.0
+      },
+      "t_charge_max": {
+        "type": "double",
+        "value": 45.0
+      },
+      "i_measure_mode": {
+        "type": "integer",
+        "value": 0
+      },
+      "ext_shunt_res": {
+        "type": "double",
+        "value": 0.00019999999494757503
+      },
+      "ext_shunt_gain": {
+        "type": "double",
+        "value": 50.0
+      },
+      "ext_pch_r_top": {
+        "type": "double",
+        "value": 520000.0
+      },
+      "ext_pch_r_bot": {
+        "type": "double",
+        "value": 10000.0
+      },
+      "max_charge_current": {
+        "type": "double",
+        "value": 16.0
+      },
+      "sleep_timeout_reset_ms": {
+        "type": "integer",
+        "value": 240000
+      },
+      "soc_filter_const": {
+        "type": "double",
+        "value": 9.999999747378752e-06
+      },
+      "t_bal_lim_start": {
+        "type": "double",
+        "value": 60.0
+      },
+      "t_bal_lim_end": {
+        "type": "double",
+        "value": 75.0
+      },
+      "t_charge_min": {
+        "type": "double",
+        "value": 0.0
+      },
+      "t_charge_mon_en": {
+        "type": "boolean",
+        "value": true
+      }
+    },
+    "defaultValues": {
+      "controller_id": {
+        "type": "integer",
+        "value": 104
+      },
+      "send_can_status_rate_hz": {
+        "type": "integer",
+        "value": 10
+      },
+      "can_baud_rate": {
+        "type": "integer",
+        "value": 2
+      },
+      "max_bal_ch": {
+        "type": "integer",
+        "value": 11
+      },
+      "dist_bal": {
+        "type": "boolean",
+        "value": true
+      },
+      "balance_mode": {
+        "type": "integer",
+        "value": 2
+      },
+      "cell_num": {
+        "type": "integer",
+        "value": 12
+      },
+      "cell_first_index": {
+        "type": "integer",
+        "value": 0
+      },
+      "vc_balance_start": {
+        "type": "double",
+        "value": 0.014999999664723873
+      },
+      "vc_balance_end": {
+        "type": "double",
+        "value": 0.00800000037997961
+      },
+      "vc_charge_start": {
+        "type": "double",
+        "value": 4.159999847412109
+      },
+      "vc_charge_end": {
+        "type": "double",
+        "value": 4.210000038146973
+      },
+      "vc_charge_min": {
+        "type": "double",
+        "value": 2.0
+      },
+      "vc_balance_min": {
+        "type": "double",
+        "value": 3.5
+      },
+      "balance_max_current": {
+        "type": "double",
+        "value": 3.0
+      },
+      "min_current_ah_wh_cnt": {
+        "type": "double",
+        "value": 0.800000011920929
+      },
+      "min_current_sleep": {
+        "type": "double",
+        "value": 0.5
+      },
+      "v_charge_detect": {
+        "type": "double",
+        "value": 30.0
+      },
+      "t_charge_max": {
+        "type": "double",
+        "value": 45.0
+      },
+      "i_measure_mode": {
+        "type": "integer",
+        "value": 0
+      },
+      "ext_shunt_res": {
+        "type": "double",
+        "value": 0.00019999999494757503
+      },
+      "ext_shunt_gain": {
+        "type": "double",
+        "value": 50.0
+      },
+      "ext_pch_r_top": {
+        "type": "double",
+        "value": 520000.0
+      },
+      "ext_pch_r_bot": {
+        "type": "double",
+        "value": 10000.0
+      },
+      "max_charge_current": {
+        "type": "double",
+        "value": 16.0
+      },
+      "sleep_timeout_reset_ms": {
+        "type": "integer",
+        "value": 240000
+      },
+      "soc_filter_const": {
+        "type": "double",
+        "value": 9.999999747378752e-06
+      },
+      "t_bal_lim_start": {
+        "type": "double",
+        "value": 60.0
+      },
+      "t_bal_lim_end": {
+        "type": "double",
+        "value": 75.0
+      },
+      "t_charge_min": {
+        "type": "double",
+        "value": 0.0
+      },
+      "t_charge_mon_en": {
+        "type": "boolean",
+        "value": true
+      }
+    }
+  },
+  "6.06": {
+    "revision": "a9f496c48107ae507b2303157683843f3bbf236c",
+    "fingerprint": "80d185cada7718a6689ef050a4bf8b066674a1baab4ccc2663d46743244f6151",
+    "signature": 822273783,
+    "schema": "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",
+    "current": "3102e6f7000302001400000056455343205769466900766573633677696669000100766573636875622e7665646465722e736500fe4d6578707265737331000001547261696c424d53000001e2400000000000000000000510100141200000000140466666408666663c75c28f3c03126f40851eb84086b852400000004060000001c203523f8000003e99999a3e99999a003201c203523f000000418000000064012c3727c5ac0000012c010401041a00",
+    "defaults": "3102e6f7000302001400000056455343205769466900766573633677696669000100766573636875622e7665646465722e736500fe4d65787072657373310000015645534320424d53000001e2400000000000000000000510100141200000000140466666408666663c75c28f3c03126f40851eb84086b852400000004060000001c203523f8000003e99999a3e99999a003201c203523f000000418000000064012c3727c5ac0000012c010401041a00",
+    "write": "3102e6f7000302001400000056455343205769466900766573633677696669000100766573636875622e7665646465722e736500fe4d657870726573733100000142656e6368424d53000001e2400000000000000000000510100141200000000140466666408666663c75c28f3c03126f40851eb84086b852400000004060000001c203523f8000003e99999a3e99999a003201c203523f000000418000000064012c3727c5ac0000012c010401041a00",
+    "ack": "5f",
+    "fieldOrder": [
+      "controller_id",
+      "can_baud_rate",
+      "can_status_rate_hz",
+      "wifi_mode",
+      "wifi_sta_ssid",
+      "wifi_sta_key",
+      "wifi_ap_ssid",
+      "wifi_ap_key",
+      "use_tcp_local",
+      "use_tcp_hub",
+      "tcp_hub_url",
+      "tcp_hub_port",
+      "tcp_hub_id",
+      "tcp_hub_pass",
+      "ble_mode",
+      "ble_name",
+      "ble_pin",
+      "ble_service_capacity",
+      "ble_chr_descr_capacity",
+      "max_bal_ch",
+      "cells_ic1",
+      "cells_ic2",
+      "temp_num",
+      "batt_ah",
+      "soc_use_ah",
+      "block_sleep",
+      "vc_empty",
+      "vc_full",
+      "vc_balance_start",
+      "vc_balance_end",
+      "vc_charge_start",
+      "vc_charge_end",
+      "vc_charge_min",
+      "vc_balance_min",
+      "t_bal_max_cell",
+      "t_bal_max_ic",
+      "balance_max_current",
+      "min_current_ah_wh_cnt",
+      "min_current_sleep",
+      "v_charge_detect",
+      "t_charge_max",
+      "t_charge_max_mos",
+      "min_charge_current",
+      "max_charge_current",
+      "sleep_regular",
+      "sleep_long",
+      "soc_filter_const",
+      "t_charge_min",
+      "psw_t_pchg",
+      "psw_scd_en",
+      "psw_scd_tres",
+      "t_psw_en",
+      "t_psw_max_mos",
+      "psw_wait_init"
+    ],
+    "wireWidths": [
+      2,
+      1,
+      2,
+      1,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      2,
+      0,
+      0,
+      1,
+      0,
+      4,
+      4,
+      4,
+      2,
+      1,
+      1,
+      1,
+      4,
+      1,
+      1,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      4,
+      2,
+      2,
+      4,
+      4,
+      4,
+      2,
+      2,
+      2,
+      4,
+      4,
+      2,
+      2,
+      4,
+      2,
+      2,
+      1,
+      1,
+      1,
+      2,
+      1
+    ],
+    "pages": [
+      {
+        "group": "General",
+        "subgroup": "CAN",
+        "fields": [
+          {
+            "name": "controller_id",
+            "label": "CAN ID",
+            "heading": null,
+            "type": "integer",
+            "minimum": 1.0,
+            "maximum": 254.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "CAN-Bus ID. Every devive on the CAN-bus needs a unique ID.",
+            "tunable": false,
+            "wireMinimum": -32768,
+            "wireMaximum": 32767,
+            "defaultValue": {
+              "type": "integer",
+              "value": 3
+            }
+          },
+          {
+            "name": "can_baud_rate",
+            "label": "CAN Baud Rate",
+            "heading": null,
+            "type": "enum",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [
+              "CAN_BAUD_125K",
+              "CAN_BAUD_250K",
+              "CAN_BAUD_500K",
+              "CAN_BAUD_1M",
+              "CAN_BAUD_10K",
+              "CAN_BAUD_20K",
+              "CAN_BAUD_50K",
+              "CAN_BAUD_75K",
+              "CAN_BAUD_100K"
+            ],
+            "description": "CAN-bus baud rate. Must be the same on all devices in the CAN-bus.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "integer",
+              "value": 2
+            }
+          },
+          {
+            "name": "can_status_rate_hz",
+            "label": "Status Message Rate",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 200.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " Hz",
+            "choices": [],
+            "description": "CAN Status message rate in Hertz for hardware that supports it (e.g. IO Boards). Setting this to 0 turns the status messages off. It is also the maximum rate at which GNSS-data is sent (although the GNSS output rate is limited to the rate of the GNSS module).",
+            "tunable": false,
+            "wireMinimum": -32768,
+            "wireMaximum": 32767,
+            "defaultValue": {
+              "type": "integer",
+              "value": 20
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "WiFi",
+        "fields": [
+          {
+            "name": "ble_name",
+            "label": "Name",
+            "heading": null,
+            "type": "string",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Name of this VESC Express. Max 8 characters. The name will show up when scanning for bluetooth devices and in the wifi broadcast.\nNOTE:\nBluetooth and wifi settings will be applied after a reboot.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "maxStringBytes": 8,
+            "defaultValue": {
+              "type": "string",
+              "value": "VESC BMS"
+            }
+          },
+          {
+            "name": "wifi_mode",
+            "label": "WiFi Mode",
+            "heading": null,
+            "type": "enum",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [
+              "WiFi Disabled",
+              "Station",
+              "Access Point"
+            ],
+            "description": "WiFi Disabled\nWifi is disabled.\nStation\nStation mode, meaning that the VESC Epress connects to an existing WiFi access point.\nAccess Point\nThe VESC Express becomes an access point itself that others can connect to.\nNOTE:\nWifi-settings will be applied after a reboot.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "integer",
+              "value": 0
+            }
+          },
+          {
+            "name": "wifi_sta_ssid",
+            "label": "Station Mode SSID",
+            "heading": "Station Mode",
+            "type": "string",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Wifi network SSID in station mode. Can usually be found on a sticker on the router.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "maxStringBytes": 35,
+            "defaultValue": {
+              "type": "string",
+              "value": ""
+            }
+          },
+          {
+            "name": "wifi_sta_key",
+            "label": "Station Mode Key",
+            "heading": "Station Mode",
+            "type": "string",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Wifi network password in station mode. Can usually be found on a sticker on the router.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "maxStringBytes": 25,
+            "defaultValue": {
+              "type": "string",
+              "value": ""
+            }
+          },
+          {
+            "name": "wifi_ap_ssid",
+            "label": "Access Point SSID",
+            "heading": "Access Point Mode",
+            "type": "string",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Wifi network SSID in access point mode. This name should show up when others are scanning for wifi networks.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "maxStringBytes": 35,
+            "defaultValue": {
+              "type": "string",
+              "value": "VESC WiFi"
+            }
+          },
+          {
+            "name": "wifi_ap_key",
+            "label": "Access Point Key",
+            "heading": "Access Point Mode",
+            "type": "string",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Wifi access point password.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "maxStringBytes": 25,
+            "defaultValue": {
+              "type": "string",
+              "value": "vesc6wifi"
+            }
+          },
+          {
+            "name": "use_tcp_local",
+            "label": "Enable Local TCP",
+            "heading": "TCP Local",
+            "type": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Enable local TCP server. Allows connecting from the same network. Changing this setting takes effect after a reboot.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "boolean",
+              "value": true
+            }
+          },
+          {
+            "name": "use_tcp_hub",
+            "label": "Enable TCP Hub",
+            "heading": "TCP Hub",
+            "type": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Connect to TCP hub with the settings below. Changing this setting takes effect after a reboot.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "boolean",
+              "value": false
+            }
+          },
+          {
+            "name": "tcp_hub_url",
+            "label": "TCP Hub URL",
+            "heading": "TCP Hub",
+            "type": "string",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "URL to the TCP hub.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "maxStringBytes": 35,
+            "defaultValue": {
+              "type": "string",
+              "value": "veschub.vedder.se"
+            }
+          },
+          {
+            "name": "tcp_hub_port",
+            "label": "TCP Hub Port",
+            "heading": "TCP Hub",
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 65535.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Port on the TCP hub.",
+            "tunable": false,
+            "wireMinimum": 0,
+            "wireMaximum": 65535,
+            "defaultValue": {
+              "type": "integer",
+              "value": 65101
+            }
+          },
+          {
+            "name": "tcp_hub_id",
+            "label": "TCP Hub ID",
+            "heading": "TCP Hub",
+            "type": "string",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "ID on the TCP Hub. Can be any string with at least 3 characters. Longer strings decrease the probability of id collisions on the HUB.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "maxStringBytes": 25,
+            "defaultValue": {
+              "type": "string",
+              "value": "express1"
+            }
+          },
+          {
+            "name": "tcp_hub_pass",
+            "label": "TCP Hub Password",
+            "heading": "TCP Hub",
+            "type": "string",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "TCP Hub Password. Choose a password that is required to connecto to you on the TCP hub. Can be blank.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "maxStringBytes": 25,
+            "defaultValue": {
+              "type": "string",
+              "value": ""
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Bluetooth",
+        "fields": [
+          {
+            "name": "ble_name",
+            "label": "Name",
+            "heading": null,
+            "type": "string",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Name of this VESC Express. Max 8 characters. The name will show up when scanning for bluetooth devices and in the wifi broadcast.\nNOTE:\nBluetooth and wifi settings will be applied after a reboot.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "maxStringBytes": 8,
+            "defaultValue": {
+              "type": "string",
+              "value": "VESC BMS"
+            }
+          },
+          {
+            "name": "ble_mode",
+            "label": "Bluetooth Mode",
+            "heading": null,
+            "type": "enum",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [
+              "Disabled",
+              "Enabled",
+              "Enabled and Encrypted",
+              "Enabled with Scripting"
+            ],
+            "description": "Disabled\nBluetooth is disabled. Disabling bluetooth reduces the wifi-latency a bit, which is useful if you are not using bluetooth anyway.\nEnabled\nBluetooth is enabled and anyone can connect to it with VESC tool.\nEnabled and Encrypted\nBluetooth is enabled and pin code protected. That means that you have to do pairing and set up the pin code in order to connect with VESC tool.\nEnabled with Scripting\nBluetooth is enabled and the LBM BLE extensions are enabled, allowing you to control the BLE behaviour of this VESC Express via LBM scripts. Note that it is not possible to connect to it with VESC tool via Bluetooth in this mode.\nNOTE:\nBluetooth settings will be applied after a reboot.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "integer",
+              "value": 1
+            }
+          },
+          {
+            "name": "ble_pin",
+            "label": "Bluetooth Pin Code",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 999999.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Bluetooth Pin Code. Must be 6 digits. Only used when Bluetooth mode is set to Enabled and Encrypted.\nNOTE:\nBluetooth settings will be applied after a reboot.",
+            "tunable": false,
+            "wireMinimum": 0,
+            "wireMaximum": 4294967295,
+            "defaultValue": {
+              "type": "integer",
+              "value": 123456
+            }
+          },
+          {
+            "name": "ble_service_capacity",
+            "label": "BLE Service Capacity",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "How many service you can create via the LBM extensions. Each extra service that you add capacity for will use a few extra bytes at all times in addition to the memory that's consumed dynamically when they're actually added in LBM scripts. (This memory usage does not relate to the LBM memory.)\nThis setting only applies if Bluetooth Mode is set to Enabled with Scripting.\nNOTE:\nBluetooth settings will be applied after a reboot.",
+            "tunable": false,
+            "wireMinimum": 0,
+            "wireMaximum": 4294967295,
+            "defaultValue": {
+              "type": "integer",
+              "value": 0
+            }
+          },
+          {
+            "name": "ble_chr_descr_capacity",
+            "label": "BLE Characteristic and Descriptor Capacity",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "How many characteristics and descriptors (added together) you can create via the LBM extensions. Each extra that you add capacity for will use a few extra bytes at all times in addition to the memory that's consumed dynamically when they're actually added in LBM scripts. (This memory usage does not relate to the LBM memory.)\nThis setting only applies if Bluetooth Mode is set to Enabled with Scripting.\nNOTE:\nBluetooth settings will be applied after a reboot.",
+            "tunable": false,
+            "wireMinimum": 0,
+            "wireMaximum": 4294967295,
+            "defaultValue": {
+              "type": "integer",
+              "value": 0
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "General",
+        "fields": [
+          {
+            "name": "soc_filter_const",
+            "label": "SoC Filter Constant",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 1.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1000000.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "State of Charge filter constant. Range 0.1 to 1 000 000. Lower values give more filtering. 1 000 000 disables filtering.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 1e-05
+            }
+          },
+          {
+            "name": "cells_ic1",
+            "label": "Cells IC1",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 16.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Cells on first balance IC. Must be at least 3 and at most 16. If it is less than 16 and the second IC is used too, the last used cell on the first IC must be bridged to the last cell on the first IC.",
+            "tunable": false,
+            "wireMinimum": 0,
+            "wireMaximum": 255,
+            "defaultValue": {
+              "type": "integer",
+              "value": 16
+            }
+          },
+          {
+            "name": "cells_ic2",
+            "label": "Cells IC2",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 16.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Cells on second balance IC. Must be at least 3 and at most 16. If only the first balance IC is used this can be set to 0.",
+            "tunable": false,
+            "wireMinimum": 0,
+            "wireMaximum": 255,
+            "defaultValue": {
+              "type": "integer",
+              "value": 16
+            }
+          },
+          {
+            "name": "batt_ah",
+            "label": "Ah Columb Counting",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 1.0,
+            "precision": 2.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " Ah",
+            "choices": [],
+            "description": "Battery ampere hours for columb counting.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 10.0
+            }
+          },
+          {
+            "name": "soc_use_ah",
+            "label": "Use Columb Counting",
+            "heading": null,
+            "type": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Use columb counting for SOC instead of the cell voltage. Columb counting is stable under load, but can drift over time especially when not charging the battery full.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "boolean",
+              "value": false
+            }
+          },
+          {
+            "name": "vc_empty",
+            "label": "Cell Voltage Empty",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 2.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Cell voltage when empty.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 3.1
+            }
+          },
+          {
+            "name": "vc_full",
+            "label": "Cell Voltage Full",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 2.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Cell voltage when full.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 4.2
+            }
+          },
+          {
+            "name": "temp_num",
+            "label": "Temperature Sensors",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 16.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Number of external temperature sensors, starting from the first temperature port on the hardware. If this number is set higher than the hardware has sensors all sensors will be used.",
+            "tunable": false,
+            "wireMinimum": 0,
+            "wireMaximum": 255,
+            "defaultValue": {
+              "type": "integer",
+              "value": 1
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Charging",
+        "fields": [
+          {
+            "name": "vc_charge_start",
+            "label": "Charge Start Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Start charging when the maximum cell voltage is below this voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 4.16
+            }
+          },
+          {
+            "name": "vc_charge_end",
+            "label": "Charge End Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "End charging when the maximum cell voltage is above this voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 4.21
+            }
+          },
+          {
+            "name": "vc_charge_min",
+            "label": "Charge Minimum Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Only allow charging if all cells are above this voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 2.0
+            }
+          },
+          {
+            "name": "v_charge_detect",
+            "label": "Charger Detection Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 900.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Charger detection threshold at charge port.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 5.0
+            }
+          },
+          {
+            "name": "t_charge_min",
+            "label": "Charge Temp Min",
+            "heading": null,
+            "type": "double",
+            "minimum": -45.0,
+            "maximum": 150.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Disable charging when the cell temperature is below this value.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.0
+            }
+          },
+          {
+            "name": "t_charge_max",
+            "label": "Charge Temp Max",
+            "heading": null,
+            "type": "double",
+            "minimum": -15.0,
+            "maximum": 150.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Disable charging when the cell temperature is above this value.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 45.0
+            }
+          },
+          {
+            "name": "t_charge_max_mos",
+            "label": "Charge Temp Max Mos",
+            "heading": null,
+            "type": "double",
+            "minimum": -15.0,
+            "maximum": 180.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Disable charging when the MOSFET temperature is above this value.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 85.0
+            }
+          },
+          {
+            "name": "min_charge_current",
+            "label": "Min Charge Current",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 0.01,
+            "precision": 2.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " A",
+            "choices": [],
+            "description": "Stop charging and disable charge port when the charge current goes below this value.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.5
+            }
+          },
+          {
+            "name": "max_charge_current",
+            "label": "Max Charge Current",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 0.1,
+            "precision": 2.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " A",
+            "choices": [],
+            "description": "Maximum allowed charge current.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 16.0
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Balancing",
+        "fields": [
+          {
+            "name": "vc_balance_start",
+            "label": "Balance Starting Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.001,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Start balancing if cell voltage is this much above the minimum cell voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.015
+            }
+          },
+          {
+            "name": "vc_balance_end",
+            "label": "Balance End Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.001,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Stop balancing when cell voltage is this much above the minimum cell voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.008
+            }
+          },
+          {
+            "name": "vc_balance_min",
+            "label": "Balance Minimum Voltage",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 99.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " V",
+            "choices": [],
+            "description": "Only allow balancing if all cells are above this voltage.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 3.5
+            }
+          },
+          {
+            "name": "balance_max_current",
+            "label": "Balance Maximum Current",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " A",
+            "choices": [],
+            "description": "Only allow balancing when the current magnitude is below this value.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 1.0
+            }
+          },
+          {
+            "name": "max_bal_ch",
+            "label": "Max Balance Channels",
+            "heading": null,
+            "type": "integer",
+            "minimum": 0.0,
+            "maximum": 1000.0,
+            "step": 1.0,
+            "precision": null,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Maximum number of simultaneous balancing channels.",
+            "tunable": false,
+            "wireMinimum": -32768,
+            "wireMaximum": 32767,
+            "defaultValue": {
+              "type": "integer",
+              "value": 5
+            }
+          },
+          {
+            "name": "t_bal_max_cell",
+            "label": "Max Cell Temp Balancing",
+            "heading": null,
+            "type": "double",
+            "minimum": -15.0,
+            "maximum": 150.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Disable balancing when the cell temperature is above this value.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 45.0
+            }
+          },
+          {
+            "name": "t_bal_max_ic",
+            "label": "Max BMS Temp Balancing",
+            "heading": null,
+            "type": "double",
+            "minimum": -15.0,
+            "maximum": 150.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Disable balancing when the BMS temperature is above this value.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 85.0
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Sleep",
+        "fields": [
+          {
+            "name": "min_current_sleep",
+            "label": "Minimum Sleep Current",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " A",
+            "choices": [],
+            "description": "Enter sleep mode when the current magnitude is below this value.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.3
+            }
+          },
+          {
+            "name": "sleep_regular",
+            "label": "Sleep Time Regular",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " s",
+            "choices": [],
+            "description": "Time to sleep between polling for the charger and tracking state. If this time is shorter the BMS will react faster to e.g. plugging in a charger or data on the CAN-bus, but it will also draw more power.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 10.0
+            }
+          },
+          {
+            "name": "sleep_long",
+            "label": "Sleep Time Long",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " s",
+            "choices": [],
+            "description": "Same as sleep time regular, but this time will be used when the SOC is below 5%. By making this time longer the BMS will drain the battery slower, but also react slower.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 30.0
+            }
+          },
+          {
+            "name": "block_sleep",
+            "label": "Block Sleep Mode",
+            "heading": null,
+            "type": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Block sleep mode. This is useful for debugging and setting up the BMS for the first time. When the setup is done the sleep mode must be unblocked, otherwise the BMS will drain the battery.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "boolean",
+              "value": true
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "Counters",
+        "fields": [
+          {
+            "name": "min_current_ah_wh_cnt",
+            "label": "Minimum Counter Current",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.0,
+            "maximum": 999.0,
+            "step": 0.01,
+            "precision": 3.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " A",
+            "choices": [],
+            "description": "The current must be above this magnitude for the Ah and Wh couters to run.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "double",
+              "value": 0.3
+            }
+          }
+        ]
+      },
+      {
+        "group": "General",
+        "subgroup": "PSW",
+        "fields": [
+          {
+            "name": "psw_t_pchg",
+            "label": "Precharge Time Max",
+            "heading": null,
+            "type": "double",
+            "minimum": 0.1,
+            "maximum": 99.0,
+            "step": 0.2,
+            "precision": 2.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " S",
+            "choices": [],
+            "description": "Maximum precharge time. Give up precharge if the voltage does not rise to the threshold within this time.",
+            "tunable": false,
+            "wireMinimum": -327.68,
+            "wireMaximum": 327.67,
+            "defaultValue": {
+              "type": "double",
+              "value": 3.0
+            }
+          },
+          {
+            "name": "psw_scd_en",
+            "label": "Shortcircuit Protection Enabled",
+            "heading": null,
+            "type": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Enable hardware shortcircuit protection.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "boolean",
+              "value": true
+            }
+          },
+          {
+            "name": "psw_scd_tres",
+            "label": "Shortcircuit Protection Threshold",
+            "heading": null,
+            "type": "enum",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [
+              "10 mV",
+              "20 mV",
+              "40 mV",
+              "60 mV",
+              "80 mV",
+              "100 mV",
+              "125 mV",
+              "150 mV",
+              "175 mV",
+              "200 mV",
+              "250 mV",
+              "300 mV",
+              "350 mV",
+              "400 mV",
+              "450 mV",
+              "500 mV"
+            ],
+            "description": "Shortcircuit protection shunt voltage threshold. Trigger hardware shortcircuit protection when the voltage across the current sense shunt is at this value. The corresponding current will be this voltage divided by the shunt resistance.\nExample\nVBMS32 V1 has a 0.2 mOhm shunt. With a threshold of 100 mV, the protection will be triggered at\n0.1 / 0.0002 = 500A",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "integer",
+              "value": 4
+            }
+          },
+          {
+            "name": "t_psw_en",
+            "label": "Temperature Protection Enabled",
+            "heading": null,
+            "type": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Enable overtemperature protection.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "boolean",
+              "value": true
+            }
+          },
+          {
+            "name": "t_psw_max_mos",
+            "label": "PSW Temp Max Mos",
+            "heading": null,
+            "type": "double",
+            "minimum": -15.0,
+            "maximum": 180.0,
+            "step": 1.0,
+            "precision": 1.0,
+            "editorScale": 1.0,
+            "editAsPercentage": false,
+            "suffix": " °C",
+            "choices": [],
+            "description": "Disable output when the MOSFET temperature is above this value.",
+            "tunable": false,
+            "wireMinimum": -3276.8,
+            "wireMaximum": 3276.7,
+            "defaultValue": {
+              "type": "double",
+              "value": 105.0
+            }
+          },
+          {
+            "name": "psw_wait_init",
+            "label": "Wait for Init",
+            "heading": null,
+            "type": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "step": null,
+            "precision": null,
+            "editorScale": 1,
+            "editAsPercentage": false,
+            "suffix": "",
+            "choices": [],
+            "description": "Wait for full initialization before enabling the power switch. With this option enabled it will take longer to turn on the power switch after sleep (2 - 3 seconds longer), but it ensures that hardware shortcircuit detection is activated and that the correct cell voltage is used for precharging.",
+            "tunable": false,
+            "wireMinimum": null,
+            "wireMaximum": null,
+            "defaultValue": {
+              "type": "boolean",
+              "value": false
+            }
+          }
+        ]
+      }
+    ],
+    "currentValues": {
+      "controller_id": {
+        "type": "integer",
+        "value": 3
+      },
+      "can_baud_rate": {
+        "type": "integer",
+        "value": 2
+      },
+      "can_status_rate_hz": {
+        "type": "integer",
+        "value": 20
+      },
+      "wifi_mode": {
+        "type": "integer",
+        "value": 0
+      },
+      "wifi_sta_ssid": {
+        "type": "string",
+        "value": ""
+      },
+      "wifi_sta_key": {
+        "type": "string",
+        "value": ""
+      },
+      "wifi_ap_ssid": {
+        "type": "string",
+        "value": "VESC WiFi"
+      },
+      "wifi_ap_key": {
+        "type": "string",
+        "value": "vesc6wifi"
+      },
+      "use_tcp_local": {
+        "type": "boolean",
+        "value": true
+      },
+      "use_tcp_hub": {
+        "type": "boolean",
+        "value": false
+      },
+      "tcp_hub_url": {
+        "type": "string",
+        "value": "veschub.vedder.se"
+      },
+      "tcp_hub_port": {
+        "type": "integer",
+        "value": 65101
+      },
+      "tcp_hub_id": {
+        "type": "string",
+        "value": "express1"
+      },
+      "tcp_hub_pass": {
+        "type": "string",
+        "value": ""
+      },
+      "ble_mode": {
+        "type": "integer",
+        "value": 1
+      },
+      "ble_name": {
+        "type": "string",
+        "value": "TrailBMS"
+      },
+      "ble_pin": {
+        "type": "integer",
+        "value": 123456
+      },
+      "ble_service_capacity": {
+        "type": "integer",
+        "value": 0
+      },
+      "ble_chr_descr_capacity": {
+        "type": "integer",
+        "value": 0
+      },
+      "max_bal_ch": {
+        "type": "integer",
+        "value": 5
+      },
+      "cells_ic1": {
+        "type": "integer",
+        "value": 16
+      },
+      "cells_ic2": {
+        "type": "integer",
+        "value": 16
+      },
+      "temp_num": {
+        "type": "integer",
+        "value": 1
+      },
+      "batt_ah": {
+        "type": "double",
+        "value": 10.0
+      },
+      "soc_use_ah": {
+        "type": "boolean",
+        "value": false
+      },
+      "block_sleep": {
+        "type": "boolean",
+        "value": true
+      },
+      "vc_empty": {
+        "type": "double",
+        "value": 3.0999999046325684
+      },
+      "vc_full": {
+        "type": "double",
+        "value": 4.199999809265137
+      },
+      "vc_balance_start": {
+        "type": "double",
+        "value": 0.014999999664723873
+      },
+      "vc_balance_end": {
+        "type": "double",
+        "value": 0.00800000037997961
+      },
+      "vc_charge_start": {
+        "type": "double",
+        "value": 4.159999847412109
+      },
+      "vc_charge_end": {
+        "type": "double",
+        "value": 4.210000038146973
+      },
+      "vc_charge_min": {
+        "type": "double",
+        "value": 2.0
+      },
+      "vc_balance_min": {
+        "type": "double",
+        "value": 3.5
+      },
+      "t_bal_max_cell": {
+        "type": "double",
+        "value": 45.0
+      },
+      "t_bal_max_ic": {
+        "type": "double",
+        "value": 85.0
+      },
+      "balance_max_current": {
+        "type": "double",
+        "value": 1.0
+      },
+      "min_current_ah_wh_cnt": {
+        "type": "double",
+        "value": 0.30000001192092896
+      },
+      "min_current_sleep": {
+        "type": "double",
+        "value": 0.30000001192092896
+      },
+      "v_charge_detect": {
+        "type": "double",
+        "value": 5.0
+      },
+      "t_charge_max": {
+        "type": "double",
+        "value": 45.0
+      },
+      "t_charge_max_mos": {
+        "type": "double",
+        "value": 85.0
+      },
+      "min_charge_current": {
+        "type": "double",
+        "value": 0.5
+      },
+      "max_charge_current": {
+        "type": "double",
+        "value": 16.0
+      },
+      "sleep_regular": {
+        "type": "double",
+        "value": 10.0
+      },
+      "sleep_long": {
+        "type": "double",
+        "value": 30.0
+      },
+      "soc_filter_const": {
+        "type": "double",
+        "value": 9.999999747378752e-06
+      },
+      "t_charge_min": {
+        "type": "double",
+        "value": 0.0
+      },
+      "psw_t_pchg": {
+        "type": "double",
+        "value": 3.0
+      },
+      "psw_scd_en": {
+        "type": "boolean",
+        "value": true
+      },
+      "psw_scd_tres": {
+        "type": "integer",
+        "value": 4
+      },
+      "t_psw_en": {
+        "type": "boolean",
+        "value": true
+      },
+      "t_psw_max_mos": {
+        "type": "double",
+        "value": 105.0
+      },
+      "psw_wait_init": {
+        "type": "boolean",
+        "value": false
+      }
+    },
+    "defaultValues": {
+      "controller_id": {
+        "type": "integer",
+        "value": 3
+      },
+      "can_baud_rate": {
+        "type": "integer",
+        "value": 2
+      },
+      "can_status_rate_hz": {
+        "type": "integer",
+        "value": 20
+      },
+      "wifi_mode": {
+        "type": "integer",
+        "value": 0
+      },
+      "wifi_sta_ssid": {
+        "type": "string",
+        "value": ""
+      },
+      "wifi_sta_key": {
+        "type": "string",
+        "value": ""
+      },
+      "wifi_ap_ssid": {
+        "type": "string",
+        "value": "VESC WiFi"
+      },
+      "wifi_ap_key": {
+        "type": "string",
+        "value": "vesc6wifi"
+      },
+      "use_tcp_local": {
+        "type": "boolean",
+        "value": true
+      },
+      "use_tcp_hub": {
+        "type": "boolean",
+        "value": false
+      },
+      "tcp_hub_url": {
+        "type": "string",
+        "value": "veschub.vedder.se"
+      },
+      "tcp_hub_port": {
+        "type": "integer",
+        "value": 65101
+      },
+      "tcp_hub_id": {
+        "type": "string",
+        "value": "express1"
+      },
+      "tcp_hub_pass": {
+        "type": "string",
+        "value": ""
+      },
+      "ble_mode": {
+        "type": "integer",
+        "value": 1
+      },
+      "ble_name": {
+        "type": "string",
+        "value": "VESC BMS"
+      },
+      "ble_pin": {
+        "type": "integer",
+        "value": 123456
+      },
+      "ble_service_capacity": {
+        "type": "integer",
+        "value": 0
+      },
+      "ble_chr_descr_capacity": {
+        "type": "integer",
+        "value": 0
+      },
+      "max_bal_ch": {
+        "type": "integer",
+        "value": 5
+      },
+      "cells_ic1": {
+        "type": "integer",
+        "value": 16
+      },
+      "cells_ic2": {
+        "type": "integer",
+        "value": 16
+      },
+      "temp_num": {
+        "type": "integer",
+        "value": 1
+      },
+      "batt_ah": {
+        "type": "double",
+        "value": 10.0
+      },
+      "soc_use_ah": {
+        "type": "boolean",
+        "value": false
+      },
+      "block_sleep": {
+        "type": "boolean",
+        "value": true
+      },
+      "vc_empty": {
+        "type": "double",
+        "value": 3.0999999046325684
+      },
+      "vc_full": {
+        "type": "double",
+        "value": 4.199999809265137
+      },
+      "vc_balance_start": {
+        "type": "double",
+        "value": 0.014999999664723873
+      },
+      "vc_balance_end": {
+        "type": "double",
+        "value": 0.00800000037997961
+      },
+      "vc_charge_start": {
+        "type": "double",
+        "value": 4.159999847412109
+      },
+      "vc_charge_end": {
+        "type": "double",
+        "value": 4.210000038146973
+      },
+      "vc_charge_min": {
+        "type": "double",
+        "value": 2.0
+      },
+      "vc_balance_min": {
+        "type": "double",
+        "value": 3.5
+      },
+      "t_bal_max_cell": {
+        "type": "double",
+        "value": 45.0
+      },
+      "t_bal_max_ic": {
+        "type": "double",
+        "value": 85.0
+      },
+      "balance_max_current": {
+        "type": "double",
+        "value": 1.0
+      },
+      "min_current_ah_wh_cnt": {
+        "type": "double",
+        "value": 0.30000001192092896
+      },
+      "min_current_sleep": {
+        "type": "double",
+        "value": 0.30000001192092896
+      },
+      "v_charge_detect": {
+        "type": "double",
+        "value": 5.0
+      },
+      "t_charge_max": {
+        "type": "double",
+        "value": 45.0
+      },
+      "t_charge_max_mos": {
+        "type": "double",
+        "value": 85.0
+      },
+      "min_charge_current": {
+        "type": "double",
+        "value": 0.5
+      },
+      "max_charge_current": {
+        "type": "double",
+        "value": 16.0
+      },
+      "sleep_regular": {
+        "type": "double",
+        "value": 10.0
+      },
+      "sleep_long": {
+        "type": "double",
+        "value": 30.0
+      },
+      "soc_filter_const": {
+        "type": "double",
+        "value": 9.999999747378752e-06
+      },
+      "t_charge_min": {
+        "type": "double",
+        "value": 0.0
+      },
+      "psw_t_pchg": {
+        "type": "double",
+        "value": 3.0
+      },
+      "psw_scd_en": {
+        "type": "boolean",
+        "value": true
+      },
+      "psw_scd_tres": {
+        "type": "integer",
+        "value": 4
+      },
+      "t_psw_en": {
+        "type": "boolean",
+        "value": true
+      },
+      "t_psw_max_mos": {
+        "type": "double",
+        "value": 105.0
+      },
+      "psw_wait_init": {
+        "type": "boolean",
+        "value": false
+      }
+    }
+  }
+}

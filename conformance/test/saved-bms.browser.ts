@@ -122,6 +122,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 
       await menu().tap();
       await action('Rename BMS').waitFor();
+      assert.equal(await action('Configuration').count(), 1);
       await screenshot('02-saved-bms-actions');
       await action('Rename BMS').tap();
       await input.fill('Trail Pack');

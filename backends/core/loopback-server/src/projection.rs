@@ -86,6 +86,14 @@ pub fn state(facts: &Snapshot, revision: u64, catalog_revision: u64) -> Value {
                 Value::Null
             },
         );
+        object.insert(
+            "bmsConfiguration".into(),
+            facts
+                .bms_configuration
+                .as_ref()
+                .map(bms_configuration_summary)
+                .unwrap_or(Value::Null),
+        );
         result
     });
     json!({"batteryPresets":facts.battery_presets,"batteryPresetCatalogVersion":facts.battery_preset_catalog_version,"batteryCellProfiles":facts.battery_cell_profiles,"revision":revision,"bluetooth":bluetooth(&facts.discovery.bluetooth_state,facts.discovery.active_scan_id.is_some()),
@@ -111,6 +119,17 @@ pub fn identity(summary: &ConfigurationSummary) -> Option<Value> {
         json!({"packageName":"refloat","packageVersion":summary.package_version.as_ref()?,
         "schemaFingerprint":summary.schema_fingerprint.as_ref()?,"wireSignature":summary.wire_signature?}),
     )
+}
+pub fn bms_configuration_summary(summary: &BmsConfigurationSummary) -> Value {
+    let mut result = value(&summary.summary);
+    result["connectionGeneration"] = json!(summary.connection_generation);
+    result
+}
+
+pub fn bms_configuration_identity(identity: &ConfigurationIdentity, generation: u64) -> Value {
+    let mut result = value(identity);
+    result["connectionGeneration"] = json!(generation);
+    result
 }
 pub const NUMERIC_FIELDS: &[&str] = &[
     "packVoltageV",

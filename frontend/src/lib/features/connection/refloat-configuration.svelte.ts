@@ -1,4 +1,5 @@
 import type {
+  ConfigurationIdentity,
   RefloatConfigurationField,
   RefloatConfigurationWriteBlockReason,
   RefloatEditorDraft,
@@ -9,20 +10,20 @@ import type {
   RefloatConfigurationValues,
 } from '$lib/backend/contract';
 
-export interface RefloatConfigurationBackend {
-  getRefloatEditorDraft(deviceId: string): Promise<RefloatEditorDraft | null>;
-  setRefloatEditorDraft(deviceId: string, baseRevision: number, draft: RefloatEditorDraft): Promise<void>;
+export interface RefloatConfigurationBackend<I extends ConfigurationIdentity = RefloatConfigurationIdentity> {
+  getRefloatEditorDraft?(deviceId: string): Promise<RefloatEditorDraft | null>;
+  setRefloatEditorDraft?(deviceId: string, baseRevision: number, draft: RefloatEditorDraft): Promise<void>;
   openRefloatConfiguration(): Promise<RefloatConfigurationSummary | null>;
-  refloatConfigurationSchema(cursor?: string | null): Promise<RefloatConfigurationSchemaPage | null>;
+  refloatConfigurationSchema(cursor?: string | null): Promise<RefloatConfigurationSchemaPage<I> | null>;
   readRefloatConfiguration(
     source: 'current' | 'default',
     refresh?: boolean
-  ): Promise<RefloatConfigurationValues | null>;
+  ): Promise<RefloatConfigurationValues<I> | null>;
   writeRefloatConfiguration(
-    identity: RefloatConfigurationIdentity,
+    identity: I,
     baseRevision: number,
     values: Record<string, RefloatConfigurationValue>
-  ): Promise<RefloatConfigurationValues | null>;
+  ): Promise<(RefloatConfigurationValues<I> & { matches?: boolean; changedFields?: string[] }) | null>;
 }
 
 export type RefloatConfigurationDiff = {
@@ -78,10 +79,11 @@ const writeBlockMessages: Record<RefloatConfigurationWriteBlockReason, string> =
   currentRequired: 'Read current values before writing.',
 };
 
-export class RefloatConfigurationController {
+export class RefloatConfigurationController<I extends ConfigurationIdentity = RefloatConfigurationIdentity> {
   summary = $state<RefloatConfigurationSummary | null>(null);
-  pages = $state<RefloatConfigurationSchemaPage[]>([]);
-  loaded = $state<RefloatConfigurationValues | null>(null);
+  pages = $state<RefloatConfigurationSchemaPage<I>[]>([]);
+  loaded = $state<RefloatConfigurationValues<I> | null>(null);
+  writeReadback = $state<{ matches: boolean; changes: RefloatConfigurationDiff[] } | null>(null);
   draft = $state<Record<string, RefloatConfigurationValue>>({});
   source = $state<'current' | 'default'>('current');
   position = $state<RefloatEditorDraft['position']>({
@@ -112,16 +114,25 @@ export class RefloatConfigurationController {
   defaultError = $state<string | null>(null);
 
   constructor(
-    private readonly backend: RefloatConfigurationBackend,
-    private readonly deviceId = ''
+    private readonly backend: RefloatConfigurationBackend<I>,
+    private readonly deviceId = '',
+    readonly kind: 'refloat' | 'bms' = 'refloat'
   ) {}
 
-  get identity(): RefloatConfigurationIdentity | null {
+  get identity(): I | null {
     return this.pages[0]?.identity ?? null;
   }
 
   get fields(): RefloatConfigurationField[] {
-    return this.pages.flatMap((page) => page.fields);
+    // A firmware can expose one setting in several sections. Edits and diffs
+    // still refer to its single serialized field.
+    const fields = new Map<string, RefloatConfigurationField>();
+    for (const page of this.pages) {
+      for (const field of page.fields) {
+        if (!fields.has(field.name)) fields.set(field.name, field);
+      }
+    }
+    return [...fields.values()];
   }
 
   get sections(): RefloatConfigurationSection[] {
@@ -156,12 +167,16 @@ export class RefloatConfigurationController {
     return Object.fromEntries(
       this.fields.flatMap((field) => {
         const input = this.inputs[field.name];
+        const value = this.draft[field.name];
+        const original = this.loaded?.values[field.name];
+        if (this.kind === 'bms' && input === undefined && value && original && sameRefloatValue(value, original))
+          return [];
         const error =
           input !== undefined && (!input.trim() || !Number.isFinite(Number(input)))
             ? 'Enter a finite number.'
             : input !== undefined && field.type !== 'double' && !Number.isSafeInteger(Number(input))
               ? 'Enter a whole number.'
-              : validateRefloatField(field, this.draft[field.name]);
+              : validateRefloatField(field, value);
         return error ? [[field.name, error]] : [];
       })
     );
@@ -182,15 +197,19 @@ export class RefloatConfigurationController {
 
   get writeUnavailableReason(): string | null {
     const reason = this.summary?.writeBlockReason;
-    if (reason) return writeBlockMessages[reason];
+    if (reason)
+      return this.kind === 'bms' && reason === 'busy'
+        ? 'Wait for the current BMS operation to finish before writing.'
+        : writeBlockMessages[reason];
     if (this.incompatible) return 'This draft uses a different firmware or schema. Read current values to replace it.';
-    if (this.source !== 'current') return 'You are viewing firmware defaults. Read current values before writing.';
+    if (this.source !== 'current' && this.kind === 'refloat')
+      return 'You are viewing firmware defaults. Read current values before writing.';
     if (!this.fresh || !this.summary?.currentLoaded) return 'Read current values before writing.';
     const invalid = this.validationErrors;
     const names = this.fields.filter((field) => invalid[field.name]).map(refloatConfigurationFieldLabel);
     if (names.length)
       return `Correct ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more settings` : ''} before writing.`;
-    if (!this.summary?.writable) return 'Writing is unavailable. Refresh the board configuration before retrying.';
+    if (!this.summary?.writable) return 'Writing is unavailable. Read current values before retrying.';
     return null;
   }
 
@@ -202,7 +221,7 @@ export class RefloatConfigurationController {
         this.summary.currentLoaded &&
         this.fresh &&
         !this.incompatible &&
-        this.source === 'current' &&
+        (this.source === 'current' || this.kind === 'bms') &&
         this.loaded?.source === 'current' &&
         this.identity &&
         this.diff.length &&
@@ -217,22 +236,22 @@ export class RefloatConfigurationController {
     this.error = null;
     try {
       const summary = await this.backend.openRefloatConfiguration();
-      if (!summary) throw new Error('Refloat configuration is unavailable');
+      if (!summary) throw new Error('Configuration is unavailable');
       this.summary = summary;
-      const pages: RefloatConfigurationSchemaPage[] = [];
+      const pages: RefloatConfigurationSchemaPage<I>[] = [];
       let cursor: string | null = null;
       for (let count = 0; count < 64; count += 1) {
         const page = await this.backend.refloatConfigurationSchema(cursor);
-        if (!page) throw new Error('Unable to load the Refloat schema');
+        if (!page) throw new Error('Unable to load the configuration schema');
         pages.push(page);
         cursor = page.nextCursor;
         if (!cursor) break;
       }
-      if (cursor) throw new Error('Refloat schema page limit exceeded');
-      if (!pages.length) throw new Error('Refloat schema is empty');
+      if (cursor) throw new Error('Configuration schema page limit exceeded');
+      if (!pages.length) throw new Error('Configuration schema is empty');
       this.pages = pages;
       let saved = local;
-      if (this.deviceId && !saved) {
+      if (this.deviceId && this.backend.getRefloatEditorDraft && !saved) {
         try {
           saved = await this.backend.getRefloatEditorDraft(this.deviceId);
           this.checkpointReady = true;
@@ -242,7 +261,7 @@ export class RefloatConfigurationController {
           return;
         }
       } else this.checkpointReady = true;
-      const source = saved?.source ?? (summary.currentLoaded ? 'current' : 'default');
+      const source = saved?.source ?? (summary.currentLoaded || this.kind === 'bms' ? 'current' : 'default');
       await this.load(source, saved, false);
       if (saved) {
         this.position = structuredClone(saved.position);
@@ -265,8 +284,9 @@ export class RefloatConfigurationController {
         throw new Error('Configuration identity changed while loading values');
       }
       this.source = source;
-      this.loaded = values;
+      if (this.kind === 'refloat' || source === 'current' || !this.loaded) this.loaded = values;
       this.draft = structuredClone(values.values);
+      this.writeReadback = null;
       this.inputs = {};
       this.incompatible = null;
       this.fresh = true;
@@ -384,7 +404,7 @@ export class RefloatConfigurationController {
     } else this.capture();
   }
 
-  acceptValues(values: RefloatConfigurationValues): void {
+  acceptValues(values: RefloatConfigurationValues<I>): void {
     this.loaded = values;
     this.source = values.source;
     this.draft = structuredClone(values.values);
@@ -396,10 +416,11 @@ export class RefloatConfigurationController {
 
   private checkpoint(): RefloatEditorDraft | null {
     if (this.incompatible) return $state.snapshot(this.incompatible);
-    if (!this.loaded || !this.identity) return null;
+    const identity: ConfigurationIdentity | null = this.identity;
+    if (!this.loaded || identity?.packageName !== 'refloat') return null;
     return $state.snapshot({
       version: 1,
-      identity: this.identity,
+      identity: { ...identity, packageName: 'refloat' as const },
       source: this.source,
       values: this.draft,
       inputs: this.inputs,
@@ -430,7 +451,7 @@ export class RefloatConfigurationController {
       const next = this.queued;
       this.queued = null;
       try {
-        await this.backend.setRefloatEditorDraft(this.deviceId, next.revision, next.draft);
+        await this.backend.setRefloatEditorDraft?.(this.deviceId, next.revision, next.draft);
         this.lastSaved = JSON.stringify(next.draft);
         this.saveError = null;
       } catch {
@@ -469,6 +490,20 @@ export class RefloatConfigurationController {
     try {
       const result = await this.backend.writeRefloatConfiguration(identity, loaded.revision, this.draft);
       if (!result) return false;
+      if (!sameRefloatIdentity(identity, result.identity)) return false;
+      if (this.kind === 'bms') {
+        const changes =
+          result.matches === false
+            ? this.fields.flatMap((field) => {
+                const before = this.draft[field.name];
+                const after = result.values[field.name];
+                return before && after && result.changedFields?.includes(field.name)
+                  ? [{ name: field.name, label: field.label, before, after }]
+                  : [];
+              })
+            : [];
+        this.writeReadback = { matches: result.matches === true, changes };
+      }
       this.acceptValues(result);
       return true;
     } finally {
@@ -507,7 +542,7 @@ export function validateRefloatField(
   } else if (field.type === 'boolean' && value.type !== 'boolean') return 'Choose on or off.';
   else if (
     field.type === 'string' &&
-    (value.type !== 'string' || new TextEncoder().encode(value.value).length > 4_096)
+    (value.type !== 'string' || new TextEncoder().encode(value.value).length > (field.maxStringBytes ?? 4_096))
   ) {
     return 'Text is too long.';
   }
@@ -518,12 +553,14 @@ export function sameRefloatValue(left: RefloatConfigurationValue, right: Refloat
   return left.type === right.type && left.value === right.value;
 }
 
-export function sameRefloatIdentity(left: RefloatConfigurationIdentity, right: RefloatConfigurationIdentity): boolean {
+export function sameRefloatIdentity(left: ConfigurationIdentity, right: ConfigurationIdentity): boolean {
   return (
     left.packageName === right.packageName &&
     left.packageVersion === right.packageVersion &&
     left.schemaFingerprint === right.schemaFingerprint &&
-    left.wireSignature === right.wireSignature
+    left.wireSignature === right.wireSignature &&
+    (left.packageName !== 'bms' ||
+      (right.packageName === 'bms' && left.connectionGeneration === right.connectionGeneration))
   );
 }
 

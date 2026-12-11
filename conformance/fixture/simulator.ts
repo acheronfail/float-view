@@ -17,6 +17,7 @@ export type VescRequestKind =
   | 'controller-route-verification'
   | 'bms-firmware'
   | 'bms-values'
+  | 'bms-configuration'
   | 'motor-configuration'
   | 'app-configuration'
   | 'wheel-diameter-write'
@@ -171,7 +172,7 @@ export class VescSimulator {
         request: { at, command, kind: 'can-ping' },
       };
     }
-    if (command === 96 && this.board.localBms) {
+    if (this.board.localBms && command >= 92 && command <= 96) {
       return this.bmsResponse(this.board.localBms, payload, at);
     }
     if (command !== 34 && this.board.transport.hardwareType === 0) {
@@ -555,6 +556,9 @@ export class VescSimulator {
     if (bms.failureMode === 'timeout') return undefined;
     if (command === 0) {
       return { response: bms.firmware.payload, request: { at, command, canId, kind: 'bms-firmware' } };
+    }
+    if (canId === undefined && bms.settings && command !== undefined && command >= 92 && command <= 95) {
+      return { response: bms.settings.respond(payload), request: { at, command, kind: 'bms-configuration' } };
     }
     if (command !== 96 || payload.length !== 1) {
       return this.rejectBoard(`Unsafe or unsupported BMS command ${String(command)}`);

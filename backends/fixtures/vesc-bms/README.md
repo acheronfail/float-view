@@ -22,6 +22,18 @@ At the pinned 6.06 revision, `main/commands.c` routes
 retained legacy and extended values fixtures; VESC Tool owns decoding of the
 optional data-version and status tail.
 
+## Standalone configuration fixtures
+
+`configuration.json` embeds the exact compressed slot-0 schema from
+`vesc_bms_fw` revision `36cedd7fb53b4026e70d8f43ff3b212514a363de` and the VBMS32
+6.06 revision above. For each schema, compile the upstream `confparser.c`
+and `buffer.c` with a host C compiler and the corresponding defaults and field
+types. The defaults come from the firmware initializer. Stock current and write
+examples differ in CAN status rate. VBMS32 examples differ in the Bluetooth
+name. The value bytes include the wire signature, and `5f` is the acknowledgement
+emitted by both command handlers. The mock's groups and editor metadata come
+from the embedded XML, and its typed values come from the encoded fixture bytes.
+
 ## VESC Express 7.00 audit boundary
 
 The offline checkout was inspected at

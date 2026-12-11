@@ -23,6 +23,7 @@ import type {
   RefloatConfigurationSummary,
   RefloatConfigurationValue,
   RefloatConfigurationValues,
+  BmsConfigurationIdentity,
   RefloatTune,
   RefloatTuneListPage,
 } from '$lib/backend/contract';
@@ -340,6 +341,50 @@ export class BackendState {
 
   openRefloatConfiguration(): Promise<RefloatConfigurationSummary | null> {
     return this.query((client) => client.request('refloat.configuration.open', {}));
+  }
+
+  openBmsConfiguration() {
+    return this.query((client) => client.request('bms.configuration.open', {}, 30_000));
+  }
+
+  bmsConfigurationSchema(connectionGeneration: number, cursor: string | null = null) {
+    return this.query((client) => client.request('bms.configuration.schema', { connectionGeneration, cursor }));
+  }
+
+  readBmsConfiguration(connectionGeneration: number, source: 'current' | 'default', refresh = true) {
+    return this.query((client) => client.request('bms.configuration.read', { connectionGeneration, source, refresh }));
+  }
+
+  writeBmsConfiguration(
+    identity: BmsConfigurationIdentity,
+    baseRevision: number,
+    values: Record<string, RefloatConfigurationValue>
+  ) {
+    return this.query(async (client) => {
+      const { connectionGeneration, packageVersion, schemaFingerprint, wireSignature } = identity;
+      try {
+        return await client.request(
+          'bms.configuration.write',
+          {
+            connectionGeneration,
+            packageVersion,
+            schemaFingerprint,
+            wireSignature,
+            baseRevision,
+            values,
+          },
+          8_000
+        );
+      } catch (error) {
+        if (
+          error instanceof ApiRequestTimeoutError ||
+          (error instanceof ApiRequestError && error.code === 'unavailable')
+        ) {
+          throw new Error('The write could not be confirmed. Read current values before retrying.');
+        }
+        throw error;
+      }
+    });
   }
 
   refloatConfigurationSchema(cursor: string | null = null): Promise<RefloatConfigurationSchemaPage | null> {

@@ -24,6 +24,9 @@ pub(crate) enum PendingKind {
     Controls,
     Read(bool),
     Write,
+    BmsOpen,
+    BmsRead(bool),
+    BmsWrite,
     WheelDiameter,
     CalibrationStart { manual_diameter_mm: Option<f64> },
 }
@@ -325,12 +328,94 @@ impl BackendService {
                 }))?;
                 f::Completion::Unit
             }
-            Operation::ConfigurationSchema => f::Completion::ConfigurationSchema(schema(
-                self.runtime
-                    .configuration_schema()
-                    .ok_or(Failure::InvalidState)?,
-            )),
+            Operation::OpenBmsConfiguration => {
+                return self.kernel_request(
+                    owner,
+                    PendingKind::BmsOpen,
+                    c::Command::BmsConfiguration {
+                        generation,
+                        action: c::BmsConfigurationAction::Open,
+                        now_ms: now,
+                    },
+                );
+            }
+            Operation::BmsConfigurationSchema {
+                generation: expected,
+            } => {
+                let app = self.require_bms_configuration(expected)?;
+                let profile = app.bms_configuration.ok_or(Failure::InvalidState)?;
+                let identity = bms_configuration_identity(&app)?;
+                let mut schema = schema(
+                    self.runtime
+                        .configuration_schema()
+                        .ok_or(Failure::InvalidState)?,
+                );
+                for field in &mut schema.fields {
+                    field.tunable = false;
+                    field.max_string_bytes = profile.string_limit(&field.name);
+                }
+                f::Completion::BmsConfigurationSchema {
+                    schema,
+                    identity,
+                    generation: expected,
+                }
+            }
+            Operation::ReadBmsConfiguration {
+                defaults,
+                refresh,
+                generation: expected,
+            } => {
+                let app = self.require_bms_configuration(expected)?;
+                if !refresh && let Ok(result) = bms_configuration_result(&app, defaults, false) {
+                    return Ok(Dispatch::Complete(Box::new(result)));
+                }
+                return self.kernel_request(
+                    owner,
+                    PendingKind::BmsRead(defaults),
+                    c::Command::BmsConfiguration {
+                        generation,
+                        action: c::BmsConfigurationAction::Read { defaults },
+                        now_ms: now,
+                    },
+                );
+            }
+            Operation::WriteBmsConfiguration {
+                generation: expected,
+                identity,
+                revision,
+                values,
+            } => {
+                self.require_bms_configuration(expected)?;
+                return self.kernel_request(
+                    owner,
+                    PendingKind::BmsWrite,
+                    c::Command::BmsConfiguration {
+                        generation,
+                        action: c::BmsConfigurationAction::Write {
+                            version: identity.package_version,
+                            fingerprint: identity.schema_fingerprint,
+                            signature: identity.wire_signature,
+                            revision,
+                            values: codec_values(values),
+                        },
+                        now_ms: now,
+                    },
+                );
+            }
+            Operation::ConfigurationSchema => {
+                if self.runtime.snapshot().application.standalone_bms {
+                    return Err(Failure::InvalidState);
+                }
+                f::Completion::ConfigurationSchema(schema(
+                    self.runtime
+                        .configuration_schema()
+                        .ok_or(Failure::InvalidState)?,
+                ))
+            }
             Operation::ReadConfiguration { defaults, refresh } => {
+                if self.runtime.snapshot().application.standalone_bms {
+                    return Err(Failure::InvalidState);
+                }
                 if !defaults && !self.runtime.current_configuration_allowed(now) {
                     return Err(Failure::InvalidState);
                 }
@@ -726,7 +811,8 @@ impl BackendService {
     ) -> Result<(), Failure> {
         let config = self.runtime.snapshot().application.configuration;
         let actual = config.identity.ok_or(Failure::InvalidState)?;
-        if identity.package_name != "refloat"
+        if actual.package_name != "refloat"
+            || identity.package_name != "refloat"
             || identity.package_version != actual.package_version
             || identity.schema_fingerprint != actual.fingerprint
             || identity.wire_signature != actual.wire_signature
@@ -909,6 +995,9 @@ impl BackendService {
                     | PendingKind::Controls
                     | PendingKind::Read(_)
                     | PendingKind::Write
+                    | PendingKind::BmsOpen
+                    | PendingKind::BmsRead(_)
+                    | PendingKind::BmsWrite
             )
         }) {
             if let Some(mut context) = context {
@@ -927,7 +1016,11 @@ impl BackendService {
         let (id, receiver) = self.add_pending(
             owner,
             kind,
-            if kind == PendingKind::WheelDiameter {
+            if kind == PendingKind::BmsOpen {
+                60_000
+            } else if kind == PendingKind::BmsWrite {
+                7_000
+            } else if kind == PendingKind::WheelDiameter {
                 10_000
             } else if matches!(kind, PendingKind::CalibrationStart { .. }) {
                 5_000
@@ -1083,26 +1176,39 @@ impl BackendService {
         }))
     }
     pub(crate) fn complete_configuration(&mut self) {
-        if self
-            .runtime
-            .snapshot()
-            .application
-            .configuration
-            .pending
-            .is_some()
-        {
+        let app = self.runtime.snapshot().application;
+        if app.configuration.pending.is_some() {
             return;
         }
-        if let Some((&id, p)) = self
-            .pending
-            .iter()
-            .find(|(_, p)| matches!(p.kind, PendingKind::Read(_)))
-        {
-            let PendingKind::Read(defaults) = p.kind else {
-                return;
+        if let Some((id, result)) = self.pending.iter().find_map(|(&id, pending)| {
+            let result = match pending.kind {
+                PendingKind::Read(defaults) => self.configuration_result(defaults),
+                PendingKind::BmsOpen => p::bms_configuration(&app)
+                    .filter(|summary| summary.summary.schema_fingerprint.is_some())
+                    .map(f::Completion::BmsConfigurationSummary)
+                    .ok_or(Failure::Unavailable),
+                PendingKind::BmsRead(defaults) => bms_configuration_result(&app, defaults, false),
+                PendingKind::BmsWrite => bms_configuration_result(&app, false, true),
+                _ => return None,
             };
-            self.finish_pending(id, self.configuration_result(defaults));
+            Some((
+                id,
+                if pending.application_generation == app.generation.0 {
+                    result
+                } else {
+                    Err(Failure::Unavailable)
+                },
+            ))
+        }) {
+            self.finish_pending(id, result);
         }
+    }
+    fn require_bms_configuration(&self, generation: u64) -> Result<c::Snapshot, Failure> {
+        let app = self.runtime.snapshot().application;
+        if app.generation.0 != generation || p::bms_configuration(&app).is_none() {
+            return Err(Failure::InvalidState);
+        }
+        Ok(app)
     }
     pub(crate) fn fail_kernel_requests(&mut self, reason: &'static str) {
         let ids: Vec<_> = self
@@ -1116,6 +1222,9 @@ impl BackendService {
                         | PendingKind::Controls
                         | PendingKind::Read(_)
                         | PendingKind::Write
+                        | PendingKind::BmsOpen
+                        | PendingKind::BmsRead(_)
+                        | PendingKind::BmsWrite
                 )
             })
             .map(|(id, _)| *id)
@@ -1232,6 +1341,59 @@ fn value(v: &c::configuration_codec::ConfigurationValue) -> f::ConfigurationValu
         }
     }
 }
+fn bms_configuration_identity(app: &c::Snapshot) -> Result<f::ConfigurationIdentity, Failure> {
+    let identity = app
+        .configuration
+        .identity
+        .as_ref()
+        .filter(|identity| identity.package_name == "bms")
+        .ok_or(Failure::Unavailable)?;
+    Ok(f::ConfigurationIdentity {
+        package_name: identity.package_name.into(),
+        package_version: identity.package_version.clone(),
+        schema_fingerprint: identity.fingerprint.clone(),
+        wire_signature: identity.wire_signature,
+    })
+}
+
+fn bms_configuration_result(
+    app: &c::Snapshot,
+    defaults: bool,
+    write: bool,
+) -> Result<f::Completion, Failure> {
+    let state = &app.configuration;
+    let current = state.current.as_ref().ok_or(Failure::Unavailable)?;
+    let loaded = if defaults {
+        state.defaults.as_ref().ok_or(Failure::Unavailable)?
+    } else {
+        current
+    };
+    let changed_fields = if write {
+        Some(
+            state
+                .bms_readback_differences
+                .clone()
+                .ok_or(Failure::Unavailable)?,
+        )
+    } else {
+        None
+    };
+    Ok(f::Completion::BmsConfigurationValues {
+        identity: bms_configuration_identity(app)?,
+        generation: app.generation.0,
+        values: f::ConfigurationValues {
+            // Defaults edit against the current configuration of this generation.
+            revision: current.revision,
+            source: p::camel(loaded.source),
+            values: loaded
+                .values
+                .iter()
+                .map(|(name, v)| (name.clone(), value(v)))
+                .collect(),
+        },
+        changed_fields,
+    })
+}
 fn schema(s: &c::configuration_codec::ConfigurationSchema) -> f::ConfigurationSchema {
     f::ConfigurationSchema {
         fingerprint: s.fingerprint.clone(),
@@ -1258,6 +1420,7 @@ fn schema(s: &c::configuration_codec::ConfigurationSchema) -> f::ConfigurationSc
                 choices: v.choices.clone(),
                 description: v.description.clone(),
                 tunable: store::is_tune_field(&v.name, s),
+                max_string_bytes: None,
             })
             .collect(),
         groups: s
