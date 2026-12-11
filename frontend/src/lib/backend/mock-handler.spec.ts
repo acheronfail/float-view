@@ -657,13 +657,25 @@ describe('deterministic mock backend', () => {
     expect(ambiguous.sessionCatalogRevision).toBe(initial.sessionCatalogRevision);
   });
 
-  it('models a standalone direct BMS without board-only state or a ride session', () => {
+  it('saves a standalone BMS only in saved mode, without board-only state or a ride session', () => {
     const backend = new MockBackend();
-    backend.handle({ id: 1, method: 'bluetooth.scan', params: {} });
-    backend.handle({ id: 2, method: 'device.connect', params: { deviceId: 'mock-board', trackingMode: 'saved' } });
     backend.simulateStandaloneBms(bmsSnapshot);
+    const stateOf = () => (backend.handle({ id: 1, method: 'state.get', params: {} }) as { result: AppState }).result;
+    const scan = () => backend.handle({ id: 2, method: 'bluetooth.scan', params: {} });
+    const connect = (trackingMode: 'saved' | 'guest') =>
+      backend.handle({ id: 3, method: 'device.connect', params: { deviceId: 'mock-bms', trackingMode } });
+    const disconnect = () => backend.handle({ id: 4, method: 'device.disconnect', params: {} });
 
-    const state = (backend.handle({ id: 3, method: 'state.get', params: {} }) as { result: AppState }).result;
+    scan();
+    expect(stateOf().discoveredDevices[0]?.savedDeviceId).toBeNull();
+    connect('guest');
+    expect(stateOf().activeConnection).toMatchObject({ deviceKind: 'bms', savedDeviceId: null, activeSession: null });
+    expect(stateOf().savedDevices).toHaveLength(1);
+    disconnect();
+    scan();
+    connect('saved');
+
+    const state = stateOf();
     expect(state.activeConnection).toMatchObject({
       state: 'ready',
       deviceKind: 'bms',
@@ -681,6 +693,21 @@ describe('deterministic mock backend', () => {
       bms: { status: 'attached', connection: { kind: 'direct' }, latestSnapshot: bmsSnapshot },
     });
     expect(state.savedDevices[0]?.summary.sessionCount).toBe(2);
+    const bms = state.savedDevices.find((device) => device.deviceKind === 'bms')!;
+    expect(bms.summary.sessionCount).toBe(0);
+    expect(state.activeConnection?.savedDeviceId).toBe(bms.savedDeviceId);
+    backend.handle({
+      id: 5,
+      method: 'savedDevice.update',
+      params: { savedDeviceId: bms.savedDeviceId, expectedRevision: bms.revision, customDisplayName: 'Trail Pack' },
+    });
+    backend.publishTelemetry();
+    expect(stateOf().activeConnection).toMatchObject({ displayName: 'Trail Pack', latestSample: null });
+    disconnect();
+    scan();
+    expect(stateOf().discoveredDevices[0]?.savedDeviceId).toBe(bms.savedDeviceId);
+    connect('saved');
+    expect(stateOf().activeConnection).toMatchObject({ displayName: 'Trail Pack', activeSession: null });
   });
 
   it('revision-checks an independent nullable preferred BMS CAN ID', () => {

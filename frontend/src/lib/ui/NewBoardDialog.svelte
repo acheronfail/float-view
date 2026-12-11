@@ -73,7 +73,7 @@
     <button
       type="button"
       class="press-feedback-none absolute inset-0 h-full w-full cursor-default touch-none bg-black/60"
-      aria-label="Cancel new board"
+      aria-label="Cancel new device"
       onpointerdown={(event) => activateFromPointer(event, cancel)}
       onclick={(event) => activateFromKeyboardOrAssistiveClick(event, cancel)}
     ></button>
@@ -87,7 +87,7 @@
       aria-describedby="new-board-description"
       class="relative w-full max-w-sm rounded-2xl border border-outline bg-surface p-5 shadow-2xl"
     >
-      <h2 id="new-board-title" class="text-xl font-semibold">New board</h2>
+      <h2 id="new-board-title" class="text-xl font-semibold">New device</h2>
       <p id="new-board-description" class="mt-2 text-sm leading-6 text-muted">
         {boardName} is not saved yet. Guest mode shows the live view, but nothing will be saved or tracked.
       </p>

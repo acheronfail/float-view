@@ -899,19 +899,6 @@ impl BackendService {
         } else {
             None
         };
-        if let Some(ride) = self
-            .policy
-            .ride
-            .as_ref()
-            .filter(|r| r.paused_at_ms.is_some())
-            .cloned()
-            && (!saved
-                || board
-                    .as_ref()
-                    .is_none_or(|b| b.saved_device_id != ride.saved_device_id))
-        {
-            self.finish_paused_ride(&ride.session_id, "different_board")?;
-        }
         self.stop_scan();
         let generation = self.policy.exchange.id()?;
         self.policy.active = Some(Connection {
@@ -948,15 +935,12 @@ impl BackendService {
     }
     fn begin_runtime(&mut self) -> Result<(), Failure> {
         let a = self.policy.active.as_ref().ok_or(Failure::InvalidState)?;
-        let profile = a
-            .board
-            .as_ref()
+        let board = a.board.as_ref().filter(|b| !b.is_bms());
+        let profile = board
             .map(|b| self.store.profile(&b.saved_device_id))
             .transpose()
             .map_err(crate::store_failure)?;
-        let hint = a
-            .board
-            .as_ref()
+        let hint = board
             .map(|b| self.store.routing_hint(&b.saved_device_id))
             .transpose()
             .map_err(crate::store_failure)?
@@ -1473,6 +1457,12 @@ impl BackendService {
                         };
                         effects.extend(self.runtime.apply(command).map_err(|_| Failure::Internal)?);
                     }
+                    c::Effect::StandaloneBmsIdentified(identity) => {
+                        if let Err(error) = self.activate_standalone_bms(&identity) {
+                            self.disconnect("activation_failed")?;
+                            return Err(error);
+                        }
+                    }
                     c::Effect::PublishState(state) => {
                         self.complete_calibration_start()?;
                         if state.phase == c::Phase::Ready {
@@ -1703,9 +1693,49 @@ impl BackendService {
         self.complete_configuration();
         Ok(())
     }
+
+    fn activate_standalone_bms(
+        &mut self,
+        identity: &c::firmware::FirmwareIdentity,
+    ) -> Result<(), Failure> {
+        let active = self.policy.active.as_mut().ok_or(Failure::InvalidState)?;
+        if active.session.is_some() {
+            // A device replacing a riding controller during link recovery is not
+            // the original BMS connection and must not inherit its recording.
+            return Err(Failure::InvalidState);
+        }
+        if active.saved {
+            active.board = Some(
+                self.store
+                    .ensure_bms(
+                        &active.device.id,
+                        active.device.name.as_deref(),
+                        &identity.controller_uuid,
+                        self.policy.exchange.epoch,
+                    )
+                    .map_err(crate::store_failure)?,
+            );
+            self.refresh_boards().map_err(crate::store_failure)?;
+        }
+        Ok(())
+    }
+
     fn prepare_activation(&mut self, facts: c::ActivationFacts) -> Result<Command, Failure> {
         if facts.generation != self.runtime.snapshot().application.generation {
             return Err(Failure::InvalidState);
+        }
+        let active = self.policy.active.as_ref().ok_or(Failure::InvalidState)?;
+        // A manual connection doesn't displace a paused ride until it is
+        // identified as a controller. Standalone BMS visits leave it alone.
+        if !active.saved
+            && let Some(id) = self
+                .policy
+                .ride
+                .as_ref()
+                .filter(|r| r.paused_at_ms.is_some())
+                .map(|r| r.session_id.clone())
+        {
+            self.finish_paused_ride(&id, "different_board")?;
         }
         let a = self.policy.active.as_mut().ok_or(Failure::InvalidState)?;
         a.refloat_draft_key = Some(
@@ -1735,7 +1765,7 @@ impl BackendService {
                     self.policy.exchange.epoch,
                 )
                 .map_err(crate::store_failure)?;
-            a.board = Some(board.clone());
+            let previous_board = a.board.replace(board.clone());
             if let Some(can_id) = a.selected_can_id.take() {
                 let profile = self
                     .store
@@ -1775,7 +1805,14 @@ impl BackendService {
                         .close_session(
                             &ride.session_id,
                             self.policy.exchange.epoch,
-                            "different_controller",
+                            if previous_board
+                                .as_ref()
+                                .is_some_and(|b| b.saved_device_id == ride.saved_device_id)
+                            {
+                                "different_controller"
+                            } else {
+                                "different_board"
+                            },
                         )
                         .map_err(crate::store_failure)?;
                     self.policy.ride = None;
@@ -2882,6 +2919,55 @@ mod tests {
             assert_eq!(replacement.due, due + interval);
             t.drain();
         }
+    }
+
+    #[test]
+    fn identifying_a_saved_bms_does_not_displace_a_paused_ride() {
+        let mut t = Test::new();
+        t.activate(true);
+        t.service.disconnect("explicit_disconnect").unwrap();
+        let paused = t.service.policy.ride.clone().unwrap();
+        let scan_id = t.service.start_scan(10_000).unwrap();
+        t.fact(
+            Fact::Discovered {
+                advertises_uart: true,
+                scan_id,
+                device_id: "test-bms".into(),
+                name: Some("VBMS".into()),
+                rssi: None,
+            },
+            t.service.policy.exchange.now + 1,
+        )
+        .unwrap();
+        t.service.connect("test-bms", true).unwrap();
+        let generation = t.service.policy.active.as_ref().unwrap().generation;
+        t.fact(
+            Fact::Link {
+                generation,
+                state: LinkState::Ready,
+            },
+            t.service.policy.exchange.now + 1,
+        )
+        .unwrap();
+        let mut payload = b"\0\x06\0VBMS\0".to_vec();
+        payload.extend_from_slice(&[0; 12]);
+        payload.extend_from_slice(&[1, 0, 1, 0]);
+        t.service
+            .runtime_command(Command::Application(c::Command::Receive {
+                generation: t.service.runtime.snapshot().application.generation,
+                payload,
+                now_ms: t.service.policy.exchange.now,
+                observed_at_epoch_ms: t.service.policy.exchange.epoch,
+            }))
+            .unwrap();
+        let connection = t.service.published_snapshot().active.unwrap();
+        assert_eq!(connection.device_kind.as_deref(), Some("bms"));
+        assert!(connection.active_session.is_none());
+        assert!(connection.saved_device.unwrap().device_kind.is_some());
+        t.service.disconnect("explicit_disconnect").unwrap();
+        let still_paused = t.service.store.ride_checkpoint().unwrap().unwrap();
+        assert_eq!(still_paused.session_id, paused.session_id);
+        assert_eq!(still_paused.resume_until_ms, paused.resume_until_ms);
     }
 
     #[test]

@@ -37,6 +37,7 @@ import {
   type BmsCandidate,
   type BmsSnapshot,
   type BmsState,
+  type SavedDevice,
   type ConnectionIssueCode,
   type ControllerCandidate,
   type Request,
@@ -243,6 +244,8 @@ const discoveredBoard = {
   lastSeenAt: '2026-01-01T00:00:00Z',
   savedDeviceId: 'saved-board' as string | null,
 };
+const discoveredBms = { ...discoveredBoard, deviceId: 'mock-bms', name: 'VBMS32' };
+const mockBmsHistoryId = 'bms-v1-mock';
 
 const savedBoard = {
   appearance: { ...defaultBoardAppearance },
@@ -376,6 +379,7 @@ export function detailedSeriesValues(overrides: Record<string, number>): Record<
 }
 
 export class MockBackend {
+  private standaloneBms?: BmsSnapshot;
   private readonly remoteTiltEnabled: boolean;
   private readonly configurationFields: RefloatConfigurationField[];
   private readonly refloatDefaultValues: Record<string, RefloatConfigurationValue>;
@@ -745,7 +749,16 @@ export class MockBackend {
         this.change({
           ...this.state,
           bluetooth: { ...this.state.bluetooth, scanning: false },
-          discoveredDevices: [discoveredBoard],
+          discoveredDevices: [
+            this.standaloneBms
+              ? {
+                  ...discoveredBms,
+                  savedDeviceId:
+                    this.state.savedDevices.find((entry) => entry.deviceHistoryId === mockBmsHistoryId)
+                      ?.savedDeviceId ?? null,
+                }
+              : discoveredBoard,
+          ],
         });
         this.scheduleDiscoveryExpiry();
         this.observeAutoConnect(discoveredBoard);
@@ -764,6 +777,10 @@ export class MockBackend {
         }
         if (active && active.trackingMode !== trackingMode) {
           return failure(id, 'invalid_state', 'A retry must keep the active tracking mode');
+        }
+        if (this.standaloneBms && deviceId === discoveredBms.deviceId) {
+          this.connectStandaloneBms(trackingMode, this.standaloneBms);
+          return accepted(id);
         }
         if (!active && deviceId !== discoveredBoard.deviceId) {
           return failure(id, 'not_found', 'Device is no longer available');
@@ -1011,7 +1028,9 @@ export class MockBackend {
                 displayName: this.state.activeConnection.displayName ?? 'Board',
                 resumeUntil: new Date(Date.now() + this.state.settings.rideResumeWindowMinutes * 60_000).toISOString(),
               }
-            : null;
+            : this.state.activeConnection?.deviceKind === 'bms'
+              ? this.state.pausedRide
+              : null;
         this.change(
           {
             ...this.state,
@@ -1777,6 +1796,10 @@ export class MockBackend {
   publishTelemetry(): void {
     const active = this.state.activeConnection;
     if (!active || active.state !== 'ready') return;
+    if (active.deviceKind === 'bms') {
+      if (this.standaloneBms) this.simulateBmsAttached({ ...this.standaloneBms, observedAt: new Date().toISOString() });
+      return;
+    }
     if (this.remoteTilt && this.remoteTilt.expires <= performance.now()) this.remoteTilt = null;
     const tiltInput = (this.remoteTilt?.input ?? 0) / 100;
     const tiltLimit = this.refloatCurrentValues.inputtilt_angle_limit;
@@ -2066,39 +2089,65 @@ export class MockBackend {
   }
 
   simulateStandaloneBms(snapshot: BmsSnapshot): void {
-    const active = this.state.activeConnection;
-    if (!active) return;
-    const activeSessionId = active.activeSession?.sessionId;
-    this.activeSessionId = undefined;
-    if (activeSessionId) this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== activeSessionId);
-    this.change(
-      {
-        ...this.state,
-        activeConnection: {
-          ...active,
-          state: 'ready',
+    this.standaloneBms = snapshot;
+  }
+
+  private connectStandaloneBms(trackingMode: 'saved' | 'guest', snapshot: BmsSnapshot): void {
+    const savedDevices = [...this.state.savedDevices];
+    let savedDevice: SavedDevice | undefined;
+    if (trackingMode === 'saved') {
+      savedDevice = savedDevices.find((entry) => entry.deviceHistoryId === mockBmsHistoryId);
+      if (!savedDevice) {
+        savedDevice = {
+          ...savedBoard,
           deviceKind: 'bms',
-          firmware: null,
-          transportFirmware: { vescVersion: '6.00', hardwareName: 'VBMS', firmwareName: null, testVersion: 0 },
-          controllerConnection: null,
-          controllerCandidates: [],
-          connectionIssue: null,
-          bms: { status: 'attached', connection: { kind: 'direct' }, candidates: [], latestSnapshot: snapshot },
-          refloatControls: null,
-          refloatSupport: null,
-          refloatConfiguration: null,
-          controllerActions: { shutdownAvailable: false, pendingAction: null },
-          activeSession: null,
-          latestSample: null,
-          batteryEstimate: emptyEstimate(),
-          batteryWarning: null,
-          liveWidgetSlots: [...defaultLiveWidgetSlots],
-          latestLocation: null,
-          currentLimits: null,
-        },
+          savedDeviceId: 'saved-mock-bms',
+          deviceHistoryId: mockBmsHistoryId,
+          displayName: discoveredBms.name,
+          advertisedName: discoveredBms.name,
+          bluetoothIdentifier: discoveredBms.deviceId,
+          summary: {
+            sessionCount: 0,
+            totalRidingElapsedMs: 0,
+            totalDistanceM: null,
+            mostRecentSessionAt: null,
+            totalStorageBytes: 0,
+          },
+        };
+        savedDevices.push(savedDevice);
+      }
+    }
+    this.change({
+      ...this.state,
+      savedDevices,
+      discoveredDevices: [],
+      activeConnection: {
+        ...discoveredBms,
+        trackingMode,
+        savedDeviceId: savedDevice?.savedDeviceId ?? null,
+        displayName: savedDevice?.displayName ?? discoveredBms.name,
+        state: 'ready',
+        deviceKind: 'bms',
+        firmware: null,
+        transportFirmware: { vescVersion: '6.00', hardwareName: 'VBMS', firmwareName: null, testVersion: 0 },
+        controllerConnection: null,
+        controllerCandidates: [],
+        connectionIssue: null,
+        connectionWarning: null,
+        bms: { status: 'attached', connection: { kind: 'direct' }, candidates: [], latestSnapshot: snapshot },
+        refloatControls: null,
+        refloatSupport: null,
+        refloatConfiguration: null,
+        controllerActions: { shutdownAvailable: false, pendingAction: null },
+        activeSession: null,
+        latestSample: null,
+        batteryEstimate: emptyEstimate(),
+        batteryWarning: null,
+        liveWidgetSlots: [...defaultLiveWidgetSlots],
+        latestLocation: null,
+        currentLimits: null,
       },
-      Boolean(activeSessionId)
-    );
+    });
   }
 
   simulateBmsAmbiguous(candidates: BmsCandidate[]): void {

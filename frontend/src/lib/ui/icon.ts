@@ -27,6 +27,7 @@ export const iconClasses = {
   'remote-tilt': 'i-float-view-remote-tilt',
   flywheel: 'i-float-view-flywheel',
   battery: 'i-lucide-battery',
+  pencil: 'i-lucide-pencil',
   'ellipsis-vertical': 'i-lucide-ellipsis-vertical',
   'loader-circle': 'i-lucide-loader-circle',
   'map-pin': 'i-lucide-map-pin',

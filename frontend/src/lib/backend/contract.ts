@@ -71,7 +71,7 @@ export interface Device {
 export interface DiscoveredDevice extends Device {
   /** Latest Bluetooth scan signal strength in dBm. */
   rssi: number | null;
-  /** Saved board matched by the native platform association, when known. */
+  /** Saved device matched by the native platform association, when known. */
   savedDeviceId: string | null;
 }
 
@@ -648,6 +648,8 @@ export interface ControllerCurrentLimits {
 }
 
 export interface SavedDevice {
+  /** Standalone BMS. Absent for motor-controller boards. */
+  deviceKind?: 'bms';
   /** Current per-board appearance, independent of historical session snapshots. Absent uses defaults. */
   appearance?: BoardAppearance;
   savedDeviceId: string;

@@ -125,6 +125,7 @@ impl BackendService {
             .zip(active_bytes)
             .and_then(|(rest, active)| rest.checked_add(active));
         Ok(f::SavedBoard {
+            device_kind: b.is_bms().then_some(f::SavedDeviceKind::Bms),
             appearance: profile.appearance(),
             saved_device_id: b.saved_device_id.clone(),
             device_history_id: b.device_history_id.clone(),
@@ -135,7 +136,7 @@ impl BackendService {
             bluetooth_identifier: b.local_identifier.clone(),
             last_seen_at: b.last_seen_at_ms.map(date),
             last_connected_at: b.last_connected_at_ms.map(date),
-            profile_complete: profile.missing_fields().is_empty(),
+            profile_complete: !b.is_bms() && profile.missing_fields().is_empty(),
             summary: f::BoardHistory {
                 session_count: h.session_count,
                 total_riding_elapsed_ms: h.total_riding_elapsed_ms,

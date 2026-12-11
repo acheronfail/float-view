@@ -137,7 +137,7 @@ Session archive export SHALL include the stable opaque board identity and the bo
 
 ### Requirement: Known and unknown board connection choices
 
-The connection flow SHALL distinguish an exact match to a saved board from an unknown board. A known saved board SHALL connect directly to LiveView using saved-board tracking. An unknown board SHALL first present a modal titled `New board` with exactly the choices Cancel, Connect as guest, and Save and connect, and SHALL explain that guest mode does not save or track rides.
+The connection flow SHALL distinguish an exact match to a saved board from an unknown board. A known saved board SHALL connect directly to LiveView using saved-board tracking. An unknown board SHALL first present a modal titled `New device` with exactly the choices Cancel, Connect as guest, and Save and connect, and SHALL explain that guest mode does not save or track rides.
 
 #### Scenario: Known saved board
 
@@ -147,11 +147,11 @@ The connection flow SHALL distinguish an exact match to a saved board from an un
 #### Scenario: Unknown board prompt
 
 - **WHEN** the user selects a discovered board with no saved-board match
-- **THEN** the frontend opens the `New board` modal and does not start connection until the user chooses an action
+- **THEN** the frontend opens the `New device` modal and does not start connection until the user chooses an action
 
 #### Scenario: Cancel unknown board
 
-- **WHEN** the user selects Cancel in the `New board` modal
+- **WHEN** the user selects Cancel in the `New device` modal
 - **THEN** the modal closes, no board is saved, no connection is started, and discovery remains usable
 
 #### Scenario: Guest connection

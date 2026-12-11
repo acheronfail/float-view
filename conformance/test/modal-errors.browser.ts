@@ -129,7 +129,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await client.request('bluetooth.scan', { timeoutMs: 100 });
       await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'connect', exact: true }).tap();
       await page.getByRole('button', { name: /Float View Test VESC/ }).tap();
-      dialog = await expectFailure('New board', 'Save and connect', 'device.connect');
+      dialog = await expectFailure('New device', 'Save and connect', 'device.connect');
       failMethod = null;
       await dialog.getByRole('button', { name: 'Save and connect', exact: true }).focus();
       await page.keyboard.press('Enter');

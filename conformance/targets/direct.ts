@@ -10,7 +10,7 @@ import type { TelemetrySource } from '../fixture/telemetry.ts';
 import { FixtureRun, type FixtureCommand } from '../fixture/session.ts';
 import type { Target } from '../src/suite.ts';
 import { VescSimulator } from '../fixture/simulator.ts';
-import type { ComposedBoardConfiguration } from '../fixture/boards.ts';
+import type { BoardConfiguration, ComposedBoardConfiguration } from '../fixture/boards.ts';
 
 type Effect = {
   effect: string;
@@ -39,14 +39,14 @@ export type SpeechEffect = {
   speed: number | null;
 };
 export function makeDirectTarget(options?: {
-  telemetry: TelemetrySource;
+  telemetry?: TelemetrySource;
   calibrationSpeedMps?: number;
   calibrationAccuracyMps?: number | ((observation: number) => number);
   calibrationAgeMs?: number;
   refloatVersion?: RefloatVersion;
   uartTilt?: boolean;
   firmware?: FirmwareVersion;
-  board?: ComposedBoardConfiguration;
+  board?: BoardConfiguration | ComposedBoardConfiguration;
   onWrite?(bytes: Uint8Array): void;
   storageRoot?: string;
   onSpeech(speech: SpeechEffect): void;
@@ -108,7 +108,7 @@ export function makeDirectTarget(options?: {
           fact: 'discovered',
           scan_id: e.scan_id,
           device_id: event.device,
-          name: event.name,
+          name: options?.board?.advertisedName ?? event.name,
           rssi: event.rssi,
           advertises_uart: event.uart,
         });

@@ -3,10 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 macro_rules! record {
-    ($name:ident { $($field:ident : $ty:ty),* $(,)? }) => {
+    ($name:ident { $($(#[$attr:meta])* $field:ident : $ty:ty),* $(,)? }) => {
         #[derive(Clone, Debug, Deserialize, Serialize)]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
-        pub struct $name { $(pub $field: $ty),* }
+        pub struct $name { $($(#[$attr])* pub $field: $ty),* }
     };
 }
 record!(Bluetooth {
@@ -33,11 +33,18 @@ record!(BoardHistory {
     most_recent_session_at: Option<String>, total_storage_bytes: Option<u64>,
 });
 record!(SavedBoard {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_kind: Option<SavedDeviceKind>,
     appearance: float_view_product_store::BoardAppearance,
     saved_device_id: String, device_history_id: String, revision: u64, display_name: String,
     custom_display_name: Option<String>, advertised_name: Option<String>, bluetooth_identifier: Option<String>,
     last_seen_at: Option<String>, last_connected_at: Option<String>, profile_complete: bool, summary: BoardHistory,
 });
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SavedDeviceKind {
+    Bms,
+}
 record!(Profile { saved_device_id: String, revision: u64, values_json: String, missing_fields: Vec<String> });
 record!(Session {
     session_id: String, device_history_id: String, display_name: String, started_at: String,

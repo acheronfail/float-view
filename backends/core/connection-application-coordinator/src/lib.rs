@@ -273,6 +273,7 @@ pub enum Effect {
     ClearRoutingHint,
     StoreRoutingHint(discovery::RoutedIdentity),
     PrepareActivation(Box<ActivationFacts>),
+    StandaloneBmsIdentified(firmware::FirmwareIdentity),
     PublishState(Box<Snapshot>),
     PublishTelemetry(Box<telemetry::NormalizedSample>),
     PublishFaultHistory(telemetry::FaultHistoryObservation),
@@ -1597,6 +1598,7 @@ impl ConnectionApplicationCoordinator {
         self.standalone_bms = true;
         self.phase = Phase::Ready;
         self.awaiting_activation = None;
+        push_effect(effects, Effect::StandaloneBmsIdentified(identity.clone()))?;
         self.publish_state(effects)?;
         let child = self.bms.apply(bms::Command::Begin(bms::Configuration {
             service_generation: self.generation.0,
