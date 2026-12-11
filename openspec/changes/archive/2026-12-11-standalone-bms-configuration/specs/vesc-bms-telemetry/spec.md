@@ -35,3 +35,4 @@ BMS status SHALL be one of `discovering`, `not_found`, `attached`, `unavailable`
 
 - **WHEN** a user requests a configuration operation on an admitted standalone BMS
 - **THEN** the operation follows [VESC BMS configuration](../vesc-bms-configuration/spec.md) and remains independent of BMS polling state and ride-session continuity
+- **AND** balance, reset, charge-control, bootloader, and firmware-write commands remain unavailable

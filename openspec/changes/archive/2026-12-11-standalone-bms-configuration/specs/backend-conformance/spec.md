@@ -48,8 +48,13 @@ Canonical conformance SHALL verify direct BMS configuration on both native hosts
 
 #### Scenario: Shared configuration editor
 
-- **WHEN** the user opens the configuration editor from the standalone BMS menu
+- **WHEN** the user opens the configuration editor from **BMS actions** or **Configure BMS** below standalone telemetry
 - **THEN** browser conformance verifies the shared section and search controls, current and defaults actions, field editors and help, write diff and confirmation, and editability of all fields, including communications settings
+
+#### Scenario: Attached BMS configuration guidance
+
+- **WHEN** the user opens BMS details on a board connection
+- **THEN** browser conformance verifies the sheet ends with guidance to connect directly and offers no configuration control
 
 #### Scenario: Board, malformed response, or unconfirmed write
 

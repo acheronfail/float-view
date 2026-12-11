@@ -646,7 +646,7 @@ The repository SHALL provide one safe bounded Rust component for the connection-
 #### Scenario: Preserve standalone BMS isolation
 
 - **WHEN** the direct transport identity is an exact supported standalone BMS
-- **THEN** the coordinator SHALL enter ready and start only the direct read-only BMS lifecycle without controller selection, Refloat telemetry, session, location, persistence, configuration, mutation, or control effects
+- **THEN** the coordinator SHALL enter ready and start direct BMS polling. Controller selection, Refloat, ride session, location, and board mutation work SHALL remain excluded. BMS configuration traffic SHALL require an explicit configuration action under the [standalone capability](../vesc-bms-configuration/spec.md).
 
 #### Scenario: Attribute every scheduler result once
 

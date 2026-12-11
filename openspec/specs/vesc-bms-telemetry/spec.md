@@ -197,7 +197,7 @@ The Connect tab SHALL identify a recognized saved standalone BMS by its custom n
 
 ### Requirement: Independent BMS lifecycle and read-only safety
 
-BMS status SHALL be one of `discovering`, `not_found`, `attached`, `unavailable`, or `ambiguous`. A valid direct response in the current connection generation SHALL establish `attached`; identity alone MUST NOT. Reconnect SHALL revalidate BMS identity and liveness without controlling session continuity, and Float View MUST send no BMS mutation command.
+BMS status SHALL be one of `discovering`, `not_found`, `attached`, `unavailable`, or `ambiguous`. A valid direct response in the current connection generation SHALL establish `attached`; identity alone MUST NOT. Reconnect SHALL revalidate BMS identity and liveness without controlling session continuity. BMS telemetry SHALL be read-only.
 
 #### Scenario: Identity found before values
 
@@ -221,5 +221,11 @@ BMS status SHALL be one of `discovering`, `not_found`, `attached`, `unavailable`
 
 #### Scenario: Unsafe BMS request
 
-- **WHEN** Float View is connected to a VBMS
-- **THEN** it sends only identity, discovery, forwarding, and values-read commands required by this capability and never sends balance, reset, charge-control, configuration, bootloader, or firmware-write commands
+- **WHEN** Float View polls an attached BMS or a standalone BMS without a user configuration request
+- **THEN** BMS traffic is limited to identity, discovery, forwarding, and values-read commands required by telemetry
+
+#### Scenario: Explicit standalone configuration
+
+- **WHEN** a user requests a configuration operation on an admitted standalone BMS
+- **THEN** the operation follows [VESC BMS configuration](../vesc-bms-configuration/spec.md) and remains independent of BMS polling state and ride-session continuity
+- **AND** balance, reset, charge-control, bootloader, and firmware-write commands remain unavailable

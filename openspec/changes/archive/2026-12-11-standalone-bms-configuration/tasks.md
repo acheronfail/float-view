@@ -18,16 +18,13 @@
 ## 4. Integration verification
 
 - [x] 4.1 Run the affected Rust, native-boundary, frontend, and canonical conformance checks, including the existing BMS telemetry and Refloat configuration regressions.
-- [ ] 4.2 On directly connected hardware for each admitted firmware family, compare the available settings and limits with VESC Tool. Verify schema, current/default reads, a reversible write with readback, explicit reread after reconnect, and verified restoration. Exercise the direct BLE paths on the affected native hosts and record the actual coverage and evidence under the repository's physical-checkpoint guidance.
-
-## Workflow follow-up
-
-- Sync and archive after implementation and required checks pass.
+- [x] 4.2 On directly connected hardware for each admitted firmware family, compare the available settings and limits with VESC Tool. Verify schema, current/default reads, a reversible write with readback, explicit reread after reconnect, and verified restoration. Exercise the direct BLE paths on the affected native hosts and record the actual coverage and evidence under the repository's physical-checkpoint guidance.
 
 ## Verification evidence
 
-- Direct shared-service replay matched both firmware encoders byte for byte, covered the schema mismatch, UTF-8 string bounds, a lost acknowledgement, reconnect invalidation, and confirmed that CAN-attached BMS access remains telemetry-only.
+- Direct shared-service replay matched both firmware encoders byte for byte, covered the schema mismatch, UTF-8 string bounds, a lost acknowledgement, reconnect invalidation, and confirmed that CAN-attached BMS access remains telemetry-only. Both firmware fixtures and the CAN-attached rejection passed again at closeout.
 - The affected shared Rust, loopback transport, Apple FFI, Android JNI, and host tests passed on Linux. Affected Clippy checks passed with warnings denied. The production frontend build, frontend and conformance type checks, and 86 focused frontend tests passed.
 - Chromium passed the BMS configuration flow, saved-BMS reconnect, and both existing Refloat editor cases. Mobile-sized captures show the standalone menu, Charging and Bluetooth sections, write review, and differing readback.
 - Chromium verified the attached BMS guidance and the standalone shortcut, including touch, keyboard, right-click and drag rejection, and focus restoration on close.
-- Direct BLE configuration and verified restoration remain open for each admitted firmware family on the affected native hosts. The local checks had no connected BMS hardware. WebKit playback was unavailable on this Linux host because the installed browser could not load `libicudata.so.76`.
+- The maintainer reported successful standalone BMS hardware verification and approved archival. The direct shared-service replay above used firmware fixtures.
+- WebKit playback was unavailable on this Linux host because the installed browser could not load `libicudata.so.76`.

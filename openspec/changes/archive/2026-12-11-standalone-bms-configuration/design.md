@@ -2,7 +2,7 @@
 
 ## Context
 
-The connection coordinator already classifies direct BMS connections before starting any board work. VESC Tool uses custom configuration slot `0` to expose the full firmware schema. Float View's existing Refloat overlay and editor provide the interaction pattern for both devices. [VESC Tool editor](../../../vendor/vesc_tool/mobile/ConfigPageCustom.qml) · [Float View editor](../../../frontend/src/lib/features/connection/RefloatConfigurationEditor.svelte)
+The connection coordinator already classifies direct BMS connections before starting any board work. VESC Tool uses custom configuration slot `0` to expose the full firmware schema. Float View's existing Refloat overlay and editor provide the interaction pattern for both devices. [VESC Tool editor](../../../../vendor/vesc_tool/mobile/ConfigPageCustom.qml) · [Float View editor](../../../../frontend/src/lib/features/connection/RefloatConfigurationEditor.svelte)
 
 ## Decisions
 
@@ -15,7 +15,7 @@ Check the existing direct BMS identity and advertised slot before offering the a
 | Stock `HW_TYPE_VESC_BMS` 6.00 | `vesc_bms_fw` `36cedd7fb53b4026e70d8f43ff3b212514a363de` | 31 | `0x6d9cb93c` |
 | `VBMS32`, `HW_TYPE_CUSTOM_MODULE`, 6.06 | `vesc_express` `a9f496c48107ae507b2303157683843f3bbf236c` | 54 | `0x3102e6f7` |
 
-Both source revisions are available locally. The 6.06 revision is the one referenced by the existing VBMS32 telemetry fixture. The VESC Express checkout is 6.05, whose embedded serialization order contains `v_charge_detect` with no matching field definition. Use the audited 6.06 revision for fixtures and leave the submodule checkout alone. [Stock embedded schema](../../../vendor/vesc_bms_fw/config/confxml.c) · [VBMS32 6.06 embedded schema](https://github.com/vedderb/vesc_express/blob/a9f496c48107ae507b2303157683843f3bbf236c/main/hwconf/vesc/vbms32/vbms32_confxml.c) · [Existing fixture provenance](../../../conformance/physical-checkpoints/2026-08-06-thor301-vbms32.md)
+Both source revisions are available locally. The 6.06 revision is the one referenced by the existing VBMS32 telemetry fixture. The VESC Express checkout is 6.05, whose embedded serialization order contains `v_charge_detect` with no matching field definition. Use the audited 6.06 revision for fixtures and leave the submodule checkout alone. [Stock embedded schema](../../../../vendor/vesc_bms_fw/config/confxml.c) · [VBMS32 6.06 embedded schema](https://github.com/vedderb/vesc_express/blob/a9f496c48107ae507b2303157683843f3bbf236c/main/hwconf/vesc/vbms32/vbms32_confxml.c) · [Existing fixture provenance](../../../../conformance/physical-checkpoints/2026-08-06-thor301-vbms32.md)
 
 ### Shared backend and contract
 

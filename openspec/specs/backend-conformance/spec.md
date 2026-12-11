@@ -835,7 +835,7 @@ The canonical suite SHALL verify stable opaque board identity, archive import as
 
 #### Scenario: Unsafe BMS command
 
-- **WHEN** a backend sends a BMS mutation, bootloader, configuration, or firmware-write command
+- **WHEN** a backend sends a BMS command outside the scenario's telemetry or explicitly enabled standalone configuration exchange
 - **THEN** canonical conformance fails the scenario and the fixture performs no mutation
 
 ### Requirement: Complete VBMS topology and lifecycle matrix
@@ -874,12 +874,12 @@ Canonical conformance SHALL exercise standalone direct VBMS, direct-controller-p
 
 ### Requirement: Standalone BMS negative-work verification
 
-The canonical suite SHALL verify Apple and Android BMS-only connections against the same source-faithful direct VBMS fixture and SHALL reject any CAN discovery, forwarding, controller, Refloat, mutation, or durable-session work from that connection.
+The canonical suite SHALL verify Apple and Android BMS-only connections against the same source-faithful direct VBMS fixture. It SHALL reject CAN discovery, forwarding, controller, Refloat, and durable-session work on that connection, and configuration or mutation traffic outside explicit admitted BMS configuration actions.
 
 #### Scenario: Direct BMS request sequence
 
-- **WHEN** software conformance connects to the standalone VBMS scenario
-- **THEN** its bounded request transcript contains direct firmware identification and direct read-only BMS values requests but no CAN ping, forwarded packet, controller telemetry, Refloat, motor configuration, shutdown, or BMS mutation command
+- **WHEN** software conformance connects to the standalone VBMS scenario and does not open configuration
+- **THEN** its bounded request transcript contains only direct firmware identification and direct read-only BMS values requests
 
 #### Scenario: BMS-only generation cancellation
 
@@ -1396,3 +1396,32 @@ Conformance SHALL preserve beta2/beta3 live capabilities and stored-data access 
 - **WHEN** a later audited release has identical protocol/schema bytes
 - **THEN** evidence can reuse verified source fixtures with a small explicit mapping and focused differences; new payload/profile code is needed only for changed bytes or behavior
 - **AND** synthetic future-version evidence is not reported as physical interoperability with unreleased firmware
+
+### Requirement: Standalone BMS configuration conformance
+
+Canonical conformance SHALL verify direct BMS configuration on both native hosts and mock behavior using source-derived schema, current, default, write, and acknowledgement fixtures. It SHALL cover the firmware admission boundary, the complete editor and payload, failure and reconnect, and absence of attached-BMS configuration traffic.
+
+#### Scenario: Complete direct round trip
+
+- **WHEN** each admitted firmware fixture is connected directly and a user reads, edits, and writes its settings
+- **THEN** conformance verifies commands 92–95 use the direct route and actual schema, all fields survive the full write, and readback returns the fixture's resulting configuration
+
+#### Scenario: Shared configuration editor
+
+- **WHEN** the user opens the configuration editor from **BMS actions** or **Configure BMS** below standalone telemetry
+- **THEN** browser conformance verifies the shared section and search controls, current and defaults actions, field editors and help, write diff and confirmation, and editability of all fields, including communications settings
+
+#### Scenario: Attached BMS configuration guidance
+
+- **WHEN** the user opens BMS details on a board connection
+- **THEN** browser conformance verifies the sheet ends with guidance to connect directly and offers no configuration control
+
+#### Scenario: Board, malformed response, or unconfirmed write
+
+- **WHEN** configuration is requested for a CAN-attached BMS, schema or value validation fails, or a write acknowledgement or readback is missing
+- **THEN** conformance verifies the relevant error, the absence of unexpected writes or retries, and rejection of stale work after reconnect
+
+#### Scenario: Readback differs from the submitted draft
+
+- **WHEN** the fixture reports a changed or unapplied value after acknowledging a write
+- **THEN** conformance verifies that the editor surfaces the resulting values and differences without issuing another write
