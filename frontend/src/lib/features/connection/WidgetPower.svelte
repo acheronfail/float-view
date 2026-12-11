@@ -98,13 +98,14 @@
   <section
     class:battery-warning={!!warning}
     class:over-voltage={warning === 'overVoltage'}
+    class:p-1.5={!!onbms}
     class="relative flex h-full min-h-0 flex-col overflow-hidden"
     aria-labelledby={`${idPrefix}-title`}
   >
     {#if onbms}
       <button
         type="button"
-        class="absolute inset-0 z-10 touch-manipulation rounded-sm"
+        class="press-feedback-none absolute inset-0 z-10 touch-manipulation rounded-lg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent data-[pointer-pressed]:inset-ring-2 data-[pointer-pressed]:inset-ring-accent/50"
         bind:this={bmsButton}
         aria-label="Open battery management system"
         onpointerdown={(event) => activateFromPointer(event, openBmsFromPointer)}

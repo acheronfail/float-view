@@ -9,6 +9,8 @@
   import { RefloatConfigurationController } from '$lib/features/connection/refloat-configuration.svelte';
   import type { BmsConfigurationIdentity } from '$lib/backend/contract';
   import FullScreenOverlay from '$lib/ui/FullScreenOverlay.svelte';
+  import Icon from '$lib/ui/Icon.svelte';
+  import PressButton from '$lib/ui/PressButton.svelte';
   import { normalizedCustomName } from '$lib/features/boards/autosave';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
   import { backDismissal } from '$lib/ui/back-dismissal';
@@ -16,6 +18,9 @@
   const appHeader = getContext<AppHeaderContext>(APP_HEADER_CONTEXT);
   const headerOwner = '/bms';
   const connection = $derived(backendState.snapshot?.activeConnection);
+  const configurationSummary = $derived(
+    connection?.deviceKind === 'bms' && connection.state === 'ready' ? connection.bmsConfiguration : null
+  );
   const savedBms = $derived(
     backendState.savedDevices.find((device) => device.savedDeviceId === connection?.savedDeviceId)
   );
@@ -24,14 +29,19 @@
   let saving = $state(false);
   let name = $state('');
   let renameError = $state<string | null>(null);
+  let configurationButton: HTMLButtonElement | undefined = $state();
   let configuration = $state<{
     generation: number;
     controller: RefloatConfigurationController<BmsConfigurationIdentity>;
+    trigger?: HTMLButtonElement;
   } | null>(null);
 
-  function openConfiguration(generation: number) {
+  function openConfiguration(trigger?: HTMLButtonElement) {
+    if (!configurationSummary || backendState.busy || configuration) return;
+    const generation = configurationSummary.connectionGeneration;
     configuration = {
       generation,
+      trigger,
       controller: new RefloatConfigurationController<BmsConfigurationIdentity>(
         {
           openRefloatConfiguration: () => backendState.openBmsConfiguration(),
@@ -47,8 +57,12 @@
   }
 
   function closeConfiguration() {
+    const trigger = configuration?.trigger;
     configuration = null;
-    void tick().then(() => appHeader.focusMenu());
+    void tick().then(() => {
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+      else appHeader.focusMenu();
+    });
   }
 
   $effect(() => {
@@ -68,7 +82,7 @@
       subtitleClass: connection.state === 'ready' ? 'text-sm text-success' : 'text-sm capitalize text-warning',
       menuLabel: 'BMS actions',
       menu: [
-        ...(connection.deviceKind === 'bms' && connection.state === 'ready' && connection.bmsConfiguration
+        ...(configurationSummary
           ? [
               {
                 label: 'Configuration',
@@ -76,7 +90,7 @@
                 disabled: backendState.busy,
                 onactivate: (closeMenu: () => void) => {
                   closeMenu();
-                  openConfiguration(connection.bmsConfiguration!.connectionGeneration);
+                  openConfiguration();
                 },
               },
             ]
@@ -167,7 +181,23 @@
 
 <section aria-labelledby="app-title" class="flex flex-1 flex-col gap-4 px-4 py-3 sm:px-6">
   {#if connection?.deviceKind === 'bms'}
-    <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'} />
+    <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'}>
+      {#snippet footer()}
+        {#if configurationSummary}
+          <PressButton
+            bind:button={configurationButton}
+            aria-haspopup="dialog"
+            class="flex min-h-11 w-full touch-manipulation items-center gap-3 rounded-lg border border-outline bg-elevated p-3 text-left font-medium hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+            disabled={backendState.busy}
+            onactivate={() => openConfiguration(configurationButton)}
+          >
+            <Icon name="sliders-horizontal" class="size-4 shrink-0 text-muted" />
+            <span class="flex-1">Configure BMS</span>
+            <Icon name="chevron-right" class="size-4 shrink-0 text-muted" />
+          </PressButton>
+        {/if}
+      {/snippet}
+    </BmsView>
   {:else}
     <p class="text-muted">Identifying battery management system…</p>
   {/if}

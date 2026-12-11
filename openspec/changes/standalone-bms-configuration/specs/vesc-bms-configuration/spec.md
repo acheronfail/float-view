@@ -8,17 +8,17 @@ Let users read and edit the firmware-defined settings of a directly connected st
 
 ### Requirement: Standalone configuration entry point
 
-Float View SHALL offer **Configuration** only in **BMS actions** for a ready standalone BMS with eligible direct firmware, in either saved or guest mode. Opening it SHALL start on-demand configuration loading. Board connections SHALL provide only telemetry for their attached BMS.
+Float View SHALL offer **Configuration** in **BMS actions** and **Configure BMS** below the telemetry for a ready standalone BMS with eligible direct firmware, in either saved or guest mode. Both controls SHALL open the same editor and load settings on demand. The BMS telemetry sheet on board connections SHALL end with guidance to connect directly to edit settings.
 
-#### Scenario: Open configuration from BMS actions
+#### Scenario: Open configuration on a standalone BMS
 
-- **WHEN** a user opens **Configuration** from **BMS actions** on an eligible direct BMS
+- **WHEN** a user opens **Configuration** from **BMS actions** or selects **Configure BMS** below the telemetry on an eligible direct BMS
 - **THEN** Float View loads settings for that same connection and shows its firmware-defined editor after admission
 
 #### Scenario: Board with an attached BMS
 
 - **WHEN** a board connection has a supported BMS on CAN
-- **THEN** the configuration entry is absent and configuration requests for the BMS are rejected without BMS configuration traffic
+- **THEN** the sheet shows the direct-connection guidance without a configuration control, and configuration requests for the BMS are rejected without BMS configuration traffic
 
 ### Requirement: Firmware and live schema admission
 

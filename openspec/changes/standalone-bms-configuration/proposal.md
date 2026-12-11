@@ -6,7 +6,7 @@ Float View can display a standalone BMS's live readings. Its actions menu can al
 
 ## What Changes
 
-- Add **Configuration** to **BMS actions** for saved and guest connections to a supported standalone BMS. Load settings on demand through the direct connection.
+- Offer on-demand configuration from **BMS actions** and below the telemetry for saved and guest connections to a supported standalone BMS. The board-connected BMS sheet explains how to access configuration.
 - Start with the stock VESC BMS 6.00 and VBMS32 6.06 firmware and schema pairs derived from the repository's upstream sources.
 - Reuse Float View's configuration overlay and editor for grouping, search, reads, defaults, help, and write review. Every serialized setting is editable, including Wi-Fi credentials and the Bluetooth PIN.
 - Write the complete configuration after confirmation, then read back the values the BMS applied. Show any differences in the editor.

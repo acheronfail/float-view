@@ -13,6 +13,7 @@
 ## 3. BMS editor
 
 - [x] 3.1 Add **Configuration** to **BMS actions** and share the existing overlay and configuration editor with Refloat. Verify the existing interaction pattern on both views, including sections, search, help, read and default actions, write review, and confirmation. Cover saved and guest access, attached-BMS menu exclusion, full field visibility and editability, readback differences, and disconnect recovery. Exercise touch, non-primary pointer, and keyboard activation.
+- [x] 3.2 Add direct-connection guidance at the bottom of the board-connected BMS sheet and a shortcut to the same editor below standalone BMS telemetry. Verify the shortcut's pointer and keyboard activation and focus restoration.
 
 ## 4. Integration verification
 
@@ -28,4 +29,5 @@
 - Direct shared-service replay matched both firmware encoders byte for byte, covered the schema mismatch, UTF-8 string bounds, a lost acknowledgement, reconnect invalidation, and confirmed that CAN-attached BMS access remains telemetry-only.
 - The affected shared Rust, loopback transport, Apple FFI, Android JNI, and host tests passed on Linux. Affected Clippy checks passed with warnings denied. The production frontend build, frontend and conformance type checks, and 86 focused frontend tests passed.
 - Chromium passed the BMS configuration flow, saved-BMS reconnect, and both existing Refloat editor cases. Mobile-sized captures show the standalone menu, Charging and Bluetooth sections, write review, and differing readback.
+- Chromium verified the attached BMS guidance and the standalone shortcut, including touch, keyboard, right-click and drag rejection, and focus restoration on close.
 - Direct BLE configuration and verified restoration remain open for each admitted firmware family on the affected native hosts. The local checks had no connected BMS hardware. WebKit playback was unavailable on this Linux host because the installed browser could not load `libicudata.so.76`.

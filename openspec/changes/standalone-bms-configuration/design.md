@@ -27,7 +27,7 @@ Publish only summary state in the snapshot. Explicit reads return every value as
 
 ### Editor and write semantics
 
-Open the existing full-screen configuration overlay from **BMS actions → Configuration**. Extract the reusable parts of the Refloat editor so both devices use the same layout, section selector, search, field controls, help, defaults, error presentation, and write comparison dialog. Supply the BMS title and data through its configuration controller. Keep the Refloat workflows for saved drafts and Remote Tilt in their current caller.
+Use one full-screen configuration overlay for both standalone BMS entry points. Extract the reusable parts of the Refloat editor so both devices use the same layout, section selector, search, field controls, help, defaults, error presentation, and write comparison dialog. Supply the BMS title and data through its configuration controller. Keep the Refloat workflows for saved drafts and Remote Tilt in their current caller.
 
 Load current values on open. **Read current** and **Read defaults** reuse the existing draft and field behavior, including using an individual field's default. All serialized fields are visible and editable using the same schema-derived bounds and type controls. Any search or section choice only changes which fields are currently in view.
 

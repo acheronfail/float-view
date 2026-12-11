@@ -66,6 +66,17 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.screenshot({ path: join(directory, `${label}.png`) });
       }
       const menu = page.getByRole('button', { name: 'BMS actions', exact: true });
+      const shortcut = page.getByRole('button', { name: 'Configure BMS', exact: true });
+      const editor = page.getByRole('dialog', { name: 'Configure BMS', exact: true });
+      await shortcut.click({ button: 'right' });
+      await dragFromControl(shortcut);
+      assert.equal(await editor.count(), 0);
+      assert.ok(requests.every((packet) => [0, 96].includes(packet[0]!)));
+      await shortcut.press('Enter');
+      await editor.getByRole('heading', { name: 'General · CAN' }).waitFor();
+      await editor.getByRole('button', { name: 'Done', exact: true }).press('Enter');
+      await editor.waitFor({ state: 'hidden' });
+      await shortcut.and(page.locator(':focus')).waitFor();
       const open = page.getByRole('button', { name: 'Configuration', exact: true });
       await menu.tap();
       await screenshot('01-bms-menu');
@@ -73,8 +84,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await dragFromControl(open);
       assert.equal(await page.getByRole('heading', { name: 'Configure BMS' }).count(), 0);
       await open.press('Enter');
-      await page.getByRole('heading', { name: 'Configure BMS' }).waitFor();
-      await page.getByRole('heading', { name: 'General · CAN' }).waitFor();
+      await editor.waitFor();
+      await editor.getByRole('button', { name: 'Done', exact: true }).press('Enter');
+      await editor.waitFor({ state: 'hidden' });
+      await shortcut.tap();
+      await editor.getByRole('heading', { name: 'General · CAN' }).waitFor();
       const summary = (await client.request('state.get', {})).activeConnection?.bmsConfiguration;
       assert.ok(summary?.currentLoaded);
       assert.equal(summary.packageVersion, '6.06');

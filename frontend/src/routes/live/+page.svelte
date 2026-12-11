@@ -39,6 +39,7 @@
     type RefloatControlConfirmation,
   } from '$lib/features/connection/live';
   import FullScreenOverlay from '$lib/ui/FullScreenOverlay.svelte';
+  import Icon from '$lib/ui/Icon.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import RideLocationControl from '$lib/features/connection/RideLocationControl.svelte';
   import RemoteTilt from '$lib/features/connection/RemoteTilt.svelte';
@@ -869,7 +870,17 @@
 
 {#if bmsOpen && connection}
   <FullScreenOverlay title="Battery management system" titleId="bms-overlay-title" closeLabel="Done" onclose={closeBms}>
-    <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'} />
+    <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'}>
+      {#snippet footer()}
+        <aside class="flex items-start gap-3 rounded-lg border border-outline bg-elevated p-3">
+          <Icon name="info" class="mt-0.5 size-4 shrink-0 text-muted" />
+          <div>
+            <h3 class="font-medium">BMS configuration</h3>
+            <p class="mt-0.5 text-muted">Connect directly to the BMS over Bluetooth to edit its settings.</p>
+          </div>
+        </aside>
+      {/snippet}
+    </BmsView>
   </FullScreenOverlay>
 {/if}
 
