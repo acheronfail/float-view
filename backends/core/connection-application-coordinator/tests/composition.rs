@@ -62,10 +62,13 @@ fn refloat_1_3_0_skips_layout_and_starts_selectable_float32_telemetry() {
 }
 
 #[test]
-fn refloat_1_3_stable_patches_and_known_betas_start_selectable_float32_telemetry() {
+fn refloat_1_3_stable_and_prerelease_patches_start_selectable_float32_telemetry() {
     for (patch, suffix, version) in [
         (1, "beta2", "1.3.1-beta2"),
         (1, "beta3", "1.3.1-beta3"),
+        (1, "beta4", "1.3.1-beta4"),
+        (2, "beta1", "1.3.2-beta1"),
+        (255, "rc.2", "1.3.255-rc.2"),
         (1, "", "1.3.1"),
         (1, "1", "1.3.1"),
         (2, "", "1.3.2"),
@@ -131,10 +134,13 @@ fn refloat_1_3_stable_patches_and_known_betas_start_selectable_float32_telemetry
 }
 
 #[test]
-fn refloat_1_3_stable_patches_and_known_betas_are_admitted_through_express_can() {
+fn refloat_1_3_stable_and_prerelease_patches_are_admitted_through_express_can() {
     for (patch, suffix, version) in [
         (1, "beta2", "1.3.1-beta2"),
         (1, "beta3", "1.3.1-beta3"),
+        (1, "beta4", "1.3.1-beta4"),
+        (2, "beta1", "1.3.2-beta1"),
+        (255, "rc.2", "1.3.255-rc.2"),
         (1, "", "1.3.1"),
         (1, "1", "1.3.1"),
         (2, "", "1.3.2"),

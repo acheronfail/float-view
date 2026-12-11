@@ -137,26 +137,27 @@ Session archive export SHALL include the stable opaque board identity and the bo
 
 ### Requirement: Known and unknown board connection choices
 
-The connection flow SHALL distinguish an exact match to a saved board from an unknown board. A known saved board SHALL connect directly to LiveView using saved-board tracking. An unknown board SHALL first present a modal titled `New board` with exactly the choices Cancel, Connect as guest, and Save and connect, and SHALL explain that guest mode does not save or track rides.
+Selecting a known saved device SHALL connect directly in saved mode. Selecting an unknown device SHALL present a dialog that names the device, offers Save and connect and Connect once, and explains the persistence consequence alongside each action. A separate Cancel control SHALL dismiss the dialog without selecting a connection mode.
 
 #### Scenario: Known saved board
 
 - **WHEN** the user selects a discovered board whose local association matches a saved board
 - **THEN** the backend is asked to connect in saved mode and the frontend opens LiveView without a save prompt
 
-#### Scenario: Unknown board prompt
+#### Scenario: Unknown device prompt
 
-- **WHEN** the user selects a discovered board with no saved-board match
-- **THEN** the frontend opens the `New board` modal and does not start connection until the user chooses an action
+- **WHEN** the user selects a discovered device with no saved match
+- **THEN** the frontend asks `Connect to <device name>?` and does not start connecting until the user chooses a mode
+- **AND** Save and connect explains that the device is remembered and saved boards record rides, while Connect once explains that it is live-only and saves nothing
 
-#### Scenario: Cancel unknown board
+#### Scenario: Dismiss the connection prompt
 
-- **WHEN** the user selects Cancel in the `New board` modal
-- **THEN** the modal closes, no board is saved, no connection is started, and discovery remains usable
+- **WHEN** the user selects the corner Cancel control or uses Escape, Back, or the backdrop
+- **THEN** the dialog closes, no device is saved, no connection is started, and discovery remains usable
 
 #### Scenario: Guest connection
 
-- **WHEN** the user selects Connect as guest
+- **WHEN** the user selects Connect once
 - **THEN** the backend connects in guest mode, LiveView displays live telemetry including current-ride distance when Refloat supplies it, and no board, session, ride sample, location, controller preference, or learned routing hint is durably written
 
 #### Scenario: Save and connect

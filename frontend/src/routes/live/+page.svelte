@@ -39,6 +39,7 @@
     type RefloatControlConfirmation,
   } from '$lib/features/connection/live';
   import FullScreenOverlay from '$lib/ui/FullScreenOverlay.svelte';
+  import Icon from '$lib/ui/Icon.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import RideLocationControl from '$lib/features/connection/RideLocationControl.svelte';
   import RemoteTilt from '$lib/features/connection/RemoteTilt.svelte';
@@ -331,6 +332,23 @@
       menuPresentation: 'overlay',
       menuWarning:
         connection.trackingMode === 'guest' ? 'Guest connection — live data will not be saved or tracked.' : undefined,
+      menuNotice:
+        connection.refloatSupport?.mode === 'limited'
+          ? {
+              title: 'Limited Refloat support',
+              detail: [
+                connection.trackingMode === 'guest'
+                  ? 'Live readings are available.'
+                  : 'Live readings and ride recording are available.',
+                connection.refloatConfiguration?.writeBlockReason === 'unverifiedFirmware'
+                  ? 'Configuration is read-only.'
+                  : null,
+                connection.refloatSupport.alertHistorySupported ? null : 'Live fault history is unavailable.',
+              ]
+                .filter(Boolean)
+                .join(' '),
+            }
+          : undefined,
       menuUnavailable: flywheelOverlayVisible(connection),
       menu: [
         ...viewOptions
@@ -765,20 +783,6 @@
     />
   {/if}
   {#if connection}
-    {#if connection.refloatSupport?.mode === 'limited'}
-      <aside role="status" class="shrink-0 rounded-lg border border-warning/50 bg-warning/10 p-3 text-sm">
-        <p class="font-semibold">Limited Refloat support</p>
-        <p>
-          {connection.trackingMode === 'guest'
-            ? 'Live readings are available in guest mode.'
-            : 'Live readings and ride recording are available.'}
-          {#if connection.refloatConfiguration?.writeBlockReason === 'unverifiedFirmware'}
-            Configuration is read-only.
-          {/if}
-          Live fault history is unavailable.
-        </p>
-      </aside>
-    {/if}
     {#if connection.connectionWarning}
       <aside
         role="status"
@@ -866,7 +870,17 @@
 
 {#if bmsOpen && connection}
   <FullScreenOverlay title="Battery management system" titleId="bms-overlay-title" closeLabel="Done" onclose={closeBms}>
-    <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'} />
+    <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'}>
+      {#snippet footer()}
+        <aside class="flex items-start gap-3 rounded-lg border border-outline bg-elevated p-3">
+          <Icon name="info" class="mt-0.5 size-4 shrink-0 text-muted" />
+          <div>
+            <h3 class="font-medium">BMS configuration</h3>
+            <p class="mt-0.5 text-muted">Connect directly to the BMS over Bluetooth to edit its settings.</p>
+          </div>
+        </aside>
+      {/snippet}
+    </BmsView>
   </FullScreenOverlay>
 {/if}
 

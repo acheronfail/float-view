@@ -52,6 +52,7 @@ const connection = (state: ActiveConnection['state']): ActiveConnection => ({
   bms: { status: 'discovering', connection: null, candidates: [], latestSnapshot: null },
   refloatControls: null,
   refloatSupport: null,
+  bmsConfiguration: null,
   refloatConfiguration: null,
   controllerActions: { shutdownAvailable: false, pendingAction: null },
   activeSession: null,

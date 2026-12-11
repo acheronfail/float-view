@@ -3,10 +3,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 macro_rules! record {
-    ($name:ident { $($field:ident : $ty:ty),* $(,)? }) => {
+    ($name:ident { $($(#[$attr:meta])* $field:ident : $ty:ty),* $(,)? }) => {
         #[derive(Clone, Debug, Deserialize, Serialize)]
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
-        pub struct $name { $(pub $field: $ty),* }
+        pub struct $name { $($(#[$attr])* pub $field: $ty),* }
     };
 }
 record!(Bluetooth {
@@ -33,11 +33,18 @@ record!(BoardHistory {
     most_recent_session_at: Option<String>, total_storage_bytes: Option<u64>,
 });
 record!(SavedBoard {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device_kind: Option<SavedDeviceKind>,
     appearance: float_view_product_store::BoardAppearance,
     saved_device_id: String, device_history_id: String, revision: u64, display_name: String,
     custom_display_name: Option<String>, advertised_name: Option<String>, bluetooth_identifier: Option<String>,
     last_seen_at: Option<String>, last_connected_at: Option<String>, profile_complete: bool, summary: BoardHistory,
 });
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SavedDeviceKind {
+    Bms,
+}
 record!(Profile { saved_device_id: String, revision: u64, values_json: String, missing_fields: Vec<String> });
 record!(Session {
     session_id: String, device_history_id: String, display_name: String, started_at: String,
@@ -119,10 +126,14 @@ pub enum ConfigurationValue {
     String(String),
 }
 record!(ConfigurationValues { revision: u64, source: String, values: BTreeMap<String, ConfigurationValue> });
+record!(BmsConfigurationSummary {
+    connection_generation: u64,
+    summary: ConfigurationSummary
+});
 record!(ConfigurationField {
     name: String, long_name: String, field_type: u8, wire_type: Option<u8>, default_value: ConfigurationValue,
     minimum: Option<f64>, maximum: Option<f64>, step: Option<f64>, precision: Option<u32>, editor_scale: f64, edit_as_percentage: bool, wire_minimum: Option<f64>, wire_maximum: Option<f64>, scale: Option<f64>,
-    suffix: String, choices: Vec<String>, description: String, tunable: bool,
+    suffix: String, choices: Vec<String>, description: String, tunable: bool, max_string_bytes: Option<usize>,
 });
 record!(ConfigurationSubgroup { name: String, fields: Vec<String> });
 record!(ConfigurationGroup { name: String, subgroups: Vec<ConfigurationSubgroup> });
@@ -230,7 +241,7 @@ record!(Snapshot {
     battery_presets: Vec<float_view_product_store::battery_presets::Preset>,
     battery_preset_catalog_version: String,
     discovery: Discovery, active: Option<Connection>, firmware: Option<Firmware>, package_version: Option<String>,
-    configuration: ConfigurationSummary, saved_boards: Vec<SavedBoard>, settings: Settings,
+    configuration: ConfigurationSummary, bms_configuration: Option<BmsConfigurationSummary>, saved_boards: Vec<SavedBoard>, settings: Settings,
     permissions: Vec<crate::permissions::Row>,
     location: Location, maintenance: Option<Maintenance>,
 });
@@ -272,6 +283,18 @@ pub enum Completion {
     ConfigurationSummary(ConfigurationSummary),
     ConfigurationSchema(ConfigurationSchema),
     ConfigurationValues(ConfigurationValues),
+    BmsConfigurationSummary(BmsConfigurationSummary),
+    BmsConfigurationSchema {
+        schema: ConfigurationSchema,
+        identity: ConfigurationIdentity,
+        generation: u64,
+    },
+    BmsConfigurationValues {
+        values: ConfigurationValues,
+        identity: ConfigurationIdentity,
+        generation: u64,
+        changed_fields: Option<Vec<String>>,
+    },
     Tune(Tune),
     Tunes(TunePage),
     Sessions(SessionPage),

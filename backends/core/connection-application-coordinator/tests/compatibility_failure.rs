@@ -5,7 +5,7 @@ use float_view_connection_application_coordinator::{
 use support::*;
 
 #[test]
-fn stable_suffix_artifact_uses_canonical_activation_but_prereleases_stay_blocked() {
+fn stable_suffix_artifact_normalizes_and_prerelease_identity_is_preserved() {
     for suffix in ["", "0", "beta2", "0-beta2", "00", "1"] {
         let mut c = ConnectionApplicationCoordinator::default();
         c.apply(Command::Begin(begin_facts(10))).unwrap();
@@ -15,7 +15,7 @@ fn stable_suffix_artifact_uses_canonical_activation_but_prereleases_stay_blocked
         info[28..28 + suffix.len()].copy_from_slice(suffix.as_bytes());
         let effects = receive(&mut c, info, 30);
         let snapshot = c.snapshot();
-        if suffix.is_empty() || suffix == "0" {
+        if matches!(suffix, "" | "0" | "beta2") {
             assert_eq!(snapshot.phase, Phase::AwaitingActivation);
             assert_eq!(
                 snapshot
@@ -23,7 +23,11 @@ fn stable_suffix_artifact_uses_canonical_activation_but_prereleases_stay_blocked
                     .unwrap()
                     .refloat_version
                     .to_string(),
-                "1.3.0"
+                if suffix == "beta2" {
+                    "1.3.0-beta2"
+                } else {
+                    "1.3.0"
+                }
             );
         } else {
             assert_eq!(snapshot.phase, Phase::Failed);
@@ -46,13 +50,13 @@ fn rejected_identity_is_display_only_and_reset_discards_it() {
     c.apply(Command::Begin(begin_facts(10))).unwrap();
     receive(&mut c, motor_payload(7), 20);
     let mut info = selectable_info_payload();
-    info[27] = 1;
+    info[26..28].copy_from_slice(&[4, 1]);
     info[28..32].copy_from_slice(b"beta");
     let effects = receive(&mut c, info.clone(), 30);
     assert_eq!(c.snapshot().phase, Phase::Failed);
     assert_eq!(
         c.snapshot().reported_refloat_version.as_deref(),
-        Some("1.3.1-beta")
+        Some("1.4.1-beta")
     );
     assert_eq!(
         c.snapshot().discovery.issue.unwrap().code,
@@ -112,7 +116,7 @@ fn absent_and_unreadable_info_do_not_claim_an_unsupported_version() {
 fn future_info() -> Vec<u8> {
     let mut info = selectable_info_payload();
     info[5..12].copy_from_slice(b"Refloat");
-    info[25..28].copy_from_slice(&[1, 3, 2]);
+    info[25..28].copy_from_slice(&[1, 4, 2]);
     info[28..33].copy_from_slice(b"beta1");
     info[52..56].copy_from_slice(&10_000_u32.to_be_bytes());
     info
@@ -157,7 +161,7 @@ fn public_probe_rejects_bad_core_exchanges_and_preserves_reported_identity() {
         assert_eq!(c.snapshot().phase, Phase::Failed);
         assert_eq!(
             c.snapshot().reported_refloat_version.as_deref(),
-            Some("1.3.2-beta1")
+            Some("1.4.2-beta1")
         );
         assert_eq!(
             c.snapshot().discovery.issue.unwrap().code,

@@ -12,6 +12,7 @@ import { permissionInventory, locationSummary } from './permissions.ts';
 import { batteryPresets, batteryPresetCatalogVersion, applyBatteryPatch } from './battery-presets.ts';
 import { batteryCellProfiles, emptyEstimate, MockBattery } from './battery.ts';
 import { validCustomDashboard } from '../src/lib/backend/custom-dashboard.ts';
+import { bmsConfigurationFixtures } from '../../conformance/fixture/bms-configuration.ts';
 import {
   defaultAnnouncements,
   announcementTemperatureRanges,
@@ -37,6 +38,7 @@ import {
   type BmsCandidate,
   type BmsSnapshot,
   type BmsState,
+  type SavedDevice,
   type ConnectionIssueCode,
   type ControllerCandidate,
   type Request,
@@ -243,6 +245,8 @@ const discoveredBoard = {
   lastSeenAt: '2026-01-01T00:00:00Z',
   savedDeviceId: 'saved-board' as string | null,
 };
+const discoveredBms = { ...discoveredBoard, deviceId: 'mock-bms', name: 'VBMS32' };
+const mockBmsHistoryId = 'bms-v1-mock';
 
 const savedBoard = {
   appearance: { ...defaultBoardAppearance },
@@ -376,6 +380,9 @@ export function detailedSeriesValues(overrides: Record<string, number>): Record<
 }
 
 export class MockBackend {
+  private standaloneBms?: BmsSnapshot;
+  private bmsSettings = structuredClone(bmsConfigurationFixtures['6.06'].currentValues);
+  private bmsSettingsRevision = 1;
   private readonly remoteTiltEnabled: boolean;
   private readonly configurationFields: RefloatConfigurationField[];
   private readonly refloatDefaultValues: Record<string, RefloatConfigurationValue>;
@@ -745,7 +752,16 @@ export class MockBackend {
         this.change({
           ...this.state,
           bluetooth: { ...this.state.bluetooth, scanning: false },
-          discoveredDevices: [discoveredBoard],
+          discoveredDevices: [
+            this.standaloneBms
+              ? {
+                  ...discoveredBms,
+                  savedDeviceId:
+                    this.state.savedDevices.find((entry) => entry.deviceHistoryId === mockBmsHistoryId)
+                      ?.savedDeviceId ?? null,
+                }
+              : discoveredBoard,
+          ],
         });
         this.scheduleDiscoveryExpiry();
         this.observeAutoConnect(discoveredBoard);
@@ -764,6 +780,10 @@ export class MockBackend {
         }
         if (active && active.trackingMode !== trackingMode) {
           return failure(id, 'invalid_state', 'A retry must keep the active tracking mode');
+        }
+        if (this.standaloneBms && deviceId === discoveredBms.deviceId) {
+          this.connectStandaloneBms(trackingMode, this.standaloneBms);
+          return accepted(id);
         }
         if (!active && deviceId !== discoveredBoard.deviceId) {
           return failure(id, 'not_found', 'Device is no longer available');
@@ -844,6 +864,7 @@ export class MockBackend {
                 defaultLoaded: false,
                 pendingOperation: null,
               },
+              bmsConfiguration: null,
               controllerActions: { shutdownAvailable: false, pendingAction: null },
               activeSession,
               latestSample: null,
@@ -1011,7 +1032,9 @@ export class MockBackend {
                 displayName: this.state.activeConnection.displayName ?? 'Board',
                 resumeUntil: new Date(Date.now() + this.state.settings.rideResumeWindowMinutes * 60_000).toISOString(),
               }
-            : null;
+            : this.state.activeConnection?.deviceKind === 'bms'
+              ? this.state.pausedRide
+              : null;
         this.change(
           {
             ...this.state,
@@ -1188,6 +1211,11 @@ export class MockBackend {
         const summary = this.state.activeConnection?.refloatConfiguration;
         return summary ? success(id, summary) : failure(id, 'invalid_state', 'Refloat configuration is unavailable');
       }
+      case 'bms.configuration.open':
+      case 'bms.configuration.schema':
+      case 'bms.configuration.read':
+      case 'bms.configuration.write':
+        return this.configureBms(id, request.method, params);
       case 'refloat.configuration.schema': {
         if (Object.keys(params).some((key) => key !== 'cursor')) {
           return failure(id, 'invalid_request', 'Configuration schema parameters are invalid');
@@ -1777,6 +1805,10 @@ export class MockBackend {
   publishTelemetry(): void {
     const active = this.state.activeConnection;
     if (!active || active.state !== 'ready') return;
+    if (active.deviceKind === 'bms') {
+      if (this.standaloneBms) this.simulateBmsAttached({ ...this.standaloneBms, observedAt: new Date().toISOString() });
+      return;
+    }
     if (this.remoteTilt && this.remoteTilt.expires <= performance.now()) this.remoteTilt = null;
     const tiltInput = (this.remoteTilt?.input ?? 0) / 100;
     const tiltLimit = this.refloatCurrentValues.inputtilt_angle_limit;
@@ -2066,39 +2098,188 @@ export class MockBackend {
   }
 
   simulateStandaloneBms(snapshot: BmsSnapshot): void {
-    const active = this.state.activeConnection;
-    if (!active) return;
-    const activeSessionId = active.activeSession?.sessionId;
-    this.activeSessionId = undefined;
-    if (activeSessionId) this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== activeSessionId);
-    this.change(
-      {
-        ...this.state,
-        activeConnection: {
-          ...active,
-          state: 'ready',
+    this.standaloneBms = snapshot;
+  }
+
+  private connectStandaloneBms(trackingMode: 'saved' | 'guest', snapshot: BmsSnapshot): void {
+    const savedDevices = [...this.state.savedDevices];
+    let savedDevice: SavedDevice | undefined;
+    if (trackingMode === 'saved') {
+      savedDevice = savedDevices.find((entry) => entry.deviceHistoryId === mockBmsHistoryId);
+      if (!savedDevice) {
+        savedDevice = {
+          ...savedBoard,
           deviceKind: 'bms',
-          firmware: null,
-          transportFirmware: { vescVersion: '6.00', hardwareName: 'VBMS', firmwareName: null, testVersion: 0 },
-          controllerConnection: null,
-          controllerCandidates: [],
-          connectionIssue: null,
-          bms: { status: 'attached', connection: { kind: 'direct' }, candidates: [], latestSnapshot: snapshot },
-          refloatControls: null,
-          refloatSupport: null,
-          refloatConfiguration: null,
-          controllerActions: { shutdownAvailable: false, pendingAction: null },
-          activeSession: null,
-          latestSample: null,
-          batteryEstimate: emptyEstimate(),
-          batteryWarning: null,
-          liveWidgetSlots: [...defaultLiveWidgetSlots],
-          latestLocation: null,
-          currentLimits: null,
+          savedDeviceId: 'saved-mock-bms',
+          deviceHistoryId: mockBmsHistoryId,
+          displayName: discoveredBms.name,
+          advertisedName: discoveredBms.name,
+          bluetoothIdentifier: discoveredBms.deviceId,
+          summary: {
+            sessionCount: 0,
+            totalRidingElapsedMs: 0,
+            totalDistanceM: null,
+            mostRecentSessionAt: null,
+            totalStorageBytes: 0,
+          },
+        };
+        savedDevices.push(savedDevice);
+      }
+    }
+    this.change({
+      ...this.state,
+      savedDevices,
+      discoveredDevices: [],
+      activeConnection: {
+        ...discoveredBms,
+        trackingMode,
+        savedDeviceId: savedDevice?.savedDeviceId ?? null,
+        displayName: savedDevice?.displayName ?? discoveredBms.name,
+        state: 'ready',
+        deviceKind: 'bms',
+        firmware: null,
+        transportFirmware: { vescVersion: '6.06', hardwareName: 'VBMS32', firmwareName: null, testVersion: 0 },
+        controllerConnection: null,
+        controllerCandidates: [],
+        connectionIssue: null,
+        connectionWarning: null,
+        bms: { status: 'attached', connection: { kind: 'direct' }, candidates: [], latestSnapshot: snapshot },
+        refloatControls: null,
+        refloatSupport: null,
+        refloatConfiguration: null,
+        bmsConfiguration: {
+          connectionGeneration: this.state.revision + 1,
+          availability: 'unavailable',
+          writable: false,
+          writeBlockReason: 'currentRequired',
+          ridingTuneApplySupported: false,
+          packageVersion: null,
+          schemaFingerprint: null,
+          wireSignature: null,
+          currentLoaded: false,
+          defaultLoaded: false,
+          pendingOperation: null,
         },
+        controllerActions: { shutdownAvailable: false, pendingAction: null },
+        activeSession: null,
+        latestSample: null,
+        batteryEstimate: emptyEstimate(),
+        batteryWarning: null,
+        liveWidgetSlots: [...defaultLiveWidgetSlots],
+        latestLocation: null,
+        currentLimits: null,
       },
-      Boolean(activeSessionId)
-    );
+    });
+  }
+
+  private configureBms(id: number, method: string, params: Record<string, unknown>): Response {
+    const active = this.state.activeConnection;
+    const summary = active?.bmsConfiguration;
+    const fixture = bmsConfigurationFixtures['6.06'];
+    if (active?.deviceKind !== 'bms' || active.state !== 'ready' || !summary)
+      return failure(id, 'invalid_state', 'Standalone BMS configuration is unavailable');
+    const identity = {
+      packageName: 'bms',
+      packageVersion: '6.06',
+      schemaFingerprint: fixture.fingerprint,
+      wireSignature: fixture.signature,
+      connectionGeneration: summary.connectionGeneration,
+    };
+    if (method.endsWith('.open')) {
+      if (Object.keys(params).length) return failure(id, 'invalid_request', 'Configuration open takes no parameters');
+      const updated = {
+        ...summary,
+        packageVersion: identity.packageVersion,
+        schemaFingerprint: identity.schemaFingerprint,
+        wireSignature: identity.wireSignature,
+        availability: 'ready' as const,
+        currentLoaded: true,
+        writable: true,
+        writeBlockReason: null,
+      };
+      this.change({ ...this.state, activeConnection: { ...active, bmsConfiguration: updated } });
+      return success(id, updated);
+    }
+    if (summary.availability !== 'ready' || params.connectionGeneration !== summary.connectionGeneration)
+      return failure(id, 'invalid_state', 'Configuration connection changed');
+    if (method.endsWith('.schema')) {
+      const prefix = `${identity.connectionGeneration}:`;
+      const index =
+        params.cursor == null
+          ? 0
+          : typeof params.cursor === 'string' && params.cursor.startsWith(prefix)
+            ? Number(params.cursor.slice(prefix.length))
+            : -1;
+      const page = Number.isSafeInteger(index) ? fixture.pages[index] : undefined;
+      if (!page) return failure(id, 'invalid_request', 'Schema cursor is invalid');
+      return success(id, {
+        ...page,
+        identity,
+        nextCursor: index + 1 < fixture.pages.length ? `${prefix}${index + 1}` : null,
+      });
+    }
+    if (method.endsWith('.read')) {
+      if (params.source !== 'current' && params.source !== 'default')
+        return failure(id, 'invalid_request', 'Configuration source must be current or default');
+      if (params.source === 'current' && params.refresh !== false) this.bmsSettingsRevision++;
+      if (params.source === 'default' && !summary.defaultLoaded)
+        this.change({
+          ...this.state,
+          activeConnection: { ...active, bmsConfiguration: { ...summary, defaultLoaded: true } },
+        });
+      return success(id, {
+        identity,
+        source: params.source,
+        revision: this.bmsSettingsRevision,
+        values: params.source === 'default' ? fixture.defaultValues : this.bmsSettings,
+      });
+    }
+    if (
+      params.packageVersion !== identity.packageVersion ||
+      params.schemaFingerprint !== identity.schemaFingerprint ||
+      params.wireSignature !== identity.wireSignature ||
+      params.baseRevision !== this.bmsSettingsRevision
+    )
+      return failure(id, 'invalid_state', 'Configuration revision changed');
+    const values = params.values as Record<string, RefloatConfigurationValue> | undefined;
+    if (
+      !values ||
+      Object.keys(values).length !== fixture.fieldOrder.length ||
+      fixture.pages.some((page) =>
+        page.fields.some((field) => {
+          const value = values[field.name];
+          const expected = fixture.currentValues[field.name];
+          if (!value || value.type !== expected?.type || typeof value.value !== typeof expected.value) return true;
+          if (typeof value.value === 'string')
+            return (
+              value.value.includes('\0') || new TextEncoder().encode(value.value).length > (field.maxStringBytes ?? 0)
+            );
+          if (
+            typeof value.value !== 'number' ||
+            value.value === this.bmsSettings[field.name]?.value ||
+            value.value === fixture.defaultValues[field.name]?.value
+          )
+            return false;
+          return (
+            !Number.isFinite(value.value) ||
+            (value.type === 'integer' && !Number.isSafeInteger(value.value)) ||
+            (field.minimum !== null && value.value < field.minimum) ||
+            (field.maximum !== null && value.value > field.maximum) ||
+            (field.type === 'enum' && (value.value < 0 || value.value >= field.choices.length))
+          );
+        })
+      )
+    )
+      return failure(id, 'invalid_request', 'Configuration must contain every valid field');
+    this.bmsSettings = structuredClone(values);
+    return success(id, {
+      identity,
+      source: 'current',
+      revision: ++this.bmsSettingsRevision,
+      values,
+      matches: true,
+      changedFields: [],
+    });
   }
 
   simulateBmsAmbiguous(candidates: BmsCandidate[]): void {
@@ -3060,7 +3241,8 @@ export class MockBackend {
           liveWidgetSlots:
             next.activeConnection.trackingMode === 'saved'
               ? ((this.profiles.get(next.activeConnection.savedDeviceId ?? '')?.values.liveWidgetSlots as
-                  LiveWidgetSlots | undefined) ?? [...defaultLiveWidgetSlots])
+                  | LiveWidgetSlots
+                  | undefined) ?? [...defaultLiveWidgetSlots])
               : next.settings.liveWidgetSlots,
         },
       };

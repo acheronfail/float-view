@@ -16,8 +16,10 @@ const denied = (error: unknown) => error instanceof ConformanceError && error.er
 
 for (const topology of ['direct', 'express'] as const) {
   for (const [release, numbers, suffix, scenario] of [
-    ['1.3.1-beta4', [1, 3, 1], 'beta4', 'compatible'],
-    ['1.3.2-beta1', [1, 3, 2], 'beta1', 'compatible'],
+    ['1.3.1-beta4', [1, 3, 1], 'beta4', 'verified'],
+    ['1.3.2-beta1', [1, 3, 2], 'beta1', 'verified'],
+    ['1.4.0-beta1', [1, 4, 0], 'beta1', 'compatible'],
+    ['1.4.0-rc.1', [1, 4, 0], 'rc.1', 'compatible'],
     ['1.4.2', [1, 4, 2], '', 'optional-failure'],
     ['1.4.0', [1, 4, 0], '', 'unknown-state'],
     ['1.4.0', [1, 4, 0], '', 'imu-timeout-active'],
@@ -25,11 +27,12 @@ for (const topology of ['direct', 'express'] as const) {
     ['1.4.0', [1, 4, 0], '', 'invalid-core'],
     ['1.4.0', [1, 4, 0], '', 'unavailable-schema'],
     ['1.4.0', [1, 4, 0], '', 'runtime-read-only'],
-    ['1.3.0-testing', [1, 3, 0], 'testing', 'older-alert-protocol'],
+    ['2.0.0', [2, 0, 0], '', 'unverified-alert-protocol'],
     ['1.4.0', [1, 4, 0], '', 'bad-lighting'],
     ['1.4.0', [1, 4, 0], '', 'riding'],
   ] as const) {
-    test(`limited Refloat ${release} over ${topology}: ${scenario}`, { timeout: 30_000 }, async () => {
+    test(`Refloat ${release} over ${topology}: ${scenario}`, { timeout: 30_000 }, async () => {
+      const verified = scenario === 'verified';
       const board = composeBoard({
         firmware: '6.06',
         firmwareTestVersion: 1,
@@ -49,7 +52,8 @@ for (const topology of ['direct', 'express'] as const) {
         board.refloatConfiguration.respond = (payload, mode) =>
           payload[0] === 92 ? Uint8Array.of(92, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0) : respond(payload, mode);
       }
-      if (release === '1.3.2-beta1' || scenario === 'bad-lighting') {
+      const betaSchema = release === '1.3.2-beta1' || release === '1.4.0-beta1' || scenario === 'bad-lighting';
+      if (betaSchema) {
         board.refloatConfiguration = new RefloatConfigurationModel('1.3.2-beta1');
       }
       if (scenario === 'runtime-read-only') {
@@ -60,9 +64,13 @@ for (const topology of ['direct', 'express'] as const) {
         board.refloatControls.apply = (payload, facts) =>
           payload[2] === 20 ? { accepted: true, response: Uint8Array.of(36, 101, 20, 0xff) } : apply(payload, facts);
       }
+      if (verified) {
+        board.refloatControls.recordImuTimeout(true);
+        board.refloatControls.recordImuTimeout(false);
+      }
       if (scenario === 'imu-timeout-active') board.refloatControls.recordImuTimeout(true);
       if (scenario === 'imu-timeout-unconfirmed') board.refloatControls.alertsResponse = () => undefined;
-      const readOnly = ['runtime-read-only', 'older-alert-protocol'].includes(scenario);
+      const readOnly = ['runtime-read-only', 'unverified-alert-protocol'].includes(scenario);
       const safetyBlock =
         scenario === 'imu-timeout-active'
           ? 'imuTimeoutActive'
@@ -73,7 +81,7 @@ for (const topology of ['direct', 'express'] as const) {
               : scenario === 'riding'
                 ? 'riding'
                 : null;
-      board.limitedRefloat = true;
+      board.limitedRefloat = !verified;
       const source = board.refloat;
       const info = source.infoPayload.slice();
       info.set(numbers, 25);
@@ -139,6 +147,7 @@ for (const topology of ['direct', 'express'] as const) {
             (scenario === 'unknown-state' ||
               (active.refloatConfiguration.currentLoaded &&
                 active.refloatConfiguration.writeBlockReason === safetyBlock &&
+                (!verified || active.latestSample.imuTimeoutHistory.length > 0) &&
                 active.latestSample.imuTimeoutActive ===
                   (scenario === 'imu-timeout-active'
                     ? true
@@ -169,13 +178,16 @@ for (const topology of ['direct', 'express'] as const) {
           assert.ok(commands.every((frame) => (frame[0] ?? Infinity) < 92));
           return;
         }
-        assert.deepEqual(active.refloatSupport, { mode: 'limited', alertHistorySupported: false });
+        assert.deepEqual(active.refloatSupport, {
+          mode: verified ? 'verified' : 'limited',
+          alertHistorySupported: verified,
+        });
         assert.equal(active.firmware?.packageVersion, release);
         assert.equal(active.refloatConfiguration?.packageVersion, scenario === 'unavailable-schema' ? null : release);
         const configurationAvailable = scenario !== 'unavailable-schema' && scenario !== 'unknown-state';
         const canWrite = configurationAvailable && safetyBlock === null;
         assert.equal(active.refloatConfiguration?.writable, configurationAvailable && !readOnly);
-        assert.equal(active.refloatConfiguration?.ridingTuneApplySupported, false);
+        assert.equal(active.refloatConfiguration?.ridingTuneApplySupported, verified);
         assert.equal(
           active.refloatConfiguration?.writeBlockReason,
           scenario === 'unavailable-schema'
@@ -186,18 +198,23 @@ for (const topology of ['direct', 'express'] as const) {
         );
         assert.equal(active.latestSample?.speedKph, 4);
         assert.equal(active.latestSample?.firmwareFault, null);
-        assert.equal(active.latestSample?.fatalErrorLatched, null);
+        assert.equal(active.latestSample?.fatalErrorLatched, verified ? true : null);
         if (scenario !== 'unknown-state')
           assert.equal(
             active.latestSample?.imuTimeoutActive,
             scenario === 'imu-timeout-active' ? true : canWrite || scenario === 'riding' ? false : null
           );
-        assert.deepEqual(masks().slice(0, 3), [
-          [coreMask, 0],
-          [numericMask, 0],
-          [0, slowMask],
-        ]);
-        assert.equal(masks()[3]?.[0], scenario === 'optional-failure' ? coreMask : coreMask | numericMask);
+        if (verified) {
+          assert.notEqual(masks()[0]?.[0], coreMask);
+          assert.ok(commands.some((frame) => frame[0] === 36 && frame[2] === 35));
+        } else {
+          assert.deepEqual(masks().slice(0, 3), [
+            [coreMask, 0],
+            [numericMask, 0],
+            [0, slowMask],
+          ]);
+          assert.equal(masks()[3]?.[0], scenario === 'optional-failure' ? coreMask : coreMask | numericMask);
+        }
         const readDefaults = connected.request('refloat.configuration.read', { source: 'default' });
         if (scenario === 'unavailable-schema') await assert.rejects(readDefaults, denied);
         else assert.equal((await readDefaults).identity.packageVersion, release);
@@ -207,7 +224,7 @@ for (const topology of ['direct', 'express'] as const) {
           await assert.rejects(connected.request('refloat.configuration.read', { source: 'current' }), denied);
         } else if (scenario !== 'unavailable-schema') {
           const current = await connected.request('refloat.configuration.read', { source: 'current' });
-          if (release === '1.3.2-beta1') {
+          if (betaSchema) {
             assert.equal(current.identity.schemaFingerprint, board.refloatConfiguration.fingerprint);
             assert.equal(current.identity.wireSignature, 421162011);
           }
@@ -258,27 +275,39 @@ for (const topology of ['direct', 'express'] as const) {
           for (const control of ['leds', 'headlights'] as const)
             await assert.rejects(connected.request('refloat.control.set', { control, enabled: false }), denied);
         } else {
-          await connected.waitForState((next) => next.activeConnection?.refloatControls?.lightingAvailable === true);
           for (const [control, field] of [
             ['headlights', 'headlightsEnabled'],
             ['leds', 'ledsEnabled'],
           ] as const) {
+            await connected.waitForState((next) => {
+              const controls = next.activeConnection?.refloatControls;
+              return (
+                controls?.lightingWritable === true &&
+                controls.pendingAction === null &&
+                (!verified || controls.status === 'ready')
+              );
+            });
             const result = await connected.request('refloat.control.set', { control, enabled: false });
             assert.equal(result[field], false);
           }
         }
-        for (const control of ['package', 'flywheel'] as const)
-          await assert.rejects(connected.request('refloat.control.set', { control, enabled: false }), denied);
-        await assert.rejects(connected.request('refloat.fatalError.clear', {}), denied);
-        await assert.rejects(connected.request('controller.shutdown', {}), denied);
-        await assert.rejects(
-          connected.request('refloat.remoteTilt.input', {
-            gestureId: '00000000-0000-4000-8000-000000000001',
-            phase: 'begin',
-            input: 0,
-          }),
-          denied
-        );
+        if (verified) {
+          await connected.request('refloat.fatalError.clear', {});
+          await connected.waitForState((next) => next.activeConnection?.latestSample?.fatalErrorLatched === false);
+        } else {
+          for (const control of ['package', 'flywheel'] as const)
+            await assert.rejects(connected.request('refloat.control.set', { control, enabled: false }), denied);
+          await assert.rejects(connected.request('refloat.fatalError.clear', {}), denied);
+          await assert.rejects(connected.request('controller.shutdown', {}), denied);
+          await assert.rejects(
+            connected.request('refloat.remoteTilt.input', {
+              gestureId: '00000000-0000-4000-8000-000000000001',
+              phase: 'begin',
+              input: 0,
+            }),
+            denied
+          );
+        }
         const sessionId = active.activeSession?.sessionId;
         assert.ok(sessionId);
         await connected.waitForState((next) => (next.activeConnection?.latestSample?.sequence ?? 0) >= 2);
@@ -293,7 +322,7 @@ for (const topology of ['direct', 'express'] as const) {
           limit: 64,
         });
         assert.equal(contexts.kind === 'connectionContexts' && contexts.contexts[0]?.context.refloatVersion, release);
-        if (release === '1.3.2-beta1') {
+        if (release === '1.4.0-beta1') {
           const reconnectStart = requests.length;
           const firstProbeCount = masks().filter(([mask]) => mask === coreMask).length;
           await connected.request('device.connect', { deviceId: active.deviceId, trackingMode: 'guest' });
@@ -316,7 +345,7 @@ for (const topology of ['direct', 'express'] as const) {
           lightingMasks,
           scenario === 'unknown-state' || scenario === 'bad-lighting'
             ? [0]
-            : release === '1.3.2-beta1'
+            : release === '1.4.0-beta1'
               ? [0, 2, 1, 0]
               : [0, 2, 1]
         );
@@ -324,7 +353,7 @@ for (const topology of ['direct', 'express'] as const) {
           const command = frame[0] === 34 ? frame.slice(2) : frame;
           assert.ok(![13, 35, 156].includes(command[0]!));
           if (!canWrite) assert.notEqual(command[0], 95);
-          if (command[0] === 36)
+          if (command[0] === 36 && !verified)
             assert.ok(
               (scenario === 'unavailable-schema' || readOnly ? [0, 20, 33] : [0, 20, 33, 35]).includes(command[2]!),
               `unverified Refloat request: ${command}`

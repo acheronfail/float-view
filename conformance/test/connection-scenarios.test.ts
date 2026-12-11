@@ -380,14 +380,14 @@ test('possible CAN conflicts are nonfatal authoritative warnings and clear on re
 test('unsupported Refloat recovery preserves display metadata without granting capabilities', () => {
   const backend = connectedBackend();
   const compatibility = {
-    reportedVersion: '1.3.1-beta',
-    supportedVersions: ['1.0.x', '1.1.x', '1.2.x', '1.3.x', '1.3.1-beta2', '1.3.1-beta3'],
+    reportedVersion: '1.4.1-beta',
+    supportedVersions: ['1.0.x', '1.1.x', '1.2.x', '1.3.x'],
   };
   backend.simulateConnectionFailure('unsupported_refloat', 'Unsupported package', compatibility);
   compatibility.reportedVersion = 'changed';
   const failed = state(backend);
   assertState(failed);
-  assert.equal(failed.activeConnection?.connectionIssue?.refloatCompatibility?.reportedVersion, '1.3.1-beta');
+  assert.equal(failed.activeConnection?.connectionIssue?.refloatCompatibility?.reportedVersion, '1.4.1-beta');
   assert.deepEqual(state(backend).activeConnection?.connectionIssue, failed.activeConnection?.connectionIssue);
   assert.equal(failed.activeConnection?.state, 'failed');
   assert.equal(failed.activeConnection?.activeSession, null);

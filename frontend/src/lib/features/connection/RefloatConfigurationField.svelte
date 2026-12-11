@@ -110,7 +110,7 @@
       id={fieldId}
       aria-label={label}
       type="text"
-      maxlength="4096"
+      maxlength={field.maxStringBytes ?? 4096}
       class="mt-2 w-full rounded-md border border-outline bg-surface px-3 py-2"
       {disabled}
       aria-describedby={error ? errorId : undefined}

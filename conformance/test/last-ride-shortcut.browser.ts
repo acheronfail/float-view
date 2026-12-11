@@ -153,6 +153,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       hasRides = true;
       await page.reload();
       await shortcut.waitFor();
+      const border = await shortcut.evaluate((card) => {
+        const { borderTopWidth, borderTopColor } = getComputedStyle(card);
+        return { borderTopWidth, borderTopColor };
+      });
+      assert.equal(border.borderTopWidth, '1px');
+      assert.notEqual(border.borderTopColor, 'rgba(0, 0, 0, 0)', 'the card has a visible resting border');
       assert.match(await shortcut.innerText(), /Latest board/);
       assert.match((await shortcut.getAttribute('href')) ?? '', /^#\/sessions\/session-2\?board=/);
       assert.equal(await shortcut.locator('svg').count(), 0, 'shortcut has no board icon');

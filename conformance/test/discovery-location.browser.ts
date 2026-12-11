@@ -68,7 +68,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(scans, 0);
       location.servicesEnabled = true;
       await page.reload();
-      await page.getByText('Discovered boards', { exact: true }).waitFor();
+      await page.getByText('Discovered devices', { exact: true }).waitFor();
       assert.ok(scans > 0);
       assert.equal(requests, 3);
     } finally {

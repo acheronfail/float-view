@@ -988,6 +988,15 @@ pub fn encode_values(
     values: &[(String, ConfigurationValue)],
     schema: &ConfigurationSchema,
 ) -> Result<Vec<u8>, ConfigurationError> {
+    encode_configuration(values, schema, &[])
+}
+
+/// Preserve values read from firmware even if they exceed its editor limits.
+pub fn encode_configuration(
+    values: &[(String, ConfigurationValue)],
+    schema: &ConfigurationSchema,
+    observed: &[(String, ConfigurationValue)],
+) -> Result<Vec<u8>, ConfigurationError> {
     let mut provided = HashMap::with_capacity(values.len());
     for (name, value) in values {
         if provided.insert(name.as_str(), value).is_some() {
@@ -1010,13 +1019,11 @@ pub fn encode_values(
     let mut output = Vec::new();
     output.extend_from_slice(&schema.wire_signature.to_be_bytes());
     for field in &schema.fields {
-        encode_value(
-            provided
-                .get(field.name.as_str())
-                .expect("complete value set checked"),
-            field,
-            &mut output,
-        )?;
+        let value = provided[field.name.as_str()];
+        let changed = !observed
+            .iter()
+            .any(|(name, original)| name == &field.name && original == value);
+        encode_value(value, field, changed, &mut output)?;
     }
     Ok(output)
 }
@@ -1024,6 +1031,7 @@ pub fn encode_values(
 fn encode_value(
     value: &ConfigurationValue,
     field: &ConfigurationField,
+    check_editor_range: bool,
     output: &mut Vec<u8>,
 ) -> Result<(), ConfigurationError> {
     match (field.field_type, value) {
@@ -1031,7 +1039,7 @@ fn encode_value(
             if field.wire_type == Some(WireType::Decimal32Auto) =>
         {
             let value = *number as f32;
-            if !value.is_finite() || !within(*number, field) {
+            if !value.is_finite() || (check_editor_range && !within(*number, field)) {
                 return Err(ConfigurationError::InvalidValue);
             }
             let bits = if value.abs() < AUTO_FLOAT_ZERO_THRESHOLD {
@@ -1046,7 +1054,7 @@ fn encode_value(
                 .scale
                 .filter(|value| *value > 0.0)
                 .ok_or(ConfigurationError::InvalidMetadata)?;
-            if !number.is_finite() || !within(*number, field) {
+            if !number.is_finite() || (check_editor_range && !within(*number, field)) {
                 return Err(ConfigurationError::InvalidValue);
             }
             let scaled = number * scale;
@@ -1071,7 +1079,7 @@ fn encode_value(
             }
         }
         (FieldType::Integer, ConfigurationValue::Integer(number)) => {
-            if !within(*number as f64, field) {
+            if check_editor_range && !within(*number as f64, field) {
                 return Err(ConfigurationError::InvalidValue);
             }
             let (minimum, maximum, count) = match field.wire_type {

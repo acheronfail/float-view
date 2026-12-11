@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
+const BMS_ID_PREFIX: &str = "bms-v1-";
+const LOCAL_BMS_ID_PREFIX: &str = "bms-local-v1-";
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Board {
@@ -19,6 +22,11 @@ pub struct Board {
     pub last_connected_at_ms: Option<i64>,
 }
 impl Board {
+    pub fn is_bms(&self) -> bool {
+        self.device_history_id.starts_with(BMS_ID_PREFIX)
+            || self.device_history_id.starts_with(LOCAL_BMS_ID_PREFIX)
+    }
+
     pub fn display_name(&self) -> &str {
         self.custom_display_name
             .as_deref()
@@ -64,13 +72,17 @@ pub struct RoutingHint {
 
 /// Versioned identity of a meaningful endpoint. No legacy hash or alias path.
 pub fn board_identity(uuid: Option<&[u8]>) -> Option<String> {
+    firmware_identity(uuid, b"float-view-board-v1\0", "vesc-v1-")
+}
+
+fn firmware_identity(uuid: Option<&[u8]>, domain: &[u8], prefix: &str) -> Option<String> {
     let uuid =
         uuid.filter(|u| u.len() == 12 && u.iter().any(|b| *b != 0) && u.iter().any(|b| *b != 255))?;
     let mut hash = Sha256::new();
-    hash.update(b"float-view-board-v1\0");
+    hash.update(domain);
     hash.update(uuid);
     Some(format!(
-        "vesc-v1-{}",
+        "{prefix}{}",
         hash.finalize()
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -98,13 +110,50 @@ impl ProductStore {
         uuid: Option<&[u8]>,
         at_ms: i64,
     ) -> Result<Board> {
+        let identity = board_identity(uuid).ok_or(Error::InvalidInput)?;
+        self.ensure_device(local, advertised, Some(identity), at_ms)
+    }
+
+    pub fn ensure_bms(
+        &mut self,
+        local: &str,
+        advertised: Option<&str>,
+        uuid: &[u8; 12],
+        at_ms: i64,
+    ) -> Result<Board> {
+        let identity = firmware_identity(Some(uuid), b"float-view-bms-v1\0", BMS_ID_PREFIX);
+        self.ensure_device(local, advertised, identity, at_ms)
+    }
+
+    fn ensure_device(
+        &mut self,
+        local: &str,
+        advertised: Option<&str>,
+        identity: Option<String>,
+        at_ms: i64,
+    ) -> Result<Board> {
         validate_id(local)?;
         timestamp(at_ms)?;
         let advertised = name(advertised)?;
-        let identity = board_identity(uuid).ok_or(Error::InvalidInput)?;
         let tx = self
             .catalog
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let identity = match identity {
+            Some(identity) => identity,
+            None => {
+                let existing: Option<String> = tx
+                    .query_row(
+                        "SELECT device_history_id FROM saved_device WHERE opaque_platform_id=?",
+                        [local],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                match existing.filter(|id| id.starts_with(LOCAL_BMS_ID_PREFIX)) {
+                    Some(id) => id,
+                    None => format!("{LOCAL_BMS_ID_PREFIX}{}", identifier()?),
+                }
+            }
+        };
         let stable: Option<String> = tx
             .query_row(
                 "SELECT saved_device_id FROM saved_device WHERE device_history_id=?",

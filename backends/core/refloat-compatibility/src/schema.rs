@@ -1,4 +1,4 @@
-use super::{VersionSuffix, WireVersion, parse_observed_version, parse_wire_version};
+use super::{VersionSuffix, WireVersion, compatibility, parse_observed_version};
 
 /// One immutable audited catalogue entry.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -65,6 +65,12 @@ pub const AUDITED_SCHEMAS: &[AuditedSchema] = &[
         profile: "8395e642dd9ed2f5edb95036534acb72b764ec350889ffd6beeb0454266f223b",
         wire_signature: 421_162_011,
     },
+    AuditedSchema {
+        versions: &["1.3.2-beta1"],
+        fingerprint: "c98860aaef742b9ce2cfde6a2317e80825f462cdd9f0bcc7c203050bf660c4c6",
+        profile: "9267fe518ade0e3daaede5bb7c91926c7f6d792fc62bcd638f65647a368df7ab",
+        wire_signature: 421_162_011,
+    },
 ];
 
 /// The custom configuration signature shared by the source-audited 1.3 family.
@@ -102,6 +108,7 @@ pub fn audited_configuration_version<'a>(
     signature: u32,
 ) -> Option<&'a str> {
     let observed = parse_observed_version(reported)?;
+    compatibility(observed)?;
     AUDITED_SCHEMAS.iter().find_map(|entry| {
         if entry.wire_signature != signature {
             return None;
@@ -120,14 +127,10 @@ pub fn audited_configuration_version<'a>(
         if entry.profile != profile {
             return None;
         }
-        let verified = entry.versions.iter().any(|&version| {
-            version == reported
-                || parse_wire_version(version).is_some_and(|source| {
-                    observed.suffix == VersionSuffix::EMPTY
-                        && source.suffix == VersionSuffix::EMPTY
-                        && observed.major == source.major
-                        && observed.minor == source.minor
-                })
+        let verified = entry.versions.iter().any(|version| {
+            parse_observed_version(version).is_some_and(|source| {
+                observed.major == source.major && observed.minor == source.minor
+            })
         });
         verified.then_some(reported)
     })

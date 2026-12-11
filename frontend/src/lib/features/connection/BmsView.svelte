@@ -1,12 +1,12 @@
 <script lang="ts">
   import GaugeBar from './WidgetBar.svelte';
   import { colorForBattery, colorForTemperature } from './gauge-colors';
-  import { onMount } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import type { BmsState, UnitPreference } from '$lib/backend/contract';
   import { formatTemperatureC } from '$lib/features/measurements/format';
   import { bmsFreshness, bmsRouteLabel } from './bms';
 
-  let { bms, units }: { bms: BmsState; units: UnitPreference } = $props();
+  let { bms, units, footer }: { bms: BmsState; units: UnitPreference; footer?: Snippet } = $props();
   let now = $state(Date.now());
   const snapshot = $derived(bms.latestSnapshot);
   const temperatureGroups = $derived.by(() => {
@@ -216,4 +216,6 @@
   {:else if bms.status !== 'ambiguous'}
     <p class="text-muted">BMS values will appear after the selected route responds.</p>
   {/if}
+
+  {@render footer?.()}
 </div>

@@ -380,8 +380,13 @@ impl Backend {
                     .map_err(|_| Failure::Internal)?
                     .facts
                     .as_ref()
+                    .filter(|f| f.bms_configuration.is_none())
                     .map(|f| projection::value(&f.configuration))
                     .ok_or(Failure::Unavailable);
+            }
+            "bms.configuration.open" => {
+                p.only(&[])?;
+                Operation::OpenBmsConfiguration
             }
             "permissions.recover" => {
                 p.only(&["permission", "action"])?;
@@ -538,10 +543,61 @@ impl Backend {
                 p.only(&[])?;
                 Operation::ApplySpeedCalibration
             }
-            "refloat.configuration.schema" => {
-                p.only(&["cursor"])?;
+            "refloat.configuration.schema" | "bms.configuration.schema" => {
+                let generation = if method == "bms.configuration.schema" {
+                    p.only(&["cursor", "connectionGeneration"])?;
+                    Some(p.number("connectionGeneration")?)
+                } else {
+                    p.only(&["cursor"])?;
+                    None
+                };
                 let next = p.nullable("cursor")?;
-                return self.schema_page(client, next.as_deref()).await;
+                return self.schema_page(client, next.as_deref(), generation).await;
+            }
+            "bms.configuration.read" => {
+                p.only(&["source", "refresh", "connectionGeneration"])?;
+                let defaults = match p.text("source")?.as_str() {
+                    "default" => true,
+                    "current" => false,
+                    _ => return Err(Failure::InvalidRequest),
+                };
+                Operation::ReadBmsConfiguration {
+                    defaults,
+                    refresh: if p.0.contains_key("refresh") {
+                        p.boolean("refresh")?
+                    } else {
+                        true
+                    },
+                    generation: p.number("connectionGeneration")?,
+                }
+            }
+            "bms.configuration.write" => {
+                p.only(&[
+                    "packageVersion",
+                    "schemaFingerprint",
+                    "wireSignature",
+                    "baseRevision",
+                    "values",
+                    "connectionGeneration",
+                ])?;
+                let fingerprint = p.text("schemaFingerprint")?;
+                if fingerprint.len() != 64
+                    || !fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit())
+                {
+                    return Err(Failure::InvalidRequest);
+                }
+                Operation::WriteBmsConfiguration {
+                    generation: p.number("connectionGeneration")?,
+                    identity: ConfigurationIdentity {
+                        package_name: "bms".into(),
+                        package_version: p.text("packageVersion")?,
+                        schema_fingerprint: fingerprint,
+                        wire_signature: u32::try_from(p.number("wireSignature")?)
+                            .map_err(|_| Failure::InvalidRequest)?,
+                    },
+                    revision: p.number("baseRevision")?,
+                    values: p.values()?,
+                }
             }
             "refloat.configuration.read" => {
                 p.only(&["source", "refresh"])?;
@@ -828,6 +884,21 @@ impl Backend {
                     .ok_or(Failure::Unavailable)?;
                 Ok(result)
             }
+            Completion::BmsConfigurationSummary(f) => Ok(projection::bms_configuration_summary(&f)),
+            Completion::BmsConfigurationValues {
+                values,
+                identity,
+                generation,
+                changed_fields,
+            } => {
+                let mut result = projection::value(&values);
+                result["identity"] = projection::bms_configuration_identity(&identity, generation);
+                if let Some(changed_fields) = changed_fields {
+                    result["matches"] = json!(changed_fields.is_empty());
+                    result["changedFields"] = json!(changed_fields);
+                }
+                Ok(result)
+            }
             Completion::Tune(f) => projection::tune(&f, true),
             Completion::Tunes(f) => Ok(
                 json!({"items":f.items.iter().map(|t|projection::tune(t,false)).collect::<Result<Vec<_>,_>>()?,"nextCursor":f.next_cursor}),
@@ -918,18 +989,43 @@ impl Backend {
         }
         Ok(json!({"items":page.items,"catalogRevision":revision,"nextCursor":next}))
     }
-    async fn schema_page(&self, client: u64, raw: Option<&str>) -> Result<Value, Failure> {
-        let Completion::ConfigurationSchema(schema) =
-            self.call(client, Operation::ConfigurationSchema).await?
-        else {
-            return Err(Failure::Unavailable);
+    async fn schema_page(
+        &self,
+        client: u64,
+        raw: Option<&str>,
+        generation: Option<u64>,
+    ) -> Result<Value, Failure> {
+        let operation = generation.map_or(Operation::ConfigurationSchema, |generation| {
+            Operation::BmsConfigurationSchema { generation }
+        });
+        let (schema, identity) = match self.call(client, operation).await? {
+            Completion::ConfigurationSchema(schema) => {
+                let identity = self
+                    .publisher
+                    .lock()
+                    .map_err(|_| Failure::Internal)?
+                    .facts
+                    .as_ref()
+                    .and_then(|f| projection::identity(&f.configuration))
+                    .ok_or(Failure::Unavailable)?;
+                (schema, identity)
+            }
+            Completion::BmsConfigurationSchema {
+                schema,
+                identity,
+                generation,
+            } => (
+                schema,
+                projection::bms_configuration_identity(&identity, generation),
+            ),
+            _ => return Err(Failure::Unavailable),
         };
         if schema.fields.len() > 512 || schema.groups.len() > 16 {
             return Err(Failure::Internal);
         }
         let index = if let Some(raw) = raw {
             let c = decode_cursor(raw, 512)?;
-            if c["fingerprint"] != schema.fingerprint {
+            if c["fingerprint"] != schema.fingerprint || c["generation"].as_u64() != generation {
                 return Err(Failure::InvalidRequest);
             }
             c["page"].as_u64().ok_or(Failure::InvalidRequest)? as usize
@@ -961,17 +1057,15 @@ impl Backend {
             }
         }
         let (group, subgroup, fields) = pages.get(index).ok_or(Failure::InvalidRequest)?;
-        let fields:Vec<_>=fields.iter().map(|(f, heading)|json!({"heading":heading,"name":f.name,"label":f.long_name,"type":match f.field_type{1=>"double",2=>"integer",3=>"string",4=>"enum",5=>"boolean",_=>"bitfield"},"defaultValue":f.default_value,"minimum":f.minimum,"maximum":f.maximum,"step":f.step,"precision":f.precision,"wireMinimum":f.wire_minimum,"wireMaximum":f.wire_maximum,"editorScale":f.editor_scale,"editAsPercentage":f.edit_as_percentage,"suffix":f.suffix,"choices":f.choices,"description":f.description,"tunable":f.tunable})).collect();
-        let identity = self
-            .publisher
-            .lock()
-            .map_err(|_| Failure::Internal)?
-            .facts
-            .as_ref()
-            .and_then(|f| projection::identity(&f.configuration))
-            .ok_or(Failure::Unavailable)?;
+        let fields:Vec<_>=fields.iter().map(|(f, heading)| {
+            let mut field = json!({"heading":heading,"name":f.name,"label":f.long_name,"type":match f.field_type{1=>"double",2=>"integer",3=>"string",4=>"enum",5=>"boolean",_=>"bitfield"},"defaultValue":f.default_value,"minimum":f.minimum,"maximum":f.maximum,"step":f.step,"precision":f.precision,"wireMinimum":f.wire_minimum,"wireMaximum":f.wire_maximum,"editorScale":f.editor_scale,"editAsPercentage":f.edit_as_percentage,"suffix":f.suffix,"choices":f.choices,"description":f.description,"tunable":f.tunable});
+            if let Some(max) = f.max_string_bytes {
+                field["maxStringBytes"] = json!(max);
+            }
+            field
+        }).collect();
         Ok(
-            json!({"identity":identity,"group":group,"subgroup":subgroup,"fields":fields,"nextCursor":if index+1<pages.len(){Some(cursor(&json!({"fingerprint":schema.fingerprint,"page":index+1}))?)}else{None}}),
+            json!({"identity":identity,"group":group,"subgroup":subgroup,"fields":fields,"nextCursor":if index+1<pages.len(){Some(cursor(&json!({"fingerprint":schema.fingerprint,"page":index+1,"generation":generation}))?)}else{None}}),
         )
     }
 }

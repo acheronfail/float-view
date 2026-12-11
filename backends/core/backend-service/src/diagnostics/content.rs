@@ -65,6 +65,11 @@ fn configuration_values(
 impl BackendService {
     pub(crate) fn record_configuration_contents(&mut self, requested: Option<&c::Command>) {
         let state = self.runtime.snapshot().application;
+        // Standalone settings are connection-scoped. The existing diagnostic
+        // record format belongs to Refloat configuration.
+        if state.standalone_bms {
+            return;
+        }
         let Some(schema) = self.runtime.configuration_schema() else {
             if let Some(observed) = &state.configuration.observed_schema {
                 self.diagnostics.event(self.policy.exchange.now, self.policy.exchange.epoch, "configuration_operation",

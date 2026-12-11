@@ -38,7 +38,12 @@ export const MAX_REFLOAT_TUNE_CURSOR_BYTES = 512;
 export type BluetoothRadioState = 'unknown' | 'unsupported' | 'powered_off' | 'powered_on' | 'resetting';
 
 export type BluetoothPermissionState =
-  'unknown' | 'not_required' | 'not_determined' | 'denied' | 'restricted' | 'granted';
+  | 'unknown'
+  | 'not_required'
+  | 'not_determined'
+  | 'denied'
+  | 'restricted'
+  | 'granted';
 
 export interface BluetoothState {
   radio: BluetoothRadioState;
@@ -71,7 +76,7 @@ export interface Device {
 export interface DiscoveredDevice extends Device {
   /** Latest Bluetooth scan signal strength in dBm. */
   rssi: number | null;
-  /** Saved board matched by the native platform association, when known. */
+  /** Saved device matched by the native platform association, when known. */
   savedDeviceId: string | null;
 }
 
@@ -136,7 +141,15 @@ export type PackageState = 'disabled' | 'startup' | 'ready' | 'running' | 'unkno
 export type PackageMode = 'normal' | 'handTest' | 'flywheel' | 'unknown';
 export type FootpadState = 'none' | 'left' | 'right' | 'both' | 'unknown';
 export type StopCondition =
-  'none' | 'pitch' | 'roll' | 'switchHalf' | 'switchFull' | 'reverseStop' | 'quickStop' | 'imuTimeout' | 'unknown';
+  | 'none'
+  | 'pitch'
+  | 'roll'
+  | 'switchHalf'
+  | 'switchFull'
+  | 'reverseStop'
+  | 'quickStop'
+  | 'imuTimeout'
+  | 'unknown';
 export type SetpointAdjustment =
   | 'none'
   | 'centering'
@@ -403,11 +416,17 @@ export type RefloatControl = 'package' | 'flywheel' | 'leds' | 'headlights';
 export type RefloatPendingAction = RefloatControl | 'clearFatalError';
 
 export type RemoteTiltAvailability =
-  'ready' | 'configurationRequired' | 'motorOutputUnavailable' | 'notBalancing' | 'waitingForTelemetry' | 'unavailable';
+  | 'ready'
+  | 'configurationRequired'
+  | 'motorOutputUnavailable'
+  | 'notBalancing'
+  | 'waitingForTelemetry'
+  | 'unavailable';
 
 /** Lowercase UUID per gesture. Held input is a signed UART percentage, positive for nose down. */
 export type RemoteTiltInput =
-  { gestureId: string; phase: 'begin' | 'update'; input: number } | { gestureId: string; phase: 'end' };
+  | { gestureId: string; phase: 'begin' | 'update'; input: number }
+  | { gestureId: string; phase: 'end' };
 
 /** Complete authoritative, connection-scoped Refloat control state. */
 export interface RefloatControls {
@@ -479,6 +498,16 @@ export interface RefloatConfigurationIdentity {
   wireSignature: number;
 }
 
+export interface BmsConfigurationIdentity extends Omit<RefloatConfigurationIdentity, 'packageName'> {
+  packageName: 'bms';
+  connectionGeneration: number;
+}
+
+export type ConfigurationIdentity = RefloatConfigurationIdentity | BmsConfigurationIdentity;
+export interface BmsConfigurationSummary extends RefloatConfigurationSummary {
+  connectionGeneration: number;
+}
+
 export type RefloatConfigurationValue =
   | { type: 'double'; value: number }
   | { type: 'integer'; value: number }
@@ -510,21 +539,27 @@ export interface RefloatConfigurationField {
   description: string;
   /** True only for fields included in portable Refloat Tunes. */
   tunable: boolean;
+  maxStringBytes?: number;
 }
 
-export interface RefloatConfigurationSchemaPage {
-  identity: RefloatConfigurationIdentity;
+export interface RefloatConfigurationSchemaPage<I extends ConfigurationIdentity = RefloatConfigurationIdentity> {
+  identity: I;
   group: string;
   subgroup: string;
   fields: RefloatConfigurationField[];
   nextCursor: string | null;
 }
 
-export interface RefloatConfigurationValues {
-  identity: RefloatConfigurationIdentity;
+export interface RefloatConfigurationValues<I extends ConfigurationIdentity = RefloatConfigurationIdentity> {
+  identity: I;
   revision: number;
   source: 'current' | 'default';
   values: Record<string, RefloatConfigurationValue>;
+}
+
+export interface BmsConfigurationWrite extends RefloatConfigurationValues<BmsConfigurationIdentity> {
+  matches: boolean;
+  changedFields: string[];
 }
 
 /** Durable editor work; saving this never changes device configuration. */
@@ -626,6 +661,7 @@ export interface ActiveConnection extends Device {
   refloatSupport: RefloatSupport | null;
   /** Small authoritative status only; schema, values, and Tunes remain request-scoped. */
   refloatConfiguration: RefloatConfigurationSummary | null;
+  bmsConfiguration: BmsConfigurationSummary | null;
   /** Live-only VESC controller actions. Never persisted. */
   controllerActions: ControllerActions;
   activeSession: SessionSummary | null;
@@ -648,6 +684,8 @@ export interface ControllerCurrentLimits {
 }
 
 export interface SavedDevice {
+  /** Standalone BMS. Absent for motor-controller boards. */
+  deviceKind?: 'bms';
   /** Current per-board appearance, independent of historical session snapshots. Absent uses defaults. */
   appearance?: BoardAppearance;
   savedDeviceId: string;
@@ -793,7 +831,13 @@ export interface SessionPublishedSnapshot {
 }
 
 export type LocationAuthorizationStatus =
-  'disabled' | 'notDetermined' | 'foregroundOnly' | 'authorized' | 'denied' | 'restricted' | 'unavailable';
+  | 'disabled'
+  | 'notDetermined'
+  | 'foregroundOnly'
+  | 'authorized'
+  | 'denied'
+  | 'restricted'
+  | 'unavailable';
 
 export type LocationPermissionAction = 'requestPermission' | 'openSettings' | null;
 
@@ -941,7 +985,13 @@ export interface SessionListPage {
 
 export type SessionOperationKind = 'delete' | 'prunePreview' | 'prune';
 export type SessionOperationStatus =
-  'queued' | 'running' | 'reclaiming' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
+  | 'queued'
+  | 'running'
+  | 'reclaiming'
+  | 'cancelling'
+  | 'completed'
+  | 'cancelled'
+  | 'failed';
 
 export interface SessionOperationState {
   operationId: string;
@@ -1193,7 +1243,13 @@ export interface AppState {
 }
 
 export type BackendErrorCode =
-  'invalid_request' | 'invalid_state' | 'permission_required' | 'not_found' | 'conflict' | 'unavailable' | 'internal';
+  | 'invalid_request'
+  | 'invalid_state'
+  | 'permission_required'
+  | 'not_found'
+  | 'conflict'
+  | 'unavailable'
+  | 'internal';
 
 export interface BackendError {
   code: BackendErrorCode;
@@ -1358,6 +1414,19 @@ export interface BackendMethods {
       values: Record<string, RefloatConfigurationValue>;
     };
     result: RefloatConfigurationValues;
+  };
+  'bms.configuration.open': { params: EmptyParams; result: BmsConfigurationSummary };
+  'bms.configuration.schema': {
+    params: { connectionGeneration: number; cursor?: string | null };
+    result: RefloatConfigurationSchemaPage<BmsConfigurationIdentity>;
+  };
+  'bms.configuration.read': {
+    params: { connectionGeneration: number; source: 'current' | 'default'; refresh?: boolean };
+    result: RefloatConfigurationValues<BmsConfigurationIdentity>;
+  };
+  'bms.configuration.write': {
+    params: BackendMethods['refloat.configuration.write']['params'] & { connectionGeneration: number };
+    result: BmsConfigurationWrite;
   };
   'refloat.tune.list': {
     /** null lists the entire library; cursors are bound to this filter. */

@@ -13,8 +13,8 @@ import { ConformanceClient } from '../src/client.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 const compatibility = {
-  reportedVersion: '1.3.1-beta',
-  supportedVersions: ['1.0.x', '1.1.x', '1.2.x', '1.3.x', '1.3.1-beta2', '1.3.1-beta3'],
+  reportedVersion: '1.4.1-beta',
+  supportedVersions: ['1.0.x', '1.1.x', '1.2.x', '1.3.x'],
 };
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
@@ -86,24 +86,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await disclosure.tap();
         assert.equal(await disclosure.getAttribute('aria-expanded'), 'true');
         assert.match(await dialog.innerText(), /1\.0\.x, 1\.1\.x, 1\.2\.x, 1\.3\.x/);
-        assert.doesNotMatch(await dialog.innerText(), /beta|prerelease/i);
-        // Updating the same failed connection reveals beta guidance only for a beta board.
-        simulateConnectionFailure('unsupported_refloat', 'Unsupported package', compatibility);
-        await dialog.getByText(/running Refloat 1\.3\.1-beta/).waitFor();
-        assert.match(await dialog.innerText(), /The listed prereleases are verified/);
-        assert.match(await dialog.innerText(), /1\.3\.1-beta2/);
-        assert.match(await dialog.innerText(), /1\.3\.1-beta3/);
-        // Stable Makefile suffixes and release candidates must not reveal beta suggestions.
-        for (const reportedVersion of ['1.4.0', '1.4.0-0', '1.4.0-rc1']) {
+        await dialog.getByText(/These ranges include stable and prerelease patches/).waitFor();
+        for (const reportedVersion of ['1.4.1-beta', '1.4.0-0', '1.4.0-rc1']) {
           simulateConnectionFailure('unsupported_refloat', 'Unsupported package', {
             ...compatibility,
             reportedVersion,
           });
           await dialog.getByText(`is running Refloat ${reportedVersion},`, { exact: false }).waitFor();
-          assert.doesNotMatch(await dialog.innerText(), /beta|prerelease/i);
+          assert.match(await dialog.innerText(), /1\.0\.x, 1\.1\.x, 1\.2\.x, 1\.3\.x/);
         }
-        simulateConnectionFailure('unsupported_refloat', 'Unsupported package', compatibility);
-        await dialog.getByText(/running Refloat 1\.3\.1-beta/).waitFor();
         const back = dialog.getByRole('button', { name: 'Back to boards', exact: true });
         const bounds = await back.boundingBox();
         assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.y + bounds.height <= 568);
@@ -115,12 +106,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(retries, 0);
         await retry.tap();
         await client.waitForState((s) => s.activeConnection?.state === 'ready');
-        simulateLimitedRefloat('1.3.2-beta1');
-        await page.getByText('Limited Refloat support', { exact: true }).waitFor();
+        const trigger = page.getByRole('button', { name: 'Board actions', exact: true });
+        assert.equal(await trigger.getAttribute('aria-describedby'), null);
+        simulateLimitedRefloat('1.4.0-beta1');
+        await page.locator('button[title="Limited Refloat support"]').waitFor();
+        await trigger.and(page.locator('.text-warning')).waitFor();
+        await trigger.locator('.i-lucide-ellipsis-vertical').waitFor();
+        const notice = page.locator('dialog').getByText('Limited Refloat support', { exact: true });
+        await notice.waitFor({ state: 'hidden' });
+        assert.equal(await page.locator('[data-route-content]').getByText('Limited Refloat support').count(), 0);
         assert.equal(await dialog.count(), 0);
-        assert.equal(await page.getByText(/Live readings are available in guest mode/).count(), 1);
-        await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
+        await trigger.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 4 });
+        assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+        await trigger.tap();
         const actions = page.getByRole('dialog', { name: 'Board actions', exact: true });
+        await actions.getByText('Limited Refloat support', { exact: true }).waitFor();
+        await actions.getByText(/Live readings are available.*Live fault history is unavailable/).waitFor();
         const headlights = actions.getByRole('switch', { name: 'Headlights', exact: true });
         await headlights.and(page.locator(':enabled')).waitFor();
         assert.equal(await headlights.getAttribute('aria-checked'), 'true');
@@ -129,8 +130,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(await actions.getByText('Enable flywheel…', { exact: true }).count(), 0);
         await page.keyboard.press('Escape');
         await actions.waitFor({ state: 'hidden' });
+        await notice.waitFor({ state: 'hidden' });
+        await trigger.press('Enter');
+        await notice.waitFor();
+        await page.keyboard.press('Escape');
+        await actions.waitFor({ state: 'hidden' });
         await page.reload();
-        await page.getByText('Limited Refloat support', { exact: true }).waitFor();
+        await page.locator('button[title="Limited Refloat support"]').waitFor();
+        await notice.waitFor({ state: 'hidden' });
         simulateConnectionFailure('unsupported_refloat', 'Unsupported package', compatibility);
         await dialog.waitFor();
         assert.equal(retries, 1);

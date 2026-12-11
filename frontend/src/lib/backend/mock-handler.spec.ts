@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MockBackend } from '../../../backend-mock/api-v1';
 import { defaultBoardAppearance } from './contract';
-import type { AppState, BmsSnapshot, RefloatConfigurationValues, RefloatEditorDraft } from './contract';
+import type {
+  AppState,
+  BmsConfigurationIdentity,
+  BmsConfigurationSummary,
+  BmsSnapshot,
+  RefloatConfigurationValues,
+  RefloatEditorDraft,
+} from './contract';
 
 const bmsSnapshot: BmsSnapshot = {
   observedAt: '2026-01-01T00:00:01Z',
@@ -657,19 +664,31 @@ describe('deterministic mock backend', () => {
     expect(ambiguous.sessionCatalogRevision).toBe(initial.sessionCatalogRevision);
   });
 
-  it('models a standalone direct BMS without board-only state or a ride session', () => {
+  it('saves a standalone BMS only in saved mode, without board-only state or a ride session', () => {
     const backend = new MockBackend();
-    backend.handle({ id: 1, method: 'bluetooth.scan', params: {} });
-    backend.handle({ id: 2, method: 'device.connect', params: { deviceId: 'mock-board', trackingMode: 'saved' } });
     backend.simulateStandaloneBms(bmsSnapshot);
+    const stateOf = () => (backend.handle({ id: 1, method: 'state.get', params: {} }) as { result: AppState }).result;
+    const scan = () => backend.handle({ id: 2, method: 'bluetooth.scan', params: {} });
+    const connect = (trackingMode: 'saved' | 'guest') =>
+      backend.handle({ id: 3, method: 'device.connect', params: { deviceId: 'mock-bms', trackingMode } });
+    const disconnect = () => backend.handle({ id: 4, method: 'device.disconnect', params: {} });
 
-    const state = (backend.handle({ id: 3, method: 'state.get', params: {} }) as { result: AppState }).result;
+    scan();
+    expect(stateOf().discoveredDevices[0]?.savedDeviceId).toBeNull();
+    connect('guest');
+    expect(stateOf().activeConnection).toMatchObject({ deviceKind: 'bms', savedDeviceId: null, activeSession: null });
+    expect(stateOf().savedDevices).toHaveLength(1);
+    disconnect();
+    scan();
+    connect('saved');
+
+    const state = stateOf();
     expect(state.activeConnection).toMatchObject({
       state: 'ready',
       deviceKind: 'bms',
       batteryEstimate: { level: null, mode: 'unavailable', unavailableReason: 'not_applicable' },
       firmware: null,
-      transportFirmware: { hardwareName: 'VBMS', vescVersion: '6.00', testVersion: 0 },
+      transportFirmware: { hardwareName: 'VBMS32', vescVersion: '6.06', testVersion: 0 },
       controllerConnection: null,
       controllerCandidates: [],
       refloatControls: null,
@@ -681,6 +700,57 @@ describe('deterministic mock backend', () => {
       bms: { status: 'attached', connection: { kind: 'direct' }, latestSnapshot: bmsSnapshot },
     });
     expect(state.savedDevices[0]?.summary.sessionCount).toBe(2);
+    const bms = state.savedDevices.find((device) => device.deviceKind === 'bms')!;
+    expect(bms.summary.sessionCount).toBe(0);
+    expect(state.activeConnection?.savedDeviceId).toBe(bms.savedDeviceId);
+    backend.handle({
+      id: 5,
+      method: 'savedDevice.update',
+      params: { savedDeviceId: bms.savedDeviceId, expectedRevision: bms.revision, customDisplayName: 'Trail Pack' },
+    });
+    backend.publishTelemetry();
+    expect(stateOf().activeConnection).toMatchObject({ displayName: 'Trail Pack', latestSample: null });
+    disconnect();
+    scan();
+    expect(stateOf().discoveredDevices[0]?.savedDeviceId).toBe(bms.savedDeviceId);
+    connect('saved');
+    expect(stateOf().activeConnection).toMatchObject({ displayName: 'Trail Pack', activeSession: null });
+  });
+
+  it('round trips full standalone BMS settings and rejects another connection generation', () => {
+    const backend = new MockBackend();
+    const request = (method: string, params: object) => backend.handle({ id: 1, method, params });
+    expect(request('bms.configuration.open', {})).toMatchObject({ error: { code: 'invalid_state' } });
+    backend.simulateStandaloneBms(bmsSnapshot);
+    request('bluetooth.scan', {});
+    request('device.connect', { deviceId: 'mock-bms', trackingMode: 'guest' });
+    const { result: summary } = request('bms.configuration.open', {}) as { result: BmsConfigurationSummary };
+    const { connectionGeneration } = summary;
+    const { result: current } = request('bms.configuration.read', { connectionGeneration, source: 'current' }) as {
+      result: RefloatConfigurationValues<BmsConfigurationIdentity>;
+    };
+    expect(current.values.ble_pin).toEqual({ type: 'integer', value: 123456 });
+    const { packageVersion, schemaFingerprint, wireSignature } = current.identity;
+    const params = {
+      connectionGeneration,
+      packageVersion,
+      schemaFingerprint,
+      wireSignature,
+      baseRevision: current.revision,
+      values: { ...current.values, wifi_sta_key: { type: 'string', value: 'fixture passphrase' } },
+    };
+    expect(
+      request('bms.configuration.write', { ...params, connectionGeneration: connectionGeneration - 1 })
+    ).toMatchObject({ error: { code: 'invalid_state' } });
+    expect(request('bms.configuration.write', { ...params, values: {} })).toMatchObject({
+      error: { code: 'invalid_request' },
+    });
+    expect(request('bms.configuration.write', params)).toMatchObject({
+      result: { values: params.values, matches: true },
+    });
+    expect(request('bms.configuration.read', { connectionGeneration, source: 'current' })).toMatchObject({
+      result: { values: params.values },
+    });
   });
 
   it('revision-checks an independent nullable preferred BMS CAN ID', () => {
@@ -1001,7 +1071,7 @@ describe('deterministic mock backend', () => {
     request('device.connect', { deviceId: 'mock-board', trackingMode: 'guest' });
     backend.publishTelemetry();
     backend.simulateRideState('idle');
-    backend.simulateLimitedRefloat('1.3.2-beta1');
+    backend.simulateLimitedRefloat('1.4.0-beta1');
     expect(request('state.get')).toMatchObject({
       result: {
         activeConnection: {
@@ -1016,7 +1086,7 @@ describe('deterministic mock backend', () => {
       },
     });
     expect(request('refloat.configuration.read', { source: 'current' })).toMatchObject({
-      result: { identity: { packageVersion: '1.3.2-beta1' } },
+      result: { identity: { packageVersion: '1.4.0-beta1' } },
     });
     for (const [method, params] of [
       ['refloat.control.set', { control: 'flywheel', enabled: false }],
@@ -1045,13 +1115,13 @@ describe('deterministic mock backend', () => {
     request('device.connect', { deviceId: 'mock-board', trackingMode: 'guest' });
     backend.publishTelemetry();
     backend.simulateRideState('idle');
-    backend.simulateLimitedRefloat('1.3.2-beta1', true);
+    backend.simulateLimitedRefloat('1.4.0-beta1', true);
     const current = (
       request('refloat.configuration.read', { source: 'current' }) as {
         result: RefloatConfigurationValues;
       }
     ).result;
-    expect(current.identity.packageVersion).toBe('1.3.2-beta1');
+    expect(current.identity.packageVersion).toBe('1.4.0-beta1');
     expect(request('refloat.configuration.open')).toMatchObject({
       result: { writable: true, ridingTuneApplySupported: false, writeBlockReason: null },
     });

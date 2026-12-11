@@ -37,7 +37,17 @@ pub(crate) fn configuration(runtime: &c::Snapshot) -> f::ConfigurationSummary {
     f::ConfigurationSummary {
         availability: camel(s.availability),
         writable: s.writable,
-        write_block_reason: runtime.configuration_write_block_reason.map(camel),
+        write_block_reason: if runtime.standalone_bms {
+            if s.pending.is_some() {
+                Some("busy".into())
+            } else if s.writable {
+                None
+            } else {
+                Some("currentRequired".into())
+            }
+        } else {
+            runtime.configuration_write_block_reason.map(camel)
+        },
         riding_tune_apply_supported: runtime.phase == c::Phase::Ready
             && runtime.mutations.riding_tune_apply_supported,
         package_version: s.identity.as_ref().map(|i| i.package_version.to_string()),
@@ -47,6 +57,14 @@ pub(crate) fn configuration(runtime: &c::Snapshot) -> f::ConfigurationSummary {
         default_loaded: s.defaults.is_some(),
         pending_operation: s.pending.map(camel),
     }
+}
+pub(crate) fn bms_configuration(runtime: &c::Snapshot) -> Option<f::BmsConfigurationSummary> {
+    (runtime.phase == c::Phase::Ready && runtime.bms_configuration.is_some()).then(|| {
+        f::BmsConfigurationSummary {
+            connection_generation: runtime.generation.0,
+            summary: configuration(runtime),
+        }
+    })
 }
 pub(crate) fn session(s: &store::Session) -> f::Session {
     f::Session {
@@ -125,6 +143,7 @@ impl BackendService {
             .zip(active_bytes)
             .and_then(|(rest, active)| rest.checked_add(active));
         Ok(f::SavedBoard {
+            device_kind: b.is_bms().then_some(f::SavedDeviceKind::Bms),
             appearance: profile.appearance(),
             saved_device_id: b.saved_device_id.clone(),
             device_history_id: b.device_history_id.clone(),
@@ -135,7 +154,7 @@ impl BackendService {
             bluetooth_identifier: b.local_identifier.clone(),
             last_seen_at: b.last_seen_at_ms.map(date),
             last_connected_at: b.last_connected_at_ms.map(date),
-            profile_complete: profile.missing_fields().is_empty(),
+            profile_complete: !b.is_bms() && profile.missing_fields().is_empty(),
             summary: f::BoardHistory {
                 session_count: h.session_count,
                 total_riding_elapsed_ms: h.total_riding_elapsed_ms,
@@ -347,6 +366,7 @@ impl BackendService {
             }),
             package_version: p.active.as_ref().and_then(|a| a.package_version.clone()),
             configuration: configuration(&runtime),
+            bms_configuration: bms_configuration(&runtime),
             saved_boards: p.boards.clone(),
             settings: settings(&p.settings),
             permissions: self.permission_rows(),

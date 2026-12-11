@@ -3,11 +3,12 @@
   import { formatDistanceM } from '$lib/features/measurements/format';
 
   const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
+  const boards = $derived(backendState.savedDevices.filter((device) => device.deviceKind !== 'bms'));
   const totals = $derived.by(() => {
     let sessions = 0;
     let elapsedMs = 0;
-    let distanceM: number | null = backendState.savedDevices.length ? null : 0;
-    for (const { summary } of backendState.savedDevices) {
+    let distanceM: number | null = boards.length ? null : 0;
+    for (const { summary } of boards) {
       sessions += summary.sessionCount;
       elapsedMs += summary.totalRidingElapsedMs;
       if (summary.totalDistanceM !== null) distanceM = (distanceM ?? 0) + summary.totalDistanceM;

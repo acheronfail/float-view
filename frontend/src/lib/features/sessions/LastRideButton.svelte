@@ -45,9 +45,10 @@
 
 {#if session && board}
   <ListItem
+    outlined
     href={`#/sessions/${encodeURIComponent(session.sessionId)}?board=${encodeURIComponent(board.savedDeviceId)}`}
     title="Most recent ride"
-    subtitle={`${board.displayName} · ${sessionStartDateLabel(session.startedAt) ?? 'Unknown date'} · ${Math.round(session.totalElapsedMs / 60000)} min · ${formatDistanceM(session.distanceM, units)}`}
+    subtitle={`${board.displayName} · ${sessionStartDateLabel(session.startedAt) ?? 'Unknown date'} · ${Math.round(session.totalElapsedMs / 60000)} min · ${formatDistanceM(session.distanceM, units).replace(' ', '\u00a0')}`}
   >
     {#snippet trailing()}
       <Icon name="chevron-right" class="size-5 shrink-0 text-muted" />

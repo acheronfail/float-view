@@ -29,7 +29,7 @@ The repository SHALL prove exact Refloat 1.3.0 compatibility, complete bounded c
 #### Scenario: Prove configuration and Tune isolation
 
 - **WHEN** generated 1.3.0 schema/value fixtures exercise direct and CAN schema paging, current/default reads, an eligible write, mandatory readback, cache identity, save, list, and apply
-- **THEN** the selected schema profile governs admission, the actual full fingerprint and wire signature are projected unchanged, and no saved configuration is migrated or offered across an exact-version or full-fingerprint boundary
+- **THEN** the selected schema profile governs write admission, the actual full fingerprint and wire signature are projected unchanged, and saved Tunes follow the existing compatibility policy without rewriting their source identity
 
 #### Scenario: Preserve older releases
 
@@ -87,8 +87,8 @@ Canonical conformance SHALL exercise exact beta2 admission, the existing selecta
 
 #### Scenario: Adjacent identities and malformed alerts
 
-- **WHEN** a fixture reports a valid unknown beta1, beta4 or stable 1.4.2 identity, malformed suffixes, or invalid beta2 command-35 records
-- **THEN** valid unknown identities may pass limited public read admission without write authority, while malformed identity/alerts fail at their respective boundaries without partial history or stale-generation state
+- **WHEN** a fixture reports a valid unknown 1.4.0-beta1 or stable 1.4.2 identity, malformed suffixes, or invalid beta2 command-35 records
+- **THEN** valid unknown identities may pass limited public read admission without gaining write authority from the read probe, while malformed identity/alerts fail at their respective boundaries without partial history or stale-generation state
 
 #### Scenario: Saved and guest histories
 
@@ -132,9 +132,14 @@ Canonical conformance SHALL verify unknown-version public reads, feature isolati
 
 #### Scenario: Future release matrix
 
-- **WHEN** fixtures identify as 1.3.1-beta4, 1.3.2-beta1, stable 1.4.2 and stable 1.4.0 with valid INFO v2 and the compatible public core read protocol
+- **WHEN** fixtures identify as 1.4.0-beta1, a release candidate outside supported minors, stable 1.4.2 and stable 1.4.0 with valid INFO v2 and the compatible public core read protocol
 - **THEN** each reaches ready and records actual bounded identity without a runtime release entry, while only qualified configuration and lighting changes can succeed
 - **AND** saved/guest tracking, reconnect, frontend recreation and supported session/export/archive reads retain their existing boundaries
+
+#### Scenario: Verified prerelease patches
+
+- **WHEN** direct and CAN fixtures identify as Refloat 1.3.1-beta4 and 1.3.2-beta1
+- **THEN** the connection reports verified support and the exact version, retrieves alert history, and permits guarded configuration writes and Tune readback using the supplied audited schema
 
 #### Scenario: Core admission failure matrix
 
@@ -165,7 +170,7 @@ Canonical conformance SHALL verify unknown-version public reads, feature isolati
 
 - **WHEN** mock/direct cases publish verified, limited, loading, failed, reconnecting and BMS snapshots
 - **THEN** client and both hosts agree on the small support summary, configuration/Tune/alert availability and write-block reason
-- **AND** the frontend uses those facts without version eligibility lists, permits limited recording without a blocking update dialog, and preserves single pointer/non-primary/keyboard activation semantics
+- **AND** the frontend uses those facts without version eligibility lists, permits limited recording, shows the notice only inside Board actions, and preserves single pointer/non-primary/keyboard activation semantics
 
 ### Requirement: Audited beta support survives stable release admission
 

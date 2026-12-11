@@ -8,7 +8,7 @@ Define bounded, exact-version discovery, editing, persistence, and verification 
 
 ### Requirement: Bounded runtime custom-configuration schema
 
-For each audited stable Refloat 1.0.0–1.3.0 or exact 1.3.1-beta2 connection, the native backend and conformance simulator SHALL discover custom configuration index `0`, retrieve its Qt-compressed `ConfigParams` document through source-correct VESC command 92 chunks, and normalize the exact active schema. The normalized schema SHALL contain the exact source package version, SHA-256 fingerprint of canonical validated full-schema metadata, computed wire configuration signature, ordered writable parameter identity, supported type and wire encoding, default, bounds, precision, scale, suffix, enum choices, sanitized description, and General group/subgroup ordering. Refloat wire INFO `1.0` SHALL resolve to exact 1.0.0 or 1.0.1 only by matching this fingerprint to the corresponding immutable audited schema; later exact INFO versions SHALL also require their matching audited fingerprint. Compressed and expanded bytes, chunks, retries, XML depth/elements, parameters, groups, enum choices, names, descriptions, and serialized fields MUST be bounded. DTDs, entities, duplicate names or order entries, missing referenced parameters, unsupported types or encodings, invalid metadata, trailing data, and unaudited fingerprints MUST fail closed for configuration.
+The backend and simulator SHALL retrieve and validate bounded Qt-compressed schemas at custom-configuration index `0` through command 92. Verified and limited connections with concrete observed versions SHALL expose valid schemas without requiring a known profile. Current and default values SHALL require complete signature-checked decoding. Legacy INFO `1.0` SHALL require a full-fingerprint match to 1.0.0 or 1.0.1.
 
 #### Scenario: Valid Refloat 1.3.0 schema
 
@@ -43,12 +43,19 @@ For each audited stable Refloat 1.0.0–1.3.0 or exact 1.3.1-beta2 connection, t
 #### Scenario: Malicious expanded document
 
 - **WHEN** a schema exceeds a compressed or expanded bound, declares a DTD/entity, exceeds structural limits, or contains invalid references
-- **THEN** schema loading becomes unavailable, no configuration values or write are accepted, and bounded diagnostics disclose no raw document
+- **THEN** schema loading becomes unavailable before values or writes; bounded diagnostics disclose no raw document
+- **AND** compressed/expanded bytes, chunks, retries, XML depth/elements, parameters, groups/subgroups, enum choices, names, descriptions and serialized fields remain bounded; DTDs/entities, duplicate fields/order entries, invalid references, unsupported types/encodings, invalid metadata/numbers and trailing data are rejected
 
 #### Scenario: Unsupported package
 
-- **WHEN** an unaudited package, including another prerelease or stable 1.4.0, supplies a syntactically valid custom schema
-- **THEN** Float View does not use runtime parsing to broaden compatibility or enable configuration
+- **WHEN** an unknown package has not passed public read admission
+- **THEN** configuration remains unavailable; parsing alone grants neither connection support nor write authority
+
+#### Scenario: Preserve the actual normalized metadata
+
+- **WHEN** a schema passes validation and its applicable admission policy
+- **THEN** its identity contains the exact source package version, SHA-256 of complete validated expanded XML and computed wire signature
+- **AND** its serialized fields retain order, names, labels, types, encodings, defaults, bounds, step, precision, scale, suffix, enum choices and sanitized descriptions, with actual General group/subgroup ordering
 
 ### Requirement: Exact signed value codec
 
@@ -154,7 +161,7 @@ Native persistence SHALL store bounded revisioned named Tunes with opaque ID, op
 
 ### Requirement: Configuration lifecycle and schema cache
 
-Configuration state SHALL be connection-generation scoped and independent of WebView lifetime. A valid nonzero firmware hardware-configuration CRC MAY key a bounded native schema cache together with exact controller firmware, package version, and custom-config index; cache contents MUST pass the same schema/signature validation as downloaded bytes. Missing, zero, changed, corrupt, or mismatched cache identity SHALL cause a bounded device fetch. Reconnect or entry into flywheel SHALL make current values unloaded and writes unavailable. Confirmed return from flywheel to normal mode SHALL require a fresh command-93 read before editing from current, saving current, command 95, or Tune apply; a replacement version or signature SHALL invalidate the old draft and pending operation.
+Configuration state SHALL remain generation-scoped and independent of WebView lifetime. Cached raw schema bytes SHALL pass the same validation and identity resolution as downloaded bytes. Cache keys/envelopes SHALL retain exact firmware, hardware, package, custom index and nonzero hardware-configuration CRC. Cache reuse SHALL NOT replace actual full-fingerprint identity or establish current-value/write authority.
 
 #### Scenario: Frontend recreation
 
@@ -164,22 +171,32 @@ Configuration state SHALL be connection-generation scoped and independent of Web
 #### Scenario: Valid cache hit
 
 - **WHEN** an exact connection identity and nonzero hardware CRC match a previously validated cached schema
-- **THEN** the backend may use it after recomputing its signature and proceeds to a fresh current-value read
+- **THEN** the backend revalidates its bytes, recomputes full fingerprint, admission key and wire signature, checks applicable write eligibility and connection support mode, and reads current values under the connection mode rules. Limited support waits for fresh authoritative normal mode
 
 #### Scenario: Corrupt cache
 
-- **WHEN** cached bytes fail decompression, XML validation, or signature reconstruction
+- **WHEN** cached bytes fail decompression, XML validation, signature reconstruction or legacy identity resolution
 - **THEN** that entry is discarded and the backend attempts a bounded command-92 fetch without enabling writes from the cache
 
 #### Scenario: Refloat replacement
 
-- **WHEN** reconnect identifies a different exact package version or schema signature
+- **WHEN** reconnect identifies a different exact package version, full schema fingerprint or wire signature
 - **THEN** the previous draft, values, schema pages, and pending operation cannot be used for the replacement connection
 
 #### Scenario: Flywheel lifecycle
 
 - **WHEN** telemetry enters flywheel mode and later confirms return to normal mode
 - **THEN** loaded current values and their write authority are invalidated on entry and remain unavailable after exit until a fresh normal-mode command-93 read succeeds
+
+#### Scenario: Missing or changed cache identity
+
+- **WHEN** the CRC is absent/zero or any cache identity component changes, is invalid or has no matching entry
+- **THEN** the backend performs a bounded schema fetch and grants no authority from the previous cached schema
+
+#### Scenario: Cosmetic schema change has a new full identity
+
+- **WHEN** a cosmetic schema variant passes admission after a cache miss or replacement
+- **THEN** its current labels/help and full fingerprint become authoritative; old schema pages, draft bases, pending operations and Tunes cannot authorize writes under the previous identity
 
 ### Requirement: Review Tune application before writing
 
@@ -244,6 +261,11 @@ Every configuration summary SHALL include nullable `writeBlockReason`, identifyi
 - **WHEN** riding blocks a general configuration write on a release supporting riding Tune application
 - **THEN** the edited-write reason identifies riding without changing eligibility for that Tune application
 
+#### Scenario: Readable unverified firmware
+
+- **WHEN** a limited connection has readable configuration but lacks verified mutation semantics
+- **THEN** the summary reports `unverifiedFirmware` when not superseded by discovery/loading/unavailable conditions, and the UI does not infer write or Tune permission from a successful read
+
 ### Requirement: Visible persistent configuration write feedback
 
 The editor SHALL show actionable write-block guidance in its fixed footer and open confirmation. Failed-write feedback SHALL remain visible in the footer after dismissal until a successful write or explicit read replaces it. Feedback SHALL preserve edits, scroll position, focus behavior, and guarded pointer/keyboard activation, without automatic mutation retries.
@@ -270,7 +292,7 @@ The editor SHALL show actionable write-block guidance in its fixed footer and op
 
 ### Requirement: Exact beta3 configuration support
 
-The backend and simulator SHALL additionally support exact Refloat 1.3.1-beta3 with its audited full-schema fingerprint and wire signature using the existing bounded schema/value codec, configuration write/readback, cache and Tune policies. Beta2, beta3 and stable 1.3.1 SHALL share the audited `1.3.1` Tune family, with matching wire signature and audited schema equivalence; this family extends across supported stable 1.3.x. Supported stored data SHALL remain readable.
+Exact Refloat 1.3.1-beta3 SHALL use its selected shared schema-admission profile and the normal bounded codec, cache, verified-write and Tune policies. Beta2, beta3 and stable 1.3.1 SHALL retain their shared `1.3.1` Tune identity and audited stable-minor Tune compatibility. Supported stored data SHALL remain readable.
 
 #### Scenario: Beta3 schema and verified writes
 
@@ -279,7 +301,7 @@ The backend and simulator SHALL additionally support exact Refloat 1.3.1-beta3 w
 
 #### Scenario: Matching schema does not authorize another release's Tune
 
-- **WHEN** beta3 is connected and a saved unaudited beta4 Tune has the same schema fingerprint and wire signature
+- **WHEN** beta3 is connected and a saved 1.3.1-beta4 Tune has the same schema fingerprint and wire signature
 - **THEN** that Tune remains retained but is not offered or applied as compatible with beta3
 
 #### Scenario: Audited beta and stable Tunes are interchangeable
@@ -429,18 +451,18 @@ Every configuration field SHALL offer a Default action immediately before its He
 
 ### Requirement: Stable minor configuration admission
 
-Supported stable patches SHALL accept audited full-schema fingerprints and wire signatures from their stable minor family, replacing exact patch matching. Unknown schemas and cross-minor schemas SHALL fail closed for configuration. Configuration identity and caches SHALL retain the exact observed patch. Legacy INFO 1.0 SHALL retain fingerprint-selected source identity. Exact prerelease schema admission SHALL remain unchanged; saved Tunes SHALL follow stable-minor Tune compatibility.
+Verified stable and prerelease patches SHALL use their minor's audited schema profiles for write admission. Valid runtime schemas SHALL remain readable when no write profile matches. Configuration and cache identities SHALL preserve the exact observed patch. Legacy INFO 1.0 SHALL retain fingerprint-selected source identity. Saved Tunes SHALL follow their existing compatibility policy.
 
 #### Scenario: Later patch reuses known schema
 
-- **WHEN** stable 1.2.255 or 1.3.2 supplies an audited schema from its own stable minor
+- **WHEN** stable 1.2.255, stable 1.3.2 or a supported prerelease supplies an audited schema from its minor
 - **THEN** configuration reads and guarded writes are available with the observed patch version and unchanged full fingerprint/signature
 - **AND** reconnect and cached-schema validation apply the same policy
 
 #### Scenario: Schema validation remains local and strict
 
-- **WHEN** a supported patch supplies an unknown fingerprint or signature, a different minor's schema or malformed XML
-- **THEN** configuration remains unavailable without broadening admission from the version guarantee alone
+- **WHEN** a verified patch supplies a valid runtime schema outside the write profiles for its minor, or the XML is malformed
+- **THEN** a valid runtime schema may be read with complete signature-checked values while writes stay blocked; invalid XML remains unavailable
 
 #### Scenario: Tune identity remains exact
 
@@ -462,3 +484,75 @@ Supported stable patches SHALL accept audited full-schema fingerprints and wire 
 
 - **WHEN** a compatible-family Tune has missing, extra, mistyped or out-of-range target fields
 - **THEN** apply and overwrite reject it without device traffic or a partial saved update
+
+### Requirement: Profile-based cosmetic matching for audited writes
+
+For a verified non-legacy connection, audited write eligibility SHALL compare a known shared profile key that excludes only contents of text-only `ConfigParams/Params/<parameter>/longName` and `description` leaves. All other expanded XML bytes SHALL remain protected. The full fingerprint and wire signature SHALL remain the active schema identity. A match SHALL require a verified protocol profile for the schema’s supported minor.
+
+#### Scenario: Published beta with different limits
+
+- **WHEN** Refloat 1.3.2-beta1 supplies its published schema and complete signed values
+- **THEN** normal verified write and compatible Tune policy apply using its own limits and full identity
+- **AND** the shared wire signature does not make its schema interchangeable with the 1.3.1 Tune family
+
+#### Scenario: Label or help edit
+
+- **WHEN** a usable connection supplies a valid schema differing from its applicable profile only in those parameter text values
+- **THEN** configuration reads and, on verified releases only, eligible writes remain available and publish the actual new labels/help and full fingerprint without requiring another full-fingerprint catalogue entry
+
+#### Scenario: Same CRC with changed semantics
+
+- **WHEN** a schema changes a field identity/order, type/encoding, scale, bounds, default, step, precision, units, enum choices, grouping, an ignored codec property such as `maxLen`, or any other protected XML byte
+- **THEN** it cannot qualify as a cosmetic match for that profile even if the wire signature is unchanged. Valid runtime schema and value reads remain available
+
+#### Scenario: Excluded text still validates
+
+- **WHEN** a proposed label/help edit exceeds limits, introduces prohibited XML or uses a nested-element shape instead of a supported text-only leaf
+- **THEN** the schema fails validation before any value load or write; matching the protected remainder cannot bypass validation
+
+#### Scenario: Lookalike elements stay protected
+
+- **WHEN** XML changes a `description` or `longName` outside the specified parameter-leaf paths, changes an attribute/tag, or inserts/deletes an element
+- **THEN** the change is not hidden by the cosmetic exception and fails the existing selected-profile match
+
+#### Scenario: Full identity still isolates saved work
+
+- **WHEN** an accepted cosmetic variant has the same release and wire signature but a different full fingerprint
+- **THEN** saved Tunes and editor drafts for the previous full identity remain preserved but cannot be automatically applied, migrated or treated as current
+
+#### Scenario: Configuration rejection remains local
+
+- **WHEN** an admitted controller has a valid INFO/telemetry profile but its schema fails validation or legacy identity resolution
+- **THEN** configuration remains unavailable without values or configuration-write traffic while independently admitted telemetry and controls retain their existing policy
+
+### Requirement: Limited configuration authority
+
+A limited connection SHALL expose validated runtime schema metadata and signed values without a release audit. Configuration writes and idle Tune apply SHALL require independently qualified protocol and runtime safety evidence, exact schema identity and current revision, and complete signed readback.
+
+#### Scenario: Unknown version with a supported wire family
+
+- **WHEN** an unknown version has validated public telemetry and a valid runtime schema
+- **THEN** schema and signed default reads become available and signed current reads require fresh authoritative normal mode
+- **AND** limited writes require the recognized wire signature and the Refloat 1.x release line from the introduction of the IMU timeout alert. A clear alert mask on a build predating that alert cannot grant write authority
+- **AND** writes require a writable controller in fresh normal, idle and ready state, a fresh inactive result from the bounded active-only exchange, and values within the board’s schema constraints
+- **AND** compatible limited Tunes may apply while idle with the same guards and readback
+
+#### Scenario: Unknown or flywheel mode
+
+- **WHEN** a limited connection has unknown or flywheel package mode
+- **THEN** current reads cannot advance an authoritative revision or supply saved-current values, while validated schema/default availability may remain usable
+
+#### Scenario: Configuration is incompatible
+
+- **WHEN** a limited connection has usable core telemetry but its schema cannot be fetched or admitted, or its value payload is invalid
+- **THEN** no invalid configuration result or write authority is published and core telemetry/recording continue independently
+
+#### Scenario: Cache is not permission
+
+- **WHEN** cached XML matches a limited connection's exact cache identity and passes validation
+- **THEN** read compatibility is recomputed and no cached verified-release decision or previous generation's write authority is reused
+
+#### Scenario: Saved identity remains exact
+
+- **WHEN** configuration is read or saved from a limited version or cosmetic full-fingerprint variant
+- **THEN** exact identity and fresh-current rules govern app-local data operations, and schema admission grants no new Tune schema equivalence

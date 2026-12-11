@@ -2,7 +2,7 @@
 
 ## Stable-minor baseline
 
-The implemented `refloat-minor-version-support` policy accepts stable patches within 1.0.x–1.3.x under the maintainer's no-breaking-configuration contract. References here to unknown or unaudited firmware mean versions outside those supported stable minors and exact prerelease exceptions. Future implementation must preserve that full support; the limited fallback applies only outside it. Stable-minor saved Tunes additionally share audited schemas under `refloat-patch-tune-compatibility`; preserve that policy.
+The implemented `refloat-minor-version-support` policy accepts stable patches within 1.0.x–1.3.x under the maintainer's no-breaking-configuration contract. Extend the same profile selection to prerelease patches in those minors, preserving exact identities, known wire differences and feature-level validation. Use limited fallback for other versions and show its explanation in Board actions. Stable-minor saved Tunes additionally share audited schemas under `refloat-patch-tune-compatibility`; preserve that policy.
 
 ## Why
 

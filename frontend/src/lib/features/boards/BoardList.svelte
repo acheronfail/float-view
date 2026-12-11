@@ -5,6 +5,7 @@
   import BoardIcon from './BoardIcon.svelte';
 
   const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
+  const boards = $derived(backendState.savedDevices.filter((device) => device.deviceKind !== 'bms'));
 
   function duration(milliseconds: number): string {
     const minutes = Math.round(milliseconds / 60_000);
@@ -14,9 +15,9 @@
 </script>
 
 <section aria-label="Saved boards" class="flex flex-col gap-4">
-  {#if backendState.savedDevices.length}
+  {#if boards.length}
     <ul class="flex flex-col gap-2">
-      {#each backendState.savedDevices as device (device.savedDeviceId)}
+      {#each boards as device (device.savedDeviceId)}
         <li>
           <a
             href={`#/sessions/boards/${encodeURIComponent(device.savedDeviceId)}`}

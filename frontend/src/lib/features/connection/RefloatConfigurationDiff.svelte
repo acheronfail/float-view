@@ -9,6 +9,7 @@
     afterLabel,
     label = 'Configuration differences',
     emptyMessage = 'No differences.',
+    readback = false,
   }: {
     changes: readonly {
       name: string;
@@ -21,6 +22,7 @@
     afterLabel: string;
     label?: string;
     emptyMessage?: string;
+    readback?: boolean;
   } = $props();
 
   const fieldsByName = $derived(new Map(fields.map((field) => [field.name, field])));
@@ -29,7 +31,13 @@
 {#if changes.length}
   <p class="mb-2 text-sm font-medium">
     {changes.length}
-    {changes.length === 1 ? 'setting will change' : 'settings will change'}
+    {readback
+      ? changes.length === 1
+        ? 'setting differs'
+        : 'settings differ'
+      : changes.length === 1
+        ? 'setting will change'
+        : 'settings will change'}
   </p>
   <p class="mb-2 text-xs text-muted">{beforeLabel} → {afterLabel}</p>
   <ul class="space-y-1 text-sm [overflow-wrap:anywhere]" aria-label={label}>

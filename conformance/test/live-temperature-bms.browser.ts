@@ -190,10 +190,20 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         )
       );
       await shortcut.hover();
+      const pressStyle = () =>
+        shortcut.evaluate((element) => {
+          const { backgroundColor, boxShadow } = getComputedStyle(element);
+          return { backgroundColor, boxShadow };
+        });
+      const resting = await pressStyle();
       await page.mouse.down();
+      const pressed = await pressStyle();
+      assert.equal(pressed.backgroundColor, resting.backgroundColor, 'press feedback keeps battery readings visible');
+      assert.notEqual(pressed.boxShadow, resting.boxShadow, 'holding the battery widget shows an outline');
       const pointerId = Number(await shortcut.getAttribute('data-test-pointer'));
       await shortcut.dispatchEvent('pointercancel', { pointerId });
       await page.mouse.up();
+      assert.deepEqual(await pressStyle(), resting);
       assert.equal(await dialog.count(), 0);
       await shortcut.tap();
       await dialog.waitFor();
@@ -221,6 +231,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           .getAttribute('aria-valuenow'),
         '45'
       );
+      const guidance = dialog.getByRole('complementary').filter({ hasText: 'BMS configuration' });
+      await guidance.getByText('Connect directly to the BMS over Bluetooth to edit its settings.').waitFor();
+      assert.equal(await guidance.evaluate((element) => element.nextElementSibling), null);
+      assert.equal(await dialog.getByRole('button', { name: 'Configure BMS', exact: true }).count(), 0);
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       await shortcut.focus();

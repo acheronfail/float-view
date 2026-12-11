@@ -2,7 +2,10 @@
   import { createMotion } from '$lib/ui/motion';
   import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
   import { onMount, tick } from 'svelte';
-  import type { RefloatConfigurationField as RefloatConfigurationFieldContract } from '$lib/backend/contract';
+  import type {
+    BmsConfigurationIdentity,
+    RefloatConfigurationField as RefloatConfigurationFieldContract,
+  } from '$lib/backend/contract';
   import { backendState } from '$lib/backend/state.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import Icon from '$lib/ui/Icon.svelte';
@@ -23,7 +26,12 @@
   let {
     controller,
     remoteTiltSetup = false,
-  }: { controller: RefloatConfigurationController; remoteTiltSetup?: boolean } = $props();
+    titleId = 'refloat-configuration-title',
+  }: {
+    controller: RefloatConfigurationController | RefloatConfigurationController<BmsConfigurationIdentity>;
+    remoteTiltSetup?: boolean;
+    titleId?: string;
+  } = $props();
   let tiltSetupState = $state<'prepared' | 'needsCurrent' | 'written' | null>(null);
   let writeConfirmation = $state(false);
   let writeError = $state<string | null>(null);
@@ -126,7 +134,7 @@
   }
 </script>
 
-<section class="flex h-full min-h-0 flex-col" aria-labelledby="refloat-configuration-title">
+<section class="flex h-full min-h-0 flex-col" aria-labelledby={titleId}>
   <div class="z-10 -mx-4 -mt-px max-h-[45%] min-h-12 overflow-y-auto border-y border-outline bg-surface px-4 py-1">
     <div class="flex min-h-11 items-center text-sm">
       {#if !controlsExpanded}
@@ -270,8 +278,10 @@
         {/each}
       </div>
     {/if}
-    {#if controller.loading && !controller.pages.length}
-      <p class="text-muted">Loading audited Refloat schema…</p>
+    {#if controller.loading && !controller.loaded}
+      <p class="text-muted">
+        {controller.kind === 'bms' ? 'Loading BMS configuration…' : 'Loading audited Refloat schema…'}
+      </p>
     {:else if controller.error}
       <p role="alert" class="text-warning">{controller.error}</p>
       <button
@@ -345,6 +355,25 @@
       {:else if tiltSetupState === 'written'}
         <p role="status" class="text-sm text-muted">Refloat configuration written and verified.</p>
       {/if}
+      {#if controller.writeReadback}
+        {#if controller.writeReadback.matches}
+          <p role="status" class="text-sm text-muted">BMS configuration written and verified.</p>
+        {:else}
+          <div
+            class="max-h-[min(10rem,30dvh)] overflow-y-auto rounded-md border border-warning/40 bg-warning/10 p-2 text-sm"
+            role="status"
+          >
+            <p>The BMS reported different values after writing.</p>
+            <RefloatConfigurationDiff
+              changes={controller.writeReadback.changes}
+              fields={controller.fields}
+              beforeLabel="Submitted"
+              afterLabel="Read back"
+              readback
+            />
+          </div>
+        {/if}
+      {/if}
       <button
         type="button"
         class="min-h-11 touch-manipulation rounded-md bg-accent-fill px-3 py-2 text-sm leading-tight text-on-accent disabled:opacity-50"
@@ -375,7 +404,7 @@
   open={writeConfirmation}
   titleId="refloat-write-confirmation-title"
   contentLabel="Configuration comparison"
-  title="Write persistent Refloat configuration?"
+  title={controller.kind === 'bms' ? 'Write persistent BMS configuration?' : 'Write persistent Refloat configuration?'}
   description="This writes one complete configuration and verifies every value by reading it back."
   confirmLabel="Write and verify"
   appearance="warning"

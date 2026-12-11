@@ -1,9 +1,9 @@
 import type { RefloatConfigurationIdentity } from '../src/lib/backend/contract.ts';
 
-/** Stable supported minors preserve running state from Refloat 1.1 onward. */
+/** Supported patch families preserve running state from Refloat 1.1 onward. */
 export function supportsRidingTuneApply(packageVersion: string | null | undefined): boolean {
   return (
-    /^(?:1\.[123]\.(?:0|[1-9]\d{0,2})|1\.3\.1-beta[23])$/.test(packageVersion ?? '') &&
+    /^1\.[123]\.(?:0|[1-9]\d{0,2})(?:-[A-Za-z][A-Za-z0-9.+-]{0,19})?$/.test(packageVersion ?? '') &&
     Number((packageVersion ?? '').split(/[.-]/)[2]) <= 255
   );
 }

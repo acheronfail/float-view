@@ -2321,3 +2321,53 @@ fn stable_patch_tunes_share_audited_schemas_without_rewriting_source_identities(
         }
     }
 }
+
+#[test]
+fn bms_identity_and_alias_survive_restart_without_matching_a_board() {
+    let root = Root::new();
+    let uuid = [7; 12];
+    let (board, bms, local) = {
+        let mut store = root.open();
+        let board = store
+            .ensure_board("controller", Some("Board"), Some(&uuid), 1)
+            .unwrap();
+        let bms = store.ensure_bms("bms", Some("VBMS32"), &uuid, 2).unwrap();
+        let local = store
+            .ensure_bms("local-vbms", Some("VBMS"), &[0; 12], 3)
+            .unwrap();
+        assert!(!board.is_bms());
+        assert!(bms.is_bms() && local.is_bms());
+        assert_ne!(bms.device_history_id, board.device_history_id);
+        store
+            .update_board(&bms.saved_device_id, bms.revision, Some("Trail Pack"))
+            .unwrap();
+        (board, bms, local)
+    };
+    let mut store = root.open();
+    let bms_reconnected = store
+        .ensure_bms("new-bms-association", Some("New Bluetooth name"), &uuid, 4)
+        .unwrap();
+    assert_eq!(bms_reconnected.saved_device_id, bms.saved_device_id);
+    assert_eq!(bms_reconnected.display_name(), "Trail Pack");
+    assert_eq!(
+        store
+            .board(&board.saved_device_id)
+            .unwrap()
+            .local_identifier
+            .as_deref(),
+        Some("controller")
+    );
+    let local_reconnected = store.ensure_bms("local-vbms", None, &[0; 12], 5).unwrap();
+    assert_eq!(local_reconnected.saved_device_id, local.saved_device_id);
+    let distinct = store
+        .ensure_bms("other-vbms", None, &[0xff; 12], 6)
+        .unwrap();
+    assert_ne!(distinct.saved_device_id, local.saved_device_id);
+    assert_eq!(
+        store
+            .board_history(&bms.device_history_id)
+            .unwrap()
+            .session_count,
+        0
+    );
+}

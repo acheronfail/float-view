@@ -13,6 +13,7 @@
     onactivate?: Activation;
     disabled?: boolean;
     emphasized?: boolean;
+    outlined?: boolean;
   };
 
   let {
@@ -24,12 +25,14 @@
     onactivate,
     disabled = false,
     emphasized = false,
+    outlined = false,
   }: ListItemProps = $props();
   const interactiveClass = $derived(
     'flex w-full min-w-0 touch-manipulation items-center justify-between gap-3 rounded-lg border p-3 text-left transition-colors motion-feedback motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 ' +
       (emphasized
         ? ' border-accent bg-accent-soft hover:bg-accent-soft/80 disabled:hover:bg-accent-soft'
-        : ' border-transparent bg-elevated hover:border-outline hover:bg-surface disabled:hover:border-transparent disabled:hover:bg-elevated')
+        : ' bg-elevated hover:border-outline hover:bg-surface disabled:hover:bg-elevated ' +
+          (outlined ? 'border-outline' : 'border-transparent disabled:hover:border-transparent'))
   );
 </script>
 

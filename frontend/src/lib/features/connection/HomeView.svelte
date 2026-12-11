@@ -10,7 +10,7 @@
   import type { IconName } from '$lib/ui/icon';
   import ListItem from '$lib/ui/ListItem.svelte';
   import BoardIcon from '$lib/features/boards/BoardIcon.svelte';
-  import NewBoardDialog from '$lib/ui/NewBoardDialog.svelte';
+  import NewDeviceDialog from '$lib/ui/NewDeviceDialog.svelte';
   import SectionTitle from '../../ui/SectionTitle.svelte';
   import Spinner from '../../ui/Spinner.svelte';
   import { discoveryNotice, discoveryLocationPermission } from './discovery-status';
@@ -101,11 +101,11 @@
     if (await backendState.connectDevice(device.deviceId, 'saved')) await goto('#/live');
   }
 
-  function cancelNewBoard() {
+  function cancelNewDevice() {
     pendingDevice = null;
   }
 
-  async function connectNewBoard(trackingMode: 'saved' | 'guest') {
+  async function connectNewDevice(trackingMode: 'saved' | 'guest') {
     const device = pendingDevice;
     if (!device) return;
     connectionError = null;
@@ -113,7 +113,7 @@
       pendingDevice = null;
       await goto('#/live');
     } else {
-      connectionError = backendState.error ?? 'The board could not be connected. Please try again.';
+      connectionError = backendState.error ?? 'The device could not be connected. Please try again.';
     }
   }
 
@@ -210,26 +210,26 @@
       </div>
     {:else if backendState.discoveredDevices.length}
       <div class="flex flex-col gap-2">
-        <SectionTitle title="Discovered boards" />
+        <SectionTitle title="Discovered devices" />
         <ul class="flex flex-col gap-2">
           {#each discoveredDevices as device (device.deviceId)}
+            {@const saved = backendState.savedDevices.find((entry) => entry.savedDeviceId === device.savedDeviceId)}
             <li in:discoverRow>
               <ListItem
-                title={backendState.savedDevices.find((saved) => saved.savedDeviceId === device.savedDeviceId)
-                  ?.displayName ||
-                  device.name ||
-                  device.deviceId}
+                title={saved?.displayName || device.name || device.deviceId}
                 subtitle={device.deviceId}
                 onactivate={() => chooseDevice(device)}
                 disabled={backendState.busy}
                 emphasized={!!device.savedDeviceId}
               >
                 {#snippet leading()}
-                  {#if device.savedDeviceId}
+                  {#if saved?.deviceKind === 'bms'}
+                    <span class="grid w-20 shrink-0 place-items-center text-accent">
+                      <Icon name="battery" class="text-4xl" />
+                    </span>
+                  {:else if device.savedDeviceId}
                     <BoardIcon
-                      appearance={backendState.savedDevices.find(
-                        (saved) => saved.savedDeviceId === device.savedDeviceId
-                      )?.appearance}
+                      appearance={saved?.appearance}
                       class="w-20 shrink-0 [--board-background:var(--color-accent-soft)]"
                     />
                   {/if}
@@ -237,7 +237,9 @@
                 {#snippet trailing()}
                   <span class="flex shrink-0 flex-col items-end gap-1">
                     {#if device.savedDeviceId}
-                      <span class="text-xs font-medium text-on-accent-soft">Saved board</span>
+                      <span class="text-xs font-medium text-on-accent-soft">
+                        {saved?.deviceKind === 'bms' ? 'Saved BMS' : 'Saved board'}
+                      </span>
                     {/if}
                     <span
                       aria-label={`Signal strength: ${formatSignalStrength(device.rssi)}`}
@@ -278,12 +280,12 @@
   {/if}
 </section>
 
-<NewBoardDialog
+<NewDeviceDialog
   open={pendingDevice !== null}
   error={connectionError}
-  boardName={pendingDevice?.name || 'This board'}
+  deviceName={pendingDevice?.name || pendingDevice?.deviceId || 'this device'}
   busy={backendState.busy}
-  oncancel={cancelNewBoard}
-  onguest={() => connectNewBoard('guest')}
-  onsave={() => connectNewBoard('saved')}
+  oncancel={cancelNewDevice}
+  onguest={() => connectNewDevice('guest')}
+  onsave={() => connectNewDevice('saved')}
 />
