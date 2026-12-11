@@ -1,9 +1,10 @@
 import type { SavedDevice } from '$lib/backend/contract';
 
-export function latestRideBoard(devices: readonly SavedDevice[]): SavedDevice | null {
+export function latestRideBoard(devices: readonly SavedDevice[], excludeBoardId?: string): SavedDevice | null {
   let board: SavedDevice | null = null;
   let latest: number | null = null;
   for (const device of devices) {
+    if (excludeBoardId && device.savedDeviceId === excludeBoardId) continue;
     const timestamp = Date.parse(device.summary.mostRecentSessionAt ?? '');
     if (Number.isFinite(timestamp) && (latest === null || timestamp > latest)) {
       latest = timestamp;

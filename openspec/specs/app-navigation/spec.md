@@ -255,6 +255,20 @@ The Live action menu SHALL offer Charts… and Sessions SHALL offer Current ride
 - **WHEN** the connection is in guest mode
 - **THEN** Charts… and Current ride are absent
 
+### Requirement: Most recent ride access
+
+Sessions SHALL link to the most recently started saved session across all boards, excluding any active or paused recording. The Most recent ride shortcut SHALL be absent when no eligible session exists.
+
+#### Scenario: An active ride is newer than saved history
+
+- **WHEN** the newest session is still recording and the previous ride belongs to another board
+- **THEN** Current ride opens the recording and Most recent ride opens the previous ride
+
+#### Scenario: The first ride is still in progress
+
+- **WHEN** the only session is active or paused
+- **THEN** Most recent ride is absent until the ride is finalized and retained
+
 ### Requirement: Ongoing ride review
 
 The active viewer SHALL follow the growing persisted ride by default, using bounded consistent snapshots. Inspection SHALL pause following and preserve chart selections, field visibility and map position. Jump to live SHALL resume following. Refresh SHALL stop while hidden or unmounted, allow at most one metadata refresh in flight, and reject stale responses after navigation.
