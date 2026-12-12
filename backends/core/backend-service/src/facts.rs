@@ -314,6 +314,7 @@ pub enum Completion {
 
 /// Shared reader results never cross the native host exchange.
 pub enum HistoryResult {
+    RideTime(Vec<[u64; 2]>),
     ConnectionContexts(Vec<float_view_application_runtime::session::ConnectionContextEvent>),
     RideMarkers(Vec<float_view_application_runtime::session::RideMarker>),
     HistoryPoints(Vec<HistoryPoint>),

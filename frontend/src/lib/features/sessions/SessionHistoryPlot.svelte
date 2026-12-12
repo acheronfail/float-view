@@ -15,7 +15,6 @@
 <script lang="ts">
   import '$lib/ui/telemetry-chart.css';
   import type { Snippet } from 'svelte';
-  import { formatChartElapsedTime } from './chart-tooltip';
   import { chartTouchInspection } from './chart-touch-inspection';
   import type { recordingTimeline } from './recording-time';
 
@@ -30,6 +29,7 @@
     selection,
     panEdge,
     inspection,
+    inspectionTimeLabel,
     readings,
     touchInspection,
     events,
@@ -43,6 +43,7 @@
     selection: { leftX: number; rightX: number; startX: number; endX: number } | null;
     panEdge: 'start' | 'end' | null;
     inspection: { ratio: number | null; elapsedMs: number; recordingBreak: RecordingBreak | null } | null;
+    inspectionTimeLabel: string;
     readings: PlotReading[];
     touchInspection: boolean;
     events: {
@@ -212,7 +213,7 @@
         style={tooltipStyle(tooltipRatio)}
         role="status"
       >
-        <p>{formatChartElapsedTime(inspection.elapsedMs)} into ride</p>
+        <p>{inspectionTimeLabel}</p>
         {#if inspection.recordingBreak}<p>{recordingBreakLabel(inspection.recordingBreak)}</p>{/if}
         <div class="space-y-0.5">
           {#each readings as reading (reading.id)}

@@ -476,17 +476,33 @@ fn explicit_recording_boundary_excludes_offline_time_and_distance_after_reopen()
         s.speed_kph = Some(36.);
         s
     };
-    writer
+    let first = writer
         .append_samples(&[moving(1, 0), moving(2, 1000)])
         .unwrap();
     writer.mark_recording_gap();
     let marker = writer
-        .append_samples(&[moving(3, 3_601_000), moving(4, 3_602_000)])
+        .append_samples(&[
+            moving(3, 3_601_000),
+            moving(4, 3_602_000),
+            sample(5, 3_603_000),
+        ])
         .unwrap();
     assert_eq!(marker.riding_elapsed_ms, 2000);
     assert_eq!(marker.distance_m, Some(20.));
     writer.close().unwrap();
     let mut reader = SessionReader::open(&path).unwrap();
+    assert_eq!(
+        reader
+            .ride_time_intervals(3_603_000, (&marker).into())
+            .unwrap(),
+        [[0, 1_000], [3_601_000, 3_602_000]]
+    );
+    assert_eq!(
+        reader
+            .ride_time_intervals(3_603_000, (&first).into())
+            .unwrap(),
+        [[0, 1_000]]
+    );
     let series = reader
         .reduce_series(
             &["speedKph".into()],
@@ -502,7 +518,7 @@ fn explicit_recording_boundary_excludes_offline_time_and_distance_after_reopen()
     drop(reader);
     // Force the existing out-of-order recomputation path to agree with incremental summaries.
     let mut writer = SessionWriter::open(&path).unwrap();
-    let recomputed = writer.append_samples(&[moving(5, 500)]).unwrap();
+    let recomputed = writer.append_samples(&[moving(6, 500)]).unwrap();
     assert_eq!(recomputed.riding_elapsed_ms, 2000);
     assert_eq!(recomputed.distance_m, Some(20.));
 }

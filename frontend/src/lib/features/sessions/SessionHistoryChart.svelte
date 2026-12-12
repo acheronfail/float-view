@@ -19,7 +19,7 @@
   import { ENERGY_COUNTERS, loadSessionEnergy } from './session-energy';
   import { sessionSeriesGroups } from './session-series-groups';
   import { chartDomain, chartExtrema, chartShowsMinimum } from './chart-extrema';
-  import { buildChartTooltipEntries } from './chart-tooltip';
+  import { buildChartTooltipEntries, formatChartElapsedTime, rideTimeClock } from './chart-tooltip';
   import SessionHistoryPlot, { CHART_HEIGHT, CHART_WIDTH, type PlotReading } from './SessionHistoryPlot.svelte';
   import {
     formatSessionFieldValue,
@@ -37,6 +37,7 @@
 
   let {
     smoothCharts = true,
+    showRideTime = false,
     following = false,
     oninspect = () => {},
     liveVersion = 0,
@@ -56,6 +57,7 @@
     locationTrack = null,
   }: {
     smoothCharts?: boolean;
+    showRideTime?: boolean;
     following?: boolean;
     oninspect?: () => void;
     liveVersion?: number;
@@ -105,6 +107,7 @@
   let activeField = $state('');
   let inspectionMs = $state(0);
   let exactStatus = $state<'idle' | 'exact'>('idle');
+  let rideClock = $state<ReturnType<typeof rideTimeClock> | 'loading' | 'unavailable'>('loading');
   let inspectionFrame: number | null = null;
   let queuedInspection: number | null = null;
   let touchDevice = $state(false);
@@ -183,6 +186,13 @@
     };
   });
   let inspectionVisible = $derived(exactStatus !== 'idle');
+  const inspectionTimeLabel = $derived.by(() => {
+    if (!showRideTime) return `${formatChartElapsedTime(inspectionMs)} session time`;
+    if (rideClock === 'loading') return 'Loading ride time…';
+    if (rideClock === 'unavailable') return 'Ride time unavailable';
+    const time = formatChartElapsedTime(rideClock(inspectionMs));
+    return metadata.prune.targetResolutionSeconds === null ? `${time} ride time` : `≈${time} ride time`;
+  });
   const inspection = $derived.by(() => {
     if (!inspectionVisible) return null;
     const ratio = axis.ratioAt(inspectionMs);
@@ -208,8 +218,32 @@
     selection: selectionRange,
     panEdge,
     inspection,
+    inspectionTimeLabel,
     touchInspection: filterByMap || interactionMode === 'info',
     events: plotEvents,
+  });
+
+  const rideTimeBoundary = $derived(
+    `${metadata.snapshot.historyRevision}:${metadata.snapshot.committedSampleSequence}`
+  );
+  $effect(() => {
+    if (!showRideTime) return;
+    void rideTimeBoundary;
+    const controller = backendState.createSessionReviewController(untrack(() => metadata));
+    let active = true;
+    rideClock = 'loading';
+    void controller.loadRideTime().then(
+      ({ intervals }) => {
+        if (active) rideClock = rideTimeClock(intervals);
+      },
+      () => {
+        if (active) rideClock = 'unavailable';
+      }
+    );
+    return () => {
+      active = false;
+      controller.dispose();
+    };
   });
 
   $effect(() => {

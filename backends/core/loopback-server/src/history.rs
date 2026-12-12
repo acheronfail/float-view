@@ -35,6 +35,7 @@ impl Backend {
             "locations",
             "markers",
             "connectionContexts",
+            "rideTime",
         ]
         .contains(&kind.as_str())
         {
@@ -60,6 +61,13 @@ impl Backend {
             .any(|n| *n > max)
         {
             return Err(Failure::InvalidRequest);
+        }
+        if kind == "rideTime" {
+            p.only(&["kind", "sessionId", "snapshot", "range"])?;
+            if range.start_elapsed_ms != 0 || range.end_elapsed_ms != snapshot.committed_elapsed_ms
+            {
+                return Err(Failure::InvalidRequest);
+            }
         }
         let fields = if kind == "series" || kind == "samples" {
             let fields: Vec<String> = serde_json::from_value(request["fields"].clone())
@@ -98,7 +106,7 @@ impl Backend {
                     .ok_or(Failure::InvalidRequest)?;
                 gap_seconds = Some(gap);
             }
-        } else {
+        } else if kind != "rideTime" {
             limit = p.number("limit")? as usize;
             let maximum = if kind == "connectionContexts" {
                 float_view_application_runtime::session::MAX_CONTEXT_PAGE
@@ -200,6 +208,9 @@ impl Backend {
             Ok(encoded)
         };
         match (kind.as_str(), result) {
+            ("rideTime", HistoryResult::RideTime(intervals)) => {
+                response["intervals"] = json!(intervals);
+            }
             ("series", HistoryResult::SeriesColumns(columns)) => {
                 let mut count = 0;
                 for field in &fields {

@@ -28,6 +28,8 @@ pub const MAX_LOCATION_PAGE: usize = 2_000;
 pub const MAX_SERIES_BUCKETS: usize = 1_024;
 pub const MAX_SERIES_SOURCE_ROWS: usize = 200_000;
 pub const MAX_RECORDING_BREAKS: usize = 1_000;
+const MAX_RIDE_TIME_SOURCE_ROWS: usize = 1_000_000;
+const MAX_RIDE_TIME_INTERVALS: usize = 4_096;
 const LOCATION_GAP_MS: u64 = 10_000;
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -409,6 +411,65 @@ impl SessionReader {
         let value = read_fields(&transaction)?;
         transaction.commit().map_err(map_sqlite)?;
         Ok(value)
+    }
+
+    /// Reconstruct the live timer from the retained observations in a published prefix.
+    pub fn ride_time_intervals(
+        &mut self,
+        end_elapsed_ms: u64,
+        boundary: PublishedBoundary,
+    ) -> Result<Vec<[u64; 2]>, ReaderError> {
+        let tx = self.deferred()?;
+        validate_boundary(&tx, boundary)?;
+        let mut statement = tx
+            .prepare(
+                "SELECT monotonic_elapsed_ms, ride_state, EXISTS(
+                    SELECT 1 FROM session_event e WHERE e.source_sample_sequence=sample.sequence
+                    AND e.kind='recordingBoundary' AND e.sequence<=?1
+                ) FROM sample WHERE sequence<=?2 AND monotonic_elapsed_ms BETWEEN 0 AND ?3
+                ORDER BY monotonic_elapsed_ms, sequence LIMIT ?4",
+            )
+            .map_err(map_sqlite)?;
+        let mut rows = statement
+            .query([
+                to_i64(boundary.event_sequence)?,
+                to_i64(boundary.sample_sequence)?,
+                to_i64(end_elapsed_ms)?,
+                to_i64((MAX_RIDE_TIME_SOURCE_ROWS + 1) as u64)?,
+            ])
+            .map_err(map_sqlite)?;
+        let mut intervals: Vec<[u64; 2]> = Vec::new();
+        let mut previous_riding = None;
+        let mut count = 0;
+        while let Some(row) = rows.next().map_err(map_sqlite)? {
+            count += 1;
+            if count > MAX_RIDE_TIME_SOURCE_ROWS {
+                return Err(ReaderError::InvalidInput);
+            }
+            let elapsed: u64 = row.get(0).map_err(map_sqlite)?;
+            let riding = match row.get_ref(1).map_err(map_sqlite)?.as_str() {
+                Ok("riding") => true,
+                Ok("idle" | "unknown") => false,
+                _ => return Err(ReaderError::Corrupt),
+            };
+            let resumed: bool = row.get(2).map_err(map_sqlite)?;
+            if let Some(start) = previous_riding
+                && riding
+                && !resumed
+                && start < elapsed
+            {
+                if let Some(last) = intervals.last_mut().filter(|last| last[1] == start) {
+                    last[1] = elapsed;
+                } else {
+                    if intervals.len() == MAX_RIDE_TIME_INTERVALS {
+                        return Err(ReaderError::InvalidInput);
+                    }
+                    intervals.push([start, elapsed]);
+                }
+            }
+            previous_riding = riding.then_some(elapsed);
+        }
+        Ok(intervals)
     }
 
     pub fn sample_page(

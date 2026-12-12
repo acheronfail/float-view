@@ -6,6 +6,7 @@
 
   let {
     smoothCharts = true,
+    showRideTime = false,
     following = false,
     oninspect = () => {},
     liveVersion = 0,
@@ -25,6 +26,7 @@
     locationTrack = null,
   }: {
     smoothCharts?: boolean;
+    showRideTime?: boolean;
     following?: boolean;
     oninspect?: () => void;
     liveVersion?: number;
@@ -48,6 +50,7 @@
 <section aria-labelledby="history-heading">
   <SessionHistoryChart
     {smoothCharts}
+    {showRideTime}
     {following}
     {oninspect}
     {liveVersion}

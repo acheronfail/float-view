@@ -369,6 +369,9 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
   if (request.snapshot.historyRevision !== 0) {
     throw new Error('Published session history revision is stale');
   }
+  if (request.kind === 'rideTime') {
+    return { ...request, intervals: activeMockBackend?.rideTimeIntervals(request.sessionId, request.snapshot) ?? [] };
+  }
   const source: ReferenceSample[] = [
     { elapsedMs: 0, sequence: 0, values: detailedSeriesValues({ packVoltageV: 60, speedKph: 0 }) },
     { elapsedMs: 60_000, sequence: 1, values: detailedSeriesValues({ packVoltageV: 55, speedKph: 20 }) },

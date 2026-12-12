@@ -13,6 +13,7 @@ import type {
   SessionEventsResult,
   SessionLocationsRequest,
   SessionLocationsResult,
+  SessionRideTimeResult,
 } from './session-data.ts';
 import { sessionDataDecodedBytes } from './session-data.ts';
 import { SessionDataClient } from './session-data-client';
@@ -63,6 +64,20 @@ export class SessionReviewController {
         gapPolicy: { thresholdSeconds },
       },
       (result): result is SessionSeriesResult => result.kind === 'series'
+    );
+  }
+
+  async loadRideTime(): Promise<SessionRideTimeResult> {
+    const { summary, snapshot } = this.metadata;
+    return this.load(
+      'rideTime',
+      {
+        kind: 'rideTime',
+        sessionId: summary.sessionId,
+        snapshot,
+        range: { startElapsedMs: 0, endElapsedMs: snapshot.committedElapsedMs },
+      },
+      (result): result is SessionRideTimeResult => result.kind === 'rideTime'
     );
   }
 

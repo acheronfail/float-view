@@ -28,6 +28,7 @@ import {
   MAX_REFLOAT_TUNE_NAME_BYTES,
   MAX_SESSION_LIST_CURSOR_BYTES,
   MAX_SESSION_LIST_PAGE,
+  MAX_SESSION_RIDE_TIME_INTERVALS,
   type AppState,
   type DiscoveredDevice,
   type ActiveConnection,
@@ -59,6 +60,7 @@ import {
   type SessionListPage,
   type SessionOperationState,
   type SessionPrunePreview,
+  type SessionPublishedSnapshot,
   type SessionSummary,
   type StateChanged,
 } from '../src/lib/backend/contract.ts';
@@ -420,9 +422,30 @@ export class MockBackend {
   private uiCheckpoint: UiCheckpoint | null = null;
   private connectionContexts = new Map<string, ConnectionContextEvent[]>();
   private recordingBreaks = new Map<string, SessionRecordingBreak[]>();
+  private ridingIntervals = new Map<string, [number, number][]>();
   private interruptionReasons = new Map<string, SessionInterruptionReason>();
   contextRows(sessionId: string) {
     return structuredClone(this.connectionContexts.get(sessionId) ?? []);
+  }
+
+  rideTimeIntervals(sessionId: string, snapshot: SessionPublishedSnapshot): [number, number][] {
+    const summary = this.findSession({ sessionId });
+    if (
+      !summary ||
+      snapshot.committedSampleSequence > sessionMetadata(summary).snapshot.committedSampleSequence ||
+      snapshot.committedElapsedMs > summary.totalElapsedMs
+    ) {
+      throw new Error('Unknown riding clock snapshot');
+    }
+    const { ridingElapsedMs, totalElapsedMs } = summary;
+    const intervals =
+      this.ridingIntervals.get(sessionId) ??
+      (ridingElapsedMs > 0 ? [[totalElapsedMs - ridingElapsedMs, totalElapsedMs] as [number, number]] : []);
+    const visible: [number, number][] = intervals
+      .filter(([start]) => start < snapshot.committedElapsedMs)
+      .map(([start, end]) => [start, Math.min(end, snapshot.committedElapsedMs)]);
+    if (visible.length > MAX_SESSION_RIDE_TIME_INTERVALS) throw new Error('Too many riding intervals');
+    return visible;
   }
   private captureConnectionContext(active: ActiveConnection, resumed: boolean) {
     const session = active?.activeSession;
@@ -1626,6 +1649,7 @@ export class MockBackend {
         this.tunes.clear();
         this.refloatDrafts.clear();
         this.rideMarkers.clear();
+        this.ridingIntervals.clear();
         this.connectionContexts.clear();
         this.recordingBreaks.clear();
         this.interruptionReasons.clear();
@@ -1696,6 +1720,7 @@ export class MockBackend {
         if (!found) return accepted(id);
         this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== found.sessionId);
         this.rideMarkers.delete(found.sessionId);
+        this.ridingIntervals.delete(found.sessionId);
         this.connectionContexts.delete(found.sessionId);
         this.recordingBreaks.delete(found.sessionId);
         this.interruptionReasons.delete(found.sessionId);
@@ -1900,6 +1925,14 @@ export class MockBackend {
         }
       : null;
     if (activeSession) {
+      const intervals = this.ridingIntervals.get(activeSession.sessionId) ?? [];
+      if (active.latestSample?.rideState === 'riding' && intervals.length <= MAX_SESSION_RIDE_TIME_INTERVALS) {
+        const start = active.latestSample.elapsedMs;
+        const last = intervals.at(-1);
+        if (last && last[1] === start) last[1] = elapsedMs;
+        else intervals.push([start, elapsedMs]);
+      }
+      this.ridingIntervals.set(activeSession.sessionId, intervals);
       this.sessionCatalog = this.sessionCatalog.map((item) =>
         item.sessionId === activeSession.sessionId ? activeSession : item
       );

@@ -749,6 +749,20 @@ The per-session database SHALL durably identify the history revision, latest com
 - **WHEN** metadata reports a newer history revision after pruning
 - **THEN** prior cursors and snapshots conflict and refreshed requests observe one internally consistent retained source history
 
+### Requirement: Bounded historical riding clock
+
+The authenticated `rideTime` query SHALL cover zero through the published snapshot's committed elapsed time. The response SHALL echo the request identity, range and snapshot and return sorted, disjoint `intervals` as elapsed-millisecond pairs. Only consecutive retained riding observations without a recording boundary SHALL advance the clock. Oversized reads SHALL fail without returning a partial clock.
+
+#### Scenario: Riding observations and gaps
+
+- **WHEN** riding observations are separated by idle samples or a recorded reconnection
+- **THEN** the response includes intervals of observed riding on each side without including the stop or reconnection gap
+
+#### Scenario: Published prefix
+
+- **WHEN** a request uses a published snapshot and newer samples have arrived
+- **THEN** the response excludes newer observations and respects history revision replacement
+
 ### Requirement: Location setting and permission state
 
 The authenticated contract SHALL include `locationRecordingEnabled` and `includeGpsLocationWhenExporting` in the complete persisted settings shape and expose bounded location authorization, status and action availability through authoritative state. Both settings SHALL default to `false`. Location status SHALL contain only capability and boundary metadata. The current route fix SHALL be separate from location status.

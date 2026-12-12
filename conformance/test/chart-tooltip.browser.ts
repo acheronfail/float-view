@@ -96,7 +96,7 @@ for (const [name, engine, chartName] of engines.flatMap(([name, engine]) =>
         const dots = plot.locator('[data-history-point]');
         assert.equal((await dots.count()) > 0, hasReading);
         if (isElevation && hasReading) {
-          assert.match(await tooltip.innerText(), /18s into ride\s+Elevation:\s+27\.2 m/);
+          assert.match(await tooltip.innerText(), /18s session time\s+Elevation:\s+27\.2 m/);
           const dot = (await dots.boundingBox())!;
           assert.equal(dot.width, 7);
           assert.equal(dot.height, 7);
@@ -345,6 +345,68 @@ for (const [name, engine] of engines) {
         assert.ok((await page.evaluate(() => window.scrollY)) > scrollY, 'vertical starts still scroll');
         await input.detach();
       }
+    } finally {
+      await browser.close();
+      await stopMockServer();
+    }
+  });
+}
+
+for (const [name, engine] of engines) {
+  test(`${name}: chart time toggle uses the riding clock at the same inspection position`, async () => {
+    const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
+    const endpoint = getMockBootstrap(port);
+    const browser = await engine.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(5_000);
+      if (name === 'chromium')
+        await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
+      await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+      await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
+      let clockReads = 0;
+      page.on('request', (request) => {
+        if (request.url().endsWith('/api/session-data') && request.postDataJSON().kind === 'rideTime') clockReads++;
+      });
+      await page.goto(`${endpoint.origin}/#/sessions/session-1`);
+      await page.getByRole('button', { name: 'Show/hide the map', exact: true }).click();
+      const chart = page.getByRole('img', { name: 'Elevation over elapsed time', exact: true });
+      const tooltip = chart.locator('..').getByRole('status');
+      const menu = page.getByRole('button', { name: 'Session actions', exact: true });
+      const toggle = page.getByRole('switch', { name: 'Show ride time', exact: true });
+      async function inspectAt(ratio: number, label: string) {
+        await chart.scrollIntoViewIfNeeded();
+        const chartBox = (await chart.boundingBox())!;
+        await chart.dispatchEvent('pointermove', {
+          pointerType: 'mouse',
+          buttons: 0,
+          clientX: chartBox.x + chartBox.width * ratio,
+          clientY: chartBox.y + chartBox.height / 2,
+        });
+        await tooltip.getByText(label, { exact: true }).waitFor();
+      }
+      await inspectAt(0.3, '18s session time');
+      assert.equal(clockReads, 0);
+      const initialReadings = await tooltip.locator('.text-right').allTextContents();
+
+      await menu.click();
+      assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      await toggle.click({ button: 'right' });
+      assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      await toggle.click();
+      await toggle.and(page.locator('[aria-checked="true"]')).waitFor();
+      await page.keyboard.press('Escape');
+      await inspectAt(0.3, '8s ride time');
+      assert.deepEqual(await tooltip.locator('.text-right').allTextContents(), initialReadings);
+      await inspectAt(0.31, '8.6s ride time');
+      assert.equal(clockReads, 1);
+
+      await menu.click();
+      await toggle.press('Space');
+      assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      await page.keyboard.press('Escape');
+      await inspectAt(0.3, '18s session time');
+      assert.equal(clockReads, 1);
     } finally {
       await browser.close();
       await stopMockServer();

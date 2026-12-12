@@ -119,6 +119,7 @@
   }
   let savingDisplayOptions = $state(false);
   let smoothCharts = $state(true);
+  let showRideTime = $state(false);
   async function toggleDisplayOption(key: keyof SessionDisplayOptions) {
     const settings = backendState.settings;
     if (!settings || savingDisplayOptions) return;
@@ -257,6 +258,14 @@
                 checked: smoothCharts,
                 onactivate: () => {
                   smoothCharts = !smoothCharts;
+                },
+              },
+              {
+                group: 'Chart display',
+                label: 'Show ride time',
+                checked: showRideTime,
+                onactivate: () => {
+                  showRideTime = !showRideTime;
                 },
               },
               {
@@ -487,6 +496,7 @@
       <div class="mt-3">
         <SessionHistory
           {smoothCharts}
+          {showRideTime}
           locationTrack={track}
           metadata={backendState.sessionMetadata}
           {markers}

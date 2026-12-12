@@ -43,6 +43,31 @@ describe('session-data protocol', () => {
     ).toThrow(SessionDataProtocolError);
   });
 
+  it('rejects partial riding clock requests and invalid intervals', () => {
+    const request = validateSessionDataRequest({ kind: 'rideTime', sessionId: 'session-1', snapshot, range });
+    const result = {
+      ...request,
+      intervals: [
+        [100, 200],
+        [300, 600],
+      ],
+    };
+    expect(validateSessionDataResult(result, request)).toEqual(result);
+    expect(() => validateSessionDataRequest({ ...request, range: { ...range, startElapsedMs: 50 } })).toThrow(
+      SessionDataProtocolError
+    );
+    for (const intervals of [
+      [[100, 100]],
+      [
+        [100, 200],
+        [150, 400],
+      ],
+      [[500, 1_001]],
+    ]) {
+      expect(() => validateSessionDataResult({ ...result, intervals }, request)).toThrow(SessionDataProtocolError);
+    }
+  });
+
   it('rejects mismatched parallel arrays and identity', () => {
     const request = validateSessionDataRequest({
       kind: 'samples',

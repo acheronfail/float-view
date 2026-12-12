@@ -1436,6 +1436,11 @@ async function createCompletedSession(
     { ...prefix, kind: 'markers' as const, limit: 256 },
     { ...prefix, kind: 'connectionContexts' as const, limit: 64 },
     { ...prefix, kind: 'locations' as const, limit: 100 },
+    {
+      ...prefix,
+      kind: 'rideTime' as const,
+      range: { startElapsedMs: 0, endElapsedMs: savedMarker.snapshot.committedElapsedMs },
+    },
   ]) {
     const result = await client.sessionData(request);
     assert.deepEqual(result.snapshot, savedMarker.snapshot);
@@ -1454,6 +1459,22 @@ async function createCompletedSession(
       if (verifyRouteAltitude) assert.ok(result.points.some((point) => point.altitudeM === -12));
     }
   }
+  const ridingClock = {
+    kind: 'rideTime' as const,
+    sessionId: markerSession.sessionId,
+    snapshot: secondMarker.snapshot,
+    range: { startElapsedMs: 0, endElapsedMs: secondMarker.snapshot.committedElapsedMs },
+  };
+  const ridingTime = await client.sessionData(ridingClock);
+  assert.equal(ridingTime.kind, 'rideTime');
+  assert.ok(ridingTime.kind === 'rideTime' && ridingTime.intervals.length > 0);
+  await assert.rejects(
+    client.sessionData({
+      ...ridingClock,
+      snapshot: { ...ridingClock.snapshot, historyRevision: ridingClock.snapshot.historyRevision + 1 },
+    }),
+    /HTTP 400/
+  );
   await assert.rejects(
     client.sessionData({
       ...prefix,

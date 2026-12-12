@@ -9,6 +9,7 @@ import {
   MAX_SESSION_EVENT_ROWS,
   MAX_SESSION_LOCATION_GAPS,
   MAX_SESSION_LOCATION_ROWS,
+  MAX_SESSION_RIDE_TIME_INTERVALS,
   MAX_SESSION_SAMPLE_ROWS,
   MAX_SESSION_SERIES_BUCKETS,
   MAX_SESSION_SERIES_OBSERVATIONS,
@@ -17,7 +18,14 @@ import {
   type SessionPublishedSnapshot,
 } from './contract.ts';
 
-export type SessionDataKind = 'series' | 'samples' | 'events' | 'locations' | 'markers' | 'connectionContexts';
+export type SessionDataKind =
+  | 'series'
+  | 'samples'
+  | 'events'
+  | 'locations'
+  | 'markers'
+  | 'connectionContexts'
+  | 'rideTime';
 export type SessionDataRange = { startElapsedMs: number; endElapsedMs: number };
 export type SessionGapPolicy = { thresholdSeconds: number | null };
 
@@ -83,13 +91,22 @@ export interface SessionLocationsRequest extends SessionDataRequestBase {
   cursor?: string | null;
 }
 
+export interface SessionRideTimeRequest extends SessionDataRequestBase {
+  kind: 'rideTime';
+}
+
+export interface SessionRideTimeResult extends SessionRideTimeRequest {
+  intervals: [startElapsedMs: number, endElapsedMs: number][];
+}
+
 export type SessionDataRequest =
   | SessionSeriesRequest
   | SessionSamplesRequest
   | SessionEventsRequest
   | SessionLocationsRequest
   | SessionMarkersRequest
-  | SessionConnectionContextsRequest;
+  | SessionConnectionContextsRequest
+  | SessionRideTimeRequest;
 
 export interface SessionSeriesColumn {
   elapsedMs: number[];
@@ -174,7 +191,8 @@ export type SessionDataResult =
   | SessionEventsResult
   | SessionLocationsResult
   | SessionMarkersResult
-  | SessionConnectionContextsResult;
+  | SessionConnectionContextsResult
+  | SessionRideTimeResult;
 
 export class SessionDataProtocolError extends Error {
   constructor(message: string) {
@@ -230,7 +248,8 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
     request.kind !== 'events' &&
     request.kind !== 'locations' &&
     request.kind !== 'markers' &&
-    request.kind !== 'connectionContexts'
+    request.kind !== 'connectionContexts' &&
+    request.kind !== 'rideTime'
   ) {
     throw new SessionDataProtocolError('Unsupported session-data request kind');
   }
@@ -239,6 +258,16 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
   }
   validateSnapshot(request.snapshot);
   validateRange(request.range);
+  if (request.kind === 'rideTime') {
+    if (
+      Object.keys(request).some((key) => !['kind', 'sessionId', 'snapshot', 'range'].includes(key)) ||
+      request.range.startElapsedMs !== 0 ||
+      request.range.endElapsedMs !== request.snapshot.committedElapsedMs
+    ) {
+      throw new SessionDataProtocolError('Ride time requires the complete published range');
+    }
+    return request as SessionRideTimeRequest;
+  }
   if (request.kind === 'series') {
     const fields = validateFields(request.fields);
     const buckets = request.buckets;
@@ -311,6 +340,27 @@ export function validateSessionDataResult(value: unknown, request: SessionDataRe
     result.range.endElapsedMs !== request.range.endElapsedMs
   ) {
     throw new SessionDataProtocolError('Session-data range does not match the request');
+  }
+  if (result.kind === 'rideTime') {
+    if (!Array.isArray(result.intervals) || result.intervals.length > MAX_SESSION_RIDE_TIME_INTERVALS) {
+      throw new SessionDataProtocolError('Invalid ride time intervals');
+    }
+    let previousEnd = -1;
+    for (const interval of result.intervals) {
+      if (
+        !Array.isArray(interval) ||
+        interval.length !== 2 ||
+        !finiteInteger(interval[0]) ||
+        !finiteInteger(interval[1]) ||
+        interval[0] <= previousEnd ||
+        interval[1] <= interval[0] ||
+        interval[1] > result.range.endElapsedMs
+      ) {
+        throw new SessionDataProtocolError('Invalid ride time interval');
+      }
+      previousEnd = interval[1];
+    }
+    return result as SessionRideTimeResult;
   }
   if (result.kind === 'connectionContexts') {
     if (

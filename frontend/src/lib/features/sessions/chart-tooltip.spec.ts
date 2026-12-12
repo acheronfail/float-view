@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { buildChartTooltipEntries, formatChartElapsedTime } from './chart-tooltip';
+import { buildChartTooltipEntries, formatChartElapsedTime, rideTimeClock } from './chart-tooltip';
 import { sessionChartGroups } from './session-fields';
 
 describe('chart tooltip elapsed time', () => {
+  it('holds ride time steady outside riding intervals', () => {
+    const rideTimeAt = rideTimeClock([
+      [30_000, 150_000],
+      [480_000, 720_000],
+    ]);
+    expect([0, 90_000, 150_000, 450_000, 600_000, 800_000].map(rideTimeAt)).toEqual([
+      0, 60_000, 120_000, 120_000, 240_000, 360_000,
+    ]);
+    expect(rideTimeClock([])(30_000)).toBe(0);
+  });
+
   it.each([
     [0, '0s'],
     [300, '0.3s'],
