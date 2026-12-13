@@ -812,9 +812,10 @@
     {:else if view === 'custom' && connection.savedDeviceId && connection.trackingMode === 'saved'}
       {#key connection.savedDeviceId}<CustomView bind:this={customView} {connection} {history} {nowMs} />{/key}
     {:else}
+      <!-- Keep sticky section headers clear of overlay scrollbars. -->
       <div
         use:motion.surface={'content'}
-        class="min-h-0 flex-1 overflow-y-auto overscroll-y-auto"
+        class="min-h-0 flex-1 overflow-y-auto overscroll-y-auto pe-2"
         style="--section-header-top: 0px"
       >
         <DetailedView {charging} onconfigure={openBatteryConfigure} />

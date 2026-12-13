@@ -117,10 +117,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
       await page.getByRole('button', { name: 'Detailed View', exact: true }).click();
       await page.getByRole('dialog', { name: 'Board actions', exact: true }).waitFor({ state: 'hidden' });
-      await page
-        .getByRole('region', { name: 'Detailed board telemetry', exact: true })
-        .getByRole('button', { name: 'Battery setup required', exact: true })
-        .press('Enter');
+      const detail = page.getByRole('region', { name: 'Detailed board telemetry', exact: true });
+      const batteryCharge = detail.getByRole('region', { name: 'Battery charge', exact: true });
+      await batteryCharge.getByRole('button', { name: 'Battery setup required', exact: true }).press('Enter');
+      const reportedLabel = 'Controller-reported battery level:';
+      assert.equal(await detail.getByText(reportedLabel, { exact: true }).count(), 1);
       await batteryDialog.waitFor();
       const selector = page.getByLabel('Battery cell profile', { exact: true });
       const minimum = page.getByLabel('Display empty voltage per cell', { exact: true });
@@ -183,10 +184,26 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Board actions');
       const configured = await client.waitForState((s) => s.activeConnection?.batteryEstimate.level != null);
       const percent = String(Math.round(configured.activeConnection!.batteryEstimate.level! * 100));
-      await page.getByText('Estimated battery level:', { exact: true }).waitFor();
-      const estimatedRow = page.getByText('Estimated battery level:', { exact: true }).locator('..');
+      const estimatedRow = batteryCharge.getByText('Estimated battery level:', { exact: true }).locator('..');
+      await estimatedRow.waitFor();
       assert.ok((await estimatedRow.innerText()).includes(`${percent}%`));
-      await page.getByText('Controller-reported battery level:', { exact: true }).waitFor();
+      const reportedRow = batteryCharge.getByText(reportedLabel, { exact: true }).locator('..');
+      const reportedPercent = Math.round(configured.activeConnection!.latestSample!.batteryLevel! * 100);
+      assert.equal(await reportedRow.locator('dd').innerText(), `${reportedPercent}%`);
+      await estimatedRow.getByText('Uses smoothed voltage readings.').waitFor();
+      await estimatedRow.getByText('at least 30 seconds of steady voltage').waitFor();
+      const originalViewport = page.viewportSize()!;
+      await page.setViewportSize({ width: 390, height: 844 });
+      const headingLayout = await batteryCharge.getByRole('heading').evaluate((heading) => {
+        const scroller = heading.closest('[aria-label="Detailed board telemetry"]')!.parentElement!;
+        const { left, top } = scroller.getBoundingClientRect();
+        scroller.scrollTop += heading.getBoundingClientRect().top - top + 8;
+        const rect = heading.getBoundingClientRect();
+        return { inset: left + scroller.clientWidth - rect.right, offset: rect.top - top };
+      });
+      assert.ok(Math.abs(headingLayout.offset) < 1, 'Battery heading sticks to the top of the scroller');
+      assert.ok(headingLayout.inset >= 7, 'Sticky heading leaves space for the overlay scrollbar');
+      await page.setViewportSize(originalViewport);
       assert.equal(
         methods.some((m) => /poll|telemetry/i.test(m)),
         false
@@ -265,6 +282,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await batteryConfig.getByText('18S2P', { exact: true }).waitFor();
       assert.equal(await batteryConfig.locator('.border-warning').count(), 0);
       await batteryConfig.getByText('GT (Molicel P42A)', { exact: true }).waitFor();
+      await estimatedRow.getByText('Tracks charge using battery current.').waitFor();
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
       await page.getByRole('button', { name: 'Board profile', exact: true }).tap();
       projection = 'other-board';
