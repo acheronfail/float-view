@@ -644,7 +644,7 @@ impl ConnectionApplicationCoordinator {
             stage,
             configuration_operation,
             outcome,
-            packet: matches!(outcome, "sent" | "response").then(|| {
+            packet: matches!(outcome, "sent" | "response" | "unexpected_response").then(|| {
                 let schema = if self.standalone_bms {
                     None
                 } else {
@@ -945,18 +945,24 @@ impl ConnectionApplicationCoordinator {
             return Err(CoordinatorError::InvalidObservationTime);
         }
         let expected = expected_response(&payload)?;
+        let in_flight = self.scheduler.snapshot().in_flight;
         // Forwarded replies omit their source route. Require the controller's
         // own CAN ID before admitting a motor identity to discovery. A late ID
         // reply for another route must leave this request and deadline intact.
-        if expected.command == controller_data::CONTROLLER_CAN_ID_REQUEST[0]
-            && let Some(request) = self.scheduler.snapshot().in_flight
-            && let scheduler::RequestContext::ControllerRouteVerification(scheduler::Route::Can(
-                can_id,
-            )) = request.context
-            && let Ok(reported_id) = controller_data::decode_controller_can_id(&payload)
-            && reported_id != can_id
+        if let Some(request) = &in_flight
+            && diagnostic_packet::is_discovery_request(&request.context)
+            && diagnostic_packet::is_discovery_reply(&payload)
         {
-            return self.unexpected_reply(&payload, now_ms, Diagnostic::UnexpectedResponse);
+            let wrong_can_id = matches!(request.context,
+                scheduler::RequestContext::ControllerRouteVerification(scheduler::Route::Can(can_id))
+                    if controller_data::decode_controller_can_id(&payload).is_ok_and(|id| id != can_id)
+            );
+            if wrong_can_id || request.expected_response != expected {
+                self.record_request(request, "unexpected_response", now_ms, Some(&payload));
+            }
+            if wrong_can_id {
+                return self.unexpected_reply(&payload, now_ms, Diagnostic::UnexpectedResponse);
+            }
         }
         // Schema pages share command 92. Correlate the echoed index/offset
         // before the scheduler retires a request; delayed pages must not fail
@@ -991,10 +997,7 @@ impl ConnectionApplicationCoordinator {
                 return self.unexpected_reply(&payload, now_ms, Diagnostic::UnexpectedResponse);
             }
         }
-        let warning_changed = self
-            .scheduler
-            .snapshot()
-            .in_flight
+        let warning_changed = in_flight
             .is_none_or(|request| request.expected_response != expected)
             && self.reply_health.unexpected(&payload, now_ms);
         let (_, scheduler_effects) = self.scheduler.receive(

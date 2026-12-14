@@ -1672,6 +1672,10 @@ impl BackendService {
             }
         }
         for request in self.runtime.take_request_timings() {
+            if request.outcome == "unexpected_response" {
+                self.record_request_diagnostic(&request, false);
+                continue;
+            }
             self.diagnostics
                 .metric("request_queue_ms", request.queue_ms);
             if request.outcome != "sent" {
@@ -4255,6 +4259,8 @@ mod tests {
 
     #[test]
     fn can_snapshot_keeps_gateway_identity_separate_from_motor_firmware() {
+        use std::io::Read;
+
         let mut t = Test::new();
         t.discover();
         t.service.connect("test-device", true).unwrap();
@@ -4277,10 +4283,15 @@ mod tests {
         motor.extend_from_slice(&[7; 12]);
         motor.extend_from_slice(&[1, 0, 0, 0, 1, 0, 1, 0]);
         motor.extend_from_slice(b"Float\0");
+        let motor_hex = motor
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
         for payload in [
             gateway,
             vec![62, 1],
             motor,
+            vec![50, 0, 2, 0, 0, 2],
             vec![50, 0, 2, 0, 0, 1],
             vec![36, 101, 0, 10],
         ] {
@@ -4294,6 +4305,49 @@ mod tests {
                 }))
                 .unwrap();
         }
+        let report = t
+            .service
+            .begin_diagnostic_report(1, None)
+            .unwrap()
+            .run()
+            .unwrap();
+        let preview = t.service.complete_diagnostic_report(report).unwrap();
+        assert!(preview.summary.contains("can contain hardware identifiers"));
+        let (transfer, _) = t.service.diagnostic_export(1, &preview.report_id).unwrap();
+        let path = t.service.present_export(1, transfer, 0).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut events = String::new();
+        zip.by_name("events.jsonl")
+            .unwrap()
+            .read_to_string(&mut events)
+            .unwrap();
+        let packets = events
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        let find_packet = |category: &str, hex: &str| {
+            packets
+                .iter()
+                .find(|event| {
+                    event["content"]["category"] == category && event["content"]["hex"] == hex
+                })
+                .unwrap()
+        };
+        find_packet("packet_rx", &motor_hex);
+        find_packet("packet_rx", "3e01");
+        let verification = &find_packet("packet_tx", "22013200020000")["facts"];
+        let rejected = &find_packet("packet_rx", "320002000002")["facts"];
+        assert_eq!(rejected["outcome"], "unexpected_response");
+        assert_eq!(rejected["sequence"], verification["sequence"]);
+        assert_eq!(
+            rejected["application_generation"],
+            verification["application_generation"]
+        );
+        assert_eq!(
+            find_packet("packet_rx", "320002000001")["facts"]["outcome"],
+            "response"
+        );
+
         let snapshot = t.service.published_snapshot();
         assert_eq!(
             snapshot.firmware.unwrap().hardware_name.as_deref(),

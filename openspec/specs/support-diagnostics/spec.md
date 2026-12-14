@@ -42,7 +42,7 @@ Reports SHALL include available app/build/channel, platform/OS/model, compatibil
 #### Scenario: Decode failure
 
 - **WHEN** a response fails framing, CRC, extent, layout or value validation
-- **THEN** diagnostics include available command kind, byte count and closed failure category without retaining response bytes or rejected values
+- **THEN** diagnostics include available command kind, byte count and closed failure category while preserving any classified discovery payload covered by Privacy by construction
 
 #### Scenario: Candidate build identity
 
@@ -104,22 +104,22 @@ Diagnostic journal and incident files SHALL occupy at most 8 MiB, retain at most
 
 ### Requirement: Privacy by construction
 
-Stored and exported diagnostics SHALL contain only bounded structured fields and classified diagnostic content. Configuration contents, telemetry values, schema fingerprints/signatures and sanitized protocol bytes SHALL be permitted. Coordinates, travelled routes, device identities, nicknames, credentials, paths and arbitrary firmware/error text SHALL remain excluded. Exports SHALL use report-local correlation and relative event times. Nothing SHALL be uploaded automatically.
+Diagnostics SHALL use bounded fields and classified payloads. Discovery packets MAY include hardware identities, firmware text and CAN forwarding headers. Other records SHALL exclude those fields. Diagnostics SHALL exclude coordinates, traveled routes, Bluetooth identifiers, nicknames, credentials, paths and raw errors. Exports SHALL use report-local correlation and relative times. Sharing SHALL be manual.
 
 #### Scenario: Adversarial private values
 
-- **WHEN** device names, firmware text, OS errors, frontend errors or identity/location-bearing protocol responses contain private sentinel strings, coordinates, credentials or control characters
+- **WHEN** device names, firmware text, OS errors, frontend errors or location-bearing or unclassified protocol responses contain private sentinel strings, coordinates, credentials or control characters
 - **THEN** neither local diagnostic records, prepared summary, ZIP, filename nor GitHub URL contains those values
 
 #### Scenario: Useful hardware model
 
 - **WHEN** a device or firmware reports arbitrary model text
-- **THEN** only a recognized normalized model/version or bounded structural facts are retained; unrecognized text is represented as unknown
+- **THEN** structured compatibility context retains only recognized normalized model/version or bounded structural facts and represents unrecognized text as unknown
 
 #### Scenario: Uncorrelated reports
 
 - **WHEN** reports are prepared separately for the same controller
-- **THEN** they contain no stable device alias or digest allowing device matching across reports
+- **THEN** their correlation fields contain no stable device alias or digest
 
 #### Scenario: Authorized technical content
 
@@ -128,8 +128,18 @@ Stored and exported diagnostics SHALL contain only bounded structured fields and
 
 #### Scenario: Packet privacy boundary
 
-- **WHEN** packets contain routing wrappers, firmware identities, location fields or unclassified contents
+- **WHEN** packets outside discovery contain CAN wrappers, location fields or unclassified contents
 - **THEN** excluded fields are redacted or that raw packet is omitted with a closed reason; arbitrary unknown bytes are never dumped, and available decoded non-location telemetry remains eligible
+
+#### Scenario: Controller discovery traffic
+
+- **WHEN** the app sends or receives controller or auxiliary firmware, CAN inventory, controller CAN-ID verification or Refloat identity packets
+- **THEN** the diagnostic report retains the exact classified payload bytes, including outgoing CAN forwarding headers and included firmware fields, within the existing packet and report bounds
+
+#### Scenario: Recognized reply does not match a pending discovery request
+
+- **WHEN** a recognized discovery reply arrives with the wrong command or reports another CAN ID during verification
+- **THEN** its bytes and unexpected outcome are recorded against the pending request without completing that request
 
 ### Requirement: Immutable report preparation and export
 
@@ -162,7 +172,7 @@ The export flow SHALL automatically prepare an immutable sanitized report for th
 
 ### Requirement: Single-button reporting
 
-Settings and relevant error surfaces SHALL offer the same single-button export flow on desktop and touch, without a visible preview, incident picker or additional diagnostic controls. Concise text SHALL explain privacy exclusions, manual GitHub attachment and public visibility. Capture limitations SHALL remain in the exported report. The backend clear operation SHALL remain supported without deleting product data, revoking active native file presentation or deleting external copies.
+Settings and error surfaces SHALL share one desktop and touch export control without a visible preview, incident picker or additional controls. Export text SHALL disclose discovery identifiers, firmware details, privacy exclusions, manual GitHub attachment and public visibility. Reports SHALL disclose capture limits. The backend SHALL support clearing diagnostic data while preserving product data, active native file presentation and external copies.
 
 #### Scenario: Primary pointer and keyboard activation
 

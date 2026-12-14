@@ -253,7 +253,7 @@ vocabulary!(Code {
     DetailTuneApply => "tune_apply",
     DetailUnsupportedEncoding => "unsupported_encoding",
     DetailUnsupportedType => "unsupported_type",
-    SentOnly => "sent_only", QueueFull => "queue_full", StaleRequest => "stale",
+    SentOnly => "sent_only", QueueFull => "queue_full", StaleRequest => "stale", UnexpectedRequestReply => "unexpected_response",
     ApiInvalidRequest => "invalid_request",
     ApiInvalidState => "invalid_state",
     ApiPermissionRequired => "permission_required",
