@@ -71,18 +71,22 @@ Float View does not use remote push notifications or a push server.
 
 ## Local diagnostic logs
 
-Float View keeps bounded structured diagnostic logs on your device, including
-failed connections before recording begins. These contain available app/build
-and firmware facts, failure categories, connection/lifecycle events and timing
-counts. They exclude routes, coordinates, names, device identifiers, raw packets,
-full configurations, telemetry values and raw exception messages/stacks. Unknown
-hardware facts remain unknown. Up to three incidents are retained for seven days,
-within an 8 MiB journal/incident budget; recent memory context is bounded.
+Float View keeps troubleshooting logs on your device, including for guest
+connections and failed connections before recording begins. Logs and exported
+reports can include app and firmware details, connection events, error categories,
+timing, configuration values, non-location telemetry and selected VESC packets.
+Discovery packets preserve controller and battery management system (BMS)
+UUIDs, firmware text and CAN IDs. The same hardware identifier can appear in
+multiple reports.
+
+Logs exclude recorded routes, coordinates, Bluetooth identifiers, board nicknames,
+credentials and raw exception messages or stacks. Float View retains up to ten
+incidents for up to seven days, with an 8 MiB limit for the journal and incidents
+combined. Older incidents may expire sooner to stay within storage limits.
 
 Settings → Help with a problem lets you save a troubleshooting ZIP using the system
-save/share interface. Local logs expire automatically within seven days. Nothing
-is automatically uploaded or submitted to GitHub. You choose whether to manually
-write a GitHub issue and attach the file. Issues and attachments are public.
+save/share interface. Float View never uploads reports automatically. You choose
+whether to write a GitHub issue and attach the file. Issues and attachments are public.
 Saved/shared copies remain under your control. Capture may be incomplete after
 interruption or storage failure. See [diagnostic instructions](docs/diagnostics.md).
 

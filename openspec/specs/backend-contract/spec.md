@@ -597,7 +597,7 @@ Detailed live samples, extension keys and counts, metadata, session-list pages/c
 
 #### Scenario: Privacy inspection
 
-- **WHEN** live state, metadata, session-data responses, exports, errors, and logs are inspected
+- **WHEN** live state, metadata, session-data responses, ride exports, errors and ordinary logs are inspected
 - **THEN** no private learned or simulated controller UUID or launch token is present
 
 ### Requirement: Bounded pageable standalone session catalog
@@ -1448,7 +1448,7 @@ Every supported backend SHALL implement authenticated `diagnostics.list`, `diagn
 
 ### Requirement: Diagnostic incident discovery and capture
 
-`diagnostics.list` SHALL accept empty parameters and return availability/loss status and at most three incident summaries. `diagnostics.capture` SHALL accept empty parameters and return a bounded incident ID and capture status. Summaries SHALL contain only opaque IDs, closed reasons, completeness and relative age. Capture SHALL not wait for its subsequent-event window to finish.
+`diagnostics.list` SHALL accept empty parameters and return availability/loss status and at most ten incident summaries. `diagnostics.capture` SHALL accept empty parameters and return a bounded incident ID and capture status. Summaries SHALL contain only opaque IDs, closed reasons, completeness and relative age. Capture SHALL not wait for its subsequent-event window to finish.
 
 #### Scenario: Empty or unavailable storage
 

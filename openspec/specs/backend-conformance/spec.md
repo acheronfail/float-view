@@ -902,13 +902,13 @@ Conformance SHALL cover maximum and excessive cell and temperature counts, inval
 
 #### Scenario: Live-only verification
 
-- **WHEN** multiple BMS snapshots occur during a ride followed by review, diagnostics, export, and deletion
-- **THEN** conformance verifies state revisions and latest live replacement while session sample shapes, counts, aggregates, stored rows, diagnostics, and export contents contain no BMS additions
+- **WHEN** multiple BMS snapshots occur during a ride followed by review, session export and deletion
+- **THEN** conformance verifies state revisions and latest live replacement while session sample shapes, counts, aggregates, stored rows, session diagnostics and ride exports contain no BMS additions
 
 #### Scenario: Privacy verification
 
 - **WHEN** a VBMS identity contains a meaningful UUID
-- **THEN** canonical state, errors, bounded diagnostics, ordinary logs, and exports contain no UUID bytes or textual encoding
+- **THEN** the captured discovery reply in the diagnostic ZIP matches the wire payload including its UUID. Canonical state, errors, ordinary logs and ride exports contain no UUID bytes or textual encoding
 
 ### Requirement: Canonical Refloat control coverage
 

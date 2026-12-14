@@ -93,10 +93,10 @@ The firmware decoder SHALL parse one bounded common identity prefix and apply ex
 - **WHEN** a purported VBMS identity contains a truncated common prefix or unexpected trailing bytes
 - **THEN** it is not retained as a BMS candidate and a bounded diagnostic is recorded
 
-#### Scenario: Private UUID boundary
+#### Scenario: VBMS discovery identity
 
 - **WHEN** the backend decodes a VBMS UUID
-- **THEN** the UUID remains native-private and is absent from frontend state, ordinary logs, errors, diagnostics, and exports
+- **THEN** the UUID stays in the discovery payload under [support diagnostics](../support-diagnostics/spec.md#requirement-privacy-by-construction) and is absent from frontend state, ordinary logs, errors and ride exports
 
 ### Requirement: Bounded direct BMS values decoding
 

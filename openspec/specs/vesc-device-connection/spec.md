@@ -56,12 +56,12 @@ After BLE UART setup, a structurally valid direct identity matching stock `HW_TY
 
 ### Requirement: Saved identity precedes application readiness
 
-After UART setup, the backend SHALL establish saved-device identity only for a connection explicitly chosen in saved mode, and only after a valid local VESC firmware response. In saved mode it SHALL derive or resolve the stable opaque `deviceHistoryId` from the meaningful board-level VESC identity when available, attach the local platform association to an existing matching imported board when possible, and load the Board Profile before choosing a controller route. Raw firmware identifiers SHALL remain native-private. It MUST NOT create a durable session until route, supported controller identity, Refloat compatibility, and telemetry setup reach application `ready`. A guest connection MAY reach `ready` without creating saved identity or loading a durable Board Profile, provided the same bounded identity and compatibility checks succeed.
+After UART setup, the backend SHALL establish saved identity only in saved mode after a valid local VESC firmware response. It SHALL load the Board Profile before route selection. No durable session SHALL start until the route, supported controller, Refloat compatibility and telemetry setup reach application `ready`. Guest mode SHALL use the same bounded identity and compatibility checks without saving the board or loading a durable profile.
 
 #### Scenario: First valid saved VESC transport
 
 - **WHEN** a first-time saved-mode BLE peer supplies a valid local VESC firmware response
-- **THEN** the backend resolves or creates the saved board by stable opaque logical identity, attaches the local platform association, publishes `savedDeviceId`, loads the default or imported Board Profile, and continues identification without creating a session
+- **THEN** the backend resolves or creates the saved board using a stable opaque `deviceHistoryId` derived from meaningful board-level VESC identity when available, attaches the local platform association, publishes `savedDeviceId`, loads the default or imported Board Profile, and continues identification without creating a session
 
 #### Scenario: Saved peer matches imported board
 
@@ -286,7 +286,7 @@ The backends SHALL retain audited VESC and Refloat profiles and permit validated
 
 ### Requirement: Route-correct telemetry lifecycle
 
-The backend SHALL serialize discovery and telemetry requests on the VESC stream, start polling only after the selected route and compatibility family are complete, and repeat route validation and layout negotiation after reconnect before resuming samples. Saved mode SHALL feed the durable session pipeline; guest mode SHALL feed only the bounded ephemeral live pipeline.
+The backend SHALL serialize discovery and telemetry requests on the VESC stream, start polling only after the selected route and compatibility family are complete, and repeat route validation and layout negotiation after reconnect before resuming samples. Saved mode SHALL feed the durable session pipeline. Guest mode SHALL provide bounded live samples without ride history. Diagnostic capture is independent of tracking mode.
 
 #### Scenario: Direct saved telemetry
 
@@ -306,7 +306,7 @@ The backend SHALL serialize discovery and telemetry requests on the VESC stream,
 #### Scenario: CAN guest telemetry
 
 - **WHEN** a supported guest-mode CAN controller completes Refloat negotiation
-- **THEN** polling remains forwarded to the selected CAN ID and samples remain ephemeral to the active guest connection
+- **THEN** polling remains forwarded to the selected CAN ID and live samples do not enter ride history
 
 #### Scenario: Reconnect changes discovery generation
 
@@ -320,7 +320,12 @@ The backend SHALL serialize discovery and telemetry requests on the VESC stream,
 
 ### Requirement: Private learned controller identity
 
-The backends SHALL parse and persist a meaningful VESC firmware UUID for reconnect validation only for saved connections. When public `preferredCanId` is null and exactly one supported controller is automatically discovered in saved mode, the backend SHALL persist its CAN ID and UUID as a private automatic hint. A public preference SHALL always take precedence. The UUID MUST NOT appear in frontend contract state, normal logs, exports, portable archives, controller-selection labels, or errors. A meaningful board-level firmware identity may feed the versioned one-way digest used for stable `deviceHistoryId`, but the raw value remains native-private and is never the archive identity. Guest connections SHALL never persist or update a learned hint or stable board identity.
+Only saved connections SHALL persist a meaningful controller UUID for reconnect validation. With no public `preferredCanId` and exactly one supported controller automatically discovered in saved mode, the backend SHALL store its CAN ID and UUID as a private hint. A public preference SHALL always take precedence. Guest connections SHALL never persist or update a learned hint or stable board identity.
+
+#### Scenario: Controller identity in discovery and exports
+
+- **WHEN** a firmware reply supplies a meaningful UUID
+- **THEN** [support diagnostics](../support-diagnostics/spec.md#requirement-privacy-by-construction) retain it in the classified discovery packet. Frontend state, ordinary logs, controller-selection labels, errors and portable exports exclude it. A board-level identity may feed the versioned one-way digest for `deviceHistoryId`, but the raw UUID is never the archive identity
 
 #### Scenario: Remembered saved controller still matches
 
@@ -350,7 +355,7 @@ The backends SHALL parse and persist a meaningful VESC firmware UUID for reconne
 #### Scenario: Guest controller route
 
 - **WHEN** a guest connection discovers or selects a controller route
-- **THEN** the route is held only for that connection generation and no UUID, CAN preference, or automatic hint is persisted
+- **THEN** the route is held only for that generation. No UUID, CAN preference or automatic hint is saved for reconnect. Guest discovery packets follow the same diagnostic policy as saved connections
 
 #### Scenario: UUID unavailable
 
@@ -378,7 +383,7 @@ After a native backend has successfully prepared BLE UART notifications, it SHAL
 
 ### Requirement: Development connection diagnostics
 
-Native backends SHALL make privacy-safe development diagnostics available for BLE setup and controller identification with stable stage, attempt, outcome, and final issue-code context. These diagnostics MUST remain bounded and MUST NOT contain Bluetooth addresses, Apple peripheral UUIDs, launch tokens, raw packet contents, private controller UUIDs, or telemetry values. Routine connection diagnostics SHALL NOT be emitted to the console by production or non-debuggable application builds.
+Native backends SHALL provide bounded development console diagnostics for BLE setup and controller identification with stable stage, attempt, outcome, and final issue-code context. These diagnostics MUST NOT contain Bluetooth addresses, Apple peripheral UUIDs, launch tokens, raw packet contents, private controller UUIDs, or telemetry values. Routine connection diagnostics SHALL NOT be emitted to the console by production or non-debuggable application builds.
 
 #### Scenario: Identification timeout in a development build
 

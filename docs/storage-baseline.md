@@ -78,13 +78,11 @@ Do not clear all WebView/OS preferences or revoke grants to simulate a data rese
 
 ## Independent diagnostics
 
-The service's bounded diagnostic root is a sibling of this product root:
-`Application Support/FloatView/Diagnostics` on Apple and
-`files/float-view/diagnostics` on Android. It is not part of product baseline/reset
-handling. Diagnostic format version 1 and ZIP reports are independent of archive
-format 4. Unknown or corrupt diagnostics never authorize a product reset; existing
-session diagnostic rows and baseline fixtures remain supported. See
-[diagnostic collection and exports](diagnostics.md).
+[Diagnostic storage and ZIP reports](diagnostics.md) have their own versions
+and upgrade rules. The diagnostic directory sits alongside the product root and
+is outside product resets. Unknown or corrupt diagnostics never authorize a
+product reset. Existing session diagnostic rows and baseline fixtures remain
+supported.
 
 ## Frozen regression evidence
 

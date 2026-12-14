@@ -590,7 +590,7 @@ The shared Rust service SHALL compose focused owners for connection-wide VESC re
 
 ### Requirement: Native lifecycle and privacy boundary
 
-The process-owned shared service SHALL continue auxiliary discovery and BMS polling while the frontend is disposable and while background execution is permitted, cancel every BMS generation and queued request on connection replacement, and exclude BMS UUIDs and full BMS telemetry from default logs and durable files.
+The process-owned shared service SHALL continue auxiliary discovery and BMS polling while the frontend is disposable and while background execution is permitted, cancel every BMS generation and queued request on connection replacement, and exclude BMS UUIDs and full BMS telemetry from ordinary logs and ride storage. [Support diagnostics](../support-diagnostics/spec.md#requirement-privacy-by-construction) govern discovery packets on both hosts.
 
 #### Scenario: WebView disposal
 
@@ -602,9 +602,9 @@ The process-owned shared service SHALL continue auxiliary discovery and BMS poll
 - **WHEN** disconnect, reconnect, preference change, or device replacement invalidates auxiliary work
 - **THEN** late callbacks and queued work from the older generation cannot select a route or publish a snapshot
 
-#### Scenario: Default diagnostics
+#### Scenario: Ordinary host logs
 
-- **WHEN** BMS discovery, polling, timeout, or malformed input is diagnosed normally
+- **WHEN** the host logs BMS discovery, polling, a timeout or malformed input
 - **THEN** logs retain only bounded high-level route/status codes and do not contain UUIDs, full cell arrays, or complete raw telemetry frames
 
 ### Requirement: Shared Refloat configuration ownership

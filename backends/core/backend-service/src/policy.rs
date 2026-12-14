@@ -4257,10 +4257,79 @@ mod tests {
         assert_eq!(boundary.recorded_sample_count, 0);
     }
 
-    #[test]
-    fn can_snapshot_keeps_gateway_identity_separate_from_motor_firmware() {
+    fn diagnostic_events(t: &mut Test) -> Vec<serde_json::Value> {
         use std::io::Read;
 
+        let report = t
+            .service
+            .begin_diagnostic_report(1, None)
+            .unwrap()
+            .run()
+            .unwrap();
+        let preview = t.service.complete_diagnostic_report(report).unwrap();
+        assert!(preview.summary.contains("can contain hardware identifiers"));
+        let (transfer, _) = t.service.diagnostic_export(1, &preview.report_id).unwrap();
+        let path = t.service.present_export(1, transfer, 0).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut events = String::new();
+        zip.by_name("events.jsonl")
+            .unwrap()
+            .read_to_string(&mut events)
+            .unwrap();
+        events
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn diagnostic_zip_preserves_the_bms_firmware_uuid() {
+        let mut t = Test::new();
+        t.discover();
+        t.service.connect("test-device", false).unwrap();
+        let generation = t.service.policy.active.as_ref().unwrap().generation;
+        t.fact(
+            Fact::Link {
+                generation,
+                state: LinkState::Ready,
+            },
+            4,
+        )
+        .unwrap();
+        let mut payload = b"\0\x06\0VBMS\0".to_vec();
+        payload.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        payload.extend_from_slice(&[1, 0, 1, 0]);
+        let expected = payload
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        t.service
+            .runtime_command(Command::Application(c::Command::Receive {
+                generation: t.service.runtime.snapshot().application.generation,
+                payload,
+                now_ms: t.service.policy.exchange.now,
+                observed_at_epoch_ms: t.service.policy.exchange.epoch,
+            }))
+            .unwrap();
+        assert_eq!(
+            t.service
+                .published_snapshot()
+                .active
+                .unwrap()
+                .device_kind
+                .as_deref(),
+            Some("bms")
+        );
+        assert!(
+            diagnostic_events(&mut t)
+                .iter()
+                .any(|event| event["content"]["category"] == "packet_rx"
+                    && event["content"]["hex"] == expected)
+        );
+    }
+
+    #[test]
+    fn can_snapshot_keeps_gateway_identity_separate_from_motor_firmware() {
         let mut t = Test::new();
         t.discover();
         t.service.connect("test-device", true).unwrap();
@@ -4305,26 +4374,7 @@ mod tests {
                 }))
                 .unwrap();
         }
-        let report = t
-            .service
-            .begin_diagnostic_report(1, None)
-            .unwrap()
-            .run()
-            .unwrap();
-        let preview = t.service.complete_diagnostic_report(report).unwrap();
-        assert!(preview.summary.contains("can contain hardware identifiers"));
-        let (transfer, _) = t.service.diagnostic_export(1, &preview.report_id).unwrap();
-        let path = t.service.present_export(1, transfer, 0).unwrap();
-        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
-        let mut events = String::new();
-        zip.by_name("events.jsonl")
-            .unwrap()
-            .read_to_string(&mut events)
-            .unwrap();
-        let packets = events
-            .lines()
-            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
-            .collect::<Vec<_>>();
+        let packets = diagnostic_events(&mut t);
         let find_packet = |category: &str, hex: &str| {
             packets
                 .iter()
