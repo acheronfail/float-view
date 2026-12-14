@@ -607,6 +607,10 @@ export function simulateMockSpeedCalibrationResult(mm: number, supported = true)
 }
 
 /** Native lifecycle stand-in for deterministic integration tests, independent of sockets. */
+export function simulateInterruptedPrune(): void {
+  activeMockBackend?.simulateInterruptedPrune();
+}
+
 export function simulateMockForeground(foreground: boolean): void {
   activeMockBackend?.simulateForeground(foreground);
 }

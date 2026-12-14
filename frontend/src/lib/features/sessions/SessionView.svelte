@@ -565,7 +565,8 @@
   existingResolutionSeconds={backendState.sessionMetadata?.prune.targetResolutionSeconds}
   error={backendState.error}
   onpreview={(resolution) => backendState.previewSessionPrune('one', resolution, sessionId)}
-  onprune={(resolution) => backendState.startSessionPrune('one', resolution, sessionId)}
+  onprune={(resolution) =>
+    backendState.startSessionPrune({ scope: 'one', targetResolutionSeconds: resolution, sessionId })}
   oncancel={closePruneSession}
 />
 

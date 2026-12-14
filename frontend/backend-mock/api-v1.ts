@@ -585,6 +585,7 @@ export class MockBackend {
   };
 
   private operation?: SessionOperationState;
+  private pruneMembers = new Set<SessionSummary>();
   private operationTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -1736,41 +1737,78 @@ export class MockBackend {
         return this.operation?.operationId === string(params.operationId)
           ? success(id, this.operation)
           : failure(id, 'not_found', 'Deletion operation was not found');
-      case 'session.prune.preview': {
+      case 'session.prune.preview':
+      case 'session.prune.start': {
+        const preview = request.method === 'session.prune.preview';
+        const all = params.scope === 'all';
+        const keys = [
+          'scope',
+          'targetResolutionSeconds',
+          ...(all ? (preview ? [] : ['previewOperationId']) : ['sessionId']),
+        ];
         const target = integer(params.targetResolutionSeconds);
-        if (!target || target < 1 || target > 300)
-          return failure(id, 'invalid_request', 'Prune resolution must be 1 through 300 seconds');
-        const found = params.scope === 'one' ? this.findSession(params) : undefined;
-        if (params.scope === 'one' && !found) return failure(id, 'not_found', 'Session was not found');
+        if (
+          (!all && params.scope !== 'one') ||
+          !target ||
+          target < 1 ||
+          target > 300 ||
+          Object.keys(params).some((k) => !keys.includes(k)) ||
+          (all && !preview && !string(params.previewOperationId))
+        )
+          return failure(id, 'invalid_request', 'Invalid prune request');
+        const prior = this.operation;
+        if (prior && !['completed', 'cancelled', 'failed'].includes(prior.status))
+          return failure(id, 'invalid_state', 'Pruning already in progress');
+        const found = all ? undefined : this.findSession(params);
+        if (!all && !found) return failure(id, 'not_found', 'Session was not found');
+        if (found?.state === 'active') return failure(id, 'invalid_state', 'Ride still active');
+        if (
+          all &&
+          !preview &&
+          (prior?.operationId !== params.previewOperationId ||
+            prior?.kind !== 'prunePreview' ||
+            prior.scope !== 'all' ||
+            prior.status !== 'completed' ||
+            prior.targetResolutionSeconds !== target)
+        )
+          return failure(id, 'invalid_state', 'Preview again before pruning');
+        const members = found
+          ? [found]
+          : this.sessionCatalog.filter(
+              (item) =>
+                item.state !== 'active' &&
+                item.sessionId !== this.state.pausedRide?.sessionId &&
+                (preview || this.pruneMembers.has(item))
+            );
+        this.pruneMembers = new Set(members);
         const operation = this.startOperation(
-          'prunePreview',
+          preview ? 'prunePreview' : 'prune',
           found?.sessionId ?? null,
-          params.scope === 'all' ? 'all' : 'one',
+          all ? 'all' : 'one',
           target
         );
-        const preview: SessionPrunePreview = {
+        if (!preview) return success(id, operation);
+        const estimate: SessionPrunePreview = {
           operation,
-          recordedSampleCount:
-            found?.sampleCount ?? this.sessionCatalog.reduce((sum, item) => sum + item.sampleCount, 0),
-          estimatedStoredSampleCount: found
-            ? Math.min(found.sampleCount, Math.ceil(found.totalElapsedMs / (target * 1000)) * 8 + 2)
-            : 0,
+          recordedSampleCount: members.reduce((sum, item) => sum + item.sampleCount, 0),
+          estimatedStoredSampleCount: members.reduce(
+            (sum, item) => sum + Math.min(item.sampleCount, Math.ceil(item.totalElapsedMs / (target * 1000)) * 8 + 2),
+            0
+          ),
           estimatedReclaimableBytes: found ? Math.max(0, found.sampleCount - 2) * 256 : null,
-          skipped: false,
+          skipped: members.length === 0,
           skipReason: null,
         };
-        return success(id, preview);
+        return success(id, estimate);
       }
-      case 'session.prune.start': {
-        const target = integer(params.targetResolutionSeconds);
-        if (!target || target < 1 || target > 300)
-          return failure(id, 'invalid_request', 'Prune resolution must be 1 through 300 seconds');
-        const found = params.scope === 'one' ? this.findSession(params) : undefined;
-        if (params.scope === 'one' && !found) return failure(id, 'not_found', 'Session was not found');
-        return success(
-          id,
-          this.startOperation('prune', found?.sessionId ?? null, params.scope === 'all' ? 'all' : 'one', target)
-        );
+      case 'session.prune.resume': {
+        if (this.operation?.status !== 'awaitingResume' || this.operation.operationId !== params.operationId)
+          return failure(id, 'invalid_state', 'No matching interrupted batch');
+        const operation = { ...this.operation, status: 'queued' as const };
+        this.operation = operation;
+        this.change({ ...this.state, sessionOperation: operation });
+        this.advancePrune(operation, 'running');
+        return success(id, operation);
       }
       case 'session.prune.cancel':
         return this.operation?.operationId === string(params.operationId)
@@ -3051,6 +3089,19 @@ export class MockBackend {
     return { value: { items, catalogRevision: this.state.sessionCatalogRevision, nextCursor } };
   }
 
+  simulateInterruptedPrune(): void {
+    if (
+      this.operation?.kind !== 'prune' ||
+      this.operation.scope !== 'all' ||
+      !['queued', 'running', 'reclaiming'].includes(this.operation.status)
+    )
+      return;
+    if (this.operationTimer) clearTimeout(this.operationTimer);
+    this.operationTimer = undefined;
+    this.operation = { ...this.operation, status: 'awaitingResume' };
+    this.change({ ...this.state, sessionOperation: this.operation });
+  }
+
   private startOperation(
     kind: SessionOperationState['kind'],
     sessionId: string | null,
@@ -3064,8 +3115,8 @@ export class MockBackend {
       sessionId,
       scope,
       targetResolutionSeconds,
-      completedSessions: kind === 'prunePreview' ? (scope === 'one' ? 1 : this.sessionCatalog.length) : 0,
-      eligibleSessions: scope === 'one' ? 1 : this.sessionCatalog.length,
+      completedSessions: kind === 'prunePreview' ? this.pruneMembers.size : 0,
+      eligibleSessions: this.pruneMembers.size,
       error: null,
     };
     this.operation = operation;

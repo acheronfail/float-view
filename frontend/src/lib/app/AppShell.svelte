@@ -430,6 +430,7 @@
       {:else if !starting && safetyCleared}
         {#if restoreNotice}<p role="status" class="p-3 text-muted">{restoreNotice}</p>{/if}
         <SessionPruneProgress
+          ondecision={(id, resume) => backendState.decideInterruptedPrune(id, resume)}
           operation={backendState.snapshot?.sessionOperation}
           oncancel={(operationId) => backendState.cancelSessionPrune(operationId)}
         />

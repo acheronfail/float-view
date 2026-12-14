@@ -122,7 +122,7 @@ fn inspect_storage(root: &Path) -> Result<StorageAction> {
     }
     let text = read_marker(&marker)?;
     match text.as_deref().map(str::trim) {
-        Some(STORAGE_VERSION | "101" | "100") => {
+        Some(STORAGE_VERSION | "102" | "101" | "100") => {
             // A missing catalog beside recordings is corruption, not a new root.
             if !root.join("catalog.sqlite").try_exists()? && !initialization_only(root, true)? {
                 return Err(Error::Corrupt);
@@ -164,7 +164,7 @@ fn initialization_only(root: &Path, marked: bool) -> Result<bool> {
             ".schema-version.tmp" => {
                 if !matches!(
                     read_marker(&entry.path())?.as_deref(),
-                    Some(STORAGE_VERSION | "100")
+                    Some(STORAGE_VERSION | "102" | "101" | "100")
                 ) {
                     return Ok(false);
                 }
@@ -296,12 +296,15 @@ pub(crate) fn validate_catalog(catalog: &Connection, fresh: bool) -> Result<()> 
     if catalog.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))? != "ok" {
         return Err(Error::Corrupt);
     }
-    validate_catalog_shape(catalog, fresh, false)
+    validate_catalog_shape(catalog, fresh, STORAGE_VERSION)
 }
-fn validate_catalog_shape(catalog: &Connection, fresh: bool, baseline: bool) -> Result<()> {
+fn validate_catalog_shape(catalog: &Connection, fresh: bool, version: &str) -> Result<()> {
     let expected = Connection::open_in_memory()?;
     expected.execute_batch(CATALOG_SCHEMA)?;
-    if baseline {
+    if version != STORAGE_VERSION {
+        expected.execute_batch("DROP TABLE prune_member")?;
+    }
+    if version == "100" {
         expected.execute_batch("DROP TABLE ride_checkpoint")?;
     }
     fn schema(db: &Connection) -> Result<Vec<(String, String, String)>> {
@@ -350,41 +353,42 @@ pub(crate) fn owned_session_temporary(name: &str) -> bool {
         && sequence.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// Baseline 100 adds catalog ownership before marker publication.
-/// An interrupted marker publication accepts only the exact committed new schema.
-pub(crate) fn upgrade_baseline(root: &Path, catalog: &Connection, fresh: bool) -> Result<()> {
-    if read_marker(&root.join(".schema-version"))?
-        .as_deref()
-        .map(str::trim)
-        != Some("100")
-    {
+/// Accept exactly the supported shape or a committed upgrade awaiting publication.
+pub(crate) fn upgrade_catalog(root: &Path, catalog: &Connection, fresh: bool) -> Result<()> {
+    let marker = read_marker(&root.join(".schema-version"))?.ok_or(Error::Corrupt)?;
+    let version = marker.trim();
+    if fresh || version == STORAGE_VERSION {
         return Ok(());
     }
-    if !fresh && validate_catalog(catalog, false).is_err() {
-        if catalog.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))? != "ok" {
-            return Err(Error::Corrupt);
-        }
-        validate_catalog_shape(catalog, false, true)?;
-        catalog.execute_batch("BEGIN IMMEDIATE")?;
-        let start = CATALOG_SCHEMA
-            .find("CREATE TABLE IF NOT EXISTS ride_checkpoint")
-            .ok_or(Error::Corrupt)?;
-        let result = catalog.execute_batch(&CATALOG_SCHEMA[start..]);
-        if let Err(error) = result {
-            let _ = catalog.execute_batch("ROLLBACK");
-            return Err(error.into());
-        }
-        catalog.execute_batch("COMMIT")?;
+    if catalog.query_row("PRAGMA quick_check(1)", [], |r| r.get::<_, String>(0))? != "ok" {
+        return Err(Error::Corrupt);
     }
+    if validate_catalog_shape(catalog, false, STORAGE_VERSION).is_ok() {
+        return Ok(());
+    }
+    // A previous 100 -> 101 upgrade may itself have stopped before marker rename.
+    if version != "100" || validate_catalog_shape(catalog, false, "101").is_err() {
+        validate_catalog_shape(catalog, false, version)?;
+    }
+    let tx = catalog.unchecked_transaction()?;
+    let start = CATALOG_SCHEMA
+        .find("CREATE TABLE IF NOT EXISTS ride_checkpoint")
+        .ok_or(Error::Corrupt)?;
+    tx.execute_batch(&CATALOG_SCHEMA[start..])?;
+    // Old batches have no trustworthy list of records approved by the user.
+    tx.execute("UPDATE session_maintenance_job SET state='cancelled'
+        WHERE scope='all' AND (kind='prune_preview' OR state IN ('pending','running','cancel_requested'))", [])?;
+    validate_catalog_shape(&tx, false, STORAGE_VERSION)?;
+    tx.commit()?;
     Ok(())
 }
 
-pub(crate) fn publish_altitude_storage_version(root: &Path) -> Result<()> {
+pub(crate) fn publish_storage_version(root: &Path) -> Result<()> {
     if matches!(
         read_marker(&root.join(".schema-version"))?
             .as_deref()
             .map(str::trim),
-        Some("100" | "101")
+        Some("100" | "101" | "102")
     ) {
         write_marker(root)?;
     }

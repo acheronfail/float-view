@@ -790,6 +790,14 @@ impl BackendService {
                     .as_ref()
                     .map(p::maintenance),
             ),
+            Operation::ResumeMaintenance { id } => {
+                f::Completion::Maintenance(Some(p::maintenance(
+                    &self
+                        .store
+                        .resume_batch(&id)
+                        .map_err(|_| Failure::InvalidState)?,
+                )))
+            }
             Operation::CancelMaintenance { id } => f::Completion::Maintenance(Some(
                 p::maintenance(&self.cancel_maintenance(&id, epoch).map_err(store_failure)?),
             )),

@@ -17,7 +17,7 @@
     existingResolutionSeconds?: number | null;
     error?: string | null;
     onpreview: (targetResolutionSeconds: number) => Promise<SessionPrunePreview | null>;
-    onprune: (targetResolutionSeconds: number) => Promise<boolean>;
+    onprune: (targetResolutionSeconds: number, previewOperationId: string) => Promise<boolean>;
     oncancel: () => void | Promise<void>;
   } = $props();
 
@@ -51,14 +51,17 @@
     busy = true;
     operationError = null;
     try {
-      if (!previewCurrent) {
+      if (!previewCurrent || !preview) {
         preview = await onpreview(targetResolutionSeconds);
         previewResolution = preview ? targetResolutionSeconds : null;
         if (!preview) operationError = error ?? 'The prune preview could not be loaded. Please try again.';
         return;
       }
-      if (await onprune(targetResolutionSeconds)) await oncancel();
-      else operationError = error ?? 'Sessions could not be pruned. Please try again.';
+      if (await onprune(targetResolutionSeconds, preview.operation.operationId)) await oncancel();
+      else {
+        resolutionChanged();
+        operationError = (error ?? 'Sessions could not be pruned.') + ' Preview again to retry.';
+      }
     } catch (cause) {
       operationError = cause instanceof Error ? cause.message : 'Sessions could not be pruned. Please try again.';
     } finally {
@@ -80,6 +83,11 @@
   onconfirm={proceed}
   {oncancel}
 >
+  {#if scope === 'all'}
+    <p class="mb-3 text-sm">
+      Only sessions finished when the preview starts are included. Active and paused rides are excluded.
+    </p>
+  {/if}
   <label for="prune-resolution" class="block text-sm font-medium">Target resolution</label>
   <div class="mt-2 flex items-center gap-2">
     <input
@@ -89,6 +97,7 @@
       min="1"
       max="300"
       step="1"
+      disabled={busy}
       bind:value={targetResolutionSeconds}
       onchange={resolutionChanged}
       class="min-w-0 flex-1 rounded-lg border border-outline bg-canvas px-3 py-2"
@@ -107,6 +116,7 @@
   {/if}
   {#if previewCurrent && preview}
     <div class="mt-4 rounded-lg border border-outline bg-canvas p-3 text-sm">
+      {#if scope === 'all'}<p>Sessions previewed: {preview.operation.completedSessions}</p>{/if}
       {#if preview.skipped}
         <p>No samples would be removed at this resolution.</p>
       {:else}

@@ -915,6 +915,36 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_batch_is_published_before_work_is_admitted() {
+        use crate::operations::Operation;
+        let (dir, mut service, _) = setup();
+        let preview = service.begin_maintenance(None, 10, true, 1).unwrap();
+        while let Some(work) = service.next_maintenance_work(2).unwrap() {
+            service.complete_maintenance_work(work.run(3), 4).unwrap();
+        }
+        let job = service.confirm_batch(&preview.operation_id, 10, 5).unwrap();
+        drop(service);
+        let mut service = BackendService::open(dir.path()).unwrap();
+        let interrupted = service.published_snapshot().maintenance.unwrap();
+        assert_eq!(interrupted.state, "awaitingResume");
+        assert_eq!(interrupted.operation_id, job.operation_id);
+        assert!(service.next_maintenance_work(6).unwrap().is_none());
+        service
+            .dispatch(
+                1,
+                Operation::ResumeMaintenance {
+                    id: job.operation_id,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            service.published_snapshot().maintenance.unwrap().state,
+            "pending"
+        );
+        assert!(service.next_maintenance_work(7).unwrap().is_some());
+    }
+
+    #[test]
     fn reclaiming_is_published_and_cancellation_takes_precedence() {
         let (_dir, mut service, id) = setup();
         service.begin_maintenance(Some(&id), 10, false, 1).unwrap();

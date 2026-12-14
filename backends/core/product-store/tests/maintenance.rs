@@ -49,7 +49,8 @@ fn bounded_job_progress_survives_deleted_cursor_and_restart() {
         store.begin_maintenance(None, 301, false, 1),
         Err(Error::InvalidInput)
     );
-    let job = store.begin_maintenance(None, 10, false, 1).unwrap();
+    let preview = preview_all(&mut store);
+    let job = store.confirm_batch(&preview, 10, 1).unwrap();
     assert_eq!(job.upper_session_id.as_ref(), ids.last());
     assert_eq!(
         store.begin_maintenance(None, 10, false, 1),
@@ -65,6 +66,14 @@ fn bounded_job_progress_survives_deleted_cursor_and_restart() {
     store.delete_session(&ids[0]).unwrap();
     drop(store);
     let mut store = ProductStore::open(dir.path()).unwrap();
+    assert_eq!(
+        store.maintenance().unwrap().unwrap().state,
+        "awaitingResume"
+    );
+    assert!(store.next_maintenance_work(5).unwrap().is_none());
+    assert!(store.resume_batch("stale").is_err());
+    store.resume_batch(&job.operation_id).unwrap();
+    assert!(store.resume_batch(&job.operation_id).is_err());
     while let Some(work) = store.next_maintenance_work(5).unwrap() {
         store.complete_maintenance_work(work.run(6), 7).unwrap();
     }
@@ -332,4 +341,157 @@ fn cleanup_failure_is_reported_and_committed_prune_is_reconciled() {
         marker.stored_sample_count
     );
     assert!(store.lease_session(&id).is_ok());
+}
+
+fn finish_job(store: &mut ProductStore) {
+    while let Some(work) = store.next_maintenance_work(5).unwrap() {
+        store.complete_maintenance_work(work.run(6), 7).unwrap();
+    }
+    assert_eq!(store.maintenance().unwrap().unwrap().state, "completed");
+}
+
+fn preview_all(store: &mut ProductStore) -> String {
+    let preview = store.begin_maintenance(None, 10, true, 1).unwrap();
+    finish_job(store);
+    preview.operation_id
+}
+
+#[test]
+fn preview_authorizes_only_reviewed_members_once() {
+    let (dir, mut store, ids) = setup();
+    // Model a ride that was still recording (including paused) when the
+    // preview began. Choose the lowest key to exercise the old UUID bug.
+    let db = Connection::open(dir.file("catalog.sqlite")).unwrap();
+    db.execute(
+        "UPDATE session_catalog SET state='active' WHERE session_id=?",
+        [&ids[0]],
+    )
+    .unwrap();
+    let preview = store.begin_maintenance(None, 10, true, 1).unwrap();
+    db.execute(
+        "UPDATE session_catalog SET state='completed' WHERE session_id=?",
+        [&ids[0]],
+    )
+    .unwrap();
+    finish_job(&mut store);
+    assert_eq!(store.maintenance_recorded_samples().unwrap(), 200);
+    assert!(store.begin_maintenance(None, 10, false, 2).is_err());
+    assert!(store.confirm_batch("stale", 10, 2).is_err());
+    assert!(store.confirm_batch(&preview.operation_id, 20, 2).is_err());
+    store.delete_session(&ids[1]).unwrap();
+    store.confirm_batch(&preview.operation_id, 10, 2).unwrap();
+    finish_job(&mut store);
+    assert_eq!(store.session(&ids[0]).unwrap().history_revision, 0);
+    assert_eq!(store.session(&ids[2]).unwrap().history_revision, 1);
+    assert!(store.confirm_batch(&preview.operation_id, 10, 3).is_err());
+}
+
+#[test]
+fn changed_history_invalidates_the_whole_preview() {
+    let (dir, mut store, ids) = setup();
+    let preview = preview_all(&mut store);
+    Connection::open(dir.file("catalog.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE session_catalog SET history_revision=history_revision+1 WHERE session_id=?",
+            [&ids[2]],
+        )
+        .unwrap();
+    assert_eq!(
+        store.confirm_batch(&preview, 10, 2),
+        Err(Error::InvalidInput)
+    );
+    assert!(store.next_maintenance_work(3).unwrap().is_none());
+    assert_eq!(store.session(&ids[0]).unwrap().history_revision, 0);
+}
+
+#[test]
+fn reusing_a_deleted_id_does_not_restore_membership() {
+    let (dir, mut store, ids) = setup();
+    let preview = preview_all(&mut store);
+    let db = Connection::open(dir.file("catalog.sqlite")).unwrap();
+    // Simulate reimporting the identical recording after confirmation.
+    store.confirm_batch(&preview, 10, 2).unwrap();
+    db.execute_batch("PRAGMA foreign_keys=ON").unwrap();
+    db.execute(
+        "CREATE TEMP TABLE saved AS SELECT * FROM session_catalog WHERE session_id=?",
+        [&ids[0]],
+    )
+    .unwrap();
+    db.execute_batch(
+        "DELETE FROM session_catalog WHERE session_id IN (SELECT session_id FROM saved);
+        INSERT INTO session_catalog SELECT * FROM saved",
+    )
+    .unwrap();
+    finish_job(&mut store);
+    assert_eq!(store.maintenance().unwrap().unwrap().completed_sessions, 2);
+    assert_eq!(store.session(&ids[0]).unwrap().history_revision, 0);
+}
+
+#[test]
+fn restart_after_commit_waits_for_resume_and_does_not_prune_twice() {
+    let (dir, mut store, ids) = setup();
+    let preview = preview_all(&mut store);
+    let job = store.confirm_batch(&preview, 10, 2).unwrap();
+    drop(store.next_maintenance_work(3).unwrap().unwrap().run(4));
+    drop(store);
+    let mut store = ProductStore::open(dir.path()).unwrap();
+    assert_eq!(store.session(&ids[0]).unwrap().history_revision, 1);
+    assert!(store.next_maintenance_work(5).unwrap().is_none());
+    store.resume_batch(&job.operation_id).unwrap();
+    finish_job(&mut store);
+    for id in ids {
+        assert_eq!(store.session(&id).unwrap().history_revision, 1);
+    }
+}
+
+#[test]
+fn interrupted_batch_waits_across_restarts_and_stop_is_final() {
+    let (dir, mut store, ids) = setup();
+    let preview = preview_all(&mut store);
+    let job = store.confirm_batch(&preview, 10, 1).unwrap();
+    drop(store.next_maintenance_work(2).unwrap().unwrap());
+    drop(store);
+    for _ in 0..2 {
+        let mut store = ProductStore::open(dir.path()).unwrap();
+        assert!(store.next_maintenance_work(3).unwrap().is_none());
+        assert_eq!(
+            store.maintenance().unwrap().unwrap().state,
+            "awaitingResume"
+        );
+    }
+    let mut store = ProductStore::open(dir.path()).unwrap();
+    store.cancel_maintenance(&job.operation_id, 4).unwrap();
+    drop(store);
+    let mut store = ProductStore::open(dir.path()).unwrap();
+    assert_eq!(store.maintenance().unwrap().unwrap().state, "cancelled");
+    assert!(store.resume_batch(&job.operation_id).is_err());
+    for id in ids {
+        assert_eq!(store.session(&id).unwrap().history_revision, 0);
+    }
+}
+
+#[test]
+fn older_batch_without_membership_stops_on_upgrade() {
+    for marker in ["101", "102"] {
+        let (dir, mut store, ids) = setup();
+        let preview = preview_all(&mut store);
+        store.confirm_batch(&preview, 10, 1).unwrap();
+        drop(store);
+        Connection::open(dir.file("catalog.sqlite"))
+            .unwrap()
+            .execute_batch("DROP TABLE prune_member")
+            .unwrap();
+        std::fs::write(dir.file(".schema-version"), marker).unwrap();
+        let mut store = ProductStore::open(dir.path()).unwrap();
+        assert_eq!(store.maintenance().unwrap().unwrap().state, "cancelled");
+        assert!(store.next_maintenance_work(3).unwrap().is_none());
+        assert_eq!(
+            std::fs::read_to_string(dir.file(".schema-version")).unwrap(),
+            "103"
+        );
+        for id in ids {
+            assert_eq!(store.session(&id).unwrap().history_revision, 0);
+        }
+    }
 }

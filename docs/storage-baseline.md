@@ -26,6 +26,14 @@ Archives with that column use format 5. Format 4 is supported for import and for
 exporting sessions without the altitude column. A marker-100 root still completes
 the existing catalog transition before marker 102 is published.
 
+## Supported transition 102 → 103
+
+Marker **103** adds catalog membership for one prune preview or confirmed batch.
+Opening supported older stores validates their catalog, creates missing tables and
+cancels old batches lacking membership in one transaction. A restart after commit
+validates the upgraded schema before publishing the marker. Recording schemas
+and archive formats are unchanged.
+
 ## Owned state and reset boundary
 
 The shared product store owns one root:

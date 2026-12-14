@@ -322,6 +322,37 @@ describe('deterministic mock backend', () => {
     ).toMatchObject({ error: { code: 'not_found' } });
   });
 
+  it('binds a batch to one successful preview and waits for an interrupted batch decision', () => {
+    vi.useFakeTimers();
+    try {
+      const backend = new MockBackend();
+      const params = { scope: 'all', targetResolutionSeconds: 5 };
+      const request = (method: string, params: object) => backend.handle({ id: 1, method, params });
+      const preview = () =>
+        (request('session.prune.preview', params) as { result: { operation: { operationId: string } } }).result
+          .operation.operationId;
+      const stale = preview();
+      const previewOperationId = preview();
+      expect(request('session.prune.start', params)).toMatchObject({ error: { code: 'invalid_request' } });
+      expect(request('session.prune.start', { ...params, previewOperationId: stale })).toMatchObject({
+        error: { code: 'invalid_state' },
+      });
+      const started = request('session.prune.start', { ...params, previewOperationId }) as {
+        result: { operationId: string };
+      };
+      const operationId = started.result.operationId;
+      backend.simulateInterruptedPrune();
+      vi.advanceTimersByTime(100);
+      expect(request('state.get', {})).toMatchObject({ result: { sessionOperation: { status: 'awaitingResume' } } });
+      expect(request('session.prune.resume', { operationId: stale })).toHaveProperty('error');
+      expect(request('session.prune.resume', { operationId })).toMatchObject({ result: { status: 'queued' } });
+      vi.advanceTimersByTime(100);
+      expect(request('session.prune.start', { ...params, previewOperationId })).toHaveProperty('error');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('publishes prune and reclamation phases and allows cancellation during cleanup', () => {
     vi.useFakeTimers();
     try {

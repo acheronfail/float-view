@@ -2406,6 +2406,7 @@ export const mandatoryMethods: BackendMethod[] = [
   'session.delete.cancel',
   'session.prune.preview',
   'session.prune.start',
+  'session.prune.resume',
   'session.prune.cancel',
 ];
 
@@ -2661,6 +2662,8 @@ export async function runRideContinuityConformance(target: Target) {
     assert.ok(Math.abs(distance - travelled.activeConnection!.activeSession!.distanceM!) < 1e-8);
     await client.request('session.marker.add', { sessionId, operationId: '00000000-0000-4000-8000-000000000099' });
     await expectError(client.request('session.extendPause', { sessionId }), 'invalid_state');
+    const batch = { scope: 'all' as const, targetResolutionSeconds: 10 };
+    const activePreview = await client.request('session.prune.preview', batch);
     await client.request('device.disconnect', {});
     const paused = await client.request('state.get', {});
     assert.equal(paused.activeConnection, null);
@@ -2688,6 +2691,17 @@ export async function runRideContinuityConformance(target: Target) {
     const replaced = await client.request('state.get', {});
     assert.equal(replaced.pausedRide?.sessionId, sessionId);
     assert.equal(replaced.pausedRide?.resumeUntil, repeated.pausedRide?.resumeUntil);
+    const pausedPreview = await client.request('session.prune.preview', batch);
+    assert.equal(pausedPreview.operation.completedSessions, activePreview.operation.completedSessions);
+    await expectError(client.request('session.prune.start', batch as never), 'invalid_request');
+    await expectError(
+      client.request('session.prune.start', { ...batch, previewOperationId: activePreview.operation.operationId }),
+      'invalid_state'
+    );
+    await expectError(
+      client.request('session.prune.resume', { operationId: pausedPreview.operation.operationId }),
+      'invalid_state'
+    );
     await client.request('bluetooth.scan', { timeoutMs: 10000 });
     await client.waitForState((s) => s.discoveredDevices.some((d) => d.deviceId === deviceId));
     await client.request('device.connect', { deviceId, trackingMode: 'saved' });
@@ -2707,7 +2721,19 @@ export async function runRideContinuityConformance(target: Target) {
     assert.equal(ended.pausedRide, null);
     assert.equal((await client.request('session.get', { sessionId })).summary.state, 'completed');
     await expectError(client.request('session.extendPause', { sessionId }), 'invalid_state');
-    return { target: target.name, revision: ended.revision };
+    const beforePrune = await client.request('session.get', { sessionId });
+    const confirmation = { ...batch, previewOperationId: pausedPreview.operation.operationId };
+    const started = await client.request('session.prune.start', confirmation);
+    const complete = (s: AppState) =>
+      s.sessionOperation?.operationId === started.operationId && s.sessionOperation?.status === 'completed';
+    const current = await client.request('state.get', {});
+    const final = complete(current)
+      ? current
+      : await client.waitForState(complete, { afterRevision: current.revision });
+    assert.equal(final.sessionOperation?.completedSessions, pausedPreview.operation.completedSessions);
+    assert.deepEqual((await client.request('session.get', { sessionId })).snapshot, beforePrune.snapshot);
+    await expectError(client.request('session.prune.start', confirmation), 'invalid_state');
+    return { target: target.name, revision: final.revision };
   } finally {
     client?.close();
     await target.stop();

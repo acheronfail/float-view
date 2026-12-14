@@ -205,7 +205,8 @@ impl ProductStore {
                 job.session_id.as_deref(),
             ),
             "all" => (
-                "SELECT COALESCE(SUM(sample_count),0) FROM session_catalog WHERE pending_delete=0 AND state<>'active' AND session_id<=?",
+                "SELECT COALESCE(SUM(sample_count),0) FROM prune_member JOIN session_catalog USING(session_id)
+                 WHERE pending_delete=0 AND state<>'active' AND session_id<=?",
                 job.upper_session_id.as_deref(),
             ),
             _ => return Err(Error::Corrupt),
@@ -213,9 +214,18 @@ impl ProductStore {
         Ok(self.catalog.query_row(sql, [key], |row| row.get(0))?)
     }
     pub fn maintenance(&self) -> Result<Option<Maintenance>> {
-        Ok(self.catalog.query_row("SELECT operation_id,kind,scope,session_id,state,target_resolution_seconds,upper_session_id,last_session_id,completed_sessions,skipped_sessions,retained_samples,reclaimable_bytes,error FROM session_maintenance_job WHERE singleton=1", [], |r| Ok(Maintenance {
+        let mut job = self.catalog.query_row("SELECT operation_id,kind,scope,session_id,state,target_resolution_seconds,upper_session_id,last_session_id,completed_sessions,skipped_sessions,retained_samples,reclaimable_bytes,error FROM session_maintenance_job WHERE singleton=1", [], |r| Ok(Maintenance {
             operation_id:r.get(0)?,kind:r.get(1)?,scope:r.get(2)?,session_id:r.get(3)?,state:r.get(4)?,target_resolution_seconds:r.get(5)?,upper_session_id:r.get(6)?,last_session_id:r.get(7)?,completed_sessions:r.get(8)?,skipped_sessions:r.get(9)?,retained_samples:r.get(10)?,reclaimable_bytes:r.get(11)?,error:r.get(12)?
-        })).optional()?)
+        })).optional()?;
+        if let Some(job) = &mut job
+            && self.awaiting_prune_resume
+            && job.state == "pending"
+            && job.scope == "all"
+            && job.kind == "prune"
+        {
+            job.state = "awaitingResume".into();
+        }
+        Ok(job)
     }
     pub fn begin_maintenance(
         &mut self,
@@ -236,7 +246,64 @@ impl ProductStore {
         {
             return Err(Error::ActiveSession);
         }
-        let upper: Option<String> = self.catalog.query_row("SELECT MAX(session_id) FROM session_catalog WHERE pending_delete=0 AND state<>'active'",[],|r|r.get(0))?;
+        if session_id.is_none() && !preview {
+            return Err(Error::InvalidInput);
+        }
+        self.create_maintenance(session_id, resolution, preview, at_ms)
+    }
+
+    pub fn confirm_batch(
+        &mut self,
+        preview_id: &str,
+        resolution: u64,
+        at_ms: i64,
+    ) -> Result<Maintenance> {
+        timestamp(at_ms)?;
+        let valid = self.maintenance()?.is_some_and(|job| {
+            job.operation_id == preview_id
+                && job.kind == "prune_preview"
+                && job.scope == "all"
+                && job.state == "completed"
+                && job.target_resolution_seconds == resolution
+        });
+        if !valid || self.catalog.query_row(
+            "SELECT EXISTS(SELECT 1 FROM prune_member m JOIN session_catalog c USING(session_id)
+             WHERE m.reviewed=1 AND c.pending_delete=0 AND (m.history_revision<>c.history_revision OR c.state='active'))",
+            [], |row| row.get::<_,bool>(0))? {
+            return Err(Error::InvalidInput);
+        }
+        self.create_maintenance(None, resolution, false, at_ms)
+    }
+
+    fn create_maintenance(
+        &mut self,
+        session_id: Option<&str>,
+        resolution: u64,
+        preview: bool,
+        at_ms: i64,
+    ) -> Result<Maintenance> {
+        let tx = self.catalog.unchecked_transaction()?;
+        if session_id.is_some() || preview {
+            tx.execute("DELETE FROM prune_member", [])?;
+        }
+        if session_id.is_none() && preview {
+            let count = tx.execute(
+                "INSERT INTO prune_member(session_id,history_revision)
+                SELECT session_id, history_revision FROM session_catalog
+                WHERE pending_delete=0 AND state<>'active' LIMIT ?",
+                [crate::limits::MAX_DIRECTORY_ENTRIES + 1],
+            )?;
+            if count > crate::limits::MAX_DIRECTORY_ENTRIES {
+                return Err(Error::Capacity);
+            }
+        } else if session_id.is_none() {
+            tx.execute(
+                "DELETE FROM prune_member WHERE reviewed=0 OR session_id IN
+                (SELECT session_id FROM session_catalog WHERE pending_delete=1)",
+                [],
+            )?;
+        }
+        let upper = tx.query_row("SELECT MAX(session_id) FROM prune_member", [], |r| r.get(0))?;
         let job = Maintenance {
             operation_id: identifier()?,
             kind: if preview { "prune_preview" } else { "prune" }.into(),
@@ -253,8 +320,21 @@ impl ProductStore {
             error: None,
         };
         self.save_maintenance(&job, at_ms)?;
+        tx.commit()?;
+        self.awaiting_prune_resume = false;
         Ok(job)
     }
+
+    pub fn resume_batch(&mut self, operation_id: &str) -> Result<Maintenance> {
+        let mut job = self
+            .maintenance()?
+            .filter(|j| j.operation_id == operation_id && j.state == "awaitingResume")
+            .ok_or(Error::InvalidInput)?;
+        self.awaiting_prune_resume = false;
+        job.state = "pending".into();
+        Ok(job)
+    }
+
     fn save_maintenance(&self, j: &Maintenance, at_ms: i64) -> Result<()> {
         self.catalog.execute("INSERT OR REPLACE INTO session_maintenance_job(singleton,operation_id,kind,scope,session_id,state,target_resolution_seconds,upper_session_id,last_session_id,completed_sessions,skipped_sessions,retained_samples,reclaimable_bytes,error,updated_at_ms) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             params![j.operation_id,j.kind,j.scope,j.session_id,j.state,j.target_resolution_seconds,j.upper_session_id,j.last_session_id,j.completed_sessions,j.skipped_sessions,j.retained_samples,j.reclaimable_bytes,j.error,at_ms])?;
@@ -284,7 +364,7 @@ impl ProductStore {
         let Some(mut job) = self.maintenance()? else {
             return Ok(None);
         };
-        if job.terminal() {
+        if job.terminal() || job.state == "awaitingResume" {
             return Ok(None);
         }
         if job.state != "pending" {
@@ -297,7 +377,9 @@ impl ProductStore {
                 None
             }
         } else {
-            self.catalog.query_row("SELECT session_id FROM session_catalog WHERE pending_delete=0 AND state<>'active' AND session_id>? AND session_id<=? ORDER BY session_id LIMIT 1",params![job.last_session_id.as_deref().unwrap_or(""), job.upper_session_id],|r|r.get::<_,String>(0)).optional()?
+            self.catalog.query_row("SELECT m.session_id FROM prune_member m CROSS JOIN session_catalog c USING(session_id)
+                WHERE c.pending_delete=0 AND c.state<>'active' AND m.session_id>? AND m.session_id<=?
+                ORDER BY m.session_id LIMIT 1",params![job.last_session_id.as_deref().unwrap_or(""), job.upper_session_id],|r|r.get::<_,String>(0)).optional()?
         };
         let Some(id) = id else {
             job.state = "completed".into();
@@ -336,6 +418,12 @@ impl ProductStore {
         self.reconcile_session(&work.session_id)?;
         match completion.result {
             Ok(value) => {
+                if job.scope == "all" && job.kind == "prune_preview" {
+                    self.catalog.execute(
+                        "UPDATE prune_member SET reviewed=1 WHERE session_id=?",
+                        [&work.session_id],
+                    )?;
+                }
                 job.completed_sessions = crate::next_revision(job.completed_sessions)?;
                 job.skipped_sessions = job
                     .skipped_sessions

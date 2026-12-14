@@ -2,11 +2,53 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
-import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
+import {
+  simulateInterruptedPrune,
+  startMockServer,
+  stopMockServer,
+  getMockBootstrap,
+} from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  test(`${name}: interrupted batches wait for a touch or keyboard decision`, { timeout: 60000 }, async () => {
+    const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
+    const endpoint = getMockBootstrap(port);
+    const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
+    const browser = await engine.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      if (name === 'chromium')
+        await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
+      await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+      await page.goto(`${endpoint.origin}/#/sessions`);
+      await page.locator('footer[aria-label="Session storage"]').waitFor();
+      for (const resume of [false, true]) {
+        const batch = { scope: 'all' as const, targetResolutionSeconds: 10 };
+        const preview = await client.request('session.prune.preview', batch);
+        await client.request('session.prune.start', { ...batch, previewOperationId: preview.operation.operationId });
+        simulateInterruptedPrune();
+        const decision = page.getByRole('region', { name: 'Interrupted pruning' });
+        await decision.waitFor();
+        const action = decision.getByRole('button', { name: resume ? 'Resume pruning' : 'Stop pruning' });
+        await action.click({ button: 'right' });
+        assert.equal((await client.request('state.get', {})).sessionOperation?.status, 'awaitingResume');
+        if (resume) {
+          await action.focus();
+          await page.keyboard.press('Enter');
+        } else await action.tap();
+        await decision.waitFor({ state: 'hidden' });
+        await client.waitForState((s) => s.sessionOperation?.status === (resume ? 'completed' : 'cancelled'), {
+          afterRevision: 0,
+        });
+      }
+    } finally {
+      await browser.close();
+      client.close();
+      await stopMockServer();
+    }
+  });
   test(`${name}: prune cleanup progress supports touch and keyboard cancellation`, { timeout: 60_000 }, async () => {
     const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
     const endpoint = getMockBootstrap(port);

@@ -171,6 +171,9 @@ pub enum Operation {
         id: String,
     },
     GetMaintenance,
+    ResumeMaintenance {
+        id: String,
+    },
     CancelMaintenance {
         id: String,
     },

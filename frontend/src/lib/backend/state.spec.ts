@@ -216,7 +216,7 @@ class FakeClient {
             operationId: 'preview-1',
             kind: 'prunePreview',
             status: 'completed',
-            sessionId: request.sessionId ?? null,
+            sessionId: request.scope === 'one' ? (request.sessionId ?? null) : null,
             scope: request.scope,
             targetResolutionSeconds: request.targetResolutionSeconds,
             completedSessions: 1,
@@ -239,7 +239,7 @@ class FakeClient {
           operationId: 'prune-1',
           kind: 'prune',
           status: this.pruneStatus,
-          sessionId: request.sessionId ?? null,
+          sessionId: request.scope === 'one' ? (request.sessionId ?? null) : null,
           scope: request.scope,
           targetResolutionSeconds: request.targetResolutionSeconds,
           completedSessions: 1,
@@ -520,12 +520,31 @@ describe('BackendState', () => {
 
     const preview = await store.previewSessionPrune('one', 5, 'session-1');
     expect(preview?.estimatedStoredSampleCount).toBe(1);
-    expect(await store.startSessionPrune('one', 5, 'session-1')).toBe(true);
+    expect(await store.startSessionPrune({ scope: 'one', targetResolutionSeconds: 5, sessionId: 'session-1' })).toBe(
+      true
+    );
     expect(client.pruneRequests).toEqual([
       { method: 'session.prune.preview', scope: 'one', sessionId: 'session-1', targetResolutionSeconds: 5 },
       { method: 'session.prune.start', scope: 'one', sessionId: 'session-1', targetResolutionSeconds: 5 },
     ]);
     expect(store.sessionMetadata?.prune.targetResolutionSeconds).toBe(5);
+  });
+
+  it('confirms all sessions with the exact reviewed operation', async () => {
+    const client = new FakeClient();
+    const store = new BackendState(
+      async () => ({ webSocketUrl: 'ws://test' }),
+      async () => client as unknown as ApiClient
+    );
+    await store.connect();
+    const preview = await store.previewSessionPrune('all', 10);
+    const params = {
+      scope: 'all' as const,
+      targetResolutionSeconds: 10,
+      previewOperationId: preview!.operation.operationId,
+    };
+    expect(await store.startSessionPrune(params)).toBe(true);
+    expect(client.pruneRequests.at(-1)).toEqual({ method: 'session.prune.start', ...params });
   });
 
   it('waits for terminal prune state before refreshing selected metadata', async () => {
@@ -537,7 +556,7 @@ describe('BackendState', () => {
     );
     await store.connect();
     await store.openSession('session-1');
-    await store.startSessionPrune('one', 5, 'session-1');
+    await store.startSessionPrune({ scope: 'one', targetResolutionSeconds: 5, sessionId: 'session-1' });
     expect(store.sessionMetadata?.prune.targetResolutionSeconds).toBe(null);
     client.state = {
       ...client.state,

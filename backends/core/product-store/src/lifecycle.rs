@@ -311,7 +311,14 @@ impl ProductStore {
                 }
             }
         }
-        self.catalog.execute("UPDATE session_maintenance_job SET state=CASE state WHEN 'cancel_requested' THEN 'cancelled' ELSE 'pending' END WHERE singleton=1 AND state IN ('running','cancel_requested')",[])?;
+        // A preview has no remaining requester after process death. Confirmed
+        // batches stay pending on disk so another crash also requires consent.
+        self.catalog.execute("UPDATE session_maintenance_job SET state=CASE
+            WHEN state='cancel_requested' OR kind='prune_preview' THEN 'cancelled'
+            ELSE 'pending' END WHERE singleton=1 AND state IN ('pending','running','cancel_requested')",[])?;
+        self.awaiting_prune_resume = self
+            .maintenance()?
+            .is_some_and(|j| j.scope == "all" && j.kind == "prune" && j.state == "pending");
         Ok(())
     }
 }

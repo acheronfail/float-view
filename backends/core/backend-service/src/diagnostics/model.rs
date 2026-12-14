@@ -148,6 +148,7 @@ vocabulary!(ApiMethod {
     ApiSessionDeleteCancel => "session.delete.cancel",
     ApiSessionPrunePreview => "session.prune.preview",
     ApiSessionPruneStart => "session.prune.start",
+    ApiSessionPruneResume => "session.prune.resume",
     ApiSessionPruneCancel => "session.prune.cancel",
     ApiHttpSessionData => "http.sessionData",
     ApiHttpSessionImport => "http.sessionImport",

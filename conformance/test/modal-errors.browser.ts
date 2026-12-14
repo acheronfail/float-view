@@ -89,10 +89,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await confirm.tap();
         const alert = dialog.getByRole('alert');
         await alert.waitFor();
-        assert.equal(await alert.textContent(), 'Modal test failure');
+        const retryPreview = method === 'session.prune.start';
+        assert.equal(
+          await alert.textContent(),
+          retryPreview ? 'Modal test failure Preview again to retry.' : 'Modal test failure'
+        );
         const bounds = await alert.boundingBox();
         assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 600, `${title} error is outside the viewport`);
-        assert.equal(await confirm.isEnabled(), true);
+        const retry = retryPreview ? dialog.getByRole('button', { name: 'Preview', exact: true }) : confirm;
+        assert.equal(await retry.isEnabled(), true);
         assert.equal(attempts.length, before + 1);
         return dialog;
       };

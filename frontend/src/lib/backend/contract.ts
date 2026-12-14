@@ -986,6 +986,7 @@ export interface SessionListPage {
 
 export type SessionOperationKind = 'delete' | 'prunePreview' | 'prune';
 export type SessionOperationStatus =
+  | 'awaitingResume'
   | 'queued'
   | 'running'
   | 'reclaiming'
@@ -1513,8 +1514,11 @@ export interface BackendMethods {
     params: { scope: 'one' | 'all'; sessionId?: string; targetResolutionSeconds: number };
     result: SessionPrunePreview;
   };
+  'session.prune.resume': { params: { operationId: string }; result: SessionOperationState };
   'session.prune.start': {
-    params: { scope: 'one' | 'all'; sessionId?: string; targetResolutionSeconds: number };
+    params:
+      | { scope: 'one'; sessionId: string; targetResolutionSeconds: number }
+      | { scope: 'all'; previewOperationId: string; targetResolutionSeconds: number };
     result: SessionOperationState;
   };
   'session.prune.cancel': { params: { operationId: string }; result: SessionOperationState };

@@ -23,7 +23,7 @@ describe('SessionPruneProgress', () => {
     ['cancelling', 'Cancelling prune…'],
   ] as const)('shows %s progress and cancellation', (status, label) => {
     const { body } = render(SessionPruneProgress, {
-      props: { operation: { ...operation, status }, oncancel: vi.fn() },
+      props: { operation: { ...operation, status }, oncancel: vi.fn(), ondecision: vi.fn() },
     });
     expect(body).toContain(label);
     expect(body).toContain('role="status"');
@@ -31,10 +31,22 @@ describe('SessionPruneProgress', () => {
     expect(body.includes('disabled')).toBe(status === 'cancelling');
   });
 
+  it('offers an explicit recovery decision', () => {
+    const { body } = render(SessionPruneProgress, {
+      props: {
+        operation: { ...operation, scope: 'all', sessionId: null, status: 'awaitingResume' },
+        oncancel: vi.fn(),
+        ondecision: vi.fn(),
+      },
+    });
+    expect(body).toContain('Resume pruning sessions?');
+    expect(body).toContain('Stop pruning');
+    expect(body).toContain('Already pruned sessions stay pruned');
+  });
   it.each(['completed', 'cancelled', 'failed'] as const)('hides terminal %s progress', (status) => {
     expect(
       render(SessionPruneProgress, {
-        props: { operation: { ...operation, status }, oncancel: vi.fn() },
+        props: { operation: { ...operation, status }, oncancel: vi.fn(), ondecision: vi.fn() },
       }).body
     ).not.toContain('role="status"');
   });
