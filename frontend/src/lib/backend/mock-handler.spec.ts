@@ -322,12 +322,13 @@ describe('deterministic mock backend', () => {
     ).toMatchObject({ error: { code: 'not_found' } });
   });
 
-  it('binds a batch to one successful preview and waits for an interrupted batch decision', () => {
+  it('requires a fresh preview and asks to resume only while rides remain uncommitted', () => {
     vi.useFakeTimers();
     try {
       const backend = new MockBackend();
       const params = { scope: 'all', targetResolutionSeconds: 5 };
       const request = (method: string, params: object) => backend.handle({ id: 1, method, params });
+      const state = () => (request('state.get', {}) as { result: AppState }).result;
       const preview = () =>
         (request('session.prune.preview', params) as { result: { operation: { operationId: string } } }).result
           .operation.operationId;
@@ -343,10 +344,28 @@ describe('deterministic mock backend', () => {
       const operationId = started.result.operationId;
       backend.simulateInterruptedPrune();
       vi.advanceTimersByTime(100);
-      expect(request('state.get', {})).toMatchObject({ result: { sessionOperation: { status: 'awaitingResume' } } });
+      expect(state().sessionOperation).toMatchObject({ status: 'awaitingResume', completedSessions: 0 });
       expect(request('session.prune.resume', { operationId: stale })).toHaveProperty('error');
       expect(request('session.prune.resume', { operationId })).toMatchObject({ result: { status: 'queued' } });
-      vi.advanceTimersByTime(100);
+      // Interrupt the last cleanup after both rides have committed.
+      vi.advanceTimersByTime(40);
+      const committed = state();
+      expect(committed.sessionOperation).toMatchObject({ status: 'reclaiming', completedSessions: 2 });
+      backend.simulateInterruptedPrune();
+      expect(state().sessionOperation).toMatchObject({
+        status: 'completed',
+        pruneOutcome: { prunedSessions: 2, unchangedSessions: 0, cleanupPending: true },
+      });
+      expect(request('session.prune.resume', { operationId })).toHaveProperty('error');
+      vi.runAllTimers();
+      expect(state().sessionOperation).toMatchObject({
+        status: 'completed',
+        completedSessions: 2,
+        pruneOutcome: { prunedSessions: 2, unchangedSessions: 0, cleanupPending: false },
+      });
+      expect(state().sessionCatalogRevision).toBe(committed.sessionCatalogRevision);
+      expect(backend.historyRevision('session-1')).toBe(1);
+      expect(backend.historyRevision('session-2')).toBe(1);
       expect(request('session.prune.start', { ...params, previewOperationId })).toHaveProperty('error');
     } finally {
       vi.useRealTimers();

@@ -1827,7 +1827,7 @@ export class MockBackend {
         const operation = { ...this.operation, status: 'queued' as const };
         this.operation = operation;
         this.change({ ...this.state, sessionOperation: operation });
-        this.advancePrune(operation, 'running');
+        this.advancePrune(operation);
         return success(id, operation);
       }
       case 'session.prune.cancel':
@@ -3133,6 +3133,10 @@ export class MockBackend {
     if (this.operationTimer) clearTimeout(this.operationTimer);
     this.operationTimer = undefined;
     this.heldPrunePhase = undefined;
+    if (!this.nextPruneMember()) {
+      this.finishPrune(this.operation, this.operation.status === 'reclaiming');
+      return;
+    }
     this.operation = { ...this.operation, status: 'awaitingResume' };
     this.change({ ...this.state, sessionOperation: this.operation });
   }
@@ -3158,45 +3162,65 @@ export class MockBackend {
     this.operation = operation;
     this.change({ ...this.state, sessionOperation: operation });
     if (kind === 'prune') {
-      this.advancePrune(operation, 'running');
+      this.advancePrune(operation);
     }
     return operation;
   }
 
-  private advancePrune(operation: SessionOperationState, status: 'running' | 'reclaiming' | 'completed') {
+  private nextPruneMember() {
+    // Membership follows the previewed object, even if an ID is later reused.
+    for (const member of this.pruneMembers) {
+      if (this.sessionCatalog.includes(member[0])) return member;
+      this.pruneMembers.delete(member[0]);
+    }
+  }
+
+  private advancePrune(operation: SessionOperationState) {
     this.operationTimer = setTimeout(() => {
       this.operationTimer = undefined;
-      if (this.operation?.operationId !== operation.operationId || this.operation.status === 'cancelled') return;
-      let completedSessions = this.operation.completedSessions;
-      if (status === 'reclaiming' && operation.targetResolutionSeconds) {
-        for (const item of this.sessionCatalog) {
-          const stored = this.pruneMembers.get(item);
-          if (stored === undefined) continue;
-          this.pruned.set(item, {
-            resolution: operation.targetResolutionSeconds,
-            stored,
-            revision: (this.pruned.get(item)?.revision ?? 0) + 1,
-          });
-          completedSessions++;
-        }
+      if (this.operation !== operation) return;
+      const member = this.nextPruneMember();
+      if (!member) {
+        this.finishPrune(operation, false);
+        return;
       }
+      const commit = operation.status === 'running';
+      if (commit) {
+        const [item, stored] = member;
+        this.pruned.set(item, {
+          resolution: operation.targetResolutionSeconds!,
+          stored,
+          revision: (this.pruned.get(item)?.revision ?? 0) + 1,
+        });
+        this.pruneMembers.delete(item);
+      }
+      const status = commit ? 'reclaiming' : 'running';
       const next: SessionOperationState = {
         ...operation,
         status,
-        completedSessions,
-        pruneOutcome: status === 'completed' ? this.pruneOutcome(operation, completedSessions, false) : null,
+        completedSessions: operation.completedSessions + (commit ? 1 : 0),
       };
       this.operation = next;
-      this.change({
-        ...this.state,
-        sessionCatalogRevision:
-          this.state.sessionCatalogRevision + (status === 'reclaiming' && completedSessions > 0 ? 1 : 0),
-        sessionOperation: next,
-      });
-      if (status !== this.heldPrunePhase && status !== 'completed')
-        this.advancePrune(operation, status === 'running' ? 'reclaiming' : 'completed');
+      this.change({ ...this.state, sessionOperation: next }, commit);
+      if (this.operation === next && status !== this.heldPrunePhase) this.advancePrune(next);
     }, 10);
     this.operationTimer.unref?.();
+  }
+
+  private finishPrune(operation: SessionOperationState, cleanupPending: boolean) {
+    const completed: SessionOperationState = {
+      ...operation,
+      status: 'completed',
+      pruneOutcome: this.pruneOutcome(operation, operation.completedSessions, cleanupPending),
+    };
+    this.operation = completed;
+    this.change({ ...this.state, sessionOperation: completed });
+    if (cleanupPending) {
+      // Simulate deferred space recovery without restarting the batch or replacing a newer job.
+      setTimeout(() => {
+        if (this.operation === completed) this.finishPrune(completed, false);
+      }, 10).unref?.();
+    }
   }
 
   private pruneOutcome(operation: SessionOperationState, prunedSessions: number, cleanupPending: boolean) {

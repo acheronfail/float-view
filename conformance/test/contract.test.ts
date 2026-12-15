@@ -45,7 +45,7 @@ test('cancelling a running prune preserves uncommitted ride history', async () =
   }
 });
 
-test('only a successful resume of an interrupted prune counts towards coverage', async () => {
+test('resuming a partially committed prune processes only the remaining rides', async () => {
   const endpoint = await mockTarget.start();
   const client = await ConformanceClient.open(endpoint.url, endpoint.origin);
   try {
@@ -53,19 +53,38 @@ test('only a successful resume of an interrupted prune counts towards coverage',
     assert.throws(() => assertMethodCoverage('interruptedPrune', client), /session\.prune\.resume/);
     const batch = { scope: 'all' as const, targetResolutionSeconds: 10 };
     const preview = await client.request('session.prune.preview', batch);
-    holdNextPruneAt('running');
+    assert.equal(preview.operation.eligibleSessions, 2);
+    const revisions = async () =>
+      Promise.all(
+        ['session-1', 'session-2'].map(
+          async (sessionId) => (await client.request('session.get', { sessionId })).snapshot.historyRevision
+        )
+      );
+    const before = await client.request('state.get', {});
+    holdNextPruneAt('reclaiming');
     const { operationId } = await client.request('session.prune.start', {
       ...batch,
       previewOperationId: preview.operation.operationId,
     });
+    await client.waitForState(
+      (s) => s.sessionOperation?.operationId === operationId && s.sessionOperation.status === 'reclaiming'
+    );
     simulateInterruptedPrune();
-    assert.equal((await client.request('state.get', {})).sessionOperation?.status, 'awaitingResume');
+    const paused = await client.request('state.get', {});
+    assert.equal(paused.sessionOperation?.status, 'awaitingResume');
+    assert.equal(paused.sessionOperation.completedSessions, 1);
+    assert.equal(paused.sessionCatalogRevision, before.sessionCatalogRevision + 1);
+    assert.deepEqual((await revisions()).sort(), [0, 1]);
     const resumed = await client.request('session.prune.resume', { operationId });
     assert.equal(resumed.operationId, operationId);
     const done = await client.waitForState(
       (s) => s.sessionOperation?.operationId === operationId && s.sessionOperation.status === 'completed'
     );
     assert.equal(done.sessionOperation?.completedSessions, preview.operation.eligibleSessions);
+    assert.equal(done.sessionOperation?.pruneOutcome?.prunedSessions, 2);
+    assert.equal(done.sessionOperation?.pruneOutcome?.unchangedSessions, 0);
+    assert.equal(done.sessionCatalogRevision, paused.sessionCatalogRevision + 1);
+    assert.deepEqual(await revisions(), [1, 1]);
     assertMethodCoverage('interruptedPrune', client);
   } finally {
     client.close();
