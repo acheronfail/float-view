@@ -96,7 +96,8 @@ Resizing SHALL preserve the chosen presentation and adapt its contents to availa
 
 - **WHEN** a battery, temperature, reading or chart widget uses any supported width/height combination, including its configuration preview
 - **THEN** its title, reading and visual fit without clipped bars or overlapping scale labels; auxiliary voltage/scale details appear only when there is sufficient space
-- **AND** narrow chart axes reduce labels, unavailable readings remain identified and charging batteries retain an indication
+- **AND** narrow chart axes reduce labels and unavailable readings remain identified
+- **AND** every battery widget size follows the [shared charging indication](../live-board-dashboard/spec.md#requirement-shared-charging-indication)
 - **AND** the trend presentation is labelled Chart in the editor without changing its stored identifier
 
 #### Scenario: Resize a number

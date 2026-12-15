@@ -13,6 +13,7 @@
   import WidgetTemperatures from './WidgetTemperatures.svelte';
   import WidgetFootpads from './WidgetFootpads.svelte';
   import LiveChartPlot from './LiveChartPlot.svelte';
+  import { liveCharging } from './charging';
   import { lightingBox, exampleLightingBox } from './lighting';
   import { liveValue, liveValueColor, liveValueText } from './live-values';
   import { widgetTitle, readingBarGeometry } from './custom-dashboard';
@@ -283,6 +284,7 @@
         expanded={!compact}
         {sample}
         estimate={connection.batteryEstimate}
+        charging={liveCharging(connection, Math.max(nowMs, Date.now()))}
         warning={connection.state === 'ready' ? connection.batteryWarning : null}
         savedBoard
         idPrefix={`custom-${widget.id}`}

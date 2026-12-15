@@ -11,7 +11,7 @@
     sample,
     idPrefix = 'power',
     estimate,
-    charging = sample?.charging === true,
+    charging,
     warning = null,
     savedBoard = false,
     dashboard = false,
@@ -20,7 +20,7 @@
     onbms,
   }: {
     idPrefix?: string;
-    charging?: boolean;
+    charging: boolean;
     warning?: BatteryWarning | null;
     savedBoard?: boolean;
     dashboard?: boolean;

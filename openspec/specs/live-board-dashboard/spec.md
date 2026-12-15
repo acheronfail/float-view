@@ -313,6 +313,32 @@ The shared live dashboard SHALL present available detailed telemetry in coherent
 - **WHEN** the selected legacy detail level does not provide a field shown by the dashboard
 - **THEN** that field is hidden or marked unavailable and is not displayed as zero
 
+### Requirement: Shared charging indication
+
+The Live header, Live and Custom battery widgets and Detailed view SHALL use the same charging state. Charging requires a ready board and either the Refloat charging flag or an attached BMS reporting `CHARGING` in a fresh snapshot. Current alone SHALL NOT imply charging. Detailed view SHALL show the combined state as Charging and the raw firmware flag separately as Refloat charging.
+
+#### Scenario: Only the BMS reports charging
+
+- **WHEN** Refloat reports no charging and the attached BMS reports `CHARGING` in a fresh snapshot
+- **THEN** the header and battery widgets indicate charging even at zero measured current
+- **AND** Detailed view shows Charging as active and Refloat charging as inactive
+
+#### Scenario: BMS freshness changes
+
+- **WHEN** the BMS snapshot reaches five seconds old, has an invalid or future timestamp, or the BMS is no longer attached
+- **THEN** it no longer contributes to charging, even when no new snapshot arrives
+- **AND** a ready board can still indicate charging through Refloat
+
+#### Scenario: Retained sample during reconnection
+
+- **WHEN** the connection leaves the ready state with a retained charging flag
+- **THEN** the combined charging indication stays inactive until the connection is ready
+
+#### Scenario: Alerts while charging
+
+- **WHEN** the ready board reports charging and an active alert
+- **THEN** firmware faults and IMU timeouts take priority in the header and [voltage warnings](#requirement-live-battery-voltage-warning-presentation) take priority in battery widgets
+
 ### Requirement: Live semantic board states
 
 The live experience SHALL surface package state and mode, footpad state, wheelslip, darkride, charging, stop condition, setpoint adjustment or pushback type, alert reason, and bounded firmware fault with accessible text and non-color-only distinctions.
