@@ -94,7 +94,7 @@ One route-scoped controller SHALL own metadata, history revision, gap policy, el
 
 ### Requirement: Shared bounded historical viewport
 
-All loaded charts SHALL share one inclusive elapsed viewport bounded by the published session range with a minimum one-millisecond span. Visible native buttons SHALL provide zoom in/out, pan earlier/later, and full-duration reset. During pan or pinch the chart SHALL transform and clip existing paths on animation frames without fetching series on each pointer move.
+All loaded charts SHALL share one inclusive elapsed viewport bounded by the published session range with a minimum one-millisecond span. During pan or pinch the chart SHALL transform and clip existing paths on animation frames without fetching series on each pointer move.
 
 #### Scenario: Input settles
 
@@ -117,6 +117,29 @@ All loaded charts SHALL share one inclusive elapsed viewport bounded by the publ
 
 - **WHEN** reset is activated by pointer, keyboard, or assistive technology
 - **THEN** all chart groups return to the published complete elapsed range through the same bounded request model
+
+### Requirement: Chart navigation
+
+Mouse gestures, touch modes and focused keyboard shortcuts SHALL control the shared viewport, subject to [map filtering](../session-location-review/spec.md#requirement-map-owns-filtered-chart-navigation). A native Reset button SHALL appear while zoomed. Changing the range SHALL pause [Current ride following](../app-navigation/spec.md#requirement-ongoing-ride-review).
+
+#### Scenario: Mouse gestures
+
+- **WHEN** the rider hovers over a plot
+- **THEN** the plot inspects the hovered time
+- **AND** a left-button drag selects a range to zoom into, a right-button drag pans, and a click or middle-button drag leaves the range unchanged
+
+#### Scenario: Touch modes
+
+- **WHEN** the rider uses the touch mode button
+- **THEN** it cycles from Info to Zoom to Pan and back to Info
+- **AND** Info supports tap and horizontal inspection while allowing vertical page scrolling, Zoom supports range selection and pinch, and Pan moves the range horizontally
+
+#### Scenario: Focused keyboard navigation
+
+- **WHEN** a rider tabs to a chart
+- **THEN** the plot shows focus and explains its shortcuts
+- **AND** Left and Right pan earlier and later, `+` and `-` zoom in and out around the center, and Home resets the range
+- **AND** focus stays on that plot as the charts refresh, leaving browser shortcuts and keys outside the plot unaffected
 
 ### Requirement: Synchronous crosshair tooltip presentation
 

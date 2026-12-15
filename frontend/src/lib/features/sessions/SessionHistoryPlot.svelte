@@ -33,6 +33,7 @@
     readings,
     touchInspection,
     events,
+    onkeydown,
     annotations,
     children,
   }: {
@@ -46,6 +47,7 @@
     inspectionTimeLabel: string;
     readings: PlotReading[];
     touchInspection: boolean;
+    onkeydown?: (event: KeyboardEvent) => void;
     events: {
       onpointerdown: (event: PointerEvent) => void;
       onpointermove: (event: PointerEvent) => void;
@@ -58,6 +60,7 @@
     children: Snippet;
   } = $props();
 
+  const shortcuts = 'Left and right arrows pan, + and − zoom, Home resets the range.';
   const tooltipRatio = $derived(
     readings.length ? readings[0]!.x / CHART_WIDTH : (inspection?.recordingBreak?.ratio ?? null)
   );
@@ -80,7 +83,7 @@
   }
 </script>
 
-<div class="telemetry-chart-frame mt-2 flex items-stretch gap-2">
+<div class="telemetry-chart-frame peer mt-2 flex items-stretch gap-2">
   <div
     class="flex h-full shrink-0 flex-col text-right text-[10px] leading-none text-muted {tickLabels.length > 1
       ? 'justify-between'
@@ -91,17 +94,22 @@
   </div>
   <div class="relative isolate min-w-0 flex-1">
     {@render annotations?.()}
+    <!-- The chart keeps its image semantics while accepting focused viewport shortcuts. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <svg
       use:chartTouchInspection={touchInspection}
-      class="block h-full w-full touch-pan-y rounded bg-canvas"
+      class="block h-full w-full touch-pan-y rounded bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
       preserveAspectRatio="none"
       role="img"
+      tabindex={onkeydown ? 0 : undefined}
+      aria-keyshortcuts={onkeydown ? 'ArrowLeft ArrowRight Plus - Home' : undefined}
+      {onkeydown}
       aria-label={`${title} over elapsed time`}
       {...events}
     >
-      {#if axis.recordingSeparators.length}
-        <desc>{axis.recordingSeparators.map(recordingBreakLabel).join('; ')}</desc>
+      {#if onkeydown || axis.recordingSeparators.length}
+        <desc>{onkeydown ? shortcuts : ''} {axis.recordingSeparators.map(recordingBreakLabel).join('; ')}</desc>
       {/if}
       {#each gridLines as y, index (index)}
         <line
@@ -227,3 +235,6 @@
     {/if}
   </div>
 </div>
+{#if onkeydown}
+  <p aria-hidden="true" class="mt-1 hidden text-xs text-muted peer-has-[svg:focus-visible]:block">{shortcuts}</p>
+{/if}

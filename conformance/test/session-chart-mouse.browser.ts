@@ -6,7 +6,7 @@ import { startMockServer, stopMockServer, getMockBootstrap } from '../../fronten
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
-  test(`${name}: mouse hover inspects, left drag zooms and right drag pans`, { timeout: 60_000 }, async () => {
+  test(`${name}: mouse and keyboard navigate session charts`, { timeout: 60_000 }, async () => {
     const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
     const browser = await engine.launch();
     try {
@@ -127,6 +127,43 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await reset.click();
       await reset.waitFor({ state: 'detached' });
       assert.ok(ranges.some((range) => range.startElapsedMs === 0 && range.endElapsedMs === 60000));
+
+      assert.equal(await voltage.getAttribute('tabindex'), '0');
+      await voltage.focus();
+      for (const options of [{ key: '+', ctrlKey: true }, { key: '-', metaKey: true }, { key: 'Tab' }]) {
+        assert.ok(
+          await voltage.evaluate(
+            (node, init) =>
+              node.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true })),
+            options
+          )
+        );
+      }
+      const navigate = async (key: string, start: number, end: number) => {
+        const changed = page.waitForRequest((request) => {
+          if (!request.url().endsWith('/api/session-data')) return false;
+          const body = request.postDataJSON();
+          return body.kind === 'series' && body.range.startElapsedMs === start && body.range.endElapsedMs === end;
+        });
+        await page.keyboard.press(key);
+        await changed;
+        assert.ok(await voltage.evaluate((node) => node === document.activeElement), key);
+      };
+      await navigate('Shift+Equal', 15000, 45000);
+      const hint = page.locator('p').filter({ hasText: 'Left and right arrows pan', visible: true });
+      await hint.waitFor();
+      await reset.focus();
+      await page.keyboard.press('Home');
+      assert.ok(await reset.isVisible(), 'Home outside a plot leaves the zoom unchanged');
+      await voltage.focus();
+      await navigate('ArrowRight', 22500, 52500);
+      await navigate('ArrowLeft', 15000, 45000);
+      await navigate('+', 22500, 37500);
+      await navigate('-', 15000, 45000);
+      await navigate('Home', 0, 60000);
+      await reset.waitFor({ state: 'detached' });
+      await page.keyboard.press('Tab');
+      assert.ok(await voltage.evaluate((node) => node !== document.activeElement));
     } finally {
       await browser.close();
       await stopMockServer();

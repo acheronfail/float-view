@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampViewport, panViewport, pinchViewport } from './viewport';
+import { clampViewport, keyboardViewport, panViewport, pinchViewport } from './viewport';
 
 describe('session viewport math', () => {
   it('clamps a viewport to a one-millisecond minimum and duration', () => {
@@ -18,6 +18,15 @@ describe('session viewport math', () => {
       startElapsedMs: 0,
       endElapsedMs: 400,
     });
+  });
+
+  it('steps by at least one millisecond at maximum zoom without crossing either edge', () => {
+    const start = { startElapsedMs: 0, endElapsedMs: 1 };
+    const end = { startElapsedMs: 1, endElapsedMs: 2 };
+    expect(keyboardViewport(start, '+', 2)).toEqual(start);
+    expect(keyboardViewport(start, 'ArrowLeft', 2)).toEqual(start);
+    expect(keyboardViewport(start, 'ArrowRight', 2)).toEqual(end);
+    expect(keyboardViewport(end, 'ArrowRight', 2)).toEqual(end);
   });
 
   it('preserves the pinch midpoint while zooming', () => {

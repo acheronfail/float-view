@@ -43,3 +43,20 @@ export function pinchViewport(
     durationMs
   );
 }
+
+export function keyboardViewport(viewport: Viewport, key: string, durationMs: number): Viewport | null {
+  switch (key) {
+    case 'ArrowLeft':
+    case 'ArrowRight': {
+      const step = Math.max(1, Math.round((viewport.endElapsedMs - viewport.startElapsedMs) / 4));
+      return panViewport(viewport, key === 'ArrowLeft' ? -step : step, durationMs);
+    }
+    case '+':
+    case '-':
+      return pinchViewport(viewport, 1, key === '+' ? 2 : 0.5, 0.5, durationMs);
+    case 'Home':
+      return { startElapsedMs: 0, endElapsedMs: durationMs };
+    default:
+      return null;
+  }
+}

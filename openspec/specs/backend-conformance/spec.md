@@ -626,7 +626,7 @@ Native verification SHALL create the shared current schema verbatim and SHALL in
 
 ### Requirement: Cross-input chart and tooltip conformance
 
-Frontend verification SHALL exercise the shared chart viewport and synchronous per-chart tooltip model with mouse, touch, pen, keyboard, and assistive-technology inputs. It SHALL cover hover, synchronized chart inspection, background pan threshold, two-touch pinch where only one contact is primary, vertical page scrolling, pointer cancellation/lost capture, visible controls, edge positioning, and guarded activation without double action.
+Frontend verification SHALL exercise [chart navigation](../session-telemetry-review/spec.md#requirement-chart-navigation) and [synchronized tooltips](../session-telemetry-review/spec.md#requirement-synchronous-crosshair-tooltip-presentation) across mouse, touch, pen, keyboard and assistive inputs. Checks SHALL cover tooltip placement at edges, visible controls and single activation.
 
 #### Scenario: Desktop hover and mobile touch equivalence
 
@@ -635,8 +635,13 @@ Frontend verification SHALL exercise the shared chart viewport and synchronous p
 
 #### Scenario: Gesture arbitration
 
-- **WHEN** tests distinguish plot tap, background horizontal drag, crosshair-handle drag, two-touch pinch, non-primary one-pointer input, and browser-owned vertical scroll
-- **THEN** each input produces only its specified selection, pan, inspection, zoom, no-op, or cancellation behavior
+- **WHEN** tests exercise taps, drags around the selection threshold, two-touch pinch with one primary contact, isolated non-primary input, vertical scrolling, cancellation and lost capture
+- **THEN** they verify the requested range and inspection state, including absence of unintended viewport changes
+
+#### Scenario: Keyboard focus and ownership
+
+- **WHEN** tests navigate a focused plot, move focus to another control or enable map filtering
+- **THEN** they verify focus and shortcut availability and check which ranges the viewer requests
 
 ### Requirement: Representative long-session performance gate
 

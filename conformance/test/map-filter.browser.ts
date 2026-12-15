@@ -307,6 +307,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           for (const pointerId of [11, 12])
             await svg.dispatchEvent('pointercancel', { pointerType: 'touch', pointerId });
           await svg.dispatchEvent('wheel', { deltaY: -100, ctrlKey: true });
+          assert.equal(await svg.getAttribute('tabindex'), null);
+          assert.equal(await svg.getAttribute('aria-keyshortcuts'), null);
+          await svg.dispatchEvent('keydown', { key: '+' });
           assert.equal(await page.locator('[data-map-separator]').first().getAttribute('x1'), before);
           assert.ok(requests.some((r) => r.startElapsedMs > 0 && r.endElapsedMs < 30000));
           await page.getByRole('button', { name: 'Next marker', exact: true }).click();

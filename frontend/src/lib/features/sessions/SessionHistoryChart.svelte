@@ -30,7 +30,7 @@
     type SessionChartGroup,
   } from './session-fields';
   import { firstVisibleChartField, toggleChartField } from './chart-visibility';
-  import { clampViewport, panViewport, pinchViewport, type Viewport } from './viewport';
+  import { clampViewport, keyboardViewport, panViewport, pinchViewport, type Viewport } from './viewport';
   import SectionTitle from '../../ui/SectionTitle.svelte';
   import Spinner from '../../ui/Spinner.svelte';
   import Icon from '../../ui/Icon.svelte';
@@ -221,6 +221,7 @@
     inspectionTimeLabel,
     touchInspection: filterByMap || interactionMode === 'info',
     events: plotEvents,
+    onkeydown: filterByMap ? undefined : navigateChart,
   });
 
   const rideTimeBoundary = $derived(
@@ -590,6 +591,30 @@
   function elapsedAtClientX(clientX: number, bounds: DOMRect): number {
     const ratio = Math.max(0, Math.min(1, (clientX - bounds.left) / Math.max(1, bounds.width)));
     return axis.elapsedAt(ratio) ?? 0;
+  }
+
+  function navigateChart(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      (event.shiftKey && event.key !== '+') ||
+      pointers.size
+    )
+      return;
+
+    const breaks = metadata.recordingBreaks;
+    const next = keyboardViewport(compactViewport(viewport, breaks), event.key, compactDuration);
+    if (!next) return;
+    event.preventDefault();
+    const full = next.startElapsedMs === 0 && next.endElapsedMs === compactDuration;
+    const range = full ? { startElapsedMs: 0, endElapsedMs: duration } : originalViewport(next, breaks);
+    if (range.startElapsedMs === viewport.startElapsedMs && range.endElapsedMs === viewport.endElapsedMs) return;
+    oninspect();
+    dismissInspection();
+    viewport = range;
   }
 
   function reset() {
