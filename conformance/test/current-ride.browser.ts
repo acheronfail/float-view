@@ -200,6 +200,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           .evaluate((node) => node.setAttribute('data-preserved', 'yes'));
         const chart = page.locator('[data-history-group] svg').first();
         const box = (await chart.boundingBox())!;
+        const touch = {
+          pointerType: 'touch',
+          pointerId: 7,
+          isPrimary: true,
+          button: 0,
+          clientX: box.x + 50,
+          clientY: box.y + 70,
+        };
+        await chart.dispatchEvent('pointerdown', touch);
+        await chart.dispatchEvent('pointermove', { ...touch, clientY: box.y + 40 });
+        await chart.dispatchEvent('pointercancel', touch);
+        assert.equal(
+          await page.getByRole('button', { name: 'Jump to live', exact: true }).count(),
+          0,
+          'scrolling keeps the ride live'
+        );
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.down();
         await page.mouse.up();
@@ -228,8 +244,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const showLegend = page.getByRole('button', { name: hiddenLabel, exact: true });
         await showLegend.waitFor();
         if (name === 'webkit') {
-          await page.getByRole('button', { name: 'Chart mode: info. Switch to zoom mode', exact: true }).tap();
-          await page.getByRole('button', { name: 'Chart mode: zoom. Switch to pan mode', exact: true }).waitFor();
           const lowerChart = page.locator('[data-history-group] svg').nth(4);
           // WebKit can consider a chart visible underneath the sticky header.
           await lowerChart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
@@ -269,7 +283,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.waitForTimeout(500);
         assert(metadataRequests > pausedRequests);
         assert.equal(await chart.getAttribute('data-preserved'), 'yes');
-        // Right-button dragging pans regardless of the chart's current interaction mode.
+        // Right-button dragging pauses following.
         await chart.scrollIntoViewIfNeeded();
         const panBox = (await chart.boundingBox())!;
         await page.mouse.move(panBox.x + panBox.width * 0.5, panBox.y + panBox.height * 0.5);

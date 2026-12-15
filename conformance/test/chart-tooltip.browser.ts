@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { recordSelectionFeedback } from './support/selection-feedback.ts';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit, type Locator } from 'playwright';
@@ -339,12 +340,18 @@ for (const [name, engine] of engines) {
         assert.equal(await page.evaluate(() => window.scrollY), scrollY, 'horizontal inspection owns vertical drift');
         await plot.getByRole('status').waitFor();
         await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        const pinned = await plot.getByRole('status').innerText();
         await move(x, y, 'touchStart');
         for (let drift = 10; drift <= 90; drift += 10) await move(x, y - drift);
         await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         assert.ok((await page.evaluate(() => window.scrollY)) > scrollY, 'vertical starts still scroll');
+        assert.equal(await plot.getByRole('status').innerText(), pinned, 'vertical scroll preserves inspection');
         await input.detach();
       }
+      const feedback = await recordSelectionFeedback(page);
+      await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      await plot.getByRole('button', { name: /Select marker at/ }).tap();
+      assert.equal(await feedback(), 'selection');
     } finally {
       await browser.close();
       await stopMockServer();

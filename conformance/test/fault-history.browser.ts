@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { recordSelectionFeedback } from './support/selection-feedback.ts';
 import { mkdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
@@ -38,6 +39,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const server = socket.connectToServer();
         server.onMessage((raw) => {
           const message = JSON.parse(String(raw));
+          // The live menu only offers history when the board reports a fault.
+          const state = message.event === 'state.changed' ? message.data : message.result;
+          const sample = state?.activeConnection?.latestSample;
+          if (sample)
+            sample.faultHistory = [
+              { code: 4, reason: 'absoluteOverCurrent', elapsedMs: 2500, observedElapsedMs: 5000 },
+            ];
           if (message.result?.summary?.sessionId === sessionId && message.result.snapshot) {
             message.result.snapshot.committedEventSequence = Math.max(
               4,
@@ -136,7 +144,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         .first();
       await chartMarker.waitFor();
       assert.equal(await page.getByRole('button', { name: 'Inspect fault: Driver fault', exact: true }).count(), 0);
+      const feedback = await recordSelectionFeedback(page);
       await list.getByRole('button', { name: /Absolute overcurrent/ }).tap();
+      assert.equal(await feedback(), 'selection');
       await chartMarker.focus();
       await page.keyboard.press('Enter');
       const mapMarker = page.locator('.firmware-fault-marker button').first();

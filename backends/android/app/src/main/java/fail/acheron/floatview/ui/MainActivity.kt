@@ -21,6 +21,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.RenderProcessGoneDetail
 import fail.acheron.floatview.application.StartupFailure
 import fail.acheron.floatview.application.ThemePreference
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.widget.FrameLayout
 import android.window.OnBackInvokedCallback
@@ -252,6 +253,19 @@ class MainActivity : Activity() {
                 if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                     it.addJavascriptInterface(FrontendPerformanceBridge(), "FloatViewPerformance")
                 }
+                it.addJavascriptInterface(object {
+                    @JavascriptInterface
+                    fun postMessage(signal: String?) {
+                        if (signal != "selection") return
+                        created.post {
+                            if (created === webView && created.hasWindowFocus() &&
+                                webNavigation(created.url.orEmpty(), origin) == WebNavigation.BACKEND
+                            ) {
+                                created.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                        }
+                    }
+                }, "floatViewFeedback")
                 it.loadUrl(origin)
                 frontendContainer.addView(
                     it,

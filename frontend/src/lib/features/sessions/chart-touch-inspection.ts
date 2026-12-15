@@ -1,6 +1,11 @@
+export function touchDirection(dx: number, dy: number) {
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < 4) return 'pending';
+  return Math.abs(dx) > Math.abs(dy) ? 'inspect' : 'scroll';
+}
+
 // Pointer Events still own inspection. This action only arbitrates native scrolling:
 // cancelling pointermove or changing touch-action mid-gesture cannot stop a scroll.
-export function chartTouchInspection(node: SVGElement, enabled: boolean) {
+export function chartTouchInspection(node: SVGElement, allowPinch: boolean) {
   let start: { id: number; x: number; y: number } | null = null;
   let intent: 'pending' | 'inspect' | 'scroll' = 'pending';
 
@@ -10,7 +15,7 @@ export function chartTouchInspection(node: SVGElement, enabled: boolean) {
   }
 
   function begin(event: TouchEvent) {
-    if (!enabled || start || event.touches.length !== 1) return;
+    if (start || !event.touches.length) return;
     const touch = event.touches[0]!;
     start = { id: touch.identifier, x: touch.clientX, y: touch.clientY };
   }
@@ -20,16 +25,13 @@ export function chartTouchInspection(node: SVGElement, enabled: boolean) {
     const touch = Array.from(event.touches).find((touch) => touch.identifier === start!.id);
     if (!touch) return;
     if (intent === 'pending') {
-      if (event.touches.length !== 1) {
-        intent = 'scroll';
+      if (event.touches.length > 1) {
+        if (allowPinch && event.cancelable) event.preventDefault();
         return;
       }
-      const dx = Math.abs(touch.clientX - start.x);
-      const dy = Math.abs(touch.clientY - start.y);
       // Decide early, before the browser's scroll threshold. Once chosen, retain
       // ownership until release so vertical finger drift cannot steal inspection.
-      if (Math.max(dx, dy) < 4) return;
-      intent = dx > dy ? 'inspect' : 'scroll';
+      intent = touchDirection(touch.clientX - start.x, touch.clientY - start.y);
     }
     if (intent === 'inspect' && event.cancelable) event.preventDefault();
   }
@@ -44,7 +46,7 @@ export function chartTouchInspection(node: SVGElement, enabled: boolean) {
   node.addEventListener('touchcancel', reset);
   return {
     update(value: boolean) {
-      enabled = value;
+      allowPinch = value;
       reset();
     },
     destroy() {

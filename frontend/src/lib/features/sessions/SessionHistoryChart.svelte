@@ -13,7 +13,7 @@
   import { backendState } from '$lib/backend/state.svelte';
   import { reportFrontendPerformance } from '$lib/backend/performance-log';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
-  import { axisTicks, formatAxisTick, zeroReference, type NumericDomain } from './history-geometry';
+  import { buildPathSegments, axisTicks, formatAxisTick, zeroReference, type NumericDomain } from './history-geometry';
   import { elevationPath, elevationY, inspectElevation, visibleElevation } from './elevation-history';
   import { historyTrend } from './history-trend';
   import { ENERGY_COUNTERS, loadSessionEnergy } from './session-energy';
@@ -33,7 +33,9 @@
   import { clampViewport, keyboardViewport, panViewport, pinchViewport, type Viewport } from './viewport';
   import SectionTitle from '../../ui/SectionTitle.svelte';
   import Spinner from '../../ui/Spinner.svelte';
-  import Icon from '../../ui/Icon.svelte';
+  import PressButton from '../../ui/PressButton.svelte';
+  import ChartTimeline from './ChartTimeline.svelte';
+  import { touchDirection } from './chart-touch-inspection';
 
   let {
     smoothCharts = true,
@@ -110,7 +112,7 @@
   let rideClock = $state<ReturnType<typeof rideTimeClock> | 'loading' | 'unavailable'>('loading');
   let inspectionFrame: number | null = null;
   let queuedInspection: number | null = null;
-  let touchDevice = $state(false);
+  let pinned = $state(false);
   let mouseDevice = $state(false);
   let longTaskObserver: PerformanceObserver | null = null;
   let longTaskCount = 0;
@@ -120,17 +122,19 @@
   const Y_TICK_COUNT = 5;
   const ELEVATION_COLOR = 'var(--app-accent)';
   const MIN_SELECTION_PIXELS = 8;
-  const INTERACTION_MODES = ['info', 'zoom', 'pan'] as const;
-  const MODE_ICONS = { info: 'info', zoom: 'zoom-in', pan: 'hand' } as const;
-
-  type InteractionMode = (typeof INTERACTION_MODES)[number];
-  let interactionMode = $state<InteractionMode>('info');
-
   const fields = $derived(sortSessionFields(metadata.fields.filter((field) => sessionFieldIsChartable(field.name))));
   const fieldGroups = $derived(sessionSeriesGroups(fields));
   const chartGroups = $derived(sessionChartGroups(fields));
   const visibleViewport = $derived(previewViewport ?? viewport);
   const axis = $derived(recordingTimeline(visibleViewport, metadata.recordingBreaks, chartIntervals));
+  // Keep the committed paths and their scale during a gesture. Re-binning a long
+  // ride at the preview resolution on each move can be much costlier than the render.
+  const previewTransform = $derived.by(() => {
+    if (!previewViewport || filterByMap || axis.duration <= 0) return undefined;
+    const start = axis.ratioAt(viewport.startElapsedMs) ?? 0;
+    const end = axis.ratioAt(viewport.endElapsedMs) ?? 1;
+    return `translate(${start * CHART_WIDTH} 0) scale(${end - start} 1)`;
+  });
   const hasElevation = $derived(
     locationTrack?.some((segment) => segment.some((point) => point.altitudeM !== null)) ?? false
   );
@@ -160,15 +164,36 @@
   const duration = $derived(Math.max(1, metadata.summary.totalElapsedMs));
   const compactDuration = $derived(Math.max(1, compactElapsed(duration, metadata.recordingBreaks)));
   const isZoomed = $derived(viewport.endElapsedMs - viewport.startElapsedMs < duration);
-  let pointers = new SvelteMap<number, { x: number; y: number }>();
-  let gestureStart: {
-    viewport: Viewport;
-    distance: number;
-    ratio: number;
-    pixelWidth: number;
-    clientX: number;
-  } | null = null;
-  let gestureMode = $state<InteractionMode | null>(null);
+  // Retain only the bounded full-ride speed path when range results replace the charts.
+  const overviewKey = $derived(
+    JSON.stringify([metadata.summary.sessionId, metadata.snapshot, backendState.settings?.historyGapThresholdSeconds])
+  );
+  let speedOverview = $state({ key: '', path: '' });
+  const timedFaults = $derived(
+    firmwareFaults.flatMap((fault) => (fault.elapsedMs === null ? [] : [{ ...fault, elapsedMs: fault.elapsedMs }]))
+  );
+  const overview = $derived.by(() => {
+    const full = { startElapsedMs: 0, endElapsedMs: duration };
+    const positions = (items: { sequence: number; elapsedMs: number }[]) =>
+      chartMarkerGroups(items, full, 320, undefined, metadata.recordingBreaks).map((group) => group.percent);
+    return {
+      path: speedOverview.key === overviewKey ? speedOverview.path : '',
+      markers: positions(markers),
+      faults: positions(timedFaults),
+    };
+  });
+  const pointers = new SvelteMap<number, { x: number; y: number }>();
+  type Contact = { x: number; y: number; plot: SVGElement };
+  let lastTap: (Contact & { time: number }) | null = null;
+  let gesture:
+    | (Contact & {
+        kind: 'pending' | 'scroll' | 'inspect' | 'pinch' | 'pan' | 'zoom';
+        viewport: Viewport;
+        bounds: DOMRect;
+        distance: number;
+      })
+    | null = null;
+
   let gestureStartedAt: number | null = null;
   let gesturePreviewReported = false;
   let selectionStartElapsedMs = $state<number | null>(null);
@@ -196,13 +221,11 @@
   const inspection = $derived.by(() => {
     if (!inspectionVisible) return null;
     const ratio = axis.ratioAt(inspectionMs);
+    if (ratio === null || ratio < 0 || ratio > 1) return null;
     return {
       ratio,
       elapsedMs: inspectionMs,
-      recordingBreak:
-        ratio === null
-          ? null
-          : (axis.recordingSeparators.find((gap) => Math.abs(gap.ratio - ratio) * width <= 5) ?? null),
+      recordingBreak: axis.recordingSeparators.find((gap) => Math.abs(gap.ratio - ratio) * width <= 5) ?? null,
     };
   });
   const plotEvents = {
@@ -211,7 +234,12 @@
     onpointerup: endGesture,
     onpointercancel: cancelGesture,
     oncontextmenu: preventChartContextMenu,
-    onpointerleave: dismissInspection,
+    onlostpointercapture: (event: PointerEvent) => {
+      if (event.target === event.currentTarget) cancelGesture(event);
+    },
+    onpointerleave: (event: PointerEvent) => {
+      if (event.pointerType !== 'touch' && !pinned) dismissInspection();
+    },
   };
   const plotOptions = $derived({
     axis,
@@ -219,7 +247,7 @@
     panEdge,
     inspection,
     inspectionTimeLabel,
-    touchInspection: filterByMap || interactionMode === 'info',
+    allowPinch: !filterByMap,
     events: plotEvents,
     onkeydown: filterByMap ? undefined : navigateChart,
   });
@@ -296,7 +324,7 @@
       loading = false;
       error = null;
       resetGesture();
-      if (filterByMap) interactionMode = 'info';
+      lastTap = null;
       if (filterByMap && axis.indexAt(inspectionMs) < 0) {
         outsideFilter = selectedPoint?.elapsedMs === inspectionMs;
         dismissInspection();
@@ -361,7 +389,7 @@
     >();
 
     chartGroups.forEach((chartGroup) => {
-      const domain = chartDomain(chartGroup, result?.columns, hiddenFields, visibleViewport, chartIntervals);
+      const domain = chartDomain(chartGroup, result?.columns, hiddenFields, viewport, chartIntervals);
       const paths = new SvelteMap<string, string[]>();
       const bands = new SvelteMap<string, string[]>();
       if (domain) {
@@ -373,7 +401,7 @@
               {
                 width: CHART_WIDTH,
                 height: CHART_HEIGHT,
-                viewport: visibleViewport,
+                viewport,
                 intervals: chartIntervals,
                 recordingBreaks: metadata.recordingBreaks,
                 domain,
@@ -414,7 +442,7 @@
     nextHidden.forEach((name) => hiddenFields.add(name));
 
     if (willHide && activeField === fieldName) {
-      dismissInspection();
+      if (!pinned) dismissInspection();
       const group = chartGroups.find((candidate) => candidate.fields.some((field) => field.name === fieldName));
       activeField = group ? (firstVisibleChartField(group.fields, hiddenFields) ?? '') : '';
     } else if (!willHide && !activeField) {
@@ -485,6 +513,17 @@
               backendState.settings?.historyGapThresholdSeconds ?? null
             );
       if (generation !== loadGeneration) return;
+      if (!filterByMap && !isZoomed && groupResult.columns.speedKph) {
+        speedOverview = {
+          key: overviewKey,
+          path: buildPathSegments(groupResult.columns.speedKph, {
+            width: 320,
+            height: 32,
+            viewport,
+            recordingBreaks: metadata.recordingBreaks,
+          }).join(' '),
+        };
+      }
       groupResults.set(index, groupResult);
       rebuildResult();
       const paintStarted = globalThis.performance?.now() ?? Date.now();
@@ -556,14 +595,16 @@
           duration
         );
       }
+      pinned = true;
       inspectionMs = marker.elapsedMs;
       exactStatus = 'exact';
     });
   });
 
-  function queueInspection(elapsedMs: number) {
-    oninspect();
+  function queueInspection(elapsedMs: number, pin = false) {
     if ((!activeField && !hasElevation) || (filterByMap && axis.indexAt(elapsedMs) < 0)) return;
+    pinned = pin;
+    oninspect();
     outsideFilter = false;
     const target = Math.max(0, Math.min(duration, Math.round(elapsedMs)));
     queuedInspection = target;
@@ -609,8 +650,7 @@
     const next = keyboardViewport(compactViewport(viewport, breaks), event.key, compactDuration);
     if (!next) return;
     event.preventDefault();
-    const full = next.startElapsedMs === 0 && next.endElapsedMs === compactDuration;
-    const range = full ? { startElapsedMs: 0, endElapsedMs: duration } : originalViewport(next, breaks);
+    const range = fromCompact(next);
     if (range.startElapsedMs === viewport.startElapsedMs && range.endElapsedMs === viewport.endElapsedMs) return;
     oninspect();
     dismissInspection();
@@ -623,8 +663,21 @@
     viewport = clampViewport({ startElapsedMs: 0, endElapsedMs: duration }, duration);
   }
 
-  function isTouchPointer(event: PointerEvent): boolean {
-    return event.pointerType === 'touch';
+  function fromCompact(range: Viewport) {
+    const result = originalViewport(range, metadata.recordingBreaks);
+    if (range.startElapsedMs === 0) result.startElapsedMs = 0;
+    if (range.endElapsedMs === compactDuration) result.endElapsedMs = duration;
+    return clampViewport(result, duration);
+  }
+
+  function changeTimeline(range: Viewport | null, commit: boolean) {
+    if (filterByMap) return;
+    previewViewport = range ? fromCompact(range) : null;
+    if (commit && previewViewport) {
+      oninspect();
+      viewport = previewViewport;
+      previewViewport = null;
+    }
   }
 
   function resetGesture() {
@@ -632,8 +685,7 @@
     selectionStartElapsedMs = null;
     selectionEndElapsedMs = null;
     previewViewport = null;
-    gestureStart = null;
-    gestureMode = null;
+    gesture = null;
     gestureStartedAt = null;
     gesturePreviewReported = false;
     panEdge = null;
@@ -643,23 +695,10 @@
     if (gesturePreviewReported || gestureStartedAt === null) return;
     gesturePreviewReported = true;
     reportFrontendPerformance('session-history-gesture-preview', {
-      mode: gestureMode ?? interactionMode,
+      mode: gesture?.kind === 'pan' ? 'pan' : 'zoom',
       previewMs: Math.round(((globalThis.performance?.now() ?? Date.now()) - gestureStartedAt) * 100) / 100,
       svgPathSegments: plot?.querySelectorAll('path').length ?? 0,
     });
-  }
-
-  function nextInteractionMode(): InteractionMode {
-    const index = INTERACTION_MODES.indexOf(interactionMode);
-    return INTERACTION_MODES[(index + 1) % INTERACTION_MODES.length]!;
-  }
-
-  function cycleInteractionMode() {
-    if (filterByMap) return;
-    oninspect();
-    interactionMode = nextInteractionMode();
-    resetGesture();
-    dismissInspection();
   }
 
   function preventChartContextMenu(event: MouseEvent) {
@@ -667,182 +706,143 @@
   }
 
   function beginGesture(event: PointerEvent) {
-    if (filterByMap) {
-      if (!event.isPrimary || event.button !== 0) return;
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-      queueInspection(elapsedAtClientX(event.clientX, (event.currentTarget as SVGElement).getBoundingClientRect()));
-      return;
-    }
-    const rightMousePan = mouseDevice && event.pointerType === 'mouse' && event.button === 2;
-    if (event.pointerType === 'mouse' && event.button !== 0 && !rightMousePan) return;
-    if (!pointers.size && !event.isPrimary) return;
-    oninspect();
-    if (rightMousePan) event.preventDefault();
-    (event.currentTarget as SVGElement).setPointerCapture?.(event.pointerId);
-    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    const values = [...pointers.values()];
-    const touchPointer = isTouchPointer(event);
-    // Mouse hover already inspects; dragging selects a zoom range independently
-    // of the touch-only mode switch.
-    const mode = rightMousePan ? 'pan' : event.pointerType === 'mouse' ? 'zoom' : interactionMode;
-    gestureMode = mode;
-    gestureStartedAt ??= globalThis.performance?.now() ?? Date.now();
-    panEdge = null;
-    if (rightMousePan) dismissInspection();
-    if (touchPointer && mode === 'info') {
-      if (values.length === 1) {
-        const bounds = (event.currentTarget as SVGElement).getBoundingClientRect();
-        queueInspection(elapsedAtClientX(event.clientX, bounds));
-      } else {
-        pointers.delete(event.pointerId);
+    const plot = event.currentTarget as SVGElement;
+    const touch = event.pointerType === 'touch';
+    const pan = mouseDevice && event.pointerType === 'mouse' && event.button === 2;
+    if (event.button !== 0 && !pan) return;
+    if (gesture) {
+      if (!touch || gesture.plot !== plot || pointers.size !== 1 || !['pending', 'inspect'].includes(gesture.kind))
+        return;
+      lastTap = null;
+      if (filterByMap) {
+        resetGesture();
+        return;
       }
-      gestureStart = null;
-      selectionStartElapsedMs = null;
-      selectionEndElapsedMs = null;
-      return;
-    }
-    if (touchPointer && mode === 'pan' && values.length > 1) {
-      pointers.delete(event.pointerId);
-      return;
-    }
-    if (values.length === 1) {
-      const bounds = (event.currentTarget as SVGElement).getBoundingClientRect();
-      const start = elapsedAtClientX(event.clientX, bounds);
-      gestureStart = {
-        viewport: visibleViewport,
+      const [first] = pointers.values();
+      gesture.kind = 'pinch';
+      gesture.x = (first!.x + event.clientX) / 2;
+      gesture.distance = Math.max(1, Math.hypot(first!.x - event.clientX, first!.y - event.clientY));
+    } else {
+      if (!event.isPrimary || (filterByMap && pan)) return;
+      const bounds = plot.getBoundingClientRect();
+      gesture = {
+        plot,
+        bounds,
+        x: event.clientX,
+        y: event.clientY,
+        kind: touch ? 'pending' : filterByMap ? 'inspect' : pan ? 'pan' : 'zoom',
+        viewport: compactViewport(viewport, metadata.recordingBreaks),
         distance: 0,
-        ratio: 0.5,
-        pixelWidth: bounds.width,
-        clientX: event.clientX,
       };
-      if (mode === 'zoom') {
-        selectionStartElapsedMs = start;
-        selectionEndElapsedMs = start;
-      } else {
-        selectionStartElapsedMs = null;
-        selectionEndElapsedMs = null;
+      gestureStartedAt = performance.now();
+      if (!touch) {
+        oninspect();
+        if (pan) {
+          event.preventDefault();
+          dismissInspection();
+        } else if (filterByMap) {
+          queueInspection(elapsedAtClientX(event.clientX, bounds));
+        } else {
+          selectionStartElapsedMs = elapsedAtClientX(event.clientX, bounds);
+          selectionEndElapsedMs = selectionStartElapsedMs;
+        }
       }
-    } else if (values.length === 2) {
-      const [first, second] = values;
-      const distance = Math.hypot(second!.x - first!.x, second!.y - first!.y);
-      const midpoint = (first!.x + second!.x) / 2;
-      const bounds = (event.currentTarget as SVGElement).getBoundingClientRect();
-      const ratio = Math.max(0, Math.min(1, (midpoint - bounds.left) / Math.max(1, bounds.width)));
-      gestureStart = {
-        viewport: visibleViewport,
-        distance,
-        ratio,
-        pixelWidth: bounds.width,
-        clientX: midpoint,
-      };
-      selectionStartElapsedMs = null;
-      selectionEndElapsedMs = null;
     }
+    if (event.isTrusted) plot.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
   }
 
   function moveGesture(event: PointerEvent) {
-    if (filterByMap) {
-      if (event.isPrimary && (pointers.has(event.pointerId) || (event.pointerType === 'mouse' && event.buttons === 0)))
+    if (!gesture) {
+      // WebKit may dispatch a compatibility mouse move after touch release.
+      // A pinned reading is replaced only by deliberate input.
+      if (pinned) return;
+      if ((event.pointerType === 'mouse' || event.pointerType === 'pen') && event.buttons === 0) {
         queueInspection(elapsedAtClientX(event.clientX, (event.currentTarget as SVGElement).getBoundingClientRect()));
-      return;
-    }
-    if (
-      !pointers.has(event.pointerId) &&
-      (event.pointerType === 'mouse' || event.pointerType === 'pen') &&
-      event.buttons === 0
-    ) {
-      const bounds = (event.currentTarget as SVGElement).getBoundingClientRect();
-      queueInspection(elapsedAtClientX(event.clientX, bounds));
+      }
       return;
     }
     if (!pointers.has(event.pointerId)) return;
-    const mode = gestureMode ?? interactionMode;
-    if (isTouchPointer(event) && mode === 'info') {
-      const bounds = (event.currentTarget as SVGElement).getBoundingClientRect();
-      queueInspection(elapsedAtClientX(event.clientX, bounds));
-      return;
-    }
-    if (!gestureStart) return;
+    const { bounds, viewport: start, x, y } = gesture;
+    const width = Math.max(1, bounds.width);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    const values = [...pointers.values()];
-    if (values.length >= 2 && (!isTouchPointer(event) || mode === 'zoom')) {
-      const [first, second] = values;
-      previewViewport = originalViewport(
-        pinchViewport(
-          compactViewport(gestureStart.viewport, metadata.recordingBreaks),
-          Math.max(1, gestureStart.distance),
-          Math.hypot(second!.x - first!.x, second!.y - first!.y),
-          gestureStart.ratio,
-          compactDuration
-        ),
-        metadata.recordingBreaks
-      );
-      selectionStartElapsedMs = null;
-      selectionEndElapsedMs = null;
-      reportGesturePreview();
-      return;
+    if (gesture.kind === 'pending') {
+      gesture.kind = touchDirection(event.clientX - x, event.clientY - y);
+      if (gesture.kind !== 'pending') lastTap = null;
     }
-    if (mode === 'pan') {
-      // Use the original scale throughout the drag; the preview viewport moves
-      // with the pointer and must not feed back into the next delta.
-      const requestedDelta =
-        ((gestureStart.clientX - values[0]!.x) / Math.max(1, gestureStart.pixelWidth)) *
-        (compactElapsed(gestureStart.viewport.endElapsedMs, metadata.recordingBreaks) -
-          compactElapsed(gestureStart.viewport.startElapsedMs, metadata.recordingBreaks));
-      previewViewport = originalViewport(
-        panViewport(compactViewport(gestureStart.viewport, metadata.recordingBreaks), requestedDelta, compactDuration),
-        metadata.recordingBreaks
+    if (gesture.kind === 'inspect') {
+      queueInspection(elapsedAtClientX(event.clientX, bounds), event.pointerType === 'touch');
+    } else if (gesture.kind === 'pinch') {
+      const [first, second] = pointers.values();
+      const midpoint = (first!.x + second!.x) / 2;
+      const distance = Math.max(1, Math.hypot(second!.x - first!.x, second!.y - first!.y));
+      previewViewport = fromCompact(
+        pinchViewport(
+          start,
+          gesture.distance,
+          distance,
+          (x - bounds.left) / width,
+          compactDuration,
+          (midpoint - bounds.left) / width
+        )
       );
+      reportGesturePreview();
+    } else if (gesture.kind === 'pan') {
+      const delta = ((x - event.clientX) / width) * (start.endElapsedMs - start.startElapsedMs);
+      previewViewport = fromCompact(panViewport(start, delta, compactDuration));
       panEdge =
-        requestedDelta < 0 && previewViewport.startElapsedMs === 0
+        delta < 0 && previewViewport.startElapsedMs === 0
           ? 'start'
-          : requestedDelta > 0 && previewViewport.endElapsedMs === duration
+          : delta > 0 && previewViewport.endElapsedMs === duration
             ? 'end'
             : null;
       reportGesturePreview();
-      return;
-    }
-    if (mode === 'zoom') {
-      const bounds = (event.currentTarget as SVGElement).getBoundingClientRect();
-      selectionEndElapsedMs = elapsedAtClientX(values[0]!.x, bounds);
+    } else if (gesture.kind === 'zoom') {
+      selectionEndElapsedMs = elapsedAtClientX(event.clientX, bounds);
       reportGesturePreview();
     }
   }
 
   function endGesture(event: PointerEvent) {
-    if (filterByMap) {
-      pointers.delete(event.pointerId);
-      return;
-    }
-    const mode = gestureMode ?? interactionMode;
-    pointers.delete(event.pointerId);
-    if (!pointers.size) {
-      if (previewViewport) {
-        viewport = clampViewport(previewViewport, duration);
-      } else if (mode === 'zoom' && selectionStartElapsedMs !== null && selectionEndElapsedMs !== null) {
-        const start = Math.min(selectionStartElapsedMs, selectionEndElapsedMs);
-        const end = Math.max(selectionStartElapsedMs, selectionEndElapsedMs);
-        const minimumSpan = (axis.duration / Math.max(1, gestureStart?.pixelWidth ?? width)) * MIN_SELECTION_PIXELS;
-        if (
-          compactElapsed(end, metadata.recordingBreaks) - compactElapsed(start, metadata.recordingBreaks) >=
-          minimumSpan
-        ) {
-          viewport = clampViewport({ startElapsedMs: start, endElapsedMs: end }, duration);
-        } else if (!isTouchPointer(event)) {
-          queueInspection(selectionEndElapsedMs);
-        }
+    if (!gesture || !pointers.has(event.pointerId)) return;
+    const { kind, x, y, bounds, plot } = gesture;
+    if (kind === 'pending' && touchDirection(event.clientX - x, event.clientY - y) === 'pending') {
+      const doubleTap =
+        !filterByMap &&
+        lastTap?.plot === plot &&
+        event.timeStamp - lastTap.time <= 320 &&
+        Math.hypot(lastTap.x - x, lastTap.y - y) <= 24;
+      queueInspection(elapsedAtClientX(x, bounds), true);
+      lastTap = doubleTap ? null : { plot, x, y, time: event.timeStamp };
+      if (doubleTap) {
+        viewport = fromCompact(
+          pinchViewport(gesture.viewport, 1, 2, (x - bounds.left) / Math.max(1, bounds.width), compactDuration)
+        );
       }
-      resetGesture();
+    } else if (previewViewport && !filterByMap) {
+      oninspect();
+      viewport = previewViewport;
+    } else if (kind === 'zoom' && selectionStartElapsedMs !== null && selectionEndElapsedMs !== null) {
+      const start = Math.min(selectionStartElapsedMs, selectionEndElapsedMs);
+      const end = Math.max(selectionStartElapsedMs, selectionEndElapsedMs);
+      const minimumSpan = (axis.duration / Math.max(1, bounds.width)) * MIN_SELECTION_PIXELS;
+      if (
+        compactElapsed(end, metadata.recordingBreaks) - compactElapsed(start, metadata.recordingBreaks) >=
+        minimumSpan
+      ) {
+        viewport = clampViewport({ startElapsedMs: start, endElapsedMs: end }, duration);
+      } else {
+        queueInspection(selectionEndElapsedMs);
+      }
     }
+    // End a pinch on first release. The remaining finger cannot become a tap.
+    resetGesture();
   }
 
   function cancelGesture(event: PointerEvent) {
-    const mode = gestureMode ?? interactionMode;
-    pointers.delete(event.pointerId);
-    if (!pointers.size) {
-      resetGesture();
-      if (isTouchPointer(event) && mode === 'info') dismissInspection();
-    }
+    if (!pointers.has(event.pointerId)) return;
+    lastTap = null;
+    resetGesture();
   }
 
   function formatTooltipValue(fieldName: string, value: number): string {
@@ -850,6 +850,8 @@
   }
 
   function dismissInspection() {
+    pinned = false;
+    lastTap = null;
     queuedInspection = null;
     if (inspectionFrame !== null && typeof window !== 'undefined') {
       window.cancelAnimationFrame(inspectionFrame);
@@ -864,17 +866,11 @@
 
   onMount(() => {
     if (!plot) return;
-    const touchMedia = window.matchMedia('(hover: none) and (pointer: coarse)');
-    const updateTouchDevice = () => {
-      touchDevice = touchMedia.matches || navigator.maxTouchPoints > 0 || 'ontouchstart' in window;
-    };
     const mouseMedia = window.matchMedia('(hover: hover) and (pointer: fine)');
     const updateMouseDevice = () => {
       mouseDevice = mouseMedia.matches;
     };
-    updateTouchDevice();
     updateMouseDevice();
-    touchMedia.addEventListener('change', updateTouchDevice);
     mouseMedia.addEventListener('change', updateMouseDevice);
     if (typeof PerformanceObserver !== 'undefined' && PerformanceObserver.supportedEntryTypes?.includes('longtask')) {
       longTaskObserver = new PerformanceObserver((list) => {
@@ -920,7 +916,6 @@
     );
     groupNodes.forEach((node) => groupObserver?.observe(node));
     return () => {
-      touchMedia.removeEventListener('change', updateTouchDevice);
       mouseMedia.removeEventListener('change', updateMouseDevice);
       observer.disconnect();
       longTaskObserver?.disconnect();
@@ -1057,10 +1052,11 @@
               {#if domain}
                 <SessionHistoryPlot
                   {...plotOptions}
+                  traceTransform={previewTransform}
                   title={chartGroup.title}
                   gridLines={zero === null ? gridLines : [...gridLines, CHART_HEIGHT - zero * (CHART_HEIGHT - 4) - 2]}
                   tickLabels={yTickLabels.map((tick) => formatTooltipValue(chartGroup.fields[0]!.name, tick))}
-                  readings={inspectionVisible ? chartReadings(chartGroup, domain) : []}
+                  readings={inspection ? chartReadings(chartGroup, domain) : []}
                 >
                   {#snippet annotations()}
                     {#each chartMarkerGroups(markers, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
@@ -1081,7 +1077,7 @@
                         <span class="mx-auto block h-full w-0.5 bg-orange-500 shadow-[0_0_0_1px_#0008]"></span>
                       </button>
                     {/each}
-                    {#each chartMarkerGroups( firmwareFaults.flatMap( (fault) => (fault.elapsedMs === null ? [] : [{ ...fault, elapsedMs: fault.elapsedMs }]) ), visibleViewport, width, chartIntervals, metadata.recordingBreaks ) as group (group.marker.sequence)}
+                    {#each chartMarkerGroups(timedFaults, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
                       {@const fault = group.marker}
                       <button
                         type="button"
@@ -1195,57 +1191,35 @@
   {:else if !loading && !filterByMap}<p class="mt-2 text-sm text-muted">No recorded readings available.</p>{/if}
 </div>
 
-{#if touchDevice || isZoomed}
+{#if (isZoomed && !filterByMap) || (pinned && inspectionVisible)}
   <div
-    class="fixed right-4 bottom-4 z-20 flex flex-col items-center gap-2"
+    data-chart-controls
+    class="pointer-events-none fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-20 ml-auto flex max-w-xl items-center justify-end gap-2"
     style="visibility: var(--app-floating-controls-visibility, visible)"
   >
-    {#if isZoomed}
-      <button
-        type="button"
-        class="flex size-14 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-full border border-outline bg-accent-fill text-[10px] font-bold tracking-[0.12em] text-on-accent uppercase shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
-        aria-label="Reset chart zoom"
-        disabled={filterByMap}
-        title={filterByMap ? 'Map controls the chart range' : 'Reset chart zoom'}
-        onpointerdown={(event) => activateFromPointer(event, reset)}
-        onclick={(event) => activateFromKeyboardOrAssistiveClick(event, reset)}
+    {#if isZoomed && !filterByMap}
+      <ChartTimeline
+        range={compactViewport(visibleViewport, metadata.recordingBreaks)}
+        duration={compactDuration}
+        labels={visibleViewport}
+        {overview}
+        onchange={changeTimeline}
+        onreset={reset}
+        onclear={pinned && inspectionVisible ? dismissInspection : undefined}
+      />
+    {:else}
+      {#if !filterByMap}
+        <span class="hidden rounded-full bg-surface px-3 py-1 text-xs text-muted shadow-sm pointer-coarse:inline"
+          >Double-tap or pinch to zoom</span
+        >
+      {/if}
+      <PressButton
+        aria-label="Clear chart inspection"
+        class="pointer-events-auto min-h-11 shrink-0 rounded-full border border-outline bg-surface px-4 text-sm shadow-lg"
+        onactivate={dismissInspection}
       >
-        <Icon name="rotate-cw" class="size-5" />
-        <span aria-hidden="true">Reset</span>
-      </button>
-    {/if}
-
-    {#if touchDevice}
-      <button
-        type="button"
-        class="chart-mode flex size-14 touch-manipulation flex-col items-center justify-center gap-0.5 rounded-full border border-current text-[10px] font-bold tracking-[0.12em] uppercase shadow-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50 data-[pointer-pressed]:scale-95"
-        data-mode={interactionMode}
-        aria-label={`Chart mode: ${interactionMode}. Switch to ${nextInteractionMode()} mode`}
-        title={filterByMap ? 'Map controls the chart range' : `Switch to ${nextInteractionMode()} mode`}
-        disabled={filterByMap}
-        onpointerdown={(event) => activateFromPointer(event, cycleInteractionMode)}
-        onclick={(event) => activateFromKeyboardOrAssistiveClick(event, cycleInteractionMode)}
-      >
-        <Icon name={MODE_ICONS[interactionMode]} class="size-5" />
-        <span aria-hidden="true">{interactionMode}</span>
-      </button>
+        Clear point
+      </PressButton>
     {/if}
   </div>
 {/if}
-
-<style>
-  .chart-mode[data-mode='info'] {
-    color: var(--app-accent);
-    background: color-mix(in srgb, var(--app-accent) 8%, var(--app-surface));
-  }
-
-  .chart-mode[data-mode='zoom'] {
-    color: var(--app-success);
-    background: color-mix(in srgb, var(--app-success) 8%, var(--app-surface));
-  }
-
-  .chart-mode[data-mode='pan'] {
-    color: var(--app-warning);
-    background: color-mix(in srgb, var(--app-warning) 5%, var(--app-surface));
-  }
-</style>

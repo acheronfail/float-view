@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { recordSelectionFeedback } from './support/selection-feedback.ts';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
@@ -53,6 +54,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         }
         await route.fulfill({ response, json: value });
       });
+
       await page.goto(`${endpoint.origin}/#/sessions/session-1`);
       await page.getByRole('button', { name: 'Session actions', exact: true }).click();
       const both = page.getByRole('switch', { name: 'Both footpads off at speed', exact: true });
@@ -78,6 +80,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('button', { name: 'Session actions', exact: true }).click();
       const rightFault = page.getByRole('button', { name: /Right footpad inactive; left active/ });
       const bothFault = page.getByRole('button', { name: /Both footpads inactive above/ });
+      const feedback = await recordSelectionFeedback(page);
       const cursors = page.locator('[data-history-inspection]');
       await rightFault.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 9 });
       await rightFault.dispatchEvent('pointerup', { button: 0, isPrimary: false, pointerId: 9 });
@@ -97,6 +100,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         }, elapsedMs / 60000);
       };
       await expectCursorAt(4000);
+      assert.equal(await feedback(), 'selection');
       await bothFault.focus();
       await page.keyboard.press('Enter');
       await expectCursorAt(1000);

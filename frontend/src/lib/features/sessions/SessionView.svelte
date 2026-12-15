@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { selectionFeedback } from '$lib/app/selection-feedback';
   import SessionConnectionContext from './SessionConnectionContext.svelte';
   import PausedRide from './PausedRide.svelte';
   import { loadFaultsAndErrors } from '$lib/features/faults/session-faults';
@@ -150,12 +151,14 @@
     selectedMarker = marker;
     selectedElapsedMs = marker.elapsedMs;
     selectedPoint = { elapsedMs: marker.elapsedMs };
+    selectionFeedback();
   }
   function selectFault(elapsedMs: number) {
     pauseFollowing();
     selectedMarker = null;
     selectedElapsedMs = elapsedMs;
     selectedPoint = { elapsedMs };
+    selectionFeedback();
   }
   $effect(() => {
     const metadata = backendState.sessionMetadata;
@@ -413,7 +416,7 @@
 
 <section
   aria-labelledby="app-title"
-  class="space-y-2 py-2"
+  class="space-y-2 py-2 has-[[data-chart-controls]]:pb-24"
   style={`--section-header-top: calc(var(--app-header-bottom) + ${locationMapHeight}px)`}
 >
   {#if backendState.selectedSession}

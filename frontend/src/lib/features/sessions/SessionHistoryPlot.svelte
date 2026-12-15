@@ -31,7 +31,8 @@
     inspection,
     inspectionTimeLabel,
     readings,
-    touchInspection,
+    allowPinch,
+    traceTransform,
     events,
     onkeydown,
     annotations,
@@ -46,14 +47,16 @@
     inspection: { ratio: number | null; elapsedMs: number; recordingBreak: RecordingBreak | null } | null;
     inspectionTimeLabel: string;
     readings: PlotReading[];
-    touchInspection: boolean;
+    allowPinch: boolean;
+    traceTransform?: string;
     onkeydown?: (event: KeyboardEvent) => void;
     events: {
       onpointerdown: (event: PointerEvent) => void;
       onpointermove: (event: PointerEvent) => void;
       onpointerup: (event: PointerEvent) => void;
       onpointercancel: (event: PointerEvent) => void;
-      onpointerleave: () => void;
+      onpointerleave: (event: PointerEvent) => void;
+      onlostpointercapture: (event: PointerEvent) => void;
       oncontextmenu: (event: MouseEvent) => void;
     };
     annotations?: Snippet;
@@ -97,7 +100,7 @@
     <!-- The chart keeps its image semantics while accepting focused viewport shortcuts. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <svg
-      use:chartTouchInspection={touchInspection}
+      use:chartTouchInspection={allowPinch}
       class="block h-full w-full touch-pan-y rounded bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
       preserveAspectRatio="none"
@@ -123,7 +126,7 @@
           vector-effect="non-scaling-stroke"
         />
       {/each}
-      {@render children()}
+      <g transform={traceTransform}>{@render children()}</g>
       {#each axis.separators as ratio (ratio)}
         <line
           data-map-separator

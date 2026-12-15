@@ -184,10 +184,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           let ordinaryRange = { startElapsedMs: 0, endElapsedMs: 60000 };
           if (hasTouch) {
             await page.getByRole('img', { name: 'Speed over elapsed time' }).waitFor();
-            await page
-              .getByRole('button', { name: /Chart mode: info/ })
-              .last()
-              .click();
             const chart = page.getByRole('img', { name: 'Speed over elapsed time' });
             await chart.scrollIntoViewIfNeeded();
             let b = await chart.boundingBox();
@@ -227,8 +223,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             requests.some((r) => r.startElapsedMs === 1000 && r.endElapsedMs === 60000),
             'last fix extends through session end'
           );
-          const mode = page.getByRole('button', { name: /Chart mode: info/ }).last();
-          if (hasTouch) assert.equal(await mode.isDisabled(), true);
+          const timeline = page.getByRole('group', { name: 'Ride timeline' });
+          assert.equal(await timeline.count(), 0);
           // A late response for abandoned bounds must not repaint the current range.
           holdSelection = true;
           await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
@@ -330,7 +326,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             inactiveBackground
           );
           assert.equal(await toggle.getAttribute('aria-checked'), 'false');
-          if (hasTouch) assert.equal(await mode.isDisabled(), false);
+          if (hasTouch) await timeline.waitFor();
           await page.getByRole('button', { name: /State transitions/ }).click();
           assert.match(
             await page.locator('#session-events-content').innerText(),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clampViewport, keyboardViewport, panViewport, pinchViewport } from './viewport';
+import { clampViewport, keyboardViewport, moveTimelinePart, panViewport, pinchViewport } from './viewport';
 
 describe('session viewport math', () => {
   it('clamps a viewport to a one-millisecond minimum and duration', () => {
@@ -34,5 +34,18 @@ describe('session viewport math', () => {
       startElapsedMs: 250,
       endElapsedMs: 750,
     });
+  });
+
+  it('tracks the time under a moving pinch midpoint, including pure translation', () => {
+    const view = { startElapsedMs: 200, endElapsedMs: 600 };
+    expect(pinchViewport(view, 100, 200, 0.5, 1000, 0.75)).toEqual({ startElapsedMs: 250, endElapsedMs: 450 });
+    expect(pinchViewport(view, 100, 100, 0.5, 1000, 0.75)).toEqual({ startElapsedMs: 100, endElapsedMs: 500 });
+  });
+
+  it('keeps the opposite handle fixed and the window inside the ride', () => {
+    const view = { startElapsedMs: 200, endElapsedMs: 600 };
+    expect(moveTimelinePart(view, 'start', 500, 1000)).toEqual({ ...view, startElapsedMs: 599 });
+    expect(moveTimelinePart(view, 'end', -500, 1000)).toEqual({ ...view, endElapsedMs: 201 });
+    expect(moveTimelinePart(view, 'window', 500, 1000)).toEqual({ startElapsedMs: 600, endElapsedMs: 1000 });
   });
 });

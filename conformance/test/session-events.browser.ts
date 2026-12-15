@@ -22,20 +22,20 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
       await page.route('**/api/session-data', async (route) => {
         const request = route.request().postDataJSON();
-        if (request.kind === 'events') requests.push(request);
-        const response = await route.fetch(request.kind === 'events' ? { postData: { ...request, cursor: null } } : {});
+        // The fault list independently reads full-ride event pages at startup.
+        if (request.kind !== 'events' || request.limit !== 100) return route.continue();
+        requests.push(request);
+        const response = await route.fetch({ postData: { ...request, cursor: null } });
         const value = await response.json();
-        if (request.kind === 'events') {
-          const more = !!request.cursor;
-          value.page = {
-            elapsedMs: [request.range.startElapsedMs + (more ? 1 : 0)],
-            sequence: [more ? 2 : 1],
-            sourceSampleSequence: [1],
-            kinds: ['test'],
-            values: [more ? 'second-page' : 'first-page'],
-          };
-          value.nextCursor = more ? null : 'test-cursor';
-        }
+        const more = !!request.cursor;
+        value.page = {
+          elapsedMs: [request.range.startElapsedMs + (more ? 1 : 0)],
+          sequence: [more ? 2 : 1],
+          sourceSampleSequence: [1],
+          kinds: ['test'],
+          values: [more ? 'second-page' : 'first-page'],
+        };
+        value.nextCursor = more ? null : 'test-cursor';
         await route.fulfill({ response, json: value });
       });
       await page.goto(`${endpoint.origin}/#/sessions/session-1`);
@@ -60,7 +60,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(requests.length, 2);
       assert.equal(requests[1]!.cursor, 'test-cursor');
       // Zoom using the chart's real gesture path.
-      await page.getByRole('button', { name: 'Chart mode: info. Switch to zoom mode' }).tap();
       await chart.scrollIntoViewIfNeeded();
       const box = (await chart.boundingBox())!;
       const pointer = {

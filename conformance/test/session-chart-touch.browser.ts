@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import { readFile, mkdir } from 'node:fs/promises';
+import { test } from 'node:test';
+import { chromium, webkit } from 'playwright';
+import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
+
+const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
+for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  test(`${name}: touch inspection, combined pinch and timeline navigation`, { timeout: 45000 }, async () => {
+    const browser = await engine.launch();
+    const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
+    try {
+      const page = await browser.newPage({ hasTouch: true, viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(5000);
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      if (name === 'chromium')
+        await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
+      await page.route(endpoint.origin + '/', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+      await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
+      const ranges: { startElapsedMs: number; endElapsedMs: number }[] = [];
+      page.on('request', (request) => {
+        if (!request.url().endsWith('/api/session-data')) return;
+        const body = request.postDataJSON();
+        if (body.kind === 'series') ranges.push(body.range);
+      });
+      await page.route('**/api/session-data', async (route) => {
+        const request = route.request().postDataJSON();
+        if (request.kind !== 'series' || !request.fields.includes('speedKph')) return route.continue();
+        const response = await route.fetch();
+        const value = await response.json();
+        const { startElapsedMs, endElapsedMs } = request.range;
+        const times = Array.from({ length: 61 }, (_, i) => i * 1000).filter(
+          (time) => time >= startElapsedMs && time <= endElapsedMs
+        );
+        Object.assign(value.columns.speedKph, {
+          elapsedMs: times,
+          sequence: times.map((time) => time / 1000),
+          generations: times.map(() => 0),
+          values: times.map((time) => Math.abs(22 * Math.sin(time / 13000) + 5 * Math.sin(time / 2600))),
+        });
+        await route.fulfill({ response, json: value });
+      });
+      await page.goto(endpoint.origin + '/#/sessions/session-1');
+      await page.getByRole('button', { name: 'Show/hide the map', exact: true }).tap();
+      const chart = page.getByRole('img', { name: 'Speed over elapsed time', exact: true });
+      await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
+      const timeline = page.getByRole('group', { name: 'Ride timeline' });
+      const clear = page.getByRole('button', { name: 'Clear chart inspection' });
+      const guide = chart.locator('..').locator('[data-history-inspection]');
+      let box = (await chart.boundingBox())!;
+      const touch = (type: string, ratio: number, id = 1) =>
+        chart.dispatchEvent(type, {
+          pointerType: 'touch',
+          pointerId: id,
+          isPrimary: id === 1,
+          button: 0,
+          clientX: box.x + box.width * ratio,
+          clientY: box.y + box.height / 2,
+        });
+      await touch('pointerdown', 0.4, 2);
+      await touch('pointerup', 0.4, 2);
+      assert.equal(await guide.count(), 0);
+      await touch('pointerdown', 0.2);
+      await touch('pointermove', 0.4);
+      await touch('pointerup', 0.4);
+      await touch('pointerleave', 0.4);
+      await guide.waitFor({ state: 'attached' });
+      assert.ok((await page.locator('[data-history-inspection]').count()) > 1);
+      await clear.tap();
+      await guide.waitFor({ state: 'detached' });
+      await touch('pointerdown', 0.3);
+      await touch('pointerdown', 0.7, 2);
+      await touch('pointermove', 0.1);
+      await touch('lostpointercapture', 0.1);
+      await touch('pointerup', 0.7, 2);
+      assert.equal(await timeline.count(), 0);
+      assert.equal(await guide.count(), 0);
+
+      // Real touchscreen taps exercise pointer capture, release and implicit leave.
+      const tap = () => page.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height / 2);
+      await tap();
+      await tap();
+      await timeline.waitFor();
+      await clear.waitFor();
+      await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
+      await guide.waitFor({ state: 'attached' });
+      const start = timeline.getByRole('slider', { name: 'Range start' });
+      const end = timeline.getByRole('slider', { name: 'Range end' });
+      const windowSlider = timeline.getByRole('slider', { name: 'Visible window' });
+      const value = async (slider: typeof start) => Number(await slider.getAttribute('aria-valuenow'));
+      const a = await value(start);
+      assert.ok(Math.abs(a - 12000) < 300);
+      assert.equal((await value(end)) - a, 30000);
+      assert.ok(await timeline.locator('svg path').getAttribute('d'));
+      const menu = page.getByRole('button', { name: 'Session actions', exact: true });
+      await menu.tap();
+      await timeline.waitFor({ state: 'hidden' });
+      await menu.tap();
+      await timeline.waitFor();
+      await page.locator('[data-header-menu]').waitFor({ state: 'hidden' });
+      const screenshots = process.env.FLOAT_VIEW_SCREENSHOTS;
+      if (screenshots) {
+        await mkdir(screenshots, { recursive: true });
+        await page.screenshot({ path: screenshots + '/timeline-' + name + '.png' });
+      }
+      await clear.tap();
+      await guide.waitFor({ state: 'detached' });
+      box = (await chart.boundingBox())!;
+      await touch('pointerdown', 0.3);
+      await touch('pointerdown', 0.7, 2);
+      await touch('pointermove', 0.2);
+      await touch('pointermove', 1, 2);
+      assert.ok(
+        ranges.every((range) => range.startElapsedMs === 0 || range.startElapsedMs === a),
+        'preview does not fetch'
+      );
+      await touch('pointerup', 1, 2);
+      await touch('pointerup', 0.2);
+      assert.ok(
+        Math.abs((await value(start)) - a - 6000) < 300,
+        JSON.stringify({ a, start: await value(start), end: await value(end), ranges })
+      );
+      assert.ok(Math.abs((await value(end)) - (await value(start)) - 15000) < 300);
+      assert.equal(await guide.count(), 0);
+      const drag = async (slider: typeof start, dx: number, cancel = false) => {
+        const rect = (await slider.boundingBox())!;
+        const contact = {
+          pointerId: 7,
+          pointerType: 'touch',
+          button: 0,
+          isPrimary: true,
+          clientX: rect.x + rect.width / 2,
+          clientY: rect.y + rect.height / 2,
+        };
+        await slider.dispatchEvent('pointerdown', contact);
+        await slider.dispatchEvent('pointermove', { ...contact, clientX: contact.clientX + dx });
+        await slider.dispatchEvent(cancel ? 'pointercancel' : 'pointerup', {
+          ...contact,
+          clientX: contact.clientX + dx,
+        });
+      };
+      const oldStart = await value(start),
+        oldEnd = await value(end);
+      await drag(start, -12, true);
+      assert.equal(await value(start), oldStart);
+      await drag(start, -12);
+      assert.ok((await value(start)) < oldStart);
+      assert.equal(await value(end), oldEnd);
+      await drag(end, 14);
+      assert.ok((await value(end)) > oldEnd);
+      const span = (await value(end)) - (await value(start));
+      await drag(windowSlider, 20);
+      assert.ok((await value(start)) > oldStart);
+      assert.equal((await value(end)) - (await value(start)), span);
+      const track = (await timeline.locator('svg').boundingBox())!;
+      await page.touchscreen.tap(track.x + 3, track.y + 10);
+      assert.equal(await value(start), 0);
+      assert.equal(await value(end), span);
+      await start.focus();
+      await page.keyboard.press('ArrowRight');
+      assert.ok((await value(start)) > 0);
+      assert.equal(await value(end), span);
+      await page.getByRole('button', { name: 'Reset chart zoom' }).tap();
+      await timeline.waitFor({ state: 'detached' });
+      if (name === 'chromium') {
+        // A real two-contact gesture also goes through the browser's native scroll arbitration.
+        await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
+        await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+        const b = (await chart.boundingBox())!;
+        const input = await page.context().newCDPSession(page);
+        const contacts = (left: number, right: number) =>
+          [left, right].map((ratio, id) => ({ id, x: b.x + b.width * ratio, y: b.y + b.height / 2 }));
+        await input.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: contacts(0.35, 0.65) });
+        await input.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: contacts(0.2, 0.8) });
+        await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await input.detach();
+        await timeline.waitFor();
+        assert.ok(Math.abs((await value(start)) - 15000) < 300);
+        assert.ok(Math.abs((await value(end)) - 45000) < 300);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      for (const page of browser.contexts().flatMap((context) => context.pages()))
+        await page.unrouteAll({ behavior: 'ignoreErrors' });
+      await browser.close();
+      await stopMockServer();
+    }
+  });
+}
