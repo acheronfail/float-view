@@ -354,19 +354,21 @@ Software conformance SHALL cover the Cartesian product of direct and Express top
 
 #### Scenario: VESC identity profile fixtures
 
-- **WHEN** conformance supplies complete VESC 6.02 identity without a CRC and complete 6.05, 6.06, and 7.00 identities with their bounded source-defined CRC suffix
-- **THEN** both native backends derive the same stable version, hardware type, names, and private UUID and select the same `vescCoreReadOnly` profile
+- **WHEN** the matrix supplies a complete identity without a hardware CRC for VESC 6.02 or with the bounded, source-defined CRC suffix for the other audited versions
+- **THEN** Apple and Android derive the same stable version, hardware type, names and private UUID and select the same `vescCoreReadOnly` profile regardless of the CRC value
+- **AND** both proceed to route and Refloat capability validation
 
 #### Scenario: Audited test-version access
 
-- **WHEN** conformance supplies a known 6.02/6.05/6.06/7.00 identity with a nonzero test-version marker
-- **THEN** both backends reach ready after route and Refloat validation, permit read requests, and permit writes through the same capability and safety checks as release firmware
+- **WHEN** an audited VESC identity carries a nonzero test-version marker
+- **THEN** Apple and Android reach `ready` after route validation and Refloat negotiation, permit reads and apply the same capability and safety checks to writes as for release firmware
+- **AND** the frontend shows read/write access alongside the VESC and Refloat versions
 
 #### Scenario: Unsupported VESC release evidence
 
-- **WHEN** conformance supplies VESC 7.01 test identity, an unknown major/minor pair, truncated baseline, unterminated name, or unexpected remainder
-- **THEN** both backends fail closed consistently, do not request Refloat telemetry, and do not create a durable session
-- **AND** unsupported firmware cannot perform writes
+- **WHEN** conformance supplies a VESC 7.01 test build, another unknown major/minor pair or a malformed identity such as a truncated baseline, unterminated name or unexpected remainder
+- **THEN** Apple and Android reject the identity with `unsupported_controller` within the identification deadline
+- **AND** neither starts Refloat negotiation, requests Refloat telemetry, creates a durable session or permits writes
 
 #### Scenario: Wrong configured ID
 
@@ -439,7 +441,7 @@ Software backend tests SHALL cover VESC Tool-style saved-identifier advertisemen
 
 ### Requirement: Detailed telemetry compatibility matrix
 
-Software conformance SHALL exercise complete detailed telemetry for every retained stable legacy and dynamic Refloat fixture through direct and CAN routes and across audited VESC 6.02, 6.05, 6.06, and 7.00. It SHALL verify the complete VESC identity baseline, guarded writes for audited nonzero test versions, applicable hardware-CRC suffixes, required fields, route wrapping, normalization, nullability and bounded extensions.
+Software conformance SHALL exercise complete detailed telemetry for every retained stable legacy and dynamic Refloat fixture over direct and CAN routes with each VESC version in the [connection compatibility matrix](#requirement-exhaustive-connection-compatibility-coverage). It SHALL verify required fields, route wrapping, normalization, nullability and bounded extensions.
 
 #### Scenario: Audited route and package combinations
 
@@ -447,21 +449,6 @@ Software conformance SHALL exercise complete detailed telemetry for every retain
 - **THEN** each audited stable VESC/controller-package pair through direct and CAN routing produces its exact protocol profiles and equivalent normalized semantic values where the source carries them
 - **AND** checks cover exact command 1 fixture compatibility, command 10 detail levels and metres/second conversion, command 31/32 bytes and native kilometres/hour values, applicable active state and tails, and bounded command-35 alert reads
 - **AND** neither backend requests data-recorder commands or unsupported writes
-
-#### Scenario: Stable VESC identity families
-
-- **WHEN** the matrix supplies 6.02 without a CRC suffix and 6.05, 6.06, or 7.00 with the source-defined bounded suffix
-- **THEN** Apple and Android select the same `vescCoreReadOnly` profile, ignore CRC value for compatibility, and proceed to route and Refloat capability validation
-
-#### Scenario: Audited test-version write access
-
-- **WHEN** conformance supplies a known 6.02/6.05/6.06/7.00 identity with a nonzero test-version marker
-- **THEN** Apple and Android complete Refloat negotiation, allow read requests and guarded writes, and expose read/write access beside the VESC and Refloat versions
-
-#### Scenario: Controller compatibility rejection
-
-- **WHEN** conformance supplies VESC 7.01 with a nonzero test-version marker, another unknown release, or a malformed identity baseline
-- **THEN** Apple and Android reject the identity with `unsupported_controller`, reject malformed identity within the bounded identification deadline, and never begin Refloat negotiation or durable session creation
 
 #### Scenario: Compatibility rejection
 

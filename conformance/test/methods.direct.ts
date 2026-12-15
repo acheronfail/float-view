@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ambiguousThor, directThor } from '../fixture/boards.ts';
+import { ambiguousThor, composeBoard, directThor } from '../fixture/boards.ts';
 import { ControllerShutdownModel } from '../fixture/controller-shutdown.ts';
+import { encodeFirmwarePayload, thor300 } from '../fixture/firmware.ts';
+import { FrameAssembler } from '../fixture/frame.ts';
 import { refloatCodecs } from '../fixture/refloat.ts';
 import { RefloatControlModel } from '../fixture/refloat-controls.ts';
 import { InteractiveTelemetrySource } from '../fixture/telemetry.ts';
@@ -74,6 +76,37 @@ test('direct: select the supported controller and forget the disconnected board'
     assertMethodCoverage('controllerSelection', client);
   });
 });
+
+for (const [reason, identity] of [
+  ['7.01 test build', () => encodeFirmwarePayload(thor300, 7, 1, new Uint8Array(4), 1)],
+  ['unknown release', () => encodeFirmwarePayload(thor300, 8, 0)],
+  ['truncated baseline', (payload: Uint8Array) => payload.slice(0, payload.indexOf(0, 3) + 1)],
+  ['unterminated hardware name', (payload: Uint8Array) => payload.slice(0, payload.indexOf(0, 3))],
+  ['unexpected remainder', (payload: Uint8Array) => Uint8Array.from([...payload, 1])],
+] as const) {
+  test(`direct: reject ${reason} before Refloat negotiation or recording`, async () => {
+    const board = composeBoard({ firmware: '6.06', refloat: '1.2.3', topology: 'direct' });
+    board.firmware.payload = identity(board.firmware.payload);
+    const frames = new FrameAssembler();
+    const commands: number[][] = [];
+    const target = makeDirectTarget({
+      board,
+      onSpeech: noSpeech,
+      onWrite(bytes) {
+        for (const payload of frames.append(bytes)) commands.push([...payload]);
+      },
+    });
+    await withClient(target, async (client) => {
+      await connect(client);
+      const failed = await client.waitForState((s) => s.activeConnection?.state === 'failed');
+      assert.equal(failed.activeConnection!.connectionIssue?.code, 'unsupported_controller');
+      assert.equal(failed.activeConnection!.activeSession, null);
+      assert.ok(failed.savedDevices.every((device) => device.summary.sessionCount === 0));
+      await assert.rejects(client.request('refloat.control.set', { control: 'package', enabled: true }), invalidState);
+      assert.deepEqual(commands, [[0]], 'only the initial firmware read is allowed');
+    });
+  });
+}
 
 test('direct: idle board accepts Refloat controls and shutdown', async () => {
   const controller = directThor.controllers[0]!;

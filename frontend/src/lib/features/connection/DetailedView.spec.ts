@@ -60,7 +60,11 @@ describe('detailed firmware information', () => {
   it('shows firmware once for a direct Bluetooth controller', () => {
     connected(false);
     const body = render(DetailedView).body;
-    expect(body).toContain('aria-label="Firmware"');
+    const firmware = state.snapshot!.activeConnection!.firmware!;
+    const section = body.split('aria-label="Firmware"')[1]?.split('</section>')[0];
+    expect(section).toContain(firmware.vescVersion);
+    expect(section).toContain(firmware.packageVersion);
+    expect(section).toContain('Read/write');
     expect(body).not.toContain('Bluetooth gateway');
     expect(body).not.toContain('Motor controller firmware');
   });

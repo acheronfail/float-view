@@ -183,6 +183,8 @@ for (const topology of ['direct', 'express'] as const) {
           mode: verified ? 'verified' : 'limited',
           alertHistorySupported: verified,
         });
+        assert.equal(active.firmware?.vescVersion, board.firmware.version);
+        assert.equal(active.firmware?.accessMode, 'readWrite');
         assert.equal(active.firmware?.packageVersion, release);
         assert.equal(active.refloatConfiguration?.packageVersion, scenario === 'unavailable-schema' ? null : release);
         const configurationAvailable = scenario !== 'unavailable-schema' && scenario !== 'unknown-state';
