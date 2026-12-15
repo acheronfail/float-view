@@ -6,41 +6,41 @@ Define the source-faithful Refloat telemetry protocol, normalization, bounded ex
 
 ### Requirement: Supported detailed Refloat read protocol
 
-The backends and simulator SHALL preserve complete source-faithful audited telemetry and allow only the product mutations authorized by `refloat-live-controls`. Unknown Refloat releases SHALL use only the bounded validated public read fallback. This fallback SHALL NOT negotiate internal layouts or inherit audited alert/control semantics; VESC shutdown SHALL NOT broaden package-command authority.
+The backend and simulator SHALL follow the [Refloat compatibility policy](../vesc-device-connection/spec.md#requirement-stable-refloat-minor-compatibility) for complete telemetry and allow only mutations authorized by `refloat-live-controls`. Other releases SHALL use bounded public reads without internal layout negotiation or inherited alert or control semantics. VESC shutdown SHALL NOT broaden package-command authority.
 
 #### Scenario: Complete legacy compact response
 
-- **WHEN** a supported 1.0.x controller returns compact telemetry at detail level 4
+- **WHEN** a controller with the legacy profile returns compact telemetry at detail level 4
 - **THEN** the backend decodes every present legacy field without substituting a reduced core-only record
 
 #### Scenario: Legacy command 1
 
-- **WHEN** the simulator receives command 1 for Refloat 1.0.x
+- **WHEN** the simulator receives command 1 for the legacy profile
 - **THEN** it returns the source-faithful high-precision legacy realtime layout while the native backends continue polling command 10
 
 #### Scenario: Complete dynamic response
 
-- **WHEN** a supported Refloat 1.1.x or 1.2.x controller advertises the complete known always-present and running-only realtime IDs
+- **WHEN** a controller with a dynamic profile advertises the complete known always-present and running-only realtime IDs
 - **THEN** the backend decodes all known values, state flags, and version-applicable tails in their negotiated order
 
 #### Scenario: Audited dynamic release
 
-- **WHEN** INFO reports one of 1.1.0–1.1.2 or 1.2.0–1.2.3 and command 32 supplies the complete required profile baseline plus bounded additional IDs
+- **WHEN** INFO selects a dynamic profile and command 32 supplies the complete required profile baseline plus bounded additional IDs
 - **THEN** discovery accepts the controller under its audited wire profile and retains additional numeric values as bounded extensions
 
 #### Scenario: Audited selectable release
 
-- **WHEN** INFO reports exact stable Refloat 1.3.0
+- **WHEN** INFO selects a verified selectable profile
 - **THEN** discovery accepts the selectable profile without command-32 negotiation and begins bounded command-33 polling
 
 #### Scenario: Incomplete or renamed dynamic profile
 
-- **WHEN** an audited Refloat 1.1.x or 1.2.x package responds to command 32 without one or more required semantic IDs
+- **WHEN** a package with a dynamic profile responds to command 32 without one or more required semantic IDs
 - **THEN** discovery reports unsupported Refloat and does not mark the controller ready
 
-#### Scenario: Unknown or prerelease package
+#### Scenario: Package outside the verified families
 
-- **WHEN** INFO reports a valid release outside the audited catalog
+- **WHEN** INFO reports a valid release outside the verified families
 - **THEN** discovery attempts only bounded public read admission; it reports unsupported Refloat if that protocol cannot be validated, rather than rejecting the release label alone
 
 #### Scenario: Unsupported write command
@@ -70,7 +70,14 @@ The backends and simulator SHALL preserve complete source-faithful audited telem
 
 ### Requirement: Stable normalized detailed telemetry
 
-Both backends SHALL normalize supported wire families into the exact stable catalog, names, enums, and units required by the `backend-contract` capability. Commands 31 and 33 speed SHALL be interpreted as kilometres/hour because Refloat performs the metres/second conversion before encoding. Compact command 10 speed SHALL be interpreted as metres/second and converted exactly once to kilometres/hour by the backend. The shape SHALL retain every source-available core motor value; motion and IMU value; rider input; requested, filtered, directional, booster, ATR, and tilt-control value; package state and mode; wheelslip, darkride, and charging flag; stop and setpoint-adjustment state; alert reason; field-weakening/d-axis current; accumulated distance and energy value; battery level; charging value; and active firmware-fault information. Refloat 1.3.0 loop frequency, data-recording state, and capability-gated board GNSS values SHALL use canonical bounded `refloat.*` telemetry extensions and MUST NOT create OS location state. The shape SHALL NOT contain a derived utilization value. A missing source value SHALL remain null or absent and MUST NOT be fabricated as zero.
+The shared backend SHALL normalize all supported wire families to the `backend-contract` catalog, names, enums and units. Commands 31 and 33 already encode speed in kilometres/hour. The backend SHALL convert compact command 10 speed from metres/second exactly once. Missing values SHALL remain null or absent. The shape SHALL exclude derived utilization.
+
+#### Scenario: Complete normalized sample
+
+- **WHEN** a supported source supplies detailed telemetry
+- **THEN** the sample retains all available core motor, motion, IMU, rider input, requested, filtered, directional, booster, ATR and tilt-control values
+- **AND** it retains package state and mode, wheelslip, darkride, charging, stop and setpoint-adjustment state, alert reason, field-weakening/d-axis current, distance and energy, battery level, charging values and active firmware faults
+- **AND** selectable loop frequency, data-recording state and capability-gated board GNSS use bounded `refloat.*` extensions without creating OS location state
 
 #### Scenario: Equivalent source-family values
 
@@ -79,7 +86,7 @@ Both backends SHALL normalize supported wire families into the exact stable cata
 
 #### Scenario: Complete selectable additions
 
-- **WHEN** Refloat 1.3.0 supplies loop frequency, data-recording state, and capability-gated GNSS through command 33
+- **WHEN** a selectable profile supplies loop frequency, data-recording state, and capability-gated GNSS through command 33
 - **THEN** each finite value is retained under its canonical bounded extension name through live state, persistence, retrieval, and export without altering OS location
 
 #### Scenario: Source value is unavailable
@@ -108,21 +115,27 @@ Known negotiated realtime string IDs SHALL map to typed fields. Unknown valid ne
 
 ### Requirement: Serialized route-correct polling
 
-Every detailed telemetry request SHALL use the one selected verified direct-or-CAN controller route and the single serialized VESC request stream. Negotiated command 31 SHALL use the existing adaptive fast/idle cadence for Refloat 1.1.0–1.2.3, while command 10 detail level 4 becomes due once per second for those dynamic releases. Refloat 1.3.0 command 33 SHALL use the same adaptive cadence for its canonical fast mask and a once-per-second cadence for its canonical slow mask; a once-per-second command-10 mode-0 request SHALL serve only as the retained active firmware-fault probe. Slow and fault requests SHALL occupy the next available request slot without a parallel lane or queue, and a timeout SHALL NOT trigger an immediate retry. Reconnect or controller change SHALL clear route-scoped fast, slow, fault, and merge state; commands 31/32 releases SHALL renegotiate their layout, while exact 1.3.0 SHALL restart its fixed audited masks without command 32.
+Detailed telemetry SHALL use the selected direct or CAN route and one serialized VESC request stream. Fast polling SHALL use the adaptive fast/idle cadence. Slow requests and the profile-specific compact fault probe SHALL run once per second in the next available slot without a parallel lane or queue. Timeouts SHALL NOT trigger immediate retries.
+
+#### Scenario: Polling restarts
+
+- **WHEN** the connection restarts or the selected controller changes
+- **THEN** route-scoped fast, slow, fault and merge state is cleared
+- **AND** dynamic profiles renegotiate their layout and verified selectable profiles restart their masks without command 32
 
 #### Scenario: Dynamic and slow telemetry
 
-- **WHEN** a Refloat 1.1.x or 1.2.x session requires fast realtime values and compact slow-changing values
+- **WHEN** a dynamic session requires fast realtime values and compact slow-changing values
 - **THEN** one detail-level-4 compact request uses the next free slot after its one-second deadline and command-31 polling resumes after its response or timeout
 
 #### Scenario: Selectable fast and slow telemetry
 
-- **WHEN** a Refloat 1.3.0 session requires fast and slow values
+- **WHEN** a verified selectable session requires fast and slow values
 - **THEN** command 33 uses the adaptive fast mask and the next eligible one-second slot for the slow mask without requesting slow or GNSS fields at the fast cadence
 
 #### Scenario: Retained active-fault probe
 
-- **WHEN** Refloat 1.3.0 polling is active
+- **WHEN** the selectable profile requires the compact active-fault probe
 - **THEN** a command-10 mode-0 probe uses a bounded low-cadence slot and only its special firmware-fault response may update active firmware fault state
 
 #### Scenario: CAN detailed telemetry
@@ -157,7 +170,7 @@ The shared service SHALL persist normalized telemetry, discrete events and commi
 
 #### Scenario: Selectable slow merge
 
-- **WHEN** an accepted Refloat 1.3.0 slow response is followed by a current-generation fast response
+- **WHEN** an accepted selectable slow response is followed by a current-generation fast response
 - **THEN** the resulting sample contains the latest slow typed and extension values with their `slowObservedAt` and one new monotonic sample sequence
 
 #### Scenario: Device counter decreases
@@ -177,7 +190,12 @@ The shared service SHALL persist normalized telemetry, discrete events and commi
 
 ### Requirement: Raw load and active fault semantics
 
-The product SHALL expose source-available raw actual, requested, directional, filtered, booster, and field-weakening/d-axis current independently in amperes and SHALL NOT derive torque or current utilization. Refloat 1.3.0's signed command-33 `motor_id` SHALL populate the field-weakening/d-axis current value. Its compact booster byte represents normalized torque and MUST NOT populate `boosterCurrentA`; because command 33 supplies no booster current, that field SHALL remain null for 1.3.0. Refloat 1.2.x, 1.3.0, and 1.3.1-beta2 fatal-latch state SHALL remain distinct from active firmware-fault code, transient pushback, and alert-reason state. Session history SHALL distinguish sampled transitions from bounded command-35 recovered alert records and SHALL NOT persist the live-only fatal latch.
+The product SHALL expose source-available raw actual, requested, directional, filtered, booster, and field-weakening/d-axis current independently in amperes and SHALL NOT derive torque or current utilization. Fatal-latch state SHALL remain distinct from active firmware faults, transient pushback and alert reason. Session history SHALL distinguish sampled transitions from recovered command-35 alerts and SHALL NOT persist the live-only latch.
+
+#### Scenario: Selectable current sources
+
+- **WHEN** verified selectable telemetry reports signed command-33 `motor_id`
+- **THEN** it supplies field-weakening/d-axis current and `boosterCurrentA` stays null because command 33 supplies no booster current
 
 #### Scenario: High current
 
@@ -186,7 +204,7 @@ The product SHALL expose source-available raw actual, requested, directional, fi
 
 #### Scenario: Refloat 1.3.0 booster torque
 
-- **WHEN** a normal Refloat 1.3.0 command-10 response contains its booster-torque byte
+- **WHEN** a normal Refloat 1.3.0 command-10 response contains its normalized booster-torque byte
 - **THEN** `boosterCurrentA` remains null and the byte is not mislabeled, persisted, or exported as amperes
 
 #### Scenario: Firmware fault and pushback
@@ -196,10 +214,10 @@ The product SHALL expose source-available raw actual, requested, directional, fi
 
 #### Scenario: Fault ends but latch remains
 
-- **WHEN** Refloat 1.2.x or 1.3.0 clears its active firmware fault but retains the encoded fatal-error state bit
+- **WHEN** a package with fatal clearing clears its active firmware fault but retains the encoded fatal-error state bit
 - **THEN** live control state reports an inactive fault and a clearable fatal latch without adding a historical firmware-fault transition
 
-#### Scenario: Unstable alert history remains excluded
+#### Scenario: Recovered alert history is separate from live faults
 
 - **WHEN** Refloat 1.3.0 returns valid command-35 firmware-fault records
 - **THEN** Float View retains bounded recovered history separately from active firmware-fault and fatal-latch state
@@ -252,18 +270,24 @@ The existing Refloat read and product-control allowlists SHALL additionally perm
 - **WHEN** a peer sends an unknown custom index, partial value payload, runtime tune app-data command, or other non-allowlisted mutation
 - **THEN** no success is simulated, semantic board state is unchanged, and one bounded diagnostic is recorded
 
-### Requirement: Complete Refloat 1.3.0 selectable telemetry
+### Requirement: Complete verified selectable telemetry
 
-For exact stable Refloat 1.3.0, the backends and conformance simulator SHALL encode command 33 with control flag `0x01` for float32 and only documented non-reserved bits from mask 1 and mask 2. The decoder SHALL require the response to echo the exact requested control flags and masks, derive the exact response extent from those masks, decode every selected field in source order and source type, and reject unsupported flags or bits, mismatches, truncation, trailing bytes, non-finite values, invalid state encodings, and out-of-range coordinates without partial publication. The implementation SHALL support every documented non-reserved field: extra and state flags; motor, battery, temperature, IMU, footpad, remote, setpoint, balance-current, and loop-frequency values; odometer, distance, charging and energy values; motor d-axis current; and GNSS latitude, longitude, altitude, speed, accuracy, and source timestamp.
+For verified selectable profiles, the backend and simulator SHALL encode command 33 with float32 flag `0x01` and only documented non-reserved bits from masks 1 and 2. The decoder SHALL require the exact echoed flags, masks and derived response extent, decoding each selected field in source order and type. It SHALL reject unsupported flags or bits, mismatches, truncation, trailing bytes, non-finite values, invalid state encodings and out-of-range coordinates without partial publication.
+
+#### Scenario: Documented field coverage
+
+- **WHEN** any combination of documented non-reserved fields is selected
+- **THEN** the codec supports extra and state flags, motor, battery, temperature, IMU, footpad, remote, setpoint, balance-current and loop-frequency values, odometer, distance, charging and energy values and motor d-axis current
+- **AND** available GNSS fields include latitude, longitude, altitude, speed, accuracy and source timestamp
 
 #### Scenario: Complete fast response
 
-- **WHEN** exact Refloat 1.3.0 echoes the canonical float32 fast mask with a complete response
+- **WHEN** a verified selectable package echoes the canonical float32 fast mask with a complete response
 - **THEN** state flags and every requested motor, IMU, footpad, remote, setpoint, current, temperature, and loop-frequency value are decoded in source order
 
 #### Scenario: Complete slow response
 
-- **WHEN** exact Refloat 1.3.0 echoes the canonical float32 slow mask with a complete response
+- **WHEN** a verified selectable package echoes the canonical float32 slow mask with a complete response
 - **THEN** battery state of charge, odometer, distance, charging, energy, and signed motor d-axis values are decoded in source order
 
 #### Scenario: Capability-gated GNSS response
@@ -288,7 +312,7 @@ For exact stable Refloat 1.3.0, the backends and conformance simulator SHALL enc
 
 ### Requirement: Refloat IMU timeout alert and history
 
-For audited 1.3.1-beta2, the backend SHALL decode IMU timeout as a package error distinct from firmware faults and fatal latch. It SHALL expose authoritative active state, retain bounded command-35 activation and clearing records, and persist recovered records for saved rides without inventing an exact occurrence time.
+For profiles with IMU-timeout support, the backend SHALL decode IMU timeout as a package error distinct from firmware faults and fatal latch. It SHALL expose authoritative active state, retain bounded command-35 activation and clearing records, and persist recovered records for saved rides without inventing an exact occurrence time.
 
 #### Scenario: Active and cleared timeout
 
@@ -320,9 +344,9 @@ For audited 1.3.1-beta2, the backend SHALL decode IMU timeout as a package error
 - **WHEN** overlapping reads, source-buffer limits, clock wrap, or a failed durable commit occur
 - **THEN** records remain deduplicated and bounded, occurrence time remains nullable, and no uncommitted event is reported as durable
 
-### Requirement: Audited beta3 telemetry and control compatibility
+### Requirement: Selectable telemetry across patch releases
 
-In addition to existing audited releases, the shared backend and simulator SHALL admit exact Refloat 1.3.1-beta3 using beta2's selectable telemetry, product controls, IMU-timeout alerts, history and mutation safety rules. The full beta3 identity SHALL survive live display, saved session context and reconnect. Unaudited releases SHALL validate public telemetry independently of configuration support; stable release admission SHALL NOT retire beta3 capabilities.
+The shared backend and simulator SHALL retain the selected telemetry, alert history and control capabilities across stable and prerelease patches. Exact identities SHALL survive live display, saved session context and reconnect. Read admission SHALL remain independent of configuration support.
 
 #### Scenario: Beta3 direct or CAN discovery
 
@@ -332,16 +356,12 @@ In addition to existing audited releases, the shared backend and simulator SHALL
 #### Scenario: Beta3 timeout authority
 
 - **WHEN** beta3 reports active, unknown, expired or cleared IMU-timeout evidence
-- **THEN** the existing beta2 alert/history handling and submission-time mutation gates apply, including queued mutations and the flywheel-disable escape path
+- **THEN** the IMU-timeout alert history and submission-time mutation gates apply, including queued mutations and the flywheel-disable escape path
 
 #### Scenario: Neighboring unaudited release
 
 - **WHEN** INFO reports a valid unknown 1.4.0-beta1 or stable 1.4.2 identity, or a malformed suffix
 - **THEN** valid unknown identities can attempt bounded public reads without gaining write authority from that probe, while malformed INFO is rejected without telemetry or write traffic
-
-### Requirement: Stable Refloat 1.3.1 admission
-
-The shared backend and simulator SHALL admit exact stable Refloat 1.3.1 using beta3's selectable telemetry, stable controls, typed IMU-timeout alerts, history and mutation safety rules. Beta2 and beta3 SHALL remain supported; observed identities SHALL remain exact.
 
 #### Scenario: Stable release connects
 
@@ -355,8 +375,11 @@ Audited telemetry profiles SHALL retain complete detail levels, negotiated field
 
 #### Scenario: Audited telemetry selection
 
-- **WHEN** a connection uses an audited release mapping
-- **THEN** the backends and conformance simulator implement source-faithful telemetry plus only the Refloat product-control allowlist defined by `refloat-live-controls` for audited stable Refloat source packages 1.0.0–1.0.1, 1.1.0–1.1.2, 1.2.0–1.2.3, and 1.3.0 plus exact 1.3.1-beta2 and beta3. The independently allowlisted VESC-core shutdown command MUST NOT broaden the Refloat package-command allowlist. The simulator SHALL encode the fixed-layout Refloat 1.0.x command 1 realtime response for retained legacy compatibility; native polling SHALL use command 10 for 1.0.x. Compact command 10 SHALL expose every supported detail level through level 4 for releases through 1.2.3, including controller state, footpad values, control setpoints, field-weakening current when available, distance, temperatures, odometer, energy totals, battery level, charging values, and active firmware faults. Dynamic commands 31/32 SHALL remain selected only for audited Refloat 1.1.0–1.2.3 and SHALL negotiate and decode their complete field lists and applicable tails. Exact Refloat 1.3.0 SHALL use documented selectable command 33 for primary telemetry and slow values plus its existing bounded command-10 mode-0 active firmware-fault probe. Exact 1.3.1-beta2 and beta3 SHALL reuse command 33 for primary telemetry and slow values and command 35 for active alerts and bounded history, without a duplicate command-10 fault probe. Commands 31/32 SHALL NOT be requested for the selectable 1.3 family. Existing bounded command-35 alert history SHALL continue for applicable releases; data-recorder commands 41–43 remain unsupported.
+- **WHEN** a connection uses a verified profile
+- **THEN** native polling uses command 10 for the fixed legacy profile and the simulator retains its command-1 realtime response
+- **AND** legacy and dynamic profiles expose all supported command-10 detail levels through level 4, including controller state, footpads, setpoints, field-weakening current where available, distance, temperatures, odometer, energy totals, battery level, charging and active firmware faults
+- **AND** dynamic profiles negotiate and decode complete command-31/32 field lists and applicable tails. Selectable profiles use command 33 for fast and slow values without dynamic negotiation
+- **AND** the selected profile determines the active-fault probe and bounded command-35 history. Data-recorder commands 41–43 remain excluded
 
 ### Requirement: Validated limited public telemetry
 

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import type { RefloatVersion } from './refloat.ts';
+import { configuredRefloatCodecs, type RefloatVersion } from './refloat.ts';
 import { RefloatConfigurationValuesLayout } from './refloat-configuration-values.ts';
 
-export type StableRefloatConfigurationVersion = RefloatVersion;
+export type StableRefloatConfigurationVersion = keyof typeof configuredRefloatCodecs;
 export type ConfigurationFixtureVersion = StableRefloatConfigurationVersion | '1.3.2-beta1';
 
 export type RefloatConfigurationOperation = 'schema' | 'current' | 'default' | 'write';
@@ -57,6 +57,11 @@ export class RefloatConfigurationModel {
   private readonly normalization: ManifestRelease['writeNormalization'];
   rejectionReason: string | undefined;
   private current: Uint8Array;
+
+  static forVersion(version: RefloatVersion, uartTilt = false) {
+    if (!Object.hasOwn(configuredRefloatCodecs, version)) return undefined;
+    return new RefloatConfigurationModel(version as StableRefloatConfigurationVersion, uartTilt);
+  }
 
   constructor(version: ConfigurationFixtureVersion, uartTilt = false) {
     const release =

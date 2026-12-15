@@ -228,26 +228,16 @@ The backends SHALL retain audited VESC and Refloat profiles and permit validated
 - **WHEN** a direct or CAN-routed controller returns legacy Refloat INFO wire byte `10` from an audited source-package-1.0.x protocol family
 - **THEN** the backend reports package version `1.0`, uses the fixed legacy telemetry and legacy lighting profile, and reaches `ready` without requesting dynamic layouts or claiming that the device reported patch `.0`
 
-#### Scenario: Dynamic Refloat sessions
+#### Scenario: Verified Refloat discovery
 
-- **WHEN** a direct or CAN-routed controller reports an audited Refloat 1.1.x or 1.2.x release
-- **THEN** the backend negotiates commands 31/32 and the exact control profile without inferring support from a broad version range
+- **WHEN** a direct or CAN-routed controller reports a valid Refloat identity in a verified minor
+- **THEN** the backend selects the [verified wire profile](#requirement-stable-refloat-minor-compatibility) and validates its required telemetry before reporting ready
+- **AND** an observed suffix survives discovery and session provenance, including the complete `beta2` suffix on `1.3.1-beta2`
 
-#### Scenario: Selectable Refloat 1.3.0 session
+#### Scenario: Invalid INFO or unusable public protocol
 
-- **WHEN** a direct or CAN-routed controller reports exact stable Refloat 1.3.0
-- **THEN** the backend selects command 33 and the exact stable control profile without sending command 32. Compatible prereleases select the same patch profile with their own identity
-
-#### Scenario: Audited Refloat 1.3.1-beta2 session
-
-- **WHEN** direct or CAN INFO reports numeric 1.3.1 with the complete bounded `beta2` suffix
-- **THEN** the backend reports `1.3.1-beta2`, selects the existing selectable telemetry and stable control families, and preserves the full identity in session provenance
-
-#### Scenario: Neighboring release rejected
-
-- **WHEN** an unknown release fails the validated public read protocol or INFO has a malformed suffix
-- **THEN** the backend rejects it without inferring beta2 compatibility from numeric 1.3.1 or recognizable command IDs
-- **AND** valid unknown identities with a successful public read probe instead receive limited support, while audited beta3 keeps its verified profile
+- **WHEN** INFO has a malformed suffix or a release outside the verified minors fails the public read probe
+- **THEN** the backend rejects discovery even if it recognizes individual command IDs
 
 #### Scenario: Unsupported identity
 
@@ -542,14 +532,32 @@ The shared frontend SHALL show a specific unsupported-protocol explanation namin
 
 ### Requirement: Stable Refloat minor compatibility
 
-Stable and prerelease patches within Refloat 1.0.x, 1.1.x, 1.2.x and 1.3.x SHALL select their verified family profile and preserve known wire differences. Observed versions SHALL remain exact in live and saved provenance. Legacy INFO 1.0 retains its available major/minor identity.
+The shared backend and simulator SHALL select verified profiles by minor using the table and exceptions below for both stable and prerelease patches. Release examples in feature specs and fixtures illustrate this policy. Live and saved provenance SHALL preserve the observed identity, including any valid suffix. Legacy INFO `1.0` supplies only major and minor.
 
-#### Scenario: Later stable patches
+#### Scenario: Verified telemetry and control families
 
-- **WHEN** a supported VESC controller reports a stable or prerelease patch within a supported Refloat minor on a direct or CAN route
-- **THEN** it can reach ready using the minor's existing telemetry and control family
-- **AND** 1.3.0 retains its pre-IMU-timeout behavior while 1.3.1 and later use IMU-timeout handling
-- **AND** bounded packet validation, configuration schema validation and mutation safety remain required
+- **WHEN** a supported VESC controller reports a valid identity within a verified Refloat minor on a direct or CAN route
+- **THEN** the backend selects the matching profile below and retains package and flywheel controls subject to centralized access and safety checks
+- **AND** connection readiness still requires bounded packet validation. Configuration writes require separate schema validation and mutation authorization
+
+| Refloat minor | Telemetry                                    | Lighting command                    | Fatal clear |
+| ------------- | -------------------------------------------- | ----------------------------------- | ----------- |
+| 1.0.x         | Fixed legacy, command 10                     | 202                                 | Unavailable |
+| 1.1.x         | Dynamic, commands 31/32                      | 202                                 | Unavailable |
+| 1.2.x         | Dynamic, commands 31/32 with firmware alerts | 20 except for the early betas below | 36          |
+| 1.3.x         | Selectable, command 33 without command 32    | 20                                  | 36          |
+
+#### Scenario: Early 1.2.0 lighting
+
+- **WHEN** INFO reports `1.2.0-beta1`, `1.2.0-beta2` or `1.2.0-beta3`
+- **THEN** lighting uses command 202 while dynamic telemetry, firmware alerts and fatal clearing remain available
+- **AND** `1.2.0-beta4` uses command 20 with the same telemetry, alerts and fatal clearing
+
+#### Scenario: Selectable telemetry alert profiles
+
+- **WHEN** the selected minor is 1.3.x
+- **THEN** patch zero retains the command-10 mode-0 active firmware-fault probe without IMU-timeout handling
+- **AND** patches from 1.3.1 onward, including `1.3.1-beta2` and `1.3.1-beta3`, use command 35 for active alerts and IMU-timeout handling without a duplicate command-10 probe
 
 #### Scenario: Unknown family or prerelease
 
@@ -578,12 +586,7 @@ Audited profiles SHALL retain their existing VESC identity, telemetry, control a
 #### Scenario: Audited VESC semantics
 
 - **WHEN** the backend selects an audited compatibility profile
-- **THEN** the backends support audited VESC firmware 6.02, 6.05, 6.06, and 7.00 through an exact compatibility catalog mapped to one `vescCoreReadOnly` profile for the VESC-level commands Float View consumes, an exact shutdown capability for 6.05, 6.06, and 7.00, and exact Refloat control subprofiles for normal firmware. A VESC controller SHALL be supported only when `COMM_FW_VERSION` contains the complete bounded identity baseline, reports `HW_TYPE_VESC`, matches an exact catalog entry, and the selected route subsequently proves compatible Refloat INFO and release-selected telemetry behavior. Both zero and nonzero test-version markers on an audited version select read/write access. Unrecognized VESC versions SHALL remain ineligible for writes. Limited Refloat connections SHALL qualify each permitted write independently. Validated limited Refloat support does not broaden VESC admission. Read operations SHALL remain allowed on compatible connections, while Refloat writes and shutdown SHALL pass a centralized capability and safety check before encoding. A bounded four-byte hardware-CRC suffix MAY be absent or present according to the audited release fixture, but its value, the hardware or firmware display name, and the controller UUID MUST NOT broaden compatibility or shutdown availability.
-
-#### Scenario: Audited Refloat semantics
-
-- **WHEN** the backend selects an audited compatibility profile
-- **THEN** Refloat 1.0.x retains fixed legacy telemetry, lighting command 202, package and flywheel controls, and wire version `1.0` from INFO. Refloat 1.1.x retains dynamic commands 31/32 and the same controls. Refloat 1.2.x retains dynamic telemetry, bounded alert/fault data, package and flywheel controls, and clear-fatal command 36. Its lighting uses command 202 for 1.2.0-beta1 through beta3 and command 20 for the later profile. Refloat 1.3.x uses selectable command 33 without command-32 negotiation, lighting command 20, package and flywheel controls, and clear-fatal command 36. The 1.3.1-and-later profile retains IMU-timeout handling, including on audited beta2 and beta3.
+- **THEN** the backends support audited VESC firmware 6.02, 6.05, 6.06, and 7.00 through an exact compatibility catalog mapped to one `vescCoreReadOnly` profile for the VESC-level commands Float View consumes, an exact shutdown capability for 6.05, 6.06, and 7.00, and the selected Refloat control profile. A VESC controller SHALL be supported only when `COMM_FW_VERSION` contains the complete bounded identity baseline, reports `HW_TYPE_VESC`, matches an exact catalog entry, and the selected route subsequently proves compatible Refloat INFO and release-selected telemetry behavior. Both zero and nonzero test-version markers on an audited version select read/write access. Unrecognized VESC versions SHALL remain ineligible for writes. Limited Refloat connections SHALL qualify each permitted write independently. Validated limited Refloat support does not broaden VESC admission. Read operations SHALL remain allowed on compatible connections, while Refloat writes and shutdown SHALL pass a centralized capability and safety check before encoding. A bounded four-byte hardware-CRC suffix MAY be absent or present according to the audited release fixture, but its value, the hardware or firmware display name, and the controller UUID MUST NOT broaden compatibility or shutdown availability.
 
 #### Scenario: Audited mutation submission
 

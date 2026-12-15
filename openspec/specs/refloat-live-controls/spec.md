@@ -8,21 +8,21 @@ Define exact audited Refloat product controls, native safety and access gates, s
 
 ### Requirement: Exact audited Refloat control profiles
 
-The backend and simulator SHALL use the exact audited Refloat product-control payloads and the audited stock UART Remote tilt input. Package enablement SHALL be a persistent configuration write. Command 35 SHALL remain a bounded alert read. Runtime tuning, recording, Handtest, combined Refloat Remote, RC-move and motor commands SHALL remain excluded.
+The backend and simulator SHALL select capabilities using the [Refloat compatibility policy](../vesc-device-connection/spec.md#requirement-stable-refloat-minor-compatibility) and use the exact payloads below and the audited stock UART Remote tilt input. Package enablement SHALL be a persistent configuration write. Command 35 SHALL remain a bounded alert read. Runtime tuning, recording, Handtest, combined Refloat Remote, RC-move and motor commands SHALL remain excluded.
 
-#### Scenario: Known product control baseline
+#### Scenario: Independent control capabilities
 
-- **WHEN** the existing product controls are used on Refloat 1.0.0–1.0.1, 1.1.0–1.1.2, 1.2.0–1.2.3, 1.3.0 or 1.3.1-beta2
-- **THEN** the backend retains the exact audited profile for that release
+- **WHEN** the selected profile specifies both legacy lighting and fatal clearing
+- **THEN** the backend and simulator use legacy lighting payloads and retain fatal clearing independently
 
 #### Scenario: Legacy lighting control
 
-- **WHEN** LEDs or headlights are read or changed on an audited Refloat 1.0.x or 1.1.x package
+- **WHEN** LEDs or headlights are read or changed with the legacy lighting profile
 - **THEN** the backend sends route-correct command 202 with a one-byte mask and one-byte flags and accepts only its bounded lighting-state response
 
 #### Scenario: Stable lighting control
 
-- **WHEN** LEDs or headlights are read or changed on an audited Refloat 1.2.x or 1.3.0 package
+- **WHEN** LEDs or headlights are read or changed with the stable lighting profile
 - **THEN** the backend sends route-correct command 20 with a four-byte mask and one-byte flags and accepts only its bounded lighting-state response
 
 #### Scenario: Package enablement
@@ -37,7 +37,7 @@ The backend and simulator SHALL use the exact audited Refloat product-control pa
 
 #### Scenario: Version-limited fatal clearing
 
-- **WHEN** an audited Refloat 1.2.x or 1.3.0 package has a clearable fatal latch and no active firmware fault
+- **WHEN** the selected profile supports fatal clearing and the package has a clearable fatal latch and no active firmware fault
 - **THEN** the backend sends command 36 value 1 and completes only after later telemetry reports that the latch is clear
 
 #### Scenario: Audited beta2 controls
@@ -159,7 +159,13 @@ Every Refloat control write, lighting status request, confirmation probe, and co
 
 ### Requirement: Authoritative live-only control state
 
-Native services SHALL derive and publish complete Refloat control state independently of WebView lifetime. Package and flywheel values SHALL come from normalized package telemetry; lighting availability SHALL come from Refloat INFO and current lighting values from command 20 or 202 responses; Refloat 1.2.x fatal-latch and active-fault values SHALL remain distinct. Beginning and ending an action, accepting a confirmed value, entering reconnect, and losing availability SHALL each publish a newer complete state snapshot. Control state SHALL remain live-only and MUST NOT be written into Board Profiles, session samples, session events, exports, or Tune storage.
+Native services SHALL maintain complete Refloat control state independently of WebView lifetime. Starting or ending an action, confirming a value, entering reconnect or losing availability SHALL publish a newer complete snapshot. Control state SHALL remain live-only and MUST NOT enter Board Profiles, session samples, session events, exports or Tune storage.
+
+#### Scenario: Authoritative control observations
+
+- **WHEN** the backend derives live control state
+- **THEN** normalized package telemetry supplies package and flywheel values, INFO supplies lighting availability and command 20 or 202 responses supply current lighting values
+- **AND** fatal-latch state remains distinct from active faults
 
 #### Scenario: Frontend recreation
 
@@ -173,7 +179,7 @@ Native services SHALL derive and publish complete Refloat control state independ
 
 #### Scenario: Fatal latch without active fault
 
-- **WHEN** Refloat 1.2.x telemetry reports a fatal latch after the underlying firmware fault has ended
+- **WHEN** telemetry from a profile with fatal clearing reports a fatal latch after the underlying firmware fault has ended
 - **THEN** state reports the latch as true, the active fault as false, and fatal clearing as clearable
 
 #### Scenario: Disconnect
@@ -240,12 +246,12 @@ For every audited Refloat lighting wire family, a route-correct, shape-valid lig
 
 #### Scenario: Legacy zero-mask query
 
-- **WHEN** an audited Refloat 1.0.x or 1.1.x peer sends exact command 202 with mask zero
+- **WHEN** a peer with the legacy lighting profile sends exact command 202 with mask zero
 - **THEN** current lighting state is returned and simulated lighting state remains unchanged
 
 #### Scenario: Stable zero-mask query
 
-- **WHEN** an audited Refloat 1.2.x peer sends exact command 20 with its complete four-byte mask equal to zero
+- **WHEN** a peer with the stable lighting profile sends exact command 20 with its complete four-byte mask equal to zero
 - **THEN** current lighting state is returned and simulated lighting state remains unchanged
 
 #### Scenario: Query while flywheel is active

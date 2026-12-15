@@ -34,7 +34,7 @@ export class SoftwarePeripheral {
     this.motorLayout = motorConfigurationForVersion(major, minor)!;
     this.motorConfiguration = this.motorLayout.bytes;
     this.refloatVersion = refloatVersion;
-    this.configuration = new RefloatConfigurationModel(refloatVersion, uartTilt);
+    this.configuration = RefloatConfigurationModel.forVersion(refloatVersion, uartTilt);
     this.controls = new RefloatControlModel(refloatVersion, { fatalErrorLatched: false });
     if (refloatCodecs[refloatVersion].alertProfile === 'firmwareAndImuTimeout') {
       this.controls.recordImuTimeout(true);
@@ -42,10 +42,10 @@ export class SoftwarePeripheral {
     }
   }
   private frames = new FrameAssembler();
-  private configuration: RefloatConfigurationModel;
+  private configuration?: RefloatConfigurationModel;
   reset() {
     this.frames = new FrameAssembler();
-    this.configuration.reset();
+    this.configuration?.reset();
     this.remoteTilt = undefined;
     this.motorConfiguration = this.motorLayout.bytes;
   }
@@ -56,7 +56,7 @@ export class SoftwarePeripheral {
   fork(): SoftwarePeripheral {
     const copy = new SoftwarePeripheral(this.telemetry, this.refloatVersion, this.uartTilt, this.firmware);
     copy.frames = this.frames.fork();
-    copy.configuration = this.configuration.fork();
+    copy.configuration = this.configuration?.fork();
     copy.controls = this.controls.fork();
     copy.remoteTilt = this.remoteTilt;
     copy.motorConfiguration = this.motorConfiguration.slice();
@@ -161,6 +161,6 @@ export class SoftwarePeripheral {
       payload[40] = 56;
       return payload;
     }
-    return this.configuration.respond(request, true);
+    return this.configuration?.respond(request, true);
   }
 }

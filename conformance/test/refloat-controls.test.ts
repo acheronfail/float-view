@@ -109,6 +109,44 @@ test('legacy and stable zero-mask lighting requests query without changing state
   }
 });
 
+for (const [refloat, command] of [
+  ['1.2.0-beta1', 202],
+  ['1.2.0-beta2', 202],
+  ['1.2.0-beta3', 202],
+  ['1.2.0-beta4', 20],
+] as const) {
+  for (const topology of ['direct', 'express'] as const) {
+    test(`Refloat ${refloat} on ${topology} uses lighting ${command} and independently clears fatal errors`, () => {
+      const simulator = new VescSimulator(composeBoard({ firmware: '6.06', refloat, topology, canId: 42 }));
+      const prefix = topology === 'direct' ? [] : [34, 42];
+      const send = (...bytes: number[]) => simulator.receive(encodeFrame(Uint8Array.of(...prefix, 36, 101, ...bytes)));
+      const read = (...bytes: number[]) => {
+        const frames = send(...bytes);
+        assert.equal(frames.length, 1);
+        return decode(frames[0]!.frame);
+      };
+      const info = read(0, 2, 0);
+      assert.deepEqual([...info.slice(25, 28)], [1, 2, 0]);
+      assert.equal(new TextDecoder().decode(info.slice(28, 33)), refloat.split('-')[1]);
+      assert.deepEqual(simulator.configurationSnapshots(), []);
+      assert.equal(read(32)[2], 32);
+      const before = read(31);
+      assert.ok(before[3]! & 0x04, 'firmware alerts present');
+      assert.ok(before[4]! & 0x08, 'fatal latch present');
+
+      const lighting = command === 202 ? [202] : [20, 0, 0, 0];
+      const other = command === 202 ? [20, 0, 0, 0] : [202];
+      assert.deepEqual(send(...other, 1, 0), []);
+      assert.match(simulator.diagnostics.at(-1)!, /unsupported_command/);
+      assert.deepEqual([...read(...lighting, 0, 0)], [36, 101, command, 3]);
+      assert.deepEqual([...read(...lighting, 1, 0)], [36, 101, command, 2]);
+      assert.deepEqual([...read(...lighting, 0, 3)], [36, 101, command, 2]);
+      assert.deepEqual(send(36, 1), []);
+      assert.equal(read(31)[4]! & 0x08, 0, 'next sample confirms the clear');
+    });
+  }
+}
+
 test('malformed, oversized, wrong-route, and unsupported requests fail closed', () => {
   for (const item of fixture.rejections) {
     const result = decodeRefloatProductControl(item.version, Uint8Array.from(item.request), {

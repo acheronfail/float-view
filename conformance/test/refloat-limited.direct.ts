@@ -45,6 +45,7 @@ for (const topology of ['direct', 'express'] as const) {
           next: () => ({ ...idleTelemetry, speedKph: 4, packageState: scenario === 'riding' ? 'running' : 'ready' }),
         },
       });
+      assert.ok(board.refloatConfiguration);
       const crc = Uint8Array.of(0x12, 0x34, 0x56, 0x78);
       board.firmware.payload = encodeFirmwarePayload(board.controller, 6, 6, crc, 1, 1);
       if (scenario === 'unavailable-schema') {

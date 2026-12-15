@@ -105,7 +105,7 @@ The controller SHALL expose one atomic configuration action plus idempotent powe
 
 ### Requirement: Composable source-faithful controller variants
 
-The controller SHALL compose one stable THOR300 identity, one audited VESC firmware variant from 6.02, 6.05, 6.06, or 7.00, and one exact Refloat codec from 1.0.0–1.0.1, 1.1.0–1.1.2, or 1.2.0–1.2.3 at runtime. It MUST NOT implement the combinations as a registry of declared board profiles. Each selected controller/package pair SHALL reproduce its source version's identity, read protocol, exact product-control behavior, and version-applicable shutdown behavior rather than changing display labels alone.
+The controller SHALL compose one stable THOR300 identity, one audited VESC firmware variant from 6.02, 6.05, 6.06, or 7.00, and one exact Refloat codec from the workbench selections at runtime. It MUST NOT implement the combinations as a registry of declared board profiles. Each selected controller/package pair SHALL reproduce its source version's identity, read protocol, exact product-control behavior, and version-applicable shutdown behavior rather than changing display labels alone.
 
 #### Scenario: Variant matrix is available
 
@@ -208,7 +208,7 @@ The controller SHALL expose each composed controller/package combination either 
 
 ### Requirement: Version-specific Refloat protocol
 
-Each Refloat codec SHALL implement the source-derived INFO and read-only telemetry protocol of exact package identity 1.0.0, 1.1.0, or 1.2.3. The native compatibility catalog SHALL treat all three exact packages as supported through their matching legacy or dynamic wire family.
+Each selectable Refloat codec SHALL reproduce its exact source identity and implement the INFO and telemetry behavior of the profile selected by the [Refloat compatibility policy](../vesc-device-connection/spec.md#requirement-stable-refloat-minor-compatibility). The workbench SHALL offer the stable fixture releases through 1.3.0. Simulator regression cases can cover additional profiles independently.
 
 #### Scenario: Refloat 1.0.0 INFO
 
@@ -232,7 +232,7 @@ Each Refloat codec SHALL implement the source-derived INFO and read-only telemet
 
 #### Scenario: Native compatibility matches fixture packages
 
-- **WHEN** either native backend connects to any selected 1.0.0, 1.1.0, or 1.2.3 package
+- **WHEN** either native backend connects to a selected workbench package
 - **THEN** it selects the matching protocol family, reports source package 1.0.0 using its detectable wire version `1.0`, reaches `ready`, and requests only packets supported by that source-faithful codec
 
 #### Scenario: Direct telemetry is supported

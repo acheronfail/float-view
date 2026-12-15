@@ -125,7 +125,7 @@ A Refloat configuration write SHALL require the active ready read/write connecti
 - **WHEN** the device disconnects after command 95 but before verified readback
 - **THEN** the request fails without claiming success and a fresh current read is required before any later write
 
-### Requirement: Exact-version saved configurations
+### Requirement: Saved configurations and Tune application
 
 Native persistence SHALL store bounded revisioned named Tunes with opaque ID, optional description, package name, Tune-family version, full-schema fingerprint, wire signature, typed values and timestamps. List/apply/overwrite SHALL match supported stable minor, audited schema equivalence and wire signature. Cross-minor and unknown-schema Tunes SHALL remain isolated. Stored stable versions and fingerprints SHALL remain unchanged. Create/update/delete SHALL retain revision-conflict rules.
 
@@ -144,7 +144,7 @@ Native persistence SHALL store bounded revisioned named Tunes with opaque ID, op
 - **WHEN** a user saves a complete validated Refloat 1.3.0 value set under a bounded name
 - **THEN** native storage creates one revisioned record keyed to exact version 1.3.0, its full schema fingerprint, and wire signature
 
-#### Scenario: Exact-version list
+#### Scenario: Compatible Tune list
 
 - **WHEN** Tunes are opened for Refloat 1.1.2
 - **THEN** applicable results contain bounded compatible records from stable 1.1.x with the active signature
@@ -326,7 +326,7 @@ Exact stable 1.3.1 SHALL use the audited beta3 schema fingerprint, wire signatur
 
 ### Requirement: Bounded Tune family compatibility
 
-Stable patches within each supported 1.0.x–1.3.x minor SHALL share Tunes across audited schemas with equal wire signatures. Exact beta2/beta3 SHALL join 1.3.x. Stored stable versions and fingerprints SHALL remain unchanged; existing beta public-version normalization SHALL remain. Filtering and pagination SHALL use the same compatibility policy as apply and overwrite. Complete portable values MUST validate against the target schema before mutation.
+Stable patches within each verified minor SHALL share Tunes across audited schemas with equal wire signatures. Only `1.3.1-beta2` and `1.3.1-beta3` among prereleases SHALL join the stable 1.3.x Tune family. Stored stable versions and fingerprints SHALL remain unchanged; existing beta public-version normalization SHALL remain. Filtering and pagination SHALL use the same compatibility policy as apply and overwrite. Complete portable values MUST validate against the target schema before mutation.
 
 #### Scenario: Compatibility label on Tune cards
 
@@ -451,7 +451,7 @@ Every configuration field SHALL offer a Default action immediately before its He
 
 ### Requirement: Stable minor configuration admission
 
-Verified stable and prerelease patches SHALL use their minor's audited schema profiles for write admission. Valid runtime schemas SHALL remain readable when no write profile matches. Configuration and cache identities SHALL preserve the exact observed patch. Legacy INFO 1.0 SHALL retain fingerprint-selected source identity. Saved Tunes SHALL follow their existing compatibility policy.
+Patches verified by the [Refloat compatibility policy](../vesc-device-connection/spec.md#requirement-stable-refloat-minor-compatibility) SHALL use their minor's audited schemas for writes. Valid runtime schemas SHALL remain readable without a matching write profile. Configuration and cache identities SHALL preserve exact observed patches or fingerprint-selected source identity for legacy INFO 1.0. Tune matching remains independent.
 
 #### Scenario: Later patch reuses known schema
 

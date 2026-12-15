@@ -701,7 +701,7 @@ The repository SHALL provide one safe bounded Rust component for the connection-
 
 - **WHEN** an edited configuration write or Tune application meets its release-specific readiness and state gates with no competing mutation
 - **THEN** the component SHALL return one exact generation/sequence-qualified lease excluding controls and shutdown until verified finish, failure, cancellation or reset
-- **AND** edited writes retain the idle/ready restriction, while eligible Tune application follows the [normal-mode riding policy](../refloat-configuration/spec.md#requirement-exact-version-saved-configurations); pressed, unknown or missing footpad readings restrict neither operation
+- **AND** edited writes retain the idle/ready restriction, while eligible Tune application follows the [normal-mode riding policy](../refloat-configuration/spec.md#requirement-saved-configurations-and-tune-application); pressed, unknown or missing footpad readings restrict neither operation
 
 #### Scenario: Confirm, fail, and reset exactly
 

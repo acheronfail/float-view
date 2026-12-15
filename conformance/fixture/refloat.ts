@@ -23,7 +23,8 @@ export interface RefloatResponse {
 export interface RefloatCodec<Version extends string = string> {
   version: Version;
   telemetryCommand: 10 | 31 | 33;
-  controlFamily: 'legacy' | 'stable';
+  lightingCommand: 202 | 20;
+  fatalClearAvailable: boolean;
   alertProfile: 'none' | 'firmware' | 'firmwareAndImuTimeout';
   provenance: string;
   infoPayload: Uint8Array;
@@ -65,22 +66,35 @@ export const runtimeRealtimeFields = [
 ] as const;
 
 const provenance =
-  'Immutable read-only wire profiles audited from https://github.com/lukash/refloat stable tags v1.0.0 through v1.3.1 and exact v1.3.1-beta2/v1.3.1-beta3';
+  'Wire profiles from https://github.com/lukash/refloat stable tags v1.0.0 through v1.3.1, v1.2.0-beta1 through beta4 and v1.3.1-beta2/beta3';
 
-export const refloatCodecs = {
+const dynamic = { lightingCommand: 202, fatalClearAvailable: false, alertProfile: 'none' } as const;
+const dynamicAlerts = { lightingCommand: 20, fatalClearAvailable: true, alertProfile: 'firmware' } as const;
+const earlyBeta = { ...dynamicAlerts, lightingCommand: 202 } as const;
+
+export const configuredRefloatCodecs = {
   '1.0.0': legacyCodec('1.0.0'),
   '1.0.1': legacyCodec('1.0.1'),
-  '1.1.0': dynamicCodec('1.1.0', false),
-  '1.1.1': dynamicCodec('1.1.1', false),
-  '1.1.2': dynamicCodec('1.1.2', false),
-  '1.2.0': dynamicCodec('1.2.0', true),
-  '1.2.1': dynamicCodec('1.2.1', true),
-  '1.2.2': dynamicCodec('1.2.2', true),
-  '1.2.3': dynamicCodec('1.2.3', true),
+  '1.1.0': dynamicCodec('1.1.0', dynamic),
+  '1.1.1': dynamicCodec('1.1.1', dynamic),
+  '1.1.2': dynamicCodec('1.1.2', dynamic),
+  '1.2.0': dynamicCodec('1.2.0', dynamicAlerts),
+  '1.2.1': dynamicCodec('1.2.1', dynamicAlerts),
+  '1.2.2': dynamicCodec('1.2.2', dynamicAlerts),
+  '1.2.3': dynamicCodec('1.2.3', dynamicAlerts),
   '1.3.0': selectableCodec('1.3.0'),
   '1.3.1-beta2': selectableCodec('1.3.1-beta2', true),
   '1.3.1-beta3': selectableCodec('1.3.1-beta3', true),
   '1.3.1': selectableCodec('1.3.1', true),
+} as const satisfies Record<string, RefloatCodec>;
+
+// These wire profiles have no matching schema or value fixtures.
+export const refloatCodecs = {
+  ...configuredRefloatCodecs,
+  '1.2.0-beta1': dynamicCodec('1.2.0-beta1', earlyBeta),
+  '1.2.0-beta2': dynamicCodec('1.2.0-beta2', earlyBeta),
+  '1.2.0-beta3': dynamicCodec('1.2.0-beta3', earlyBeta),
+  '1.2.0-beta4': dynamicCodec('1.2.0-beta4', dynamicAlerts),
 } as const satisfies Record<string, RefloatCodec>;
 
 export type RefloatVersion = keyof typeof refloatCodecs;
@@ -273,7 +287,8 @@ function legacyCodec<Version extends string>(version: Version): RefloatCodec<Ver
   return {
     version,
     telemetryCommand: 10,
-    controlFamily: 'legacy',
+    lightingCommand: 202,
+    fatalClearAvailable: false,
     alertProfile: 'none',
     provenance,
     infoPayload,
@@ -289,14 +304,16 @@ function legacyCodec<Version extends string>(version: Version): RefloatCodec<Ver
   };
 }
 
-function dynamicCodec<Version extends string>(version: Version, alertTail: boolean): RefloatCodec<Version> {
+function dynamicCodec<Version extends string>(
+  version: Version,
+  profile: Pick<RefloatCodec, 'lightingCommand' | 'fatalClearAvailable' | 'alertProfile'>
+): RefloatCodec<Version> {
   const infoPayload = encodeInfoV2(version);
   const layoutPayload = encodeRefloatLayout();
   return {
     version,
     telemetryCommand: 31,
-    controlFamily: alertTail ? 'stable' : 'legacy',
-    alertProfile: alertTail ? 'firmware' : 'none',
+    ...profile,
     provenance,
     infoPayload,
     layoutPayload,
@@ -305,7 +322,7 @@ function dynamicCodec<Version extends string>(version: Version, alertTail: boole
       if (packet === 0) return { kind: 'info', payload: infoPayload };
       if (packet === 32) return { kind: 'layout', payload: layoutPayload };
       if (packet === 31) {
-        return { kind: 'telemetry', payload: encodeDynamicTelemetry(sample, alertTail) };
+        return { kind: 'telemetry', payload: encodeDynamicTelemetry(sample, profile.alertProfile !== 'none') };
       }
       if (packet === 10) {
         return { kind: 'compact', payload: encodeLegacyCompact(sample, payload[3] ?? 4) };
@@ -321,7 +338,8 @@ function selectableCodec<Version extends string>(version: Version, imuTimeoutAva
   return {
     version,
     telemetryCommand: 33,
-    controlFamily: 'stable',
+    lightingCommand: 20,
+    fatalClearAvailable: true,
     alertProfile: imuTimeoutAvailable ? 'firmwareAndImuTimeout' : 'firmware',
     provenance,
     infoPayload,

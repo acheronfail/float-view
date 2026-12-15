@@ -425,12 +425,14 @@ Software backend tests SHALL cover VESC Tool-style saved-identifier advertisemen
 
 ### Requirement: Detailed telemetry compatibility matrix
 
-Software conformance SHALL exercise complete detailed telemetry for every audited stable Refloat release in 1.0.0–1.0.1, 1.1.0–1.1.2, and 1.2.0–1.2.3 through direct and CAN routes and across audited VESC 6.02, 6.05, 6.06, and 7.00. It SHALL verify the complete VESC identity baseline, audited nonzero test-version guarded write access, source-applicable bounded hardware-CRC suffix, exact command 1 fixture compatibility, command 10 detail levels and metres/second conversion, command 31/32 bytes and native kilometres/hour values, route wrapping, required-field negotiation, version-applicable active state and tails, normalization, nullability, unknown bounded extensions, and bounded source-correct command-35 alert reads while excluding data-recorder and unsupported write requests from either backend.
+Software conformance SHALL exercise complete detailed telemetry for every retained stable legacy and dynamic Refloat fixture through direct and CAN routes and across audited VESC 6.02, 6.05, 6.06, and 7.00. It SHALL verify the complete VESC identity baseline, guarded writes for audited nonzero test versions, applicable hardware-CRC suffixes, required fields, route wrapping, normalization, nullability and bounded extensions.
 
 #### Scenario: Audited route and package combinations
 
 - **WHEN** the detailed telemetry matrix runs
 - **THEN** each audited stable VESC/controller-package pair through direct and CAN routing produces its exact protocol profiles and equivalent normalized semantic values where the source carries them
+- **AND** checks cover exact command 1 fixture compatibility, command 10 detail levels and metres/second conversion, command 31/32 bytes and native kilometres/hour values, applicable active state and tails, and bounded command-35 alert reads
+- **AND** neither backend requests data-recorder commands or unsupported writes
 
 #### Scenario: Stable VESC identity families
 
@@ -927,6 +929,12 @@ Conformance SHALL cover maximum and excessive cell and temperature counts, inval
 
 Canonical conformance SHALL cover `refloat.control.set`, `refloat.fatalError.clear`, and every `RefloatControls` field against mock, Apple, and Android. Software scenarios SHALL exercise representative Refloat 1.0.0, 1.1.0, and 1.2.3 profiles across direct and CAN routes; ready and reconnecting lifecycle; saved and guest tracking; normal, flywheel, and read-only modes; idle and riding state; capability absence; idempotence; competing requests; timeouts; malformed responses; stale generations; frontend recreation; and exact state revisions. The flywheel matrix SHALL prove that every device mutation except exact flywheel disable emits no packet and that flywheel disable remains reachable while active flywheel run state is normalized as riding. Physical coverage SHALL include one direct and one CAN-routed writable control sequence per native backend without requiring motor movement.
 
+#### Scenario: Lighting changes independently of fatal clearing
+
+- **WHEN** the software simulator exercises Refloat 1.2.0-beta3 and beta4 on direct and CAN routes
+- **THEN** both report their exact INFO suffix, accept only the lighting format selected by the [Refloat compatibility policy](../vesc-device-connection/spec.md#requirement-stable-refloat-minor-compatibility) for queries and changes, and retain dynamic firmware alerts
+- **AND** each accepts an eligible fatal clear and confirms it through subsequent telemetry
+
 #### Scenario: Versioned software matrix
 
 - **WHEN** the Refloat control matrix runs across representative audited packages and routes
@@ -1402,7 +1410,7 @@ Conformance SHALL preserve beta2/beta3 live capabilities and stored-data access 
 
 - **WHEN** stable 1.3.1 uses the shared verified profiles alongside the two audited betas
 - **THEN** beta2 and beta3 retain exact discovery, telemetry, alert safety, configuration write/readback and same-version Tune behavior
-- **AND** the audited 1.3.1 Tune family stays shared while other versions remain isolated and supported beta-created sessions, events and archives remain readable
+- **AND** Tune sharing follows the [bounded family policy](../refloat-configuration/spec.md#requirement-bounded-tune-family-compatibility) and supported beta-created sessions, events and archives remain readable
 
 #### Scenario: Maintenance follows protocol changes
 
