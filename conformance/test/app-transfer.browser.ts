@@ -9,8 +9,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
   test(
     `${name}: app export, merge, clear and re-import work with touch and keyboard`,
     { timeout: 60_000 },
-    async () => {
+    async (t) => {
       const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
+      t.after(stopMockServer);
       const browser = await engine.launch();
       try {
         const page = await browser.newPage({
@@ -26,6 +27,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const data = page.getByRole('region', { name: 'Settings', exact: true });
         const exportButton = data.getByRole('button', { name: 'Create backup', exact: true });
         await exportButton.waitFor();
+        await data.getByText(/auto-connect choice stay on this device/).waitFor();
         assert.deepEqual(
           (await data.getByRole('heading', { level: 3 }).allTextContents()).map((text) => text.trim()),
           ['Backups', 'CSV exports', 'Clear app data']
@@ -59,6 +61,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await data.getByText('App data cleared.', { exact: true }).waitFor();
         await picker.setInputFiles({ name: 'app-export.zip', mimeType: 'application/zip', buffer: bytes });
         dialog = page.getByRole('dialog', { name: 'Restore backup', exact: true });
+        await dialog.getByText(/Your auto-connect choice stays unchanged/).waitFor();
         await dialog.getByRole('checkbox', { name: 'Also restore preferences' }).check();
         await dialog.getByRole('button', { name: 'Restore backup', exact: true }).tap();
         await data.getByText('Sessions: 2 added, 0 already saved.', { exact: true }).waitFor();
@@ -75,7 +78,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.getByRole('alert').filter({ hasText: 'HTTP 400' }).waitFor();
       } finally {
         await browser.close();
-        await stopMockServer();
       }
     }
   );

@@ -1213,6 +1213,12 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
     assert!(!text.contains("PRIVATE-ID"));
     assert!(!text.contains("PRIVATE-LOCAL-ID"));
     assert!(!text.contains(&first.saved_device_id));
+    assert!(manifest.get("autoConnectHistoryId").is_none());
+    assert!(
+        manifest["settings"]
+            .get("autoConnectSavedDeviceId")
+            .is_none()
+    );
     assert_eq!(manifest["settings"]["safetyDisclaimerAccepted"], false);
     assert_eq!(manifest["tunes"][0]["identity"]["packageVersion"], "1.3.1");
     // Existing supported archives can still carry the old beta identity.
@@ -1286,10 +1292,7 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
         }
     );
     assert!(settings.safety_disclaimer_accepted);
-    assert_eq!(
-        settings.auto_connect_saved_device_id.as_deref(),
-        Some(target_first.saved_device_id.as_str())
-    );
+    assert_eq!(settings.auto_connect_saved_device_id, None);
     destination
         .update_profile(
             &target_first.saved_device_id,
@@ -1374,6 +1377,74 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
         1
     );
 }
+#[test]
+fn app_import_keeps_the_local_auto_connect_choice_even_for_older_transfers() {
+    let root = TestDirectory::new();
+    let mut store = ProductStore::open(root.path()).unwrap();
+    let a = store
+        .ensure_board("local-a", Some("A"), Some(&[1; 12]), 1)
+        .unwrap();
+    let b = store
+        .ensure_board("local-b", Some("B"), Some(&[2; 12]), 2)
+        .unwrap();
+    let export = store
+        .prepare_app_export()
+        .unwrap()
+        .run(&FileCancellation::default())
+        .unwrap();
+    let mut entries = app_entries(export.path());
+    drop(export);
+    let path = root.file("transfer.zip");
+    write_app(&path, &entries);
+    let selected = store
+        .update_settings(
+            0,
+            &serde_json::json!({
+                "autoConnectSavedDeviceId": a.saved_device_id
+            })
+            .to_string(),
+        )
+        .unwrap();
+    assert!(import_app(&mut store, &path, true).settings_imported);
+    assert_eq!(
+        store.settings().unwrap().auto_connect_saved_device_id,
+        selected.auto_connect_saved_device_id
+    );
+
+    let mut manifest: serde_json::Value = serde_json::from_slice(&entries[0].1).unwrap();
+    manifest["settings"]["autoConnectSavedDeviceId"] = serde_json::Value::Null;
+    manifest["autoConnectHistoryId"] = b.device_history_id.into();
+    entries[0].1 = serde_json::to_vec(&manifest).unwrap();
+    write_app(&path, &entries);
+    for apply in [false, true] {
+        assert_eq!(
+            import_app(&mut store, &path, apply).settings_imported,
+            apply
+        );
+        assert_eq!(
+            store.settings().unwrap().auto_connect_saved_device_id,
+            selected.auto_connect_saved_device_id
+        );
+    }
+    let fresh = TestDirectory::new();
+    let mut other = ProductStore::open(fresh.path()).unwrap();
+    assert_eq!(import_app(&mut other, &path, true).boards_added, 2);
+    assert_eq!(other.settings().unwrap().auto_connect_saved_device_id, None);
+
+    let mut dangling = manifest.clone();
+    dangling["autoConnectHistoryId"] = "missing".into();
+    manifest["settings"]["autoConnectSavedDeviceId"] = "local-a".into();
+    for invalid in [dangling, manifest] {
+        entries[0].1 = serde_json::to_vec(&invalid).unwrap();
+        write_app(&path, &entries);
+        assert!(
+            app_sink(&store, &path)
+                .validate_app(&FileCancellation::default(), true)
+                .is_err()
+        );
+    }
+}
+
 #[test]
 fn app_import_rejects_bad_packages_and_rolls_back_all_catalog_changes() {
     let (_source, source, _) = setup();

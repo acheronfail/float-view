@@ -8,7 +8,7 @@ Connect to one explicitly preferred saved board during a bounded discovery oppor
 
 ### Requirement: Single installation-local preference
 
-Settings SHALL expose nullable `autoConnectSavedDeviceId`, defaulting to null, through existing revision-checked atomic settings operations. A non-null value MUST identify an existing saved board with a local Bluetooth association. The preference SHALL persist locally and SHALL NOT be carried by portable board/session archives.
+Settings SHALL expose nullable `autoConnectSavedDeviceId`, defaulting to null, through existing revision-checked atomic settings operations. A non-null value MUST identify an existing saved board with a local Bluetooth association. The preference SHALL persist locally and SHALL be excluded from board, session and app-data exports.
 
 #### Scenario: Select replace and clear
 
@@ -29,8 +29,8 @@ Settings SHALL expose nullable `autoConnectSavedDeviceId`, defaulting to null, t
 
 #### Scenario: Import isolation
 
-- **WHEN** a board/session archive is exported or imported
-- **THEN** the archive neither carries nor changes the local auto-connect preference
+- **WHEN** a board, session or app-data archive is imported
+- **THEN** the local auto-connect preference remains unchanged regardless of the preferences-import choice
 - **AND** an imported board without a local association cannot be selected until local association is established
 
 ### Requirement: Saved-board auto-connect control

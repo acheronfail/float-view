@@ -2860,18 +2860,12 @@ export class MockBackend {
   }
   appManifest() {
     if (!this.appIdle()) throw new Error('Disconnect and end any paused ride first');
+    const { autoConnectSavedDeviceId, ...portable } = this.state.settings;
+    void autoConnectSavedDeviceId;
     return structuredClone({
       format: 'float-view-app-transfer',
       version: 1,
-      settings: {
-        ...this.state.settings,
-        revision: 0,
-        safetyDisclaimerAccepted: false,
-        autoConnectSavedDeviceId: null,
-      },
-      autoConnectHistoryId:
-        this.state.savedDevices.find((b) => b.savedDeviceId === this.state.settings.autoConnectSavedDeviceId)
-          ?.deviceHistoryId ?? null,
+      settings: { ...portable, revision: 0, safetyDisclaimerAccepted: false },
       boards: this.state.savedDevices.map((b) => ({
         deviceHistoryId: b.deviceHistoryId,
         name: b.displayName,
@@ -2882,7 +2876,13 @@ export class MockBackend {
       sessions: this.sessionCatalog,
     });
   }
-  importAppManifest(value: ReturnType<MockBackend['appManifest']>, applySettings: boolean) {
+  importAppManifest(
+    value: ReturnType<MockBackend['appManifest']> & {
+      autoConnectHistoryId?: string | null;
+      settings: { autoConnectSavedDeviceId?: string | null };
+    },
+    applySettings: boolean
+  ) {
     if (
       !this.appIdle() ||
       value.format !== 'float-view-app-transfer' ||
@@ -2904,6 +2904,11 @@ export class MockBackend {
       settingsImported: applySettings,
     };
     const histories = new Set(value.boards.map((b) => b.deviceHistoryId));
+    if (
+      value.settings.autoConnectSavedDeviceId != null ||
+      (value.autoConnectHistoryId != null && !histories.has(value.autoConnectHistoryId))
+    )
+      throw new Error('Invalid app transfer');
     if (
       histories.size !== value.boards.length ||
       new Set(value.sessions.map((s) => s.sessionId)).size !== value.sessions.length
@@ -2967,8 +2972,7 @@ export class MockBackend {
           remoteTiltDirectionReversed: direction ?? false,
           revision: this.state.settings.revision + 1,
           safetyDisclaimerAccepted: this.state.settings.safetyDisclaimerAccepted,
-          autoConnectSavedDeviceId:
-            boards.find((b) => b.deviceHistoryId === value.autoConnectHistoryId)?.savedDeviceId ?? null,
+          autoConnectSavedDeviceId: this.state.settings.autoConnectSavedDeviceId,
         }
       : this.state.settings;
     this.autoConnect = 'closed';

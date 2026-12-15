@@ -51,7 +51,7 @@
     Back up or transfer your sessions, boards, configurations, tunes and preferences in one ZIP.
   </p>
   <p class="text-sm text-muted">
-    The ZIP includes recorded locations. Bluetooth connections must be set up again on a new device.
+    The ZIP includes recorded locations. Bluetooth connections and your auto-connect choice stay on this device.
   </p>
   {#if !idle}<p class="text-sm text-muted">
       Disconnect and end any paused ride before exporting, importing or clearing data.
@@ -142,7 +142,7 @@
         <p class="break-all">{file?.name}</p>
         <p>
           New sessions, boards and tunes will be added. Existing sessions, board configurations and tunes will be kept.
-          Restoring the same backup again skips data you already have.
+          Restoring the same backup again skips data you already have. Your auto-connect choice stays unchanged.
         </p>
         <label class="flex min-h-11 items-center gap-3"
           ><input type="checkbox" bind:checked={applySettings} />Also restore preferences</label

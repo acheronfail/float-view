@@ -26,6 +26,38 @@ const create = () =>
 
 afterEach(() => vi.useRealTimers());
 
+it('keeps auto-connect local across current and earlier app transfers', () => {
+  vi.useFakeTimers();
+  const local = create();
+  const backup = local.appManifest();
+  expect(backup).not.toHaveProperty('autoConnectHistoryId');
+  expect(backup.settings).not.toHaveProperty('autoConnectSavedDeviceId');
+  const legacy = {
+    ...backup,
+    autoConnectHistoryId: backup.boards[0]!.deviceHistoryId,
+    settings: { ...backup.settings, autoConnectSavedDeviceId: null },
+  };
+  const other = new MockBackend(() => {});
+  for (const apply of [false, true]) {
+    local.importAppManifest(backup, apply);
+    expect(state(local).settings.autoConnectSavedDeviceId).toBe('saved-board');
+    other.importAppManifest(legacy, apply);
+    expect(state(other).settings.autoConnectSavedDeviceId).toBeNull();
+  }
+  const before = state(other).settings;
+  expect(() => other.importAppManifest({ ...legacy, autoConnectHistoryId: 'missing' }, true)).toThrow();
+  expect(() =>
+    other.importAppManifest(
+      {
+        ...legacy,
+        settings: { ...legacy.settings, autoConnectSavedDeviceId: 'saved-board' },
+      },
+      true
+    )
+  ).toThrow();
+  expect(state(other).settings).toEqual(before);
+});
+
 describe('foreground auto-connect', () => {
   it('accepts only a fresh matching saved discovery and consumes eligibility', () => {
     vi.useFakeTimers();
