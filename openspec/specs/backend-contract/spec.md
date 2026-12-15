@@ -8,7 +8,7 @@ Define the complete platform-neutral contract implemented by every supported nat
 
 ### Requirement: Complete mandatory contract
 
-Every supported backend SHALL implement the mandatory control and session-data contract. Session-group methods and `session.getDiagnostics` SHALL be absent. Exact retained historical reads use `samples`. The frontend MUST NOT negotiate or branch on optional methods or platform capabilities, except that the mandatory announcement audio state SHALL determine visibility of the iOS-only audio-lowering control and supported system voice-settings action.
+Every supported backend SHALL implement the mandatory control and session-data contract. Session-group methods and `session.getDiagnostics` SHALL be absent. Exact retained historical reads use `samples`. Clients SHALL use mandatory capability fields without platform detection or optional method negotiation.
 
 #### Scenario: Supported backend
 
@@ -227,17 +227,17 @@ The contract SHALL support revision-checked saved-device custom-name updates, pe
 
 - **WHEN** the frontend requests historical data
 - **THEN** `session.get` SHALL return the requested summary, ordered available numeric-field descriptors, event count, recorded/stored sample counts, prune metadata, and one published snapshot containing history revision, committed sample sequence, committed event sequence, and committed elapsed boundary, but SHALL NOT contain historical numeric points or transition collections. Historical overview series, exact or retained sample pages, and event pages SHALL use the session-data endpoint and a snapshot returned by `session.get`.
-- **AND** available numeric-field descriptors SHALL include only fields with at least one non-null saved value at or before the returned committed sample sequence. Zero SHALL count as a recorded value. Availability SHALL describe the whole published session independently of map or time filters, and SHALL NOT be inferred from firmware version or current settings. Fields absent throughout the session SHALL be omitted; an available field without readings in a selected range SHALL retain the range-specific empty state.
+- **AND** available numeric-field descriptors SHALL include only fields with at least one non-null saved value at or before the returned committed sample sequence. Zero SHALL count as a recorded value. Availability SHALL describe the whole published session independently of map or time filters, and SHALL NOT be inferred from firmware version or current settings. See [chart availability](../session-telemetry-review/spec.md#scenario-missing-or-unavailable-field) for presentation.
 
 #### Scenario: Firmware does not publish a metric
 
 - **WHEN** a session contains no saved ATR acceleration difference or ATR speed boost values
-- **THEN** session metadata omits those descriptors and session review does not offer their charts
+- **THEN** session metadata omits those descriptors
 
 #### Scenario: Recorded zero and filtered range
 
 - **WHEN** a field has a saved zero value within the published boundary but no readings in the selected map or time range
-- **THEN** metadata retains the field and its chart reports no readings in that range
+- **THEN** metadata retains the descriptor and the filtered response contains no readings for that field
 
 #### Scenario: Saved board rename
 
@@ -1280,12 +1280,14 @@ A checkpoint SHALL contain format version 1, a closed route descriptor, optional
 #### Scenario: Route descriptors
 
 - **WHEN** a client supplies a checkpoint route
-- **THEN** its kind is exactly Home, Sessions, Settings, Live, BMS, board history with saved-board ID, or session detail with session ID and nullable saved-board return context
+- **THEN** `route.kind` is one of `home`, `sessions`, `settings`, `live`, `bms`, `boardHistory` or `session`. Board history requires `savedDeviceId`
+- **AND** a session route requires `sessionId`, nullable `savedDeviceId` and `returnTo` set to `live`, `sessions` or `boardHistory`. Returning to board history requires a non-null `savedDeviceId`
 
 #### Scenario: Presentation descriptors
 
 - **WHEN** a client supplies Live presentation or an open surface
-- **THEN** Live presentation has only normal/detailed mode and target device identity, and the surface uses the fixed supported kind and applicable target fields without nested dialog stacks, draft maps or arbitrary URLs
+- **THEN** a non-null `live` descriptor is valid only on the `live` route. It requires `deviceId` and a `mode` of `normal`, `detailed` or `custom`. `savedDeviceId` is required for `custom` and optional otherwise
+- **AND** the surface uses a supported [`UiSurface`](../../../frontend/src/lib/backend/contract.ts) kind and its applicable target fields without nested dialog stacks, drafts or arbitrary URLs
 
 #### Scenario: Malformed record
 
@@ -1295,7 +1297,7 @@ A checkpoint SHALL contain format version 1, a closed route descriptor, optional
 #### Scenario: Structurally valid stale target
 
 - **WHEN** a well-formed checkpoint refers to a target that subsequently disappears
-- **THEN** checkpoint retrieval still returns the record and restoration validates the target through current authoritative state and normal detail reads
+- **THEN** `uiState.get` still returns the accepted record for [target validation during restoration](../ui-state-restoration/spec.md#requirement-ordered-restoration-and-target-validation)
 
 ### Requirement: Checkpoint isolation and lifetime
 
@@ -1376,7 +1378,7 @@ Every host SHALL implement announcements.test with a closed speed/load/combined 
 
 ### Requirement: Announcement audio lowering availability
 
-Every host SHALL expose announcementAudio.loweringControl as adjustable on iOS or automatic on Android/macOS, and persist a boolean announcements.lowerOtherAudio defaulting to true. A false update on automatic-only hosts SHALL fail with unavailable and leave the entire patch unchanged. The frontend SHALL use this mandatory field to hide the unsupported control without platform detection or optional methods. Other announcement settings SHALL retain identical contract semantics.
+Every host SHALL expose announcementAudio.loweringControl as adjustable on iOS or automatic on Android/macOS, and persist a boolean announcements.lowerOtherAudio defaulting to true. A false update on automatic-only hosts SHALL fail with unavailable and leave the entire patch unchanged. Other announcement settings SHALL retain identical contract semantics. See [audio control visibility](../app-navigation/spec.md#requirement-conditional-audio-lowering-control).
 
 #### Scenario: iOS preference save
 
@@ -1447,7 +1449,7 @@ unsupported/failed launch SHALL return unavailable. Late completions SHALL be ig
 #### Scenario: Unsupported or missing chooser
 
 - **WHEN** no supported chooser link is available
-- **THEN** state reports false, the button is hidden, and the mandatory method returns unavailable
+- **THEN** `voiceSettingsAvailable` is false and `announcements.openVoiceSettings` returns `unavailable`. See [system voice settings action](../app-navigation/spec.md#requirement-system-voice-settings-action)
 
 ### Requirement: Mandatory diagnostic operations
 
@@ -1644,7 +1646,7 @@ Board Profiles SHALL support optional nullable `customDashboard` through existin
 
 ### Requirement: Revision-safe dashboard persistence
 
-Dashboard updates SHALL use existing Board Profile conflict and error semantics and preserve unrelated profile fields. Reads and writes SHALL remain owned by the shared service. Failed persistence, stale revisions and stale board targets SHALL NOT cause partial writes, cross-board updates or compatibility resets. Frontend recreation SHALL reload accepted data without replaying a save.
+Dashboard updates SHALL use existing Board Profile conflict and error semantics and preserve unrelated profile fields. Reads and writes SHALL remain owned by the shared service. Failed persistence, stale revisions and stale board targets SHALL NOT cause partial writes, cross-board updates or compatibility resets.
 
 #### Scenario: Concurrent profile edit
 
@@ -1654,7 +1656,7 @@ Dashboard updates SHALL use existing Board Profile conflict and error semantics 
 #### Scenario: Save failure or frontend teardown
 
 - **WHEN** saving fails or the frontend disappears before acknowledgement
-- **THEN** the service preserves transactional profile semantics and the next frontend reads current values rather than automatically resubmitting the old mutation
+- **THEN** the profile exposes only committed values. [Dashboard editing](../custom-board-dashboard/spec.md#requirement-draft-dashboard-editing) and [draft restoration](../ui-state-restoration/spec.md#requirement-dashboard-drafts-stay-outside-checkpoints) govern recovery
 
 #### Scenario: Removed board
 
@@ -1668,7 +1670,7 @@ Adding dashboard data SHALL preserve supported storage, existing Live View slots
 #### Scenario: Supported existing data
 
 - **WHEN** a supported store or frozen baseline archive without a dashboard is opened or imported
-- **THEN** its boards, settings and sessions remain readable and Custom View uses defaults without resetting storage or rewriting historical profiles
+- **THEN** its boards, settings and sessions remain readable without resetting storage or writing [dashboard defaults](../custom-board-dashboard/spec.md#requirement-saved-board-custom-dashboard) into historical profiles
 
 #### Scenario: Archive creates or merges board
 
@@ -1740,7 +1742,7 @@ The shared contract SHALL expose nullable active IMU-timeout state, `imuTimeout`
 
 ### Requirement: Authoritative IMU-timeout write blocker
 
-Configuration summaries SHALL report distinct bounded reasons for active IMU timeout and unavailable or stale inactive confirmation on timeout-capable releases. Both hosts and the mock MUST use the same codes; frontend guidance SHALL not infer write eligibility from a stale live sample.
+Configuration summaries SHALL report distinct bounded reasons for active IMU timeout and unavailable or stale inactive confirmation on timeout-capable releases. Hosts and the mock SHALL expose the same codes through the [authoritative write blocker](../refloat-configuration/spec.md#requirement-authoritative-edited-write-readiness-reason).
 
 #### Scenario: Active or unconfirmed timeout
 
@@ -1793,7 +1795,7 @@ Bulk export SHALL support ZIPs larger than the individual-session bound using a 
 #### Scenario: Insufficient storage
 
 - **WHEN** estimated free storage is insufficient or storage is exhausted during encoding
-- **THEN** export fails without presenting a partial ZIP and explains that storage must be freed before retrying
+- **THEN** the service reports insufficient storage to the [export dialog](../saved-board-session-history/spec.md#requirement-bulk-export-progress-dialog) without delivering a partial ZIP
 
 #### Scenario: Large board backup
 
@@ -1903,11 +1905,11 @@ Prune all SHALL freeze completed, non-deleting rides at preview time, including 
 #### Scenario: Superseded estimate
 
 - **WHEN** the preview is absent, replaced, already used, unsuccessful or mismatched, or a remaining ride's history changed before confirmation
-- **THEN** confirmation fails without pruning and the user can request a fresh preview
+- **THEN** the service rejects confirmation without pruning and accepts a new preview request
 
 ### Requirement: Batch pruning eligibility and savings
 
-A completed batch preview SHALL report the number reviewed in `completedSessions` and the number that would lose samples in `eligibleSessions`. The difference SHALL count skipped rides. The UI SHALL show eligible and skipped counts and estimated recoverable space, identifying unavailable estimates. Confirmation SHALL apply only to eligible rides still present.
+A completed batch preview SHALL report the number reviewed in `completedSessions` and the number that would lose samples in `eligibleSessions`. The difference SHALL count skipped rides. `estimatedReclaimableBytes` SHALL be null if no estimate is available. Confirmation SHALL apply only to eligible rides still present.
 
 #### Scenario: Mixed retained resolutions
 
@@ -1917,23 +1919,23 @@ A completed batch preview SHALL report the number reviewed in `completedSessions
 #### Scenario: No eligible rides
 
 - **WHEN** the preview has no eligible rides, including an empty batch
-- **THEN** the dialog explains that nothing can be pruned, disables confirmation and permits a new preview after changing the target
+- **THEN** the preview returns `eligibleSessions` of zero, `skipped` set to true and `skipReason` set to `no_eligible_sessions`
 
 #### Scenario: Unreadable history
 
 - **WHEN** reading a batch member fails
-- **THEN** the failure remains visible and the ride is not counted as a resolution skip
+- **THEN** the backend reports the failure without counting the ride as a resolution skip
 
 ### Requirement: Explicit batch restart decision
 
-After process restart an unfinished confirmed batch SHALL publish `awaitingResume` and wait for `session.prune.resume` or `session.prune.cancel` with its operation ID. The shared UI SHALL ask whether to resume or stop, explaining that committed changes remain. Neither choice SHALL run automatically.
+After process restart an unfinished confirmed batch SHALL publish `awaitingResume` and wait for `session.prune.resume` or `session.prune.cancel` with its operation ID.
 
 #### Scenario: Resume or stop
 
 - **WHEN** the user resumes interrupted work
 - **THEN** only remaining preview members are processed and committed rides are never downsampled twice
 - **WHEN** the user stops instead
-- **THEN** remaining history stays unchanged and no further restart prompt appears for this operation
+- **THEN** remaining history stays unchanged and the operation never returns to `awaitingResume`
 
 #### Scenario: Stale decision
 
@@ -1942,7 +1944,7 @@ After process restart an unfinished confirmed batch SHALL publish `awaitingResum
 
 ### Requirement: Prune completion and deferred space recovery
 
-Pruning SHALL count a committed ride exactly once even if cleanup is cancelled or fails. A dismissible summary SHALL report the outcome, committed and unchanged counts and measured storage savings when known. The service SHALL record cleanup failures in bounded diagnostics and retain pending cleanup across restarts, independently of later pruning jobs.
+Pruning SHALL count a committed ride exactly once even if cleanup is cancelled or fails. The terminal `pruneOutcome` SHALL report `prunedSessions`, `unchangedSessions`, `cleanupPending`, `cleanupIncomplete` and measured `recoveredBytes` or null when unknown. The service SHALL record cleanup failures in bounded diagnostics and retain pending cleanup across restarts, independently of later pruning jobs.
 
 #### Scenario: Cancellation during reclamation
 
@@ -1952,12 +1954,12 @@ Pruning SHALL count a committed ride exactly once even if cleanup is cancelled o
 #### Scenario: Recoverable cleanup problem
 
 - **WHEN** cleanup encounters contention or cannot reduce free pages
-- **THEN** later eligible rides continue, the summary indicates deferred cleanup and at most three delayed automatic retries run under an exclusive lease. Exhausted retries leave a truthful incomplete outcome without a blocking alert
+- **THEN** later eligible rides continue, `cleanupPending` indicates deferred work and at most three delayed automatic retries run under an exclusive lease. Exhausted retries set `cleanupIncomplete`
 
 #### Scenario: Unsafe persistence problem
 
 - **WHEN** storage is exhausted, corrupt or cannot reliably be read or written
-- **THEN** the batch stops and shows actionable guidance with any already committed progress. Retry work cannot advance pruning or repeat a logical prune
+- **THEN** the batch stops and returns an actionable error with the counts already committed. Retry work cannot advance pruning or repeat a logical prune
 
 #### Scenario: Restart or deletion
 

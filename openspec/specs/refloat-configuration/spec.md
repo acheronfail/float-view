@@ -249,7 +249,7 @@ Every configuration summary SHALL include nullable `writeBlockReason`, identifyi
 #### Scenario: Actionable blocked state
 
 - **WHEN** schema availability, connection readiness, read-only firmware, competing work, flywheel, motion, unknown telemetry, package state, package mode, or missing current values blocks an edited write
-- **THEN** the complete snapshot reports the corresponding reason without the frontend guessing from generic writable state
+- **THEN** the frontend uses the reason from the complete snapshot for guidance. Neither generic writability nor stale telemetry can override an [IMU-timeout blocker](../refloat-live-controls/spec.md#requirement-imu-timeout-mutation-safety)
 
 #### Scenario: Ready state and recovery
 

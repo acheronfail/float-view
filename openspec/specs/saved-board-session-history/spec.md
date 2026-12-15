@@ -203,6 +203,33 @@ Board summaries and board-scoped session lists SHALL be derived from the existin
 - **WHEN** a board-history cursor no longer matches the catalog revision or board filter
 - **THEN** the backend returns the standard bounded conflict and the frontend restarts that board's first page
 
+### Requirement: Session pruning controls and outcomes
+
+Sessions SHALL offer Prune all across saved boards. Session detail SHALL offer pruning for one eligible ride. The [pruning contract](../backend-contract/spec.md#requirement-irreversible-bounded-ride-pruning) governs which rides can change. The UI SHALL distinguish estimated savings before pruning from measured recovery afterward.
+
+#### Scenario: Review a batch preview
+
+- **WHEN** the [batch preview](../backend-contract/spec.md#requirement-batch-pruning-eligibility-and-savings) completes
+- **THEN** the dialog shows eligible and skipped counts and estimated recoverable space, or states that the estimate is unavailable
+- **AND** if no rides qualify, including an empty batch, it explains why, disables confirmation and allows another preview after the resolution changes
+
+#### Scenario: Preview or confirmation fails
+
+- **WHEN** a ride cannot be read or the service rejects a stale preview
+- **THEN** the dialog shows the error and allows a fresh preview without treating the failure as a skip
+
+#### Scenario: Decide whether to resume
+
+- **WHEN** the service [awaits a restart decision](../backend-contract/spec.md#requirement-explicit-batch-restart-decision)
+- **THEN** the UI explains that committed changes remain and offers Resume and Stop without choosing automatically
+- **AND** after the user stops the batch, the prompt does not return for that operation
+
+#### Scenario: Report the outcome
+
+- **WHEN** pruning completes, stops or is cancelled
+- **THEN** a dismissible summary shows the [outcome](../backend-contract/spec.md#requirement-prune-completion-and-deferred-space-recovery), counts of pruned and unchanged sessions, and recovered space when measured
+- **AND** deferred or incomplete cleanup is reported without a blocking alert. A storage failure shows actionable guidance alongside committed progress
+
 ### Requirement: Export all board sessions
 
 The board-history menu SHALL offer Export all as Float View archives or CSV ZIPs. Each action SHALL deliver one ZIP containing individual exports of every non-active session belonging to that board at request time, independently of loaded history pages. The UI SHALL explain that active recordings are skipped, disable export for empty history and while busy, and report success or failure.
@@ -225,6 +252,11 @@ Board export SHALL open an accessible modal immediately and block repeated activ
 
 - **WHEN** the user cancels a board export while its worker is running
 - **THEN** the dialog reports cancellation in progress until cleanup finishes, no partial file is downloaded or presented, and another export can subsequently start
+
+#### Scenario: Insufficient storage for export
+
+- **WHEN** the [bulk export storage check](../backend-contract/spec.md#requirement-bulk-export-disk-admission) fails or encoding runs out of space
+- **THEN** the error tells the user to free storage before retrying
 
 #### Scenario: Large session encoding
 

@@ -42,6 +42,10 @@ Review SHALL group compatible fields by metadata while preserving independent so
 
 #### Scenario: Missing or unavailable field
 
+- **WHEN** [published session metadata](../backend-contract/spec.md#scenario-published-historical-fields) omits a metric because it was never recorded
+- **THEN** review offers no line or chart for that metric
+- **WHEN** a recorded metric has no readings in the selected time or map range
+- **THEN** the chart remains available and indicates the absence of readings in that range
 - **WHEN** a requested group column is absent, null, or split by a continuity gap
 - **THEN** the affected line remains unavailable or broken without being replaced by zero, connected across the gap, or allowed to block other loaded lines in the group
 

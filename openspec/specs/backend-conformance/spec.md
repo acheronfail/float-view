@@ -62,12 +62,13 @@ The canonical software suite SHALL verify that Apple and Android implement the s
 
 ### Requirement: Complete contract coverage
 
-The canonical suite SHALL cover every mandatory WebSocket control method including standalone `session.list`, confirmed session deletion, and prune preview/start/cancel, session-data HTTP request kind, result shape, state event, stable error, authentication rule, ordering invariant, lifecycle behavior, persistence behavior, and resource bound visible to the frontend.
+The canonical suite SHALL exercise the [mandatory operations](../backend-contract/spec.md#requirement-complete-mandatory-contract) and verify their results, state events, errors, authentication, ordering, lifecycle, persistence and frontend-visible bounds.
 
 #### Scenario: Required scenario setup
 
-- **WHEN** the suite prepares a required scenario
-- **THEN** the scenario MUST create its prerequisite device, Board Profile, session, history revision, snapshot, cursor, prune job, or session-list page and MUST fail rather than silently skip its assertions when that state is absent. Historical assertions SHALL use `session.get` metadata plus `series`, `samples`, and `events`; `session.getDiagnostics`, embedded `SessionDetail`, and session-group assertions SHALL NOT remain.
+- **WHEN** a scenario needs a device, Board Profile, session, history revision, snapshot, cursor, prune job or session-list page
+- **THEN** setup creates the prerequisite or fails with an actionable error. No missing resource may silently skip an assertion
+- **AND** historical assertions use [published metadata](../backend-contract/spec.md#scenario-published-historical-fields) and the `series`, `samples` and `events` request kinds without relying on embedded history or retired operations
 
 #### Scenario: Contract operation added
 
@@ -80,16 +81,16 @@ The canonical suite SHALL cover every mandatory WebSocket control method includi
 - **WHEN** a backend returns a structurally or behaviorally incompatible WebSocket or HTTP result
 - **THEN** canonical conformance fails with the first actionable mismatch
 
-#### Scenario: Missing scenario resource
-
-- **WHEN** a success scenario requires a device, Board Profile, session, snapshot, cursor, or session-list page that setup did not create
-- **THEN** canonical conformance fails with an actionable setup error instead of omitting the operation
-
 #### Scenario: Standalone destructive product operations
 
 - **WHEN** canonical conformance creates disposable standalone sessions
 - **THEN** it exercises single/batch pruning and query/deletion coordination without creating or unlinking a session group
-- **AND** confirmed deletion immediately removes the session from new reads, lists, board counts and visible storage totals, including on repeated deletion
+- **AND** tests repeat [confirmed deletion](../backend-contract/spec.md#scenario-confirm-session-deletion) and check new reads, lists, board counts and visible storage totals after each attempt
+
+#### Scenario: Checkpoint round trips
+
+- **WHEN** the suite exercises the [checkpoint contract](../backend-contract/spec.md#requirement-closed-bounded-checkpoint-shape)
+- **THEN** it round-trips each session return destination and Live mode, submits malformed targets and checks that rejected updates preserve the last accepted record
 
 ### Requirement: Minimal target adapters
 
@@ -512,24 +513,35 @@ The physical BLE checkpoint SHALL exercise detailed telemetry on Android and mac
 - **WHEN** a developer selects a detailed riding or warning scene in `just fixture dev` and operates the native product
 - **THEN** the platform reaches ready, displays and persists the expected normalized fields, survives the required lifecycle event, and retrieves them after disconnect
 
-### Requirement: Standalone session catalog conformance
+### Requirement: Board-scoped session catalog conformance
 
-The canonical suite SHALL exercise `session.list` against the mock, Apple, Android, iOS, and macOS targets. It SHALL verify bounded first pages, deterministic `(startedAt, sessionId)` ordering, duplicate-free keyset continuation beyond 50 sessions, catalog-revision cursor conflicts, bounded complete state snapshots without recent-session or group collections, and unchanged catalog revision across telemetry-only state events. It SHALL also verify that automatic-linking settings and session-group methods, payloads, tables, and fixtures are absent.
+The canonical suite SHALL exercise the [standalone session catalog](../backend-contract/spec.md#requirement-bounded-pageable-standalone-session-catalog) on the mock, Android, iOS and macOS. Tests SHALL verify [board history](../saved-board-session-history/spec.md#requirement-saved-board-history-route) inputs for local-date grouping and session-detail return without depending on a global session list.
 
-#### Scenario: Page continuation beyond fifty sessions
+#### Scenario: Board filter and continuation
 
-- **WHEN** a disposable catalog contains more than one bounded session-list page
-- **THEN** every target returns identical standalone summaries in deterministic order and reaches all rows through continuation without offset pagination or a total-history cap of 50
+- **WHEN** a disposable catalog contains sessions for at least two boards, including more than 50 sessions across multiple pages for one board
+- **THEN** tests compare bounded first pages and all continuations against the selected board’s ordered summaries, checking ties, omissions, duplicates and keyset pagination
+- **AND** a request without a board filter is rejected
 
-#### Scenario: Stale catalog cursor
+#### Scenario: Stale board cursor
 
-- **WHEN** a catalog-visible session mutation occurs after a cursor is issued
-- **THEN** every target rejects continuation with the same bounded conflict and the next first-page request succeeds
+- **WHEN** a cursor is reused after a catalog mutation or with another board filter
+- **THEN** every target reports the same bounded conflict and accepts a fresh first-page request
+
+#### Scenario: Board summary projection
+
+- **WHEN** tests query boards with retained sessions, deleted sessions or no sessions
+- **THEN** tests compare each target’s [board summary](../saved-board-session-history/spec.md#scenario-board-summary-remains-bounded) against the fixture totals, including unavailable values and excluded fields
+
+#### Scenario: Guest absent from history
+
+- **WHEN** a guest fixture produces the same telemetry as a saved fixture
+- **THEN** board summaries, board-scoped session pages, and catalog revisions are unchanged by guest activity
 
 #### Scenario: Telemetry-only state change
 
 - **WHEN** a persisted telemetry sample publishes a newer complete state snapshot without changing catalog-visible metadata
-- **THEN** the snapshot remains bounded, contains no session collection or group payload, and leaves `sessionCatalogRevision` unchanged
+- **THEN** tests check the [independent catalog revision](../backend-contract/spec.md#scenario-catalog-revision-is-independent) and verify that complete snapshots stay bounded and omit session and group collections
 
 #### Scenario: Grouping surfaces are removed
 
@@ -538,12 +550,12 @@ The canonical suite SHALL exercise `session.list` against the mock, Apple, Andro
 
 ### Requirement: Canonical session-data conformance
 
-The canonical black-box suite SHALL exercise the same session-data HTTP requests against the mock, Apple, Android, iOS, and macOS targets. It SHALL verify bootstrap discovery and development URL resolution, token and exact-Origin authentication before body/session processing, no-store responses, gzip decoding, explicit columnar shapes and parallel-array lengths, field/range minimization, published boundaries, stable error mappings, cursors, request/decoded-response bounds, cancellation cleanup, and the continued 65,536-byte WebSocket limit without duplicating assertions in target adapters.
+The canonical suite SHALL run the same [session-data](../backend-contract/spec.md#requirement-bounded-compressed-session-data-protocol) requests on the mock, Android, iOS and macOS. Shared assertions SHALL verify bootstrap and development URLs, authentication, no-store responses, gzip decoding, error mappings, cursors, request and decoded-response bounds, the [WebSocket limit](../backend-contract/spec.md#requirement-bounded-telemetry-serialization) and cancellation cleanup.
 
 #### Scenario: Cross-platform data response
 
-- **WHEN** canonical conformance sends one valid series, samples, or events request to any supported target
-- **THEN** the decoded response satisfies the same hand-written contract and immutable expected result
+- **WHEN** conformance submits a valid series, samples or events request
+- **THEN** tests compare each decoded result with the hand-written contract and immutable expected data, checking column shapes, parallel-array lengths, field and range selection and published boundaries
 
 #### Scenario: Unauthenticated HTTP query
 
@@ -695,8 +707,8 @@ Rust tests SHALL verify the [pruning algorithm and transaction guarantees](../ba
 
 #### Scenario: Frontend recovery
 
-- **WHEN** the mock publishes progress, a restart decision or deferred cleanup
-- **THEN** frontend tests check the available actions and outcome and discard cached responses from older history revisions
+- **WHEN** the mock supplies empty and mixed previews, progress, a restart decision or deferred cleanup
+- **THEN** frontend tests verify the [pruning controls and outcomes](../saved-board-session-history/spec.md#requirement-session-pruning-controls-and-outcomes) and check that responses from older history revisions are discarded
 
 ### Requirement: Location contract coverage
 
@@ -777,30 +789,6 @@ The canonical suite SHALL exercise explicit saved and guest connection choices a
 
 - **WHEN** the frontend cancels the unknown-board choice before `device.connect`
 - **THEN** no native connection generation starts and the fixture remains discoverable
-
-### Requirement: Board-scoped session catalog conformance
-
-The canonical suite SHALL verify the required saved-device filter on `session.list`, deterministic board-scoped keyset continuation, bounded per-board summary projection, stale filter/cursor conflicts, missing-filter rejection, local-date grouping inputs, and session-detail return metadata. It SHALL verify that global `All sessions` UI data and an unfiltered backend query are not required and that guest activity never appears in any board-scoped result.
-
-#### Scenario: Board filter and continuation
-
-- **WHEN** conformance creates sessions for at least two saved boards and requests successive pages for one board
-- **THEN** every target returns only that board's sessions in deterministic order, continues without duplicates, and keeps the cursor bound to the board filter and catalog revision
-
-#### Scenario: Board summary projection
-
-- **WHEN** conformance queries a board with retained sessions, deleted sessions, and no sessions
-- **THEN** each target returns equivalent bounded count, riding-time, distance, and most-recent-session values with defined unavailable handling and no maximum-speed or active/in-progress count
-
-#### Scenario: Guest absent from history
-
-- **WHEN** a guest fixture produces the same telemetry as a saved fixture
-- **THEN** board summaries, board-scoped session pages, and catalog revisions are unchanged by guest activity
-
-#### Scenario: Stale board cursor
-
-- **WHEN** a board-scoped cursor is reused after catalog mutation or with another board identifier
-- **THEN** every target returns the same bounded conflict and the next first-page request succeeds
 
 ### Requirement: Archive identity and board lifecycle conformance
 
