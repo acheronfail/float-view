@@ -682,25 +682,33 @@ fn battery_running_exit_finishes_admitted_phrase_and_disable_cancels_it() {
 }
 
 #[test]
-fn host_playback_flag_includes_battery_and_footpad_only_settings() {
+fn host_playback_flag_includes_battery_footpad_and_temperature_only_settings() {
     let mut t = Test::new();
     t.drain();
-    for (battery, footpad, volume, expected) in [
-        (false, false, 100, false),
-        (true, false, 100, true),
-        (false, false, 100, false),
-        (false, true, 100, true),
-        (true, true, 0, false),
+    for (battery, footpad, temperature, volume, expected) in [
+        (false, false, false, 100, false),
+        (true, false, false, 100, true),
+        (false, false, false, 100, false),
+        (false, true, false, 100, true),
+        (true, true, false, 0, false),
+        (false, false, true, 100, true),
+        (false, false, true, 0, false),
+        (false, false, true, 1, true),
+        (false, false, false, 1, false),
     ] {
         let settings = &mut t.service.policy.settings.announcements;
         settings.speed_enabled = false;
         settings.load_enabled = false;
         settings.battery_charge_enabled = battery;
         settings.footpad_enabled = footpad;
+        settings.temperature_enabled = temperature;
         settings.volume_percent = volume;
         t.service.changed().unwrap();
         let effects = t.service.drain_os().effects;
-        assert!(effects.iter().any(|e| matches!(e, Effect::HostState { speech_enabled, .. } if *speech_enabled == expected)), "missing playback flag for battery={battery}, footpad={footpad}, volume={volume}");
+        assert!(
+            effects.iter().any(|e| matches!(e, Effect::HostState { speech_enabled, .. } if *speech_enabled == expected)),
+            "missing playback flag for battery={battery}, footpad={footpad}, temperature={temperature}, volume={volume}"
+        );
     }
 }
 

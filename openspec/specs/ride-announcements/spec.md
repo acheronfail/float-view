@@ -628,6 +628,13 @@ Temperature announcements SHALL use valid readings less than two seconds old for
 
 Temperature speech SHALL use the shared ride announcement cooldown and speech slot. It SHALL name each qualifying group and say “temp” and its rounded value in the selected units without speaking the unit, with battery cells first when both qualify. The BMS circuitry label in speech SHALL be “BMS”. Temperature speech SHALL precede other phrases in a shared utterance. Battery voltage warning priority SHALL still apply.
 
+#### Scenario: Temperature is the only enabled announcement
+
+- **WHEN** only temperature announcements are enabled and announcement volume is above zero
+- **THEN** Android SHALL request the same background playback support as for other ride announcements
+- **WHEN** the user sets the volume to zero or disables the last announcement
+- **THEN** the service SHALL stop requesting playback support
+
 #### Scenario: Both groups qualify at a due attempt
 
 - **WHEN** battery cells and a component qualify at the next eligible attempt

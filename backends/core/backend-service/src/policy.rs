@@ -799,6 +799,7 @@ impl BackendService {
                 && (self.policy.settings.announcements.speed_enabled
                     || self.policy.settings.announcements.load_enabled
                     || self.policy.settings.announcements.footpad_enabled
+                    || self.policy.settings.announcements.temperature_enabled
                     || self.policy.settings.announcements.battery_charge_enabled),
         );
         if self.policy.host_status.as_ref() != Some(&status) {
