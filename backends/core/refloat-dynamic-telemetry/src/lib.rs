@@ -1,8 +1,7 @@
-//! Strict, bounded decoding of negotiated Refloat command-31/32 telemetry.
+//! Decodes negotiated Refloat telemetry layouts and samples, builds
+//! selectable telemetry requests and decodes their responses.
 //!
-//! This safe candidate owns only dynamic layout and wire decoding. Native
-//! hosts retain compatibility, routing, polling, layout replacement across
-//! reconnect, compact-cache merging, application behavior, and persistence.
+//! The caller manages layout lifetime, polling and sample merging.
 
 #![forbid(unsafe_code)]
 

@@ -1,8 +1,7 @@
-//! Strict, bounded Refloat live-control wire payloads.
+//! Encodes Refloat live control requests and decodes lighting responses.
 //!
-//! This unselected safe candidate deliberately knows nothing about VESC
-//! framing, CAN routing, compatibility lookup, mutation policy, host bridges,
-//! telemetry, or application state.
+//! The caller selects the compatibility profile, authorizes mutations and
+//! handles VESC framing and routing.
 
 #![forbid(unsafe_code)]
 

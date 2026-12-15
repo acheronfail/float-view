@@ -1,8 +1,8 @@
-//! Strict, bounded Refloat INFO identity and compatibility admission.
+//! Decodes Refloat INFO identities and capabilities and determines which
+//! telemetry layouts and controls a version supports.
 //!
-//! This unselected safe candidate deliberately knows nothing about VESC
-//! framing, CAN routing, request scheduling, connection state, telemetry
-//! values, host bridges, persistence, or application behavior.
+//! Compatibility decisions depend on the supplied data and require no
+//! connection state or transport.
 
 #![forbid(unsafe_code)]
 

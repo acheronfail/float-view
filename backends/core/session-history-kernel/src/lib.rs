@@ -1,9 +1,8 @@
-//! Bounded platform-neutral historical-series and prune-selection behavior.
+//! Reduces ordered session observations into chart series and selects source
+//! rows to retain during pruning.
 //!
-//! This safe candidate consumes ordered session facts and returns owned values
-//! for a future Rust SQLite/runtime owner. It owns no database, persistence
-//! port, cursor codec, transport, callback, host ABI, executor, or OS behavior
-//! and remains deliberately unselected by every production host.
+//! The caller reads observations from storage and applies pruning decisions
+//! within a transaction. The kernel holds no database connection.
 
 #![forbid(unsafe_code)]
 

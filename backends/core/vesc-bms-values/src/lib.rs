@@ -1,7 +1,7 @@
-//! Strict, bounded decoding for VESC `COMM_BMS_GET_VALUES` payloads.
+//! Decodes bounded VESC `COMM_BMS_GET_VALUES` payloads.
 //!
-//! This component is an unselected candidate. Native hosts retain production
-//! BMS values decoding until separate bridge and cutover changes are verified.
+//! The decoder validates cell, balancing and temperature data. The caller
+//! handles node discovery, polling and transport.
 
 #![forbid(unsafe_code)]
 

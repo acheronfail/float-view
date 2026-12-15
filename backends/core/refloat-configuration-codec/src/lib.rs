@@ -1,9 +1,7 @@
-//! Bounded Refloat `ConfigParams` schema and signed-value semantics.
+//! Parses bounded Refloat `ConfigParams` schemas and encodes and decodes
+//! configuration values against their wire signatures.
 //!
-//! This safe candidate deliberately owns no command transport, schema chunk
-//! assembly, compatibility catalogue, configuration lifecycle, persistence,
-//! host ABI, or OS behavior. Swift and Kotlin remain selected until separate
-//! host-cutover changes.
+//! The caller assembles schema chunks and manages requests and cache storage.
 
 #![forbid(unsafe_code)]
 

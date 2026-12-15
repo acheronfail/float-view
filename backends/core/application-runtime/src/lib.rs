@@ -1,9 +1,7 @@
-//! Safe coarse application composition for future native host cutovers.
+//! Coordinates the VESC frame stream, connection state and session writer.
 //!
-//! The runtime owns portable VESC stream, connection/application, and one
-//! canonical session-writer lifetime. Hosts still own OS services and execute
-//! the ordered effects returned here. No callback or host reference crosses
-//! this boundary.
+//! The runtime owns the writer for the duration of a recording and returns
+//! ordered effects for external work. It retains no host references or callbacks.
 
 #![forbid(unsafe_code)]
 

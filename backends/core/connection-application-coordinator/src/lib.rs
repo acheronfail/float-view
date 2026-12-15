@@ -1,8 +1,8 @@
-//! Safe connection-scoped composition for the future unified Rust runtime.
+//! Coordinates discovery, telemetry, configuration and device mutations for
+//! one connection.
 //!
-//! The coordinator owns deterministic application decisions and returns owned
-//! effects. It deliberately owns no transport, frame stream, clock, timer,
-//! callback, persistence, local server, host ABI, executor, or OS behavior.
+//! The coordinator applies commands to the connection state machines and
+//! returns ordered effects. The caller handles framing, timers and storage.
 
 #![forbid(unsafe_code)]
 

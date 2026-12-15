@@ -1,9 +1,7 @@
-//! Pure VESC BMS discovery and polling decisions for a future Rust runtime.
+//! Coordinates auxiliary BMS discovery and polling and decodes VESC command 96
+//! responses into BMS observations.
 //!
-//! This safe candidate composes auxiliary discovery, command-96 decoding, and
-//! request-scheduler facts. It owns no clock, timer executor, Bluetooth writer,
-//! callback, bridge, persistence, transport, local server, or OS behavior and
-//! remains unselected by every production host.
+//! The service returns request and timer effects for the caller to execute.
 
 #![forbid(unsafe_code)]
 

@@ -1,8 +1,7 @@
-//! Strict, bounded decoding of Refloat command-10 compact telemetry.
+//! Decodes the fixed layouts of Refloat command 10 compact telemetry.
 //!
-//! This unselected safe candidate owns only the fixed legacy wire layouts.
-//! Native hosts retain compatibility, routing, polling, application mapping,
-//! compact-cache merging, persistence, and transport.
+//! The fault-only decoder validates ordinary samples without publishing them.
+//! The caller selects the decoder and manages polling and sample merging.
 
 #![forbid(unsafe_code)]
 

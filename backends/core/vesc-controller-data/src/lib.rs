@@ -1,8 +1,8 @@
-//! Strict, bounded decoding of the controller data Float View consumes.
+//! Decodes controller CAN IDs, realtime values and motor current limits.
 //!
-//! This unselected safe candidate owns only the selected `COMM_GET_VALUES`
-//! prefix, selective controller CAN ID, and `COMM_GET_MCCONF` current-limit subset. Native hosts retain
-//! production request construction, routing, scheduling, and model mapping.
+//! The `wheel_diameter` module patches and verifies the diameter in supported
+//! motor configuration layouts while preserving unrelated bytes. The caller
+//! handles request scheduling and transport.
 
 #![forbid(unsafe_code)]
 

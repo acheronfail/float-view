@@ -1,9 +1,7 @@
-//! Bounded auxiliary VESC BMS discovery decisions.
+//! Discovers auxiliary VESC BMS nodes from decoded CAN and firmware observations.
 //!
-//! This safe candidate consumes routed identities from controller discovery and
-//! returns ordered work for a future Rust runtime. It owns no transport,
-//! scheduler, decoder, persistence, host ABI, callback, local server, or OS
-//! behavior and remains unselected by every production host.
+//! Each transition returns ordered probes and value requests. The caller
+//! schedules those requests and decodes the responses.
 
 #![forbid(unsafe_code)]
 

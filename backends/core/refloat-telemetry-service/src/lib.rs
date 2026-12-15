@@ -1,8 +1,7 @@
-//! Pure Refloat telemetry application-service decisions for a future Rust runtime.
+//! Coordinates Refloat polling and normalizes decoded telemetry.
 //!
-//! This safe candidate composes decoded telemetry and scheduler facts. It owns
-//! no clock, timer, BLE writer, callback, bridge, persistence, transport, or OS
-//! behavior and remains unselected by every production host.
+//! The service combines samples and request outcomes and returns timer,
+//! request, sample and fault history effects. The caller executes those effects.
 
 #![forbid(unsafe_code)]
 
