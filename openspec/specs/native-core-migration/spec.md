@@ -31,19 +31,19 @@ Portable protocol/coordination components SHALL expose bounded safe values and d
 - **THEN** the scheduler owns neither codecs nor a persistence port; discovery emits probe/request facts without owning schedulers or request-byte codecs; auxiliary discovery accepts decoded observations without owning protocol decoders; compatibility remains immutable policy without framing, routing, decoding, discovery state or mutation execution
 - **AND** the mutation owner returns scheduler request facts without owning a scheduler instance or VESC framing; composed coordination uses safe children and does not execute framing or storage work
 
-### Requirement: Rust VESC framing parity
+### Requirement: Bounded VESC framing in Rust
 
-The shared Rust framing component SHALL reproduce the shipped bounded VESC framing behavior: CRC-16 with polynomial `0x1021` and zero initial state; short frames for payloads through 255 bytes; long frames above 255 bytes; big-endian long length and CRC fields; footer byte `3`; a maximum payload of 4,096 bytes; and a maximum stream buffer of 8,192 bytes.
+The shared Rust framing component SHALL use CRC-16 with polynomial `0x1021` and zero initial state. It SHALL use short frames for payloads through 255 bytes, long frames above 255 bytes, big-endian long length and CRC fields and footer byte `3`. Payloads SHALL be bounded to 4,096 bytes and the stream buffer to 8,192 bytes.
 
 #### Scenario: Preserve bounded framing
 
 - **WHEN** VESC byte streams are framed or decoded
-- **THEN** exact decoding and stream reassembly SHALL fail closed on invalid CRC, footer, header, declared length, trailing bytes, and aggregate bounds while accepting valid fragmentation, multiple frames, and leading noise according to current product behavior.
+- **THEN** the decoder rejects invalid frames and applies [bounded stream recovery](../vesc-device-connection/spec.md#requirement-bounded-framed-stream-recovery) to fragmented or corrupted traffic
 
 #### Scenario: Encode a short or long frame
 
 - **WHEN** Rust encodes a payload at either side of the 255-byte boundary within the product limit
-- **THEN** its complete bytes match the immutable source-derived vector and the shipped implementations
+- **THEN** the complete frame matches the [source-derived framing vectors](../../../backends/fixtures/vesc/framing.json) byte for byte
 
 #### Scenario: Decode an exact frame
 
@@ -53,7 +53,7 @@ The shared Rust framing component SHALL reproduce the shipped bounded VESC frami
 #### Scenario: Reassemble a fragmented stream
 
 - **WHEN** valid frames arrive across arbitrary fragments with leading noise or multiple frames in one fragment
-- **THEN** Rust emits the same ordered payloads as the shipped bounded stream decoders
+- **THEN** Rust discards leading noise and emits each complete payload exactly once in input order, independent of fragment boundaries
 
 #### Scenario: Reject malformed or oversized input
 
@@ -67,13 +67,13 @@ The `backends/core` workspace SHALL contain one safe Rust firmware identity comp
 #### Scenario: Decode complete identity
 
 - **WHEN** a bounded firmware identity payload is decoded
-- **THEN** it SHALL expose major and minor versions, a hardware name of at most 64 input bytes, a private 12-byte UUID, test-version marker, hardware type, custom-configuration count, an optional firmware name of at most 64 input bytes, and an optional big-endian four-byte hardware-configuration CRC. It SHALL consume but not expose the established pairing and capability bytes and SHALL log no payload, UUID, name, address, token, or full identity.
+- **THEN** it SHALL expose major and minor versions, a hardware name of at most 64 input bytes, the 12-byte hardware UUID, test-version marker, hardware type, custom-configuration count, an optional firmware name of at most 64 input bytes, and an optional big-endian four-byte hardware-configuration CRC. The decoder SHALL consume the pairing and capability bytes without exposing them.
 - **AND** the decoder SHALL accept the existing audited motor and custom-module tail, SHALL accept hardware type `1` only as exact stock VESC BMS 6.00 with no trailing bytes, and SHALL fail closed with typed unsupported-command or structural/truncation errors for every malformed prefix, missing or overlong terminator, incomplete capability tail, malformed BMS identity, invalid CRC-tail length, or unexpected trailing byte. Invalid UTF-8 in a bounded terminated name SHALL use replacement decoding.
 
 #### Scenario: Decode an audited motor identity
 
 - **WHEN** the Rust component receives a source-derived THOR300 or VESC Express firmware payload with the established motor/custom-module tail
-- **THEN** it returns the same version, bounded names, private UUID bytes, test marker, hardware type, custom-configuration count, and optional CRC as the established native behavior
+- **THEN** each decoded field matches the corresponding [firmware fixture](../../../backends/fixtures/vesc/) for that device and release, including all 12 UUID bytes
 
 #### Scenario: Decode an audited BMS identity
 
@@ -85,10 +85,11 @@ The `backends/core` workspace SHALL contain one safe Rust firmware identity comp
 - **WHEN** input has the wrong command, any truncated common field, no bounded terminator, an invalid stock-BMS version or tail, incomplete extended fields, an invalid optional CRC length, or trailing bytes
 - **THEN** the component returns the matching bounded typed failure and exposes no partial identity
 
-#### Scenario: Preserve private identity
+#### Scenario: Preserve discovery evidence
 
-- **WHEN** parity tests exercise meaningful UUID bytes and malformed private input
-- **THEN** exact bytes remain available only in the returned in-process model or caller-owned bridge result and do not appear in ordinary output, formatted errors, or repository diagnostics
+- **WHEN** a firmware identity payload is decoded or rejected
+- **THEN** the decoder emits no logs and its errors omit payloads, names, UUIDs, addresses, tokens and full identities
+- **AND** packet capture and export follow the [diagnostics policy for classified discovery payloads](../support-diagnostics/spec.md#requirement-privacy-by-construction)
 
 ### Requirement: Rust VESC custom-configuration behavior
 
@@ -98,12 +99,12 @@ The `backends/core` workspace SHALL contain one safe Rust component dedicated to
 
 - **WHEN** a configuration request or response crosses the codec
 - **THEN** it SHALL encode command-92 schema requests, command-93 current requests, command-94 default requests, and command-95 writes; it SHALL decode bounded schema chunks, opaque current/default values, and exact write acknowledgements without interpreting compressed schema or typed Refloat values.
-- **AND** the component SHALL preserve the selected production command bytes, index byte, signed big-endian length/offset rules, 400-byte schema chunk bound, minimum four-byte values signature extent, existing write bound, response variant, and structural versus recognized-unsupported failure distinction. It SHALL borrow or return only bounded caller-owned bytes, forbid unsafe code, and log no configuration payload.
+- **AND** the component SHALL preserve the 400-byte schema chunk bound, minimum four-byte values signature extent, response variant and distinction between malformed and recognized but unsupported commands. It SHALL borrow or return only bounded caller-owned bytes, forbid unsafe code, and log no configuration payload.
 
 #### Scenario: Encode exact configuration requests
 
 - **WHEN** the component receives valid schema, current/default, or write inputs at representative and boundary extents
-- **THEN** it emits the exact command 92–95 payload bytes produced by the selected host adapters
+- **THEN** each request starts with its command and index bytes. Command 92 appends signed big-endian 32-bit length and offset in that order. Commands 93 and 94 end at the index. Command 95 appends the supplied value bytes unchanged within the [codec write bound](../../../backends/core/vesc-custom-configuration/src/lib.rs)
 
 #### Scenario: Decode exact configuration responses
 
@@ -128,7 +129,7 @@ The `backends/core` workspace SHALL contain one safe Rust component dedicated to
 #### Scenario: Decode exact source-derived BMS values
 
 - **WHEN** the component receives either committed legacy or extended VBMS/VBMS32 command-96 payload
-- **THEN** it returns every fixed value, array entry, flag, reported CAN ID, data version, and status with the same units and values as established production behavior
+- **THEN** the decoded fixed values, arrays, flags, reported CAN ID, data version and status match the units and values in the [source-derived BMS fixtures](../../../backends/fixtures/vesc-bms/source-derived.json)
 
 #### Scenario: Accept exact collection and tail bounds
 
@@ -375,8 +376,8 @@ The bounded Rust component SHALL own the established Refloat configuration lifec
 
 #### Scenario: Enforce state and flywheel safety
 
-- **WHEN** callers request reads or writes while unavailable, loading, busy, stale, read-only, identity-mismatched, revision-mismatched, or in flywheel mode
-- **THEN** the component SHALL return the exact closed native-equivalent failure without emitting host work or partial state
+- **WHEN** a read lacks an active route or schema, an operation is already pending, current-mode access is prohibited for a current read or write, or a write lacks permission, ready current values or a matching identity and revision
+- **THEN** the service returns `InvalidState` without issuing requests or changing accepted state
 - **AND** entering flywheel SHALL invalidate current values and cancel only an automatic current read while leaving schema/default state bounded and intact
 - **AND** exiting flywheel SHALL request one fresh current read only when the connection remains eligible and idle
 
@@ -388,7 +389,7 @@ The bounded Rust component SHALL own the established Refloat configuration lifec
 #### Scenario: Reset and recover deterministically
 
 - **WHEN** an active operation fails, aborts, reconnects, or resets across generation and operation-counter boundaries
-- **THEN** the component SHALL match native availability/current/pending recovery semantics, reject all late work, clear connection-scoped data, and produce the same snapshot and effects on repeated equivalent sequences
+- **THEN** failure or abort of the active request clears pending work, current values and expected readback. The service returns to ready if it retains a schema, otherwise unavailable. Reset clears connection data and reconnect initializes a fresh generation. Late work cannot change state, and equivalent sequences produce identical snapshots and effects
 
 ### Requirement: Rust VESC request scheduler behavior
 
@@ -412,12 +413,14 @@ The repository SHALL provide a safe, bounded Rust component for the complete con
 #### Scenario: Complete one-way and response work in order
 
 - **WHEN** one-way, response-bearing, cancelled, timed-out, queue-full, and deferred requests transition
-- **THEN** the component SHALL emit the same stable completion outcomes and ordered deadline, completion, diagnostic, and next-write effects as the source native behavior
+- **THEN** the scheduler arms a deadline before writing. A one-way write cancels its deadline and completes as `Sent`. For an in-flight request the scheduler cancels its deadline before reporting a matched response or cancellation. Expiry completes the matching request as `TimedOut`
+- **AND** the scheduler completes the current request before dispatching the next one. Deferred dispatch waits for resume
+- **AND** a full queue produces a `QueueFull` diagnostic followed by the corresponding completion without dispatching the rejected request
 
 #### Scenario: Remain total at adversarial bounds
 
 - **WHEN** payload, queue, route, timing, sequence, generation, and operation values reach valid boundaries or malformed values exceed them
-- **THEN** the component SHALL remain bounded and deterministic, use explicit wrapping only for source-equivalent counters, and reject invalid facts without panicking or partially mutating accepted state
+- **THEN** the component SHALL remain bounded and deterministic, allow only the generation, request sequence and deadline nonce counters to wrap, and reject invalid facts without panicking or partially mutating accepted state
 
 ### Requirement: Rust Refloat telemetry service behavior
 
@@ -431,7 +434,7 @@ The repository SHALL provide one safe bounded Rust component for the Refloat tel
 #### Scenario: Negotiate a dynamic layout
 
 - **WHEN** layout negotiation begins and receives timer ticks without establishment
-- **THEN** the component SHALL emit one immediate and at most four later route-correct command-32 requests at the established priority/deadline, then cancel retry work and report the stable timeout exactly once
+- **THEN** the component SHALL emit one immediate and at most four later route-correct command-32 requests at controller-work priority with the telemetry request deadline, then cancel retry work and report the stable timeout exactly once
 
 #### Scenario: Select serialized telemetry work
 
@@ -441,22 +444,22 @@ The repository SHALL provide one safe bounded Rust component for the Refloat tel
 #### Scenario: Adapt ride cadence
 
 - **WHEN** accepted samples transition among idle, riding, and the inclusive post-ride tail
-- **THEN** the component SHALL select the established 100 ms riding cadence or configured idle cadence and emit timer replacement plus immediate next-request effects in source-equivalent order
+- **THEN** the component selects the 100 ms riding cadence through the inclusive tail and the configured idle cadence otherwise. When the interval changes, it publishes the sample, cancels the previous timer, requests the next sample immediately and arms the replacement timer in that order
 
 #### Scenario: Merge normalized telemetry
 
 - **WHEN** legacy samples, dynamic compact samples, dynamic realtime samples, decreasing compact totals, bounded extensions, or active firmware faults are accepted
-- **THEN** legacy publishable data SHALL normalize directly, compact data SHALL replace the route-scoped cache without publication, realtime data SHALL merge only the latest slow fields and observation time, and published samples SHALL preserve every semantic field with monotonic source-equivalent sequence and nonnegative elapsed time
+- **THEN** legacy publishable data SHALL normalize directly, compact data SHALL replace the route-scoped cache without publication, realtime data SHALL merge only the latest slow fields and observation time, and each published sample SHALL preserve every semantic field, advance the sequence once and carry nonnegative elapsed time
 
 #### Scenario: Reject stale or mismatched input
 
 - **WHEN** a response kind, scheduler completion, timer token, service generation, route, or telemetry family does not match current state
-- **THEN** the component SHALL not clear, publish, retry, or advance unrelated work and SHALL return only the stable bounded diagnostic where native behavior reports one
+- **THEN** stale generations and superseded timer tokens have no effect. An unexpected telemetry response for the active generation produces only an `UnexpectedTelemetryResponse` diagnostic. Mismatched events SHALL NOT clear, publish, retry or advance unrelated work
 
 #### Scenario: Remain total at public bounds
 
 - **WHEN** intervals, tail durations, monotonic or observation times, sequences, tokens, generations, routes, extensions, and decoded optional values reach valid limits or invalid input exceeds them
-- **THEN** the component SHALL remain bounded and deterministic, reject invalid input without partial mutation, and use explicit wrapping only for source-equivalent counters
+- **THEN** the component SHALL remain bounded and deterministic, reject invalid input without partial mutation, and allow only the sample sequence and timer nonce counters to wrap
 
 ### Requirement: Rust VESC compatibility behavior
 
@@ -485,7 +488,7 @@ The repository SHALL provide one safe bounded Rust component that consumes the e
 #### Scenario: Remain total over identity bounds
 
 - **WHEN** every compatibility input and unrelated bounded identity field reaches valid limits
-- **THEN** all public decisions SHALL remain deterministic and panic-free and private identity material SHALL remain absent from diagnostics
+- **THEN** all public decisions SHALL remain deterministic and panic-free. Compatibility decisions SHALL NOT copy identity fields into diagnostic messages
 
 ### Requirement: Rust controller-discovery behavior
 
@@ -622,7 +625,7 @@ The repository SHALL provide one safe bounded Rust component for the VESC BMS po
 #### Scenario: Remain total at public bounds
 
 - **WHEN** routes, inventories, payload counts, observation collections, timestamps, timers, counters, and generations reach valid limits or invalid input exceeds them
-- **THEN** the service SHALL remain bounded and deterministic, reject invalid input without partial mutation, and wrap only explicit source-equivalent identity counters
+- **THEN** the service SHALL remain bounded and deterministic, reject invalid input without partial mutation, and allow only the timer nonce to wrap
 
 ### Requirement: Rust connection application coordinator behavior
 
@@ -636,7 +639,7 @@ The repository SHALL provide one safe bounded Rust component for the connection-
 #### Scenario: Discover and prepare one controller
 
 - **WHEN** current scheduler-attributed direct, preferred, hinted, enumerated, Refloat INFO, and dynamic-layout responses establish one supported controller
-- **THEN** the coordinator SHALL preserve UUID-first continuity and explicit-selection policy, remember or clear routing hints in source-equivalent order, and enter awaiting activation with the exact selected route, identity, compatibility profile, and classified inventory
+- **THEN** the coordinator SHALL apply [controller continuity](../vesc-device-connection/spec.md#requirement-private-learned-controller-identity) and [explicit selection](../vesc-device-connection/spec.md#requirement-multiple-controller-selection). It clears stale hints before enumeration and emits any requested hint update before querying Refloat INFO. It enters awaiting activation with the selected route, identity, compatibility profile and classified inventory
 
 #### Scenario: Activate application services only after confirmation
 
@@ -666,7 +669,7 @@ The repository SHALL provide one safe bounded Rust component for the connection-
 #### Scenario: Remain total at public bounds
 
 - **WHEN** payloads, CAN inventories, scheduler queues, timestamps, timers, counters, generations, nested effects, and decoded collections reach valid limits or invalid input exceeds them
-- **THEN** the coordinator SHALL remain bounded and deterministic, reject invalid input without partial mutation, and wrap only explicitly source-equivalent counters
+- **THEN** the coordinator SHALL remain bounded and deterministic, reject invalid input without partial mutation, and allow only its connection generation counter to wrap
 
 ### Requirement: Rust device mutation coordinator behavior
 
@@ -680,7 +683,7 @@ The repository SHALL provide one safe bounded Rust component for the connection-
 #### Scenario: Establish authoritative control state
 
 - **WHEN** current monotonic normalized telemetry and exact profile-matched lighting observations arrive
-- **THEN** package, flywheel, fatal-latch, active-fault, clearability, LED, and headlight state SHALL converge to the same ready/loading snapshot and confirmation order as the shared application contract
+- **THEN** package, flywheel, fatal-latch, active-fault, clearability, LED, and headlight state SHALL converge to the [authoritative control state](../refloat-live-controls/spec.md#requirement-authoritative-live-only-control-state)
 
 #### Scenario: Authorize every semantic control
 
@@ -706,7 +709,7 @@ The repository SHALL provide one safe bounded Rust component for the connection-
 #### Scenario: Confirm, fail, and reset exactly
 
 - **WHEN** authoritative observations, request failure, lease completion, shutdown clearing, cancellation, or connection reset occur
-- **THEN** only the exact current token and generation SHALL alter pending state, confirmations SHALL follow source order, and stale, repeated, mismatched, or prior-generation events SHALL remain inert
+- **THEN** only the exact current token and generation SHALL alter pending state, confirmations SHALL follow the [control lifecycle](../refloat-live-controls/spec.md#requirement-serialized-route-correct-control-lifecycle), and stale, repeated, mismatched, or prior-generation events SHALL remain inert
 
 #### Scenario: Remain total at public bounds
 
@@ -715,7 +718,7 @@ The repository SHALL provide one safe bounded Rust component for the connection-
 
 ### Requirement: Composed Rust device configuration application lifecycle
 
-The safe Rust connection application coordinator SHALL directly own and compose the Rust device mutation coordinator and Refloat configuration service with its existing generation, scheduler, discovery, telemetry, and BMS owners. The composition SHALL preserve the selected native authorization, serialization, request attribution, response handling, cache intent, confirmation, failure, and reset behavior without a foreign bridge.
+The Rust connection application coordinator SHALL compose the device mutation coordinator and Refloat configuration service directly with the connection’s generation, scheduler, discovery, telemetry and BMS owners, without a foreign bridge.
 
 #### Scenario: Activate one selected controller generation
 
@@ -732,10 +735,10 @@ The safe Rust connection application coordinator SHALL directly own and compose 
 - **WHEN** a current control, fatal-clear, lighting, or shutdown command is authorized
 - **THEN** the mutation owner SHALL produce the sole exact token/request facts and the connection coordinator SHALL submit them through its existing scheduler without copying authorization or wire-codec behavior
 
-#### Scenario: Observe authoritative confirmation in source order
+#### Scenario: Confirm mutations before publication
 
 - **WHEN** current normalized telemetry or an attributed lighting response arrives
-- **THEN** the coordinator SHALL deliver the observation to the mutation owner before publishing resulting application state, preserving exact confirmation and flywheel-prohibition order
+- **THEN** the coordinator SHALL deliver the observation to the mutation owner before publishing resulting application state, following the [flywheel confirmation order](../refloat-live-controls/spec.md#requirement-authoritative-flywheel-transition-confirmation-ordering)
 
 #### Scenario: Read configuration without a mutation lease
 
@@ -769,12 +772,12 @@ The safe Rust connection application coordinator SHALL directly own and compose 
 
 ### Requirement: Composed Rust controller current-limit application lifecycle
 
-The safe Rust connection application coordinator SHALL directly own the complete one-shot controller current-limit application lifecycle by composing the safe VESC controller-data decoder with its current activation generation and request scheduler. The composition SHALL preserve native request order, direct/CAN routing, response attribution, optional live-state publication, soft failure, and reset behavior without a foreign bridge.
+The Rust connection application coordinator SHALL use its scheduler and the VESC controller-data decoder directly to request current limits once per supported controller activation. Direct and CAN requests SHALL match the [current-limit vectors](../../../backends/fixtures/connection/controller-current-limits.tsv).
 
 #### Scenario: Request current limits after controller activation
 
 - **WHEN** an exact supported controller generation is activated
-- **THEN** the coordinator SHALL enqueue one route-correct command-14 request with controller-work priority, the native-equivalent timeout, exact current scheduler generation, and current-limit response context after initial configuration work and before telemetry/BMS startup completes
+- **THEN** after initial configuration work and before starting telemetry and BMS discovery, the coordinator SHALL enqueue command 14 for the selected route and current scheduler generation with controller-work priority, a 1,000 ms timeout and current-limit response context
 
 #### Scenario: Exclude standalone BMS
 
