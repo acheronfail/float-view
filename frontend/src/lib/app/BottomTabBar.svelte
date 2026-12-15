@@ -27,7 +27,7 @@
           class:text-muted={activeTab !== tab}
         >
           <Icon name={tab.icon} class="text-2xl" />
-          <span>{tab === bottomTabs[0] && connection ? 'board' : tab.label}</span>
+          <span>{tab === bottomTabs[0] && connection ? (connection.deviceKind ?? 'board') : tab.label}</span>
         </a>
       {/each}
     </div>

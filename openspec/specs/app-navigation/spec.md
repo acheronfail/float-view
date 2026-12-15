@@ -6,48 +6,37 @@ Define the routed application destinations, route-aware primary navigation, and 
 
 ## Requirements
 
-### Requirement: Four primary application destinations
+### Requirement: Three primary navigation tabs
 
-The frontend SHALL provide Home, Sessions, and Settings as primary destinations. Home SHALL own discovery and connection, Sessions SHALL own the saved-board index and saved-board history, and Settings SHALL own options that apply across the application. Boards SHALL NOT remain a primary destination; saved-board configuration SHALL be reachable from a saved-board history route and LiveView.
+The frontend SHALL show exactly three primary tabs and display them only on Home, Sessions and Settings. The first tab SHALL open discovery or return to the active connection. The `sessions` tab SHALL open the saved-board index and the `settings` tab SHALL open application-wide options. Each tab SHALL have a recognizable icon and lowercase label. The current page SHALL be visibly selected. The tabs SHALL default to the bottom edge.
 
-#### Scenario: Primary navigation
+#### Scenario: No active connection
 
-- **WHEN** the user selects a primary destination
-- **THEN** the frontend navigates to Home, Sessions, or Settings without reloading the root document or reconnecting the backend client
+- **WHEN** the user selects `connect` with no active connection
+- **THEN** Home opens with discovery and connection controls
 
-#### Scenario: Saved-board subordinate route
+#### Scenario: Return to an active connection
 
-- **WHEN** the user opens a saved board from Sessions
-- **THEN** the frontend navigates to that board's history route without presenting Boards as a primary destination
-
-### Requirement: Route-aware bottom tab bar
-
-The frontend SHALL render primary tabs on exactly Home, Sessions, and Settings. Tabs SHALL map `connect` to Home, `sessions` to Sessions, and `settings` to Settings, with recognizable icons, lowercase labels and a visible selected state. Tabs SHALL use a verified usable side control region when available, otherwise the bottom edge. A Boards tab and Devices/Sessions segmented control MUST NOT remain.
-
-#### Scenario: Top-level tab bar
-
-- **WHEN** the user views Home, Sessions, or Settings without a usable side control region
-- **THEN** the bottom tab bar presents the three icon-and-text destinations and identifies the current destination
+- **WHEN** the user views Sessions or Settings with an active connection
+- **THEN** for a board or a device still being identified, the first tab shows `board` and opens Live
+- **AND** for a standalone BMS the first tab shows `bms` and opens its dashboard
+- **AND** when the connection ends, the first tab returns to `connect`
 
 #### Scenario: Select a tab
 
-- **WHEN** the user selects `connect`, `sessions`, or `settings`
-- **THEN** the frontend navigates to the mapped top-level route without reloading the document or reconnecting the backend client
+- **WHEN** the user selects any primary tab
+- **THEN** navigation preserves the root document, backend client and any active device connection
 
 #### Scenario: Subordinate route
 
-- **WHEN** the user views Live, saved-board history, session detail, or board configuration
+- **WHEN** the user views a focused page such as Live, standalone BMS, saved-board history, session detail or a settings category
 - **THEN** primary tabs are absent and the focused view supplies its own return navigation
 
-#### Scenario: Superseded Boards navigation
+#### Scenario: Tab placement
 
-- **WHEN** the routed application shell is rendered
-- **THEN** no Boards tab, Boards top-level route, or Devices/Sessions segmented control is presented
-
-#### Scenario: Side primary navigation
-
-- **WHEN** the host provides a usable side control region
-- **THEN** primary tabs occupy that region without overlapping system UI, and the content no longer reserves bottom-tab space
+- **WHEN** the host provides a verified usable side control region
+- **THEN** primary tabs occupy that region without overlapping system UI or reserving bottom-tab space
+- **AND** if that region becomes unavailable the tabs return to the bottom edge
 
 ### Requirement: Home and live connection flow
 
@@ -100,7 +89,7 @@ Home SHALL show Bluetooth readiness, discovery, and connection controls when no 
 
 ### Requirement: Routed session browsing
 
-Sessions SHALL list saved boards rather than a global session catalog. Selecting a saved board SHALL navigate to a board-history route that loads its bounded overall summary and board-filtered session pages grouped by local date. A saved board SHALL remain browsable and configurable when it has no currently discovered local Bluetooth association; connection initiation remains owned by the Home scan. Selecting a session from that route SHALL navigate to a detail view that retains metadata-first authenticated series/sample/event pages, export, deletion, and prune-state operations.
+Sessions SHALL list saved boards. Session lists SHALL be scoped to one board. Each board's history route SHALL load its bounded summary and session pages grouped by local date. History and configuration SHALL remain available without a local Bluetooth association. Home owns discovery and connection. Session detail SHALL retain metadata-first authenticated series, sample and event pages, export, deletion and prune-state operations.
 
 #### Scenario: Open saved-board history
 
@@ -122,11 +111,6 @@ Sessions SHALL list saved boards rather than a global session catalog. Selecting
 - **WHEN** the user confirms deletion and the backend accepts it
 - **THEN** the frontend returns to the owning board-history route when board identity is known and refreshes that board's summary and date groups
 
-#### Scenario: No global session feed
-
-- **WHEN** the user views Sessions
-- **THEN** no `All sessions` group, global date grouping, or second session sub-tab is rendered
-
 #### Scenario: Undiscovered saved board
 
 - **WHEN** a saved board is absent from the current Home scan
@@ -134,7 +118,7 @@ Sessions SHALL list saved boards rather than a global session catalog. Selecting
 
 ### Requirement: Routed saved-board configuration
 
-Saved-board configuration SHALL be reachable from the selected board's history-route menu and from the LiveView action menu. Both surfaces SHALL render the same Board Profile editor for the saved board's custom name and versioned profile, including an optional read-only local platform Bluetooth identifier, battery series cells, battery parallel cells, motor, and an optional preferred CAN ID from `0` through `253`. An imported board may have no local platform identifier and SHALL still be editable. There SHALL be no standalone Boards route required to edit a board.
+Saved-board history and Live SHALL open the same Board Profile editor for a saved board. It SHALL support the custom name and versioned profile, including an optional read-only local Bluetooth identifier, battery series and parallel cell counts, motor and an optional preferred CAN ID from `0` through `253`. Imported boards SHALL remain editable without a local identifier.
 
 #### Scenario: Open saved-board configuration
 
@@ -143,7 +127,7 @@ Saved-board configuration SHALL be reachable from the selected board's history-r
 
 #### Scenario: Live configuration remains available
 
-- **WHEN** the user selects Configure board from LiveView for an identified saved board
+- **WHEN** the user selects Board profile from the Live action menu for an identified saved board
 - **THEN** the same editor opens with the same revision-checked persistence behavior
 
 #### Scenario: Configure board without discovery
