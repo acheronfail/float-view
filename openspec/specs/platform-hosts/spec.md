@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define current native OS responsibilities, shared-service ownership and host lifecycle seams for Apple and Android.
+Define native source layout, platform integration and host lifecycle requirements for Apple and Android.
 
 Completed extraction, intermediate native ownership and per-protocol bridge
 acceptance are historical. Original requirements and evidence remain in
@@ -20,28 +20,14 @@ The repository SHALL place the frontend under `/frontend`, the shared Apple impl
 - **WHEN** a developer inspects the repository root
 - **THEN** lowercase top-level directories identify frontend, backend, conformance, tool, and planning ownership without generic package or shared-code layers
 
-### Requirement: One shared Apple backend
-
-iOS and macOS under `/backends/apple` SHALL use the same Apple adapters for Bluetooth, lifecycle and OS integration. Apple and Android SHALL select the same complete Rust backend service composing one application runtime, product/session storage and shared loopback server. The shared server SHALL own transport, authentication, contract dispatch, and frontend serialization while platform adapters retain only OS execution and integration.
-
-#### Scenario: Apple behavior change
-
-- **WHEN** shared backend behavior changes
-- **THEN** both iOS and macOS receive the same implementation and contract semantics
-
 ### Requirement: Thin Apple hosts
 
-The iOS and macOS hosts SHALL occupy the explicit sibling roots `/backends/apple/ios` and `/backends/apple/macos`. Those hosts SHALL contain only application entry, lifecycle, WebView, permission presentation, export presentation, platform resources, and other platform wiring not owned by the shared backend. Shared Apple behavior SHALL remain outside both host roots in the `FloatViewBackend` library.
+The sibling hosts `backends/apple/ios` and `backends/apple/macos` SHALL contain only application entry, lifecycle, WebView, permission and export presentation, resources and platform wiring. Both SHALL share the [Apple adapters](../apple-unified-runtime-cutover/spec.md) for Bluetooth, lifecycle and OS integration in the `FloatViewBackend` library outside both host roots.
 
 #### Scenario: Locate an Apple platform host
 
 - **WHEN** a developer inspects `/backends/apple`
 - **THEN** the iOS and macOS application hosts are found at the sibling `ios/` and `macos/` roots while shared backend code remains separately identified
-
-#### Scenario: WebView replacement
-
-- **WHEN** an Apple host replaces its WebView
-- **THEN** it reconnects to the same native backend state without reimplementing backend behavior
 
 #### Scenario: Build the macOS sibling host
 
@@ -55,16 +41,21 @@ Android under `/backends/android` SHALL use one Gradle application module. Backe
 #### Scenario: Android build
 
 - **WHEN** the Android application is assembled
-- **THEN** all required backend and host code is built from the one application module
+- **THEN** the application module builds the host and packages the [Android runtime library](../android-unified-runtime-cutover/spec.md#requirement-android-packages-one-coarse-runtime-library)
 
-### Requirement: Native backend ownership
+### Requirement: Native host lifetime and Bluetooth delivery
 
-Each native process SHALL own Bluetooth state, application state, background work, durable logging, and the loopback server independently of the WebView. The WebView SHALL own no durable or Bluetooth state. The process SHALL delegate portable application policy, product persistence, archive formats and state publication to the shared Rust service; native host code SHALL execute OS capabilities only.
+The native process SHALL retain Bluetooth, background work and the [shared service](../shared-rust-backend-service/spec.md#requirement-one-portable-backend-service-per-process) independently of the WebView. A WebView SHALL own neither Bluetooth nor durable application state.
 
 #### Scenario: Frontend termination
 
-- **WHEN** the WebView process or view is terminated
-- **THEN** native backend state remains authoritative and recoverable by a replacement frontend
+- **WHEN** a WebView is destroyed and recreated
+- **THEN** its replacement authenticates to the same service and resumes the [monotonic state stream](../shared-rust-loopback-server/spec.md#requirement-one-monotonic-state-publisher) from the current snapshot without restarting permitted recording
+
+#### Scenario: Forward BLE notifications
+
+- **WHEN** the active device delivers a BLE notification
+- **THEN** the adapter rejects notifications larger than 8,192 bytes and forwards each accepted fragment once, unchanged and tagged with its connection generation, for [Rust stream processing](../unified-rust-runtime/spec.md#scenario-process-a-fragmented-notification-stream)
 
 ### Requirement: Minimal dependencies
 
@@ -74,15 +65,6 @@ Platform builds SHALL remove dependencies used only by deleted generation, modul
 
 - **WHEN** implementation is complete
 - **THEN** every remaining direct dependency is used by current build, runtime, or verification code
-
-### Requirement: Focused shared-code ownership
-
-Shared backend code SHALL live in focused Rust owners under `backends/core`, with canonical SQL and immutable protocol fixtures under `backends`. Native adapters SHALL retain OS integration without a generic generated API layer, copied portable policy or protocol-specific host bridge.
-
-#### Scenario: Locate shared behavior
-
-- **WHEN** both hosts need the same protocol, catalog or application behavior
-- **THEN** they compose its existing shared Rust owner while host-specific OS effects remain in the platform adapter
 
 ### Requirement: Physical conformance host seams
 
@@ -176,14 +158,14 @@ Each native platform SHALL provide only the launch, readiness, forwarding, proce
 - **WHEN** a native application runs outside browser-development orchestration
 - **THEN** it continues serving the embedded frontend and owning native state with the same backend contract
 
-### Requirement: Shared production ownership and native capability layout
+### Requirement: Native capability layout
 
-Apple and Android SHALL use focused native capability paths and the same Rust owners for portable behavior. Native adapters SHALL execute OS facts/effects without duplicate protocol, storage, routing, polling, public dispatch or product policy. Bluetooth and protocol owners SHALL not depend on views or loopback transport.
+Native adapters SHALL group [OS capabilities](../shared-rust-backend-service/spec.md#requirement-hosts-execute-os-capabilities-only) by responsibility and point to the shared Rust components under `backends/core` without a generated API layer. Bluetooth and protocol owners SHALL remain independent of views and loopback transport.
 
 #### Scenario: Locate a native capability
 
 - **WHEN** a maintainer needs to change Bluetooth, location, file import/export, background lifecycle, theme, loopback transport, application coordination, storage, VESC protocol, or Refloat protocol behavior
-- **THEN** each backend exposes the production implementation under the corresponding canonical capability path beneath its native source root, or its ownership documentation points to the explicitly cut-over portable component beneath that path's platform adapter
+- **THEN** the platform source tree identifies the responsible adapter and its ownership guide identifies the shared component for portable behavior
 
 #### Scenario: Locate controller discovery
 
@@ -640,20 +622,6 @@ The shared Rust service SHALL compose focused owners for custom-schema chunk ass
 
 - **WHEN** shared code decompresses and parses a schema
 - **THEN** the maintained locked Rust codec enforces its XML/zlib bounds without a separate host parser
-
-### Requirement: Runtime activation follows shared persistence preparation
-
-The shared backend service SHALL separate supported-controller readiness from application activation and SHALL prepare shared catalog/session storage before authorizing activation of the existing runtime. Native hosts SHALL execute OS effects without implementing persistence or activation policy.
-
-#### Scenario: Await current persistence confirmation
-
-- **WHEN** controller discovery reaches a supported ready decision
-- **THEN** the shared service SHALL expose the exact selected facts and SHALL NOT start telemetry, attached BMS work, durable session behavior, or ready publication until a current generation-qualified activation command arrives
-
-#### Scenario: Reject failed or stale activation
-
-- **WHEN** persistence/session preparation fails or activation belongs to an old, reset, failed, standalone-BMS, or already-active generation
-- **THEN** the shared service SHALL start no child service and SHALL leave current state unchanged apart from a bounded error or stale diagnostic
 
 ### Requirement: Native startup presentation
 

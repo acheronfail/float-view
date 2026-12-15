@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define the C memory and failure contract of the retained application-runtime Apple binding; the former per-protocol support crate is retired.
+Define memory safety, handle lifetime and result delivery for the Apple C binding.
 
 Original cutover requirements and evidence remain in [archived changes](../../changes/archive/).
 Ongoing checks follow the [verification policy](../../../AGENTS.md#verification).
@@ -12,7 +12,7 @@ The capability identifier remains stable for historical references.
 
 ### Requirement: Coarse Apple C boundary safety
 
-The selected Apple binding SHALL validate bounded call-local regions before borrowing or publishing, contain panics and use fixed host-runtime statuses. It SHALL retain no caller pointer, invoke no callback and expose no pointer or private payload in diagnostics. Unsafe memory handling SHALL remain at this coarse boundary, not in portable domain owners.
+The Apple C binding SHALL validate bounded call-local memory before access and contain panics. It SHALL retain no caller buffer, pointer or Swift object, invoke no callback and report failures with fixed payload-free statuses. Diagnostics SHALL omit pointers and private payloads. Unsafe memory handling SHALL remain confined to the binding.
 
 #### Scenario: Validate caller memory
 
@@ -22,9 +22,14 @@ The selected Apple binding SHALL validate bounded call-local regions before borr
 
 #### Scenario: Apply and copy a service result
 
-- **WHEN** a valid command is applied and its stored result is copied into caller-owned memory
-- **THEN** the shared host envelope supplies the exact ABI version, fixed status and complete result bytes
-- **AND** invalid or insufficient output capacity publishes no partial payload; retrieving a result never applies the command again
+- **WHEN** a caller submits a valid command to a live service handle through the closed command envelope at the required ABI version
+- **THEN** the binding exposes the exact ABI version, applies the command once and reports the required length of the stored result. A separate copy operation returns the complete bytes with the host-runtime status
+- **AND** invalid or insufficient capacity publishes no partial result. Retrying the copy never reapplies the command
+
+#### Scenario: Destroy a service
+
+- **WHEN** the caller destroys or replaces a service handle
+- **THEN** subsequent commands and result copies using the old handle fail without affecting the replacement service
 
 #### Scenario: Contain a panic
 
@@ -34,4 +39,4 @@ The selected Apple binding SHALL validate bounded call-local regions before borr
 #### Scenario: Audit retained boundary ownership
 
 - **WHEN** source, symbols and affected ABI/adversarial tests are checked
-- **THEN** only the coarse Apple binding is selected, its unsafe operations are explicit, and no independent protocol ABI, generic support crate or generated native artifact is required
+- **THEN** unsafe operations are explicit and the binding exposes no independent protocol ABI
