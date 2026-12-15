@@ -29,6 +29,7 @@ pub enum PruneError {
     Cancelled,
     Stale,
     Io,
+    Full,
     Database,
 }
 
@@ -496,7 +497,8 @@ fn map_writer(error: WriterError) -> PruneError {
         }
         WriterError::Corrupt => PruneError::Corrupt,
         WriterError::Busy => PruneError::Busy,
-        WriterError::Full | WriterError::Io => PruneError::Io,
+        WriterError::Full => PruneError::Full,
+        WriterError::Io => PruneError::Io,
         WriterError::Database => PruneError::Database,
     }
 }
@@ -511,6 +513,7 @@ fn map_open(error: rusqlite::Error) -> PruneError {
 
 fn map_sqlite(error: rusqlite::Error) -> PruneError {
     match error.sqlite_error_code() {
+        Some(ErrorCode::DiskFull) => PruneError::Full,
         Some(ErrorCode::OperationInterrupted) => PruneError::Cancelled,
         Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => PruneError::Busy,
         Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => PruneError::Corrupt,

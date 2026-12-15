@@ -55,6 +55,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           s.sessionOperation.status === 'completed',
         { afterRevision: 0 }
       );
+      const summary = page.getByRole('region', { name: 'Pruning summary' });
+      await summary.getByText('1 session pruned, 0 unchanged.').waitFor();
+      const dismiss = summary.getByRole('button', { name: 'Dismiss' });
+      await dismiss.click({ button: 'right' });
+      assert.equal(await summary.isVisible(), true);
+      await dismiss.tap();
+      await summary.waitFor({ state: 'hidden' });
       assert.equal((await client.request('session.get', { sessionId: 'session-1' })).prune.targetResolutionSeconds, 6);
       assert.equal((await client.request('session.get', { sessionId: 'session-2' })).prune.targetResolutionSeconds, 10);
       await open();
@@ -152,6 +159,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         }
         await status.waitFor({ state: 'hidden' });
         assert.equal((await client.request('state.get', {})).sessionOperation?.status, 'cancelled');
+        const summary = page.getByRole('region', { name: 'Pruning summary' });
+        await summary.getByText('Pruning cancelled').waitFor();
+        await summary.getByRole('button', { name: 'Dismiss' }).focus();
+        await page.keyboard.press('Enter');
+        await summary.waitFor({ state: 'hidden' });
       }
       assert.deepEqual(errors, []);
     } finally {

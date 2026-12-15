@@ -1613,7 +1613,7 @@ fn committed_baseline_upgrade_retries_marker_publication_without_data_loss() {
         .unwrap();
     drop(store);
     // The catalog transaction committed, then the process stopped before marker rename.
-    for previous in ["100", "101", "102"] {
+    for previous in ["100", "101", "102", "103"] {
         fs::write(root.0.join(".schema-version"), previous).unwrap();
         assert_eq!(root.open().settings().unwrap(), settings);
         assert_eq!(

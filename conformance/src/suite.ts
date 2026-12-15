@@ -2739,6 +2739,15 @@ export async function runRideContinuityConformance(target: Target) {
       ? current
       : await client.waitForState(complete, { afterRevision: current.revision });
     assert.equal(final.sessionOperation?.completedSessions, pausedPreview.operation.eligibleSessions);
+    const outcome = final.sessionOperation?.pruneOutcome;
+    assert.ok(outcome);
+    assert.equal(outcome.prunedSessions, pausedPreview.operation.eligibleSessions);
+    assert.equal(outcome.unchangedSessions, 0);
+    assert.equal(outcome.cleanupPending, false);
+    assert.equal(outcome.cleanupIncomplete, false);
+    assert.ok(
+      outcome.recoveredBytes === null || (Number.isSafeInteger(outcome.recoveredBytes) && outcome.recoveredBytes >= 0)
+    );
     assert.deepEqual((await client.request('session.get', { sessionId })).snapshot, beforePrune.snapshot);
     await expectError(client.request('session.prune.start', confirmation), 'invalid_state');
     return { target: target.name, revision: final.revision };

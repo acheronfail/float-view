@@ -446,6 +446,10 @@ pub(crate) fn maintenance(v: &store::Maintenance) -> f::Maintenance {
         skipped_sessions: v.skipped_sessions,
         retained_samples: v.retained_samples,
         reclaimable_bytes: v.reclaimable_bytes,
+        total_sessions: v.total_sessions,
+        recovered_bytes: v.recovered_bytes,
+        cleanup_pending: v.cleanup_pending,
+        cleanup_incomplete: v.cleanup_incomplete,
         error: v.error.clone(),
     }
 }

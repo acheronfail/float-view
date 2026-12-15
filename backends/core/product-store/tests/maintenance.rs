@@ -137,15 +137,32 @@ fn committed_prune_replays_idempotently_after_catalog_failure() {
     let catalog = Connection::open(dir.file("catalog.sqlite")).unwrap();
     catalog.execute_batch("CREATE TRIGGER fail_update BEFORE UPDATE ON session_catalog BEGIN SELECT RAISE(ABORT,'injected'); END").unwrap();
     assert!(store.complete_maintenance_work(completion, 4).is_err());
+    let failure = store.maintenance().unwrap().unwrap();
+    assert_eq!(failure.state, "failed");
+    assert_eq!(failure.completed_sessions, 1);
+    assert_eq!(failure.recovered_bytes, None);
+    assert!(
+        store
+            .begin_maintenance(Some(&ids[1]), 10, false, 5)
+            .is_err()
+    );
+    assert!(store.next_maintenance_work(6).unwrap().is_none());
     catalog.execute_batch("DROP TRIGGER fail_update").unwrap();
     drop(catalog);
     drop(store);
     let mut store = ProductStore::open(dir.path()).unwrap();
     assert!(store.sessions(None, 1, Some(&cursor), true).is_err());
-    let work = store.next_maintenance_work(5).unwrap().unwrap();
-    let job = store.complete_maintenance_work(work.run(6), 7).unwrap();
+    let job = store.maintenance().unwrap().unwrap();
+    assert_eq!(job.state, "completed");
     assert_eq!(job.completed_sessions, 1);
-    assert_eq!(job.skipped_sessions, 1);
+    assert_eq!(job.skipped_sessions, 0);
+    assert!(job.cleanup_pending);
+    let work = store.next_cleanup_work(6000).unwrap().unwrap();
+    let done = store
+        .complete_maintenance_work(work.run(6001), 6002)
+        .unwrap();
+    assert!(!done.cleanup_pending);
+    assert_eq!(done.completed_sessions, 1);
     assert_eq!(SessionReader::open(path).unwrap().marker().unwrap(), marker);
     assert!(store.next_maintenance_work(8).unwrap().is_none());
 }
@@ -237,7 +254,7 @@ fn prune_reclaims_more_than_one_batch_and_preserves_unrelated_records() {
     )
     .unwrap();
     drop(db);
-    let before = std::fs::metadata(&path).unwrap().len();
+    let before = store.session_storage_bytes(&id).unwrap();
     store.begin_maintenance(Some(&id), 300, false, 1).unwrap();
     let work = store.next_maintenance_work(2).unwrap().unwrap();
     let status = work.cancellation();
@@ -260,6 +277,10 @@ fn prune_reclaims_more_than_one_batch_and_preserves_unrelated_records() {
         .unwrap();
     assert_eq!(free, 0);
     assert!(before - std::fs::metadata(&path).unwrap().len() > 1024 * 1024);
+    assert_eq!(
+        job.recovered_bytes,
+        Some(before - store.session_storage_bytes(&id).unwrap())
+    );
     assert_eq!(
         db.query_row("SELECT COUNT(*) FROM session_diagnostic", [], |r| r
             .get::<_, u64>(0))
@@ -290,6 +311,9 @@ fn cancelled_cleanup_keeps_prune_and_restart_finishes_without_pruning_twice() {
     assert!(marker.stored_sample_count < marker.recorded_sample_count);
     let job = store.complete_maintenance_work(completion, 4).unwrap();
     assert_eq!(job.state, "cancelled");
+    assert_eq!(job.completed_sessions, 1);
+    assert_eq!(job.total_sessions, Some(1));
+    assert!(job.cleanup_pending);
     let db = Connection::open(&path).unwrap();
     assert!(
         db.query_row("PRAGMA freelist_count", [], |r| r.get::<_, u64>(0))
@@ -297,16 +321,18 @@ fn cancelled_cleanup_keeps_prune_and_restart_finishes_without_pruning_twice() {
             > 256
     );
     drop(db);
-    // A replay of the same resolution is the crash-recovery path. Cleanup must
-    // still run even though the logical prune has already committed.
-    store.begin_maintenance(Some(&id), 300, false, 5).unwrap();
-    let work = store.next_maintenance_work(6).unwrap().unwrap();
-    drop(work);
     drop(store);
     let mut store = ProductStore::open(dir.path()).unwrap();
-    let work = store.next_maintenance_work(7).unwrap().unwrap();
-    let job = store.complete_maintenance_work(work.run(8), 9).unwrap();
-    assert_eq!(job.skipped_sessions, 1);
+    assert!(store.next_cleanup_work(7).unwrap().is_none());
+    let work = store.next_cleanup_work(5004).unwrap().unwrap();
+    let job = store
+        .complete_maintenance_work(work.run(5005), 5006)
+        .unwrap();
+    assert_eq!(job.state, "cancelled");
+    assert_eq!(job.completed_sessions, 1);
+    assert!(!job.cleanup_pending);
+    assert!(!job.cleanup_incomplete);
+    assert!(job.recovered_bytes.unwrap() > 0);
     assert_eq!(
         SessionReader::open(&path).unwrap().marker().unwrap(),
         marker
@@ -320,7 +346,7 @@ fn cancelled_cleanup_keeps_prune_and_restart_finishes_without_pruning_twice() {
 }
 
 #[test]
-fn cleanup_failure_is_reported_and_committed_prune_is_reconciled() {
+fn stalled_cleanup_stops_after_three_automatic_attempts() {
     let (_dir, mut store, _) = setup();
     let (id, path) = large_session(&mut store);
     // A database unable to reclaim its free pages must fail promptly rather
@@ -332,8 +358,22 @@ fn cleanup_failure_is_reported_and_committed_prune_is_reconciled() {
     store.begin_maintenance(Some(&id), 300, false, 1).unwrap();
     let work = store.next_maintenance_work(2).unwrap().unwrap();
     let job = store.complete_maintenance_work(work.run(3), 4).unwrap();
-    assert_eq!(job.state, "failed");
-    assert_eq!(job.error.as_deref(), Some("Database"));
+    assert_eq!(job.state, "pending");
+    assert!(job.cleanup_pending);
+    assert_eq!(job.completed_sessions, 1);
+    finish_job(&mut store);
+    for now in [5004, 35004, 335004] {
+        assert!(store.next_cleanup_work(now - 1).unwrap().is_none());
+        let retry = store.next_cleanup_work(now).unwrap().unwrap();
+        let completion = retry.run(now);
+        assert_eq!(completion.cleanup_failure(), Some("busy"));
+        store.complete_maintenance_work(completion, now).unwrap();
+    }
+    assert!(store.next_cleanup_work(10_000_000).unwrap().is_none());
+    let done = store.maintenance().unwrap().unwrap();
+    assert_eq!(done.state, "completed");
+    assert_eq!(done.completed_sessions, 1);
+    assert!(!done.cleanup_pending && done.cleanup_incomplete);
     let marker = SessionReader::open(&path).unwrap().marker().unwrap();
     assert_eq!(marker.history_revision, 1);
     assert_eq!(
@@ -557,7 +597,9 @@ fn older_batch_without_membership_stops_on_upgrade() {
         drop(store);
         Connection::open(dir.file("catalog.sqlite"))
             .unwrap()
-            .execute_batch("DROP TABLE prune_member")
+            .execute_batch(
+                "DROP TABLE prune_cleanup; DROP TABLE prune_progress; DROP TABLE prune_member",
+            )
             .unwrap();
         std::fs::write(dir.file(".schema-version"), marker).unwrap();
         let mut store = ProductStore::open(dir.path()).unwrap();
@@ -565,10 +607,92 @@ fn older_batch_without_membership_stops_on_upgrade() {
         assert!(store.next_maintenance_work(3).unwrap().is_none());
         assert_eq!(
             std::fs::read_to_string(dir.file(".schema-version")).unwrap(),
-            "103"
+            "104"
         );
         for id in ids {
             assert_eq!(store.session(&id).unwrap().history_revision, 0);
         }
+    }
+}
+
+#[test]
+fn interrupted_cleanup_does_not_advance_cancelled_batch_or_follow_deletion() {
+    let (dir, mut store, ids) = setup();
+    let preview = preview_all(&mut store);
+    let job = store.confirm_batch(&preview, 10, 1).unwrap();
+    let work = store.next_maintenance_work(2).unwrap().unwrap();
+    let cancel = work.cancellation();
+    let completed = work.run_with_reclaiming(3, || {
+        store.cancel_maintenance(&job.operation_id, 4).unwrap();
+        cancel.cancel();
+    });
+    // Stop the process after the ride commit and cancellation, before completion.
+    drop(completed);
+    drop(store);
+    let mut store = ProductStore::open(dir.path()).unwrap();
+    let job = store.maintenance().unwrap().unwrap();
+    assert_eq!(
+        (
+            job.state.as_str(),
+            job.completed_sessions,
+            job.total_sessions
+        ),
+        ("cancelled", 1, Some(3))
+    );
+    assert!(job.cleanup_pending);
+    assert!(store.next_maintenance_work(6).unwrap().is_none());
+    store.delete_session(&ids[0]).unwrap();
+    assert!(store.next_cleanup_work(10000).unwrap().is_none());
+    for id in &ids[1..] {
+        assert_eq!(store.session(id).unwrap().history_revision, 0);
+    }
+}
+
+#[test]
+fn stalled_cleanup_allows_later_rides_and_survives_a_new_preview() {
+    let (_dir, mut store, ids) = setup();
+    let path = store.session_path(&ids[0]).unwrap();
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch("PRAGMA auto_vacuum=NONE; VACUUM;")
+        .unwrap();
+    let preview = preview_all(&mut store);
+    store.confirm_batch(&preview, 10, 1).unwrap();
+    finish_job(&mut store);
+    let job = store.maintenance().unwrap().unwrap();
+    assert_eq!(job.completed_sessions, 3);
+    assert!(job.cleanup_pending);
+    let newer = preview_all(&mut store);
+    let work = store.next_cleanup_work(10000).unwrap().unwrap();
+    let current = store
+        .complete_maintenance_work(work.run(10001), 10002)
+        .unwrap();
+    assert_eq!(current.operation_id, newer);
+    assert_eq!(current.recovered_bytes, None);
+    for id in ids {
+        assert_eq!(store.session(&id).unwrap().history_revision, 1);
+    }
+}
+
+#[test]
+fn upgrade_from_103_preserves_frozen_batch_and_its_decision() {
+    let (dir, mut store, ids) = setup();
+    let preview = preview_all(&mut store);
+    let original = store.confirm_batch(&preview, 10, 1).unwrap();
+    drop(store);
+    Connection::open(dir.file("catalog.sqlite"))
+        .unwrap()
+        .execute_batch("DROP TABLE prune_progress; DROP TABLE prune_cleanup")
+        .unwrap();
+    std::fs::write(dir.file(".schema-version"), "103").unwrap();
+    let mut store = ProductStore::open(dir.path()).unwrap();
+    let job = store.maintenance().unwrap().unwrap();
+    assert_eq!(job.state, "awaitingResume");
+    assert_eq!(job.total_sessions, Some(3));
+    assert_eq!(job.recovered_bytes, None);
+    store.resume_batch(&original.operation_id).unwrap();
+    finish_job(&mut store);
+    for id in ids {
+        assert_eq!(store.session(&id).unwrap().history_revision, 1);
     }
 }

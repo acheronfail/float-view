@@ -375,7 +375,11 @@ describe('deterministic mock backend', () => {
       const operationId = states.at(-1)!.sessionOperation!.operationId;
       backend.handle({ id: 2, method: 'session.prune.cancel', params: { operationId } });
       vi.runAllTimers();
-      expect(states.at(-1)?.sessionOperation?.status).toBe('cancelled');
+      expect(states.at(-1)?.sessionOperation).toMatchObject({
+        status: 'cancelled',
+        completedSessions: 1,
+        pruneOutcome: { prunedSessions: 1, unchangedSessions: 0, cleanupPending: true },
+      });
       expect(states.every((state, i) => i === 0 || state.revision > states[i - 1]!.revision)).toBe(true);
     } finally {
       vi.useRealTimers();

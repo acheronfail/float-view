@@ -34,6 +34,15 @@ cancels old batches lacking membership in one transaction. A restart after commi
 validates the upgraded schema before publishing the marker. Recording schemas
 and archive formats are unchanged.
 
+## Supported transition 103 → 104
+
+Marker **104** records the current prune's original count, in-flight revision and
+measured space savings. Deferred compaction belongs to the original recording
+and survives replacement of the current job. The catalog upgrade preserves
+marker 103 membership and validates the committed schema on retry. Pre-upgrade
+jobs have no size baseline, so their recovered bytes remain unknown.
+Recording files and portable archives keep their existing formats.
+
 ## Owned state and reset boundary
 
 The shared product store owns one root:

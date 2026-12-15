@@ -80,6 +80,7 @@ record!(Maintenance {
     operation_id: String, kind: String, scope: String, state: String, session_id: Option<String>,
     target_resolution_seconds: u64, upper_session_id: Option<String>, last_session_id: Option<String>,
     completed_sessions: u64, skipped_sessions: u64, retained_samples: u64, reclaimable_bytes: u64, error: Option<String>,
+    total_sessions: Option<u64>, recovered_bytes: Option<u64>, cleanup_pending: bool, cleanup_incomplete: bool,
 });
 
 #[derive(Clone, Debug, Deserialize, Serialize)]

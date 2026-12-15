@@ -24,7 +24,7 @@ struct StartupStorageTests {
     try Data("26".utf8).write(to: marker)
     let service = try SharedService(root: root, bluetooth: InactiveBluetooth(), location: InactiveLocation())
     service.shutdown()
-    #expect(try String(contentsOf: marker, encoding: .utf8) == "103")
+    #expect(try String(contentsOf: marker, encoding: .utf8) == "104")
     let retry = try SharedService(root: root, bluetooth: InactiveBluetooth(), location: InactiveLocation())
     retry.shutdown()
   }

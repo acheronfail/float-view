@@ -93,3 +93,12 @@ Marker 103 SHALL preserve all supported product data from markers 100 through 10
 
 - **WHEN** a supported installation restarts after catalog commit but before marker publication
 - **THEN** validation recognizes the exact upgraded catalog and completes marker publication without losing data or authorizing old batch work
+
+### Requirement: Supported prune cleanup upgrade
+
+Marker 104 SHALL add durable pruning outcomes and deferred cleanup while preserving supported product data, marker 103 frozen membership, ride files and portable archives.
+
+#### Scenario: Upgrade interrupted during publication
+
+- **WHEN** a supported catalog has committed the upgrade but the old marker remains
+- **THEN** restart validates the committed schema and publishes the new marker without discarding confirmed membership or replaying pruning

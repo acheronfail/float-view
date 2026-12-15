@@ -380,7 +380,7 @@ impl ProductStore {
             .catalog
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute("UPDATE session_catalog SET pending_delete=1", [])?;
-        tx.execute_batch("DELETE FROM ride_checkpoint; DELETE FROM saved_device; DELETE FROM refloat_configuration; DELETE FROM refloat_editor_draft; DELETE FROM prune_member; DELETE FROM session_maintenance_job;")?;
+        tx.execute_batch("DELETE FROM ride_checkpoint; DELETE FROM saved_device; DELETE FROM refloat_configuration; DELETE FROM refloat_editor_draft; DELETE FROM prune_cleanup; DELETE FROM prune_progress; DELETE FROM prune_member; DELETE FROM session_maintenance_job;")?;
         tx.execute(
             "UPDATE settings SET revision=?,json=? WHERE singleton=1",
             params![

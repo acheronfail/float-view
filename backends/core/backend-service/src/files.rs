@@ -796,11 +796,21 @@ impl BackendService {
     }
     pub fn next_maintenance_work(&mut self, at_ms: i64) -> Result<Option<MaintenanceJobWork>> {
         let permit = self.files.permit()?;
-        let previous = self.store.maintenance()?;
-        let work = self.store.next_maintenance_work(at_ms)?;
-        if previous != self.store.maintenance()? {
-            self.changed().map_err(|_| Error::Capacity)?;
+        if self.maintenance_worker.is_some() {
+            return Err(Error::Busy);
         }
+        let Some(job) = self.store.maintenance()? else {
+            return Ok(None);
+        };
+        let work = if job.state == "pending" {
+            // Admission advances the job or records a terminal state. Do not
+            // discard an admitted worker if another catalog read would fail.
+            let work = self.store.next_maintenance_work(at_ms)?;
+            self.changed().map_err(|_| Error::Capacity)?;
+            work
+        } else {
+            self.store.next_cleanup_work(at_ms)?
+        };
         self.maintenance_worker = work.as_ref().map(MaintenanceWork::cancellation);
         Ok(work.map(|work| MaintenanceJobWork { work, permit }))
     }
@@ -809,10 +819,20 @@ impl BackendService {
         completion: MaintenanceJobCompletion,
         at_ms: i64,
     ) -> Result<Maintenance> {
+        if let Some(detail) = completion.work.cleanup_failure() {
+            self.diagnostics.event(
+                self.monotonic_ms(),
+                at_ms,
+                "prune_cleanup",
+                serde_json::json!({"detail":detail}),
+                true,
+            );
+        }
         let job = self.store.complete_maintenance_work(completion.work, at_ms);
         self.maintenance_worker = None;
-        self.refresh_boards()?;
+        let refresh = self.refresh_boards();
         self.changed().map_err(|_| Error::Capacity)?;
+        refresh?;
         job
     }
 }
@@ -954,7 +974,7 @@ mod tests {
 
     #[test]
     fn reclaiming_is_published_and_cancellation_takes_precedence() {
-        let (_dir, mut service, id) = setup();
+        let (_dir, mut service, id) = setup_with_samples(10);
         service.begin_maintenance(Some(&id), 10, false, 1).unwrap();
         let work = service.next_maintenance_work(2).unwrap().unwrap();
         let changes = service.subscribe();
@@ -968,6 +988,7 @@ mod tests {
             );
             let job = service.maintenance().unwrap().unwrap();
             service.cancel_maintenance(&job.operation_id, 4).unwrap();
+            service.cancel_maintenance(&job.operation_id, 4).unwrap();
             assert_eq!(
                 service.published_snapshot().maintenance.unwrap().state,
                 "cancel_requested"
@@ -975,6 +996,15 @@ mod tests {
         });
         let job = service.complete_maintenance_work(completion, 5).unwrap();
         assert_eq!(job.state, "cancelled");
+        assert_eq!(job.completed_sessions, 1);
+        assert_eq!(job.skipped_sessions, 0);
+        assert!(job.cleanup_pending);
+        let retry = service.next_maintenance_work(6000).unwrap().unwrap();
+        let done = service
+            .complete_maintenance_work(retry.run(6001), 6002)
+            .unwrap();
+        assert!(!done.cleanup_pending);
+        assert_eq!(service.store.session(&id).unwrap().history_revision, 1);
         assert_eq!(
             service.published_snapshot().maintenance.unwrap().state,
             "cancelled"

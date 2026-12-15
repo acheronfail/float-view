@@ -1006,6 +1006,14 @@ export interface SessionOperationState {
   completedSessions: number;
   /** For a completed preview, the subset that would lose samples. */
   eligibleSessions: number | null;
+  /** Terminal pruning only. Recovered bytes measure file lengths, never preview estimates. */
+  pruneOutcome?: {
+    prunedSessions: number;
+    unchangedSessions: number;
+    recoveredBytes: number | null;
+    cleanupPending: boolean;
+    cleanupIncomplete: boolean;
+  } | null;
   error: BackendError | null;
 }
 

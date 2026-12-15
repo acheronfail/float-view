@@ -92,6 +92,8 @@ impl Drop for Process {
     }
 }
 fn run(weak: Weak<Mutex<BackendService>>, stop: Arc<AtomicBool>) {
+    // Deadlines must advance even when the host has no new OS facts.
+    let mut clock = (0, Instant::now());
     while !stop.load(Ordering::Acquire) {
         let Some(owner) = weak.upgrade() else {
             break;
@@ -103,6 +105,10 @@ fn run(weak: Weak<Mutex<BackendService>>, stop: Arc<AtomicBool>) {
             if epoch == 0 {
                 return None;
             }
+            if epoch > clock.0 {
+                clock = (epoch, Instant::now());
+            }
+            let epoch = clock.0.saturating_add(clock.1.elapsed().as_millis() as i64);
             s.next_maintenance_work(epoch)
                 .ok()
                 .flatten()
@@ -120,7 +126,7 @@ fn run(weak: Weak<Mutex<BackendService>>, stop: Arc<AtomicBool>) {
             if let Some(owner) = weak.upgrade()
                 && let Ok(mut s) = owner.lock()
             {
-                let at = s.epoch_ms();
+                let at = s.epoch_ms().max(epoch);
                 let _ = s.complete_maintenance_work(completion, at);
             }
         } else {

@@ -43,7 +43,7 @@ pub use tunes::{
     Tune, TuneIdentity, TunePage, TuneValue, TuneValues, is_tune_field, validate_tune_values,
 };
 
-pub const STORAGE_VERSION: &str = "103";
+pub const STORAGE_VERSION: &str = "104";
 pub const CATALOG_SCHEMA: &str = include_str!("../../../sql/catalog.sql");
 
 /// Errors intentionally exclude SQL, paths, identifiers and other private data.
@@ -102,6 +102,7 @@ pub struct ProductStore {
     catalog: Connection,
     catalog_revision: u64,
     awaiting_prune_resume: bool,
+    maintenance_failure: Option<Maintenance>,
     cursor_epoch: String,
     leases: lifecycle::Leases,
     file_budget: files::FileBudgets,
@@ -125,6 +126,7 @@ impl ProductStore {
             catalog,
             catalog_revision: 0,
             awaiting_prune_resume: false,
+            maintenance_failure: None,
             cursor_epoch: identifier()?,
             leases: std::sync::Arc::default(),
             file_budget: std::sync::Arc::default(),

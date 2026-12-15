@@ -122,7 +122,7 @@ fn inspect_storage(root: &Path) -> Result<StorageAction> {
     }
     let text = read_marker(&marker)?;
     match text.as_deref().map(str::trim) {
-        Some(STORAGE_VERSION | "102" | "101" | "100") => {
+        Some(STORAGE_VERSION | "103" | "102" | "101" | "100") => {
             // A missing catalog beside recordings is corruption, not a new root.
             if !root.join("catalog.sqlite").try_exists()? && !initialization_only(root, true)? {
                 return Err(Error::Corrupt);
@@ -164,7 +164,7 @@ fn initialization_only(root: &Path, marked: bool) -> Result<bool> {
             ".schema-version.tmp" => {
                 if !matches!(
                     read_marker(&entry.path())?.as_deref(),
-                    Some(STORAGE_VERSION | "102" | "101" | "100")
+                    Some(STORAGE_VERSION | "103" | "102" | "101" | "100")
                 ) {
                     return Ok(false);
                 }
@@ -302,6 +302,9 @@ fn validate_catalog_shape(catalog: &Connection, fresh: bool, version: &str) -> R
     let expected = Connection::open_in_memory()?;
     expected.execute_batch(CATALOG_SCHEMA)?;
     if version != STORAGE_VERSION {
+        expected.execute_batch("DROP TABLE prune_cleanup; DROP TABLE prune_progress")?;
+    }
+    if matches!(version, "100" | "101" | "102") {
         expected.execute_batch("DROP TABLE prune_member")?;
     }
     if version == "100" {
@@ -366,8 +369,12 @@ pub(crate) fn upgrade_catalog(root: &Path, catalog: &Connection, fresh: bool) ->
     if validate_catalog_shape(catalog, false, STORAGE_VERSION).is_ok() {
         return Ok(());
     }
-    // A previous 100 -> 101 upgrade may itself have stopped before marker rename.
-    if version != "100" || validate_catalog_shape(catalog, false, "101").is_err() {
+    // Earlier upgrades can have committed before publishing their marker.
+    let has_membership = version == "103" || validate_catalog_shape(catalog, false, "103").is_ok();
+    if version == "103"
+        || (!has_membership
+            && (version != "100" || validate_catalog_shape(catalog, false, "101").is_err()))
+    {
         validate_catalog_shape(catalog, false, version)?;
     }
     let tx = catalog.unchecked_transaction()?;
@@ -375,9 +382,15 @@ pub(crate) fn upgrade_catalog(root: &Path, catalog: &Connection, fresh: bool) ->
         .find("CREATE TABLE IF NOT EXISTS ride_checkpoint")
         .ok_or(Error::Corrupt)?;
     tx.execute_batch(&CATALOG_SCHEMA[start..])?;
-    // Old batches have no trustworthy list of records approved by the user.
-    tx.execute("UPDATE session_maintenance_job SET state='cancelled'
-        WHERE scope='all' AND (kind='prune_preview' OR state IN ('pending','running','cancel_requested'))", [])?;
+    if !has_membership {
+        // Only pre-103 batches lack trustworthy membership.
+        tx.execute("UPDATE session_maintenance_job SET state='cancelled'
+            WHERE scope='all' AND (kind='prune_preview' OR state IN ('pending','running','cancel_requested'))", [])?;
+    }
+    tx.execute("INSERT INTO prune_progress(singleton,total)
+        SELECT 1,CASE WHEN scope='one' THEN 1 ELSE completed_sessions +
+          (SELECT COUNT(*) FROM prune_member WHERE session_id>COALESCE(last_session_id,'')) END
+        FROM session_maintenance_job WHERE kind='prune' AND state IN ('pending','running','cancel_requested')", [])?;
     validate_catalog_shape(&tx, false, STORAGE_VERSION)?;
     tx.commit()?;
     Ok(())
@@ -388,7 +401,7 @@ pub(crate) fn publish_storage_version(root: &Path) -> Result<()> {
         read_marker(&root.join(".schema-version"))?
             .as_deref()
             .map(str::trim),
-        Some("100" | "101" | "102")
+        Some("100" | "101" | "102" | "103")
     ) {
         write_marker(root)?;
     }

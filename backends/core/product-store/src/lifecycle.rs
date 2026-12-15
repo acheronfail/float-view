@@ -311,6 +311,7 @@ impl ProductStore {
                 }
             }
         }
+        self.recover_prune_progress()?;
         // A preview has no remaining requester after process death. Confirmed
         // batches stay pending on disk so another crash also requires consent.
         self.catalog.execute("UPDATE session_maintenance_job SET state=CASE

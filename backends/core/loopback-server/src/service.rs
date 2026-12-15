@@ -66,6 +66,10 @@ impl Backend {
             skipped_sessions: job.skipped_sessions,
             retained_samples: job.retained_samples,
             reclaimable_bytes: job.reclaimable_bytes,
+            total_sessions: job.total_sessions,
+            recovered_bytes: job.recovered_bytes,
+            cleanup_pending: job.cleanup_pending,
+            cleanup_incomplete: job.cleanup_incomplete,
             error: job.error,
         };
         let operation = crate::projection::maintenance(&record);

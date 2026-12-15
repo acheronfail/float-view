@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { formatStorageBytes } from './storage';
   import PressButton from '$lib/ui/PressButton.svelte';
   import type { SessionOperationState } from '$lib/backend/contract';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
@@ -13,6 +14,7 @@
     oncancel: (operationId: string) => void | Promise<void>;
   } = $props();
 
+  let dismissed = $state<string | null>(null);
   let deciding = $state(false);
   let decisionError = $state<string | null>(null);
   async function decide(resume: boolean) {
@@ -74,4 +76,38 @@
       onclick={(event) => activateFromKeyboardOrAssistiveClick(event, cancel)}>Cancel</button
     >
   </div>
+{:else if operation?.kind === 'prune' && operation.pruneOutcome && operation.operationId !== dismissed}
+  {@const outcome = operation.pruneOutcome}
+  <section
+    aria-label="Pruning summary"
+    class="flex items-start justify-between gap-3 border-b border-outline bg-surface px-4 py-3 text-sm"
+  >
+    <div role={operation.status === 'failed' ? 'alert' : 'status'} class="space-y-1">
+      <p class="font-medium">
+        {operation.status === 'cancelled'
+          ? 'Pruning cancelled'
+          : operation.status === 'failed'
+            ? 'Pruning stopped'
+            : 'Pruning complete'}
+      </p>
+      <p>
+        {outcome.prunedSessions.toLocaleString()}
+        {outcome.prunedSessions === 1 ? 'session' : 'sessions'} pruned, {outcome.unchangedSessions.toLocaleString()} unchanged.{#if outcome.recoveredBytes !== null}
+          {formatStorageBytes(outcome.recoveredBytes)} recovered.{/if}
+      </p>
+      {#if operation.error}
+        <p>{operation.error.message}</p>
+      {:else if outcome.cleanupIncomplete}
+        <p>Some space could not be reclaimed. Your pruned sessions are saved.</p>
+      {:else if outcome.cleanupPending}
+        <p>Float View will retry space cleanup automatically.</p>
+      {/if}
+    </div>
+    <PressButton
+      class="touch-manipulation rounded-lg border border-outline px-3 py-2"
+      onactivate={() => {
+        dismissed = operation.operationId;
+      }}>Dismiss</PressButton
+    >
+  </section>
 {/if}

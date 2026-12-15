@@ -3159,8 +3159,8 @@ export class MockBackend {
     this.operationTimer = setTimeout(() => {
       this.operationTimer = undefined;
       if (this.operation?.operationId !== operation.operationId || this.operation.status === 'cancelled') return;
-      let completedSessions = 0;
-      if (status === 'completed' && operation.targetResolutionSeconds) {
+      let completedSessions = this.operation.completedSessions;
+      if (status === 'reclaiming' && operation.targetResolutionSeconds) {
         for (const item of this.sessionCatalog) {
           const stored = this.pruneMembers.get(item);
           if (stored === undefined) continue;
@@ -3176,11 +3176,13 @@ export class MockBackend {
         ...operation,
         status,
         completedSessions,
+        pruneOutcome: status === 'completed' ? this.pruneOutcome(operation, completedSessions, false) : null,
       };
       this.operation = next;
       this.change({
         ...this.state,
-        sessionCatalogRevision: this.state.sessionCatalogRevision + (completedSessions > 0 ? 1 : 0),
+        sessionCatalogRevision:
+          this.state.sessionCatalogRevision + (status === 'reclaiming' && completedSessions > 0 ? 1 : 0),
         sessionOperation: next,
       });
       if (status !== 'completed') this.advancePrune(operation, status === 'running' ? 'reclaiming' : 'completed');
@@ -3188,11 +3190,28 @@ export class MockBackend {
     this.operationTimer.unref?.();
   }
 
+  private pruneOutcome(operation: SessionOperationState, prunedSessions: number, cleanupPending: boolean) {
+    return {
+      prunedSessions,
+      unchangedSessions: Math.max(
+        0,
+        (operation.scope === 'one' ? 1 : (operation.eligibleSessions ?? 0)) - prunedSessions
+      ),
+      recoveredBytes: null,
+      cleanupPending,
+      cleanupIncomplete: false,
+    };
+  }
+
   private cancelOperation(): SessionOperationState {
     const operation = this.operation!;
     if (this.operationTimer) clearTimeout(this.operationTimer);
     this.operationTimer = undefined;
-    const cancelled = { ...operation, status: 'cancelled' as const };
+    const cancelled = {
+      ...operation,
+      status: 'cancelled' as const,
+      pruneOutcome: this.pruneOutcome(operation, operation.completedSessions, operation.status === 'reclaiming'),
+    };
     this.operation = cancelled;
     this.change({ ...this.state, sessionOperation: cancelled });
     return cancelled;

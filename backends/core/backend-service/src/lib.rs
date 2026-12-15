@@ -123,7 +123,9 @@ impl BackendService {
     }
     pub fn cancel_maintenance(&mut self, id: &str, at_ms: i64) -> Result<Maintenance> {
         let job = self.store.cancel_maintenance(id, at_ms)?;
-        if let Some(worker) = &self.maintenance_worker {
+        if job.state == "cancel_requested"
+            && let Some(worker) = &self.maintenance_worker
+        {
             worker.cancel();
         }
         self.changed()
