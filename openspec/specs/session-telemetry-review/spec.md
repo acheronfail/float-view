@@ -38,7 +38,7 @@ Review SHALL group compatible fields by metadata while preserving independent so
 #### Scenario: Compare temperatures
 
 - **WHEN** a session contains motor temperature and controller temperature
-- **THEN** both fields appear as separate colored lines in one temperature chart with one shared °C axis, a legend underneath, and one consolidated tooltip containing separate colored lines for both values
+- **THEN** motor and controller temperatures appear as separate colored lines on one shared axis in the [rider’s preferred temperature unit](../app-appearance/spec.md#requirement-consistent-measurement-presentation)
 
 #### Scenario: Missing or unavailable field
 
