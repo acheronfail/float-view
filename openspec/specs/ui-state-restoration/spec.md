@@ -161,7 +161,7 @@ UI checkpoints SHALL NOT contain dashboard layouts, widget editor inputs, drag s
 
 ### Requirement: Durable per-board live view selection
 
-Saved boards SHALL persist optional nullable `lastLiveView` (`normal`, `detailed`, `custom`) through revisioned profile updates preserving unrelated fields. Missing/null SHALL default to Live. Entry SHALL restore this choice without writing, with eligible process checkpoints taking precedence. Guests SHALL remain temporary. Stale reads or completions SHALL NOT change another board's view.
+When opening Live, the frontend SHALL restore the [saved board preference](../backend-contract/spec.md#requirement-saved-board-live-view-preference) unless an eligible process checkpoint takes precedence. Entry SHALL NOT write a preference. Guest selections SHALL remain temporary. The frontend SHALL ignore stale reads and save completions for a different board.
 
 #### Scenario: Restart or reconnect to a saved board
 
@@ -170,12 +170,10 @@ Saved boards SHALL persist optional nullable `lastLiveView` (`normal`, `detailed
 
 #### Scenario: Existing profile or guest
 
-- **WHEN** a saved board has no view preference or a guest connection starts
-- **THEN** Live is used without creating a preference merely by entering
+- **WHEN** there is no eligible checkpoint and the board is either a guest or a saved board with a missing or `null` preference
+- **THEN** the frontend opens Live
 
-#### Scenario: Concurrent configuration or failed preference save
+#### Scenario: Failed preference save
 
-- **WHEN** selection races with a profile change
-- **THEN** only the selected-view field may be retried once against a fresh revision, without overwriting dashboard or other fields
-- **WHEN** persistence fails
+- **WHEN** saving the selected view fails
 - **THEN** the prior view remains selected and the user receives feedback permitting retry

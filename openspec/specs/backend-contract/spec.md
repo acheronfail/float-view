@@ -1680,26 +1680,15 @@ Adding dashboard data SHALL preserve supported storage, existing Live View slots
 - **WHEN** existing dashboard data has an unsupported version or is malformed
 - **THEN** loading fails actionably without replacing it with defaults, deleting owned data or treating corruption as authorization for a reset
 
-### Requirement: Durable per-board live view selection
+### Requirement: Saved board live view preference
 
-Saved boards SHALL persist optional nullable `lastLiveView` (`normal`, `detailed`, `custom`) through revisioned profile updates preserving unrelated fields. Missing/null SHALL default to Live. Entry SHALL restore this choice without writing, with eligible process checkpoints taking precedence. Guests SHALL remain temporary. Stale reads or completions SHALL NOT change another board's view.
+A saved Board Profile SHALL accept an optional `lastLiveView` field with values `normal`, `detailed`, `custom` or `null`. Revisioned updates SHALL persist the preference for that board alone and preserve unrelated fields. See [live view restoration](../ui-state-restoration/spec.md#requirement-durable-per-board-live-view-selection) for how the frontend applies the preference.
 
-#### Scenario: Restart or reconnect to a saved board
+#### Scenario: Concurrent profile update
 
-- **WHEN** a user selects Custom for one board and Live for another, then reconnects or restarts without a process checkpoint
-- **THEN** each board opens its own saved view using current accepted dashboard data
-
-#### Scenario: Existing profile or guest
-
-- **WHEN** a saved board has no view preference or a guest connection starts
-- **THEN** Live is used without creating a preference merely by entering
-
-#### Scenario: Concurrent configuration or failed preference save
-
-- **WHEN** selection races with a profile change
-- **THEN** only the selected-view field may be retried once against a fresh revision, without overwriting dashboard or other fields
-- **WHEN** persistence fails
-- **THEN** the prior view remains selected and the user receives feedback permitting retry
+- **WHEN** another profile edit advances the revision before the view preference is saved
+- **THEN** the backend rejects the stale update without changing the profile
+- **AND** the client may retry once with only `lastLiveView` against the fresh revision, preserving the dashboard and other edits
 
 ### Requirement: Pause extension command
 
