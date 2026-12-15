@@ -26,7 +26,7 @@ macro_rules! vocabulary {
 }
 vocabulary!(Kind {
     Calibration => "calibration", CalibrationOutcome => "calibration_outcome",
-    Content => "diagnostic_content", PruneCleanup => "prune_cleanup",
+    Content => "diagnostic_content", PruneCleanup => "prune_cleanup", DeleteCleanup => "delete_cleanup",
     ConfigurationOperation => "configuration_operation", RuntimeFailure => "runtime_failure", MutationFailure => "mutation_failure", ApiRequestFailure => "backend_request_failure", Metadata => "metadata", Link => "link", Foreground => "foreground", Native => "native",
     Disconnect => "disconnect", Activated => "activated", ConfigurationBootstrap => "configuration_bootstrap",
     ConfigurationFailure => "configuration_failure", ProtocolDiagnostic => "protocol_diagnostic",
@@ -145,6 +145,7 @@ vocabulary!(ApiMethod {
     ApiSessionExportStatus => "session.export.status",
     ApiSessionExportCancel => "session.export.cancel",
     ApiSessionDelete => "session.delete",
+    // Retired method retained for previously recorded diagnostic events.
     ApiSessionDeleteCancel => "session.delete.cancel",
     ApiSessionPrunePreview => "session.prune.preview",
     ApiSessionPruneStart => "session.prune.start",

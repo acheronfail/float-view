@@ -824,19 +824,6 @@ impl Backend {
                     id: p.text("sessionId")?,
                 }
             }
-            "session.delete.cancel" => {
-                p.only(&["operationId"])?;
-                let id = p.text("operationId")?;
-                let Completion::CancelDelete(cancelled) = self
-                    .call(client, Operation::CancelDelete { id: id.clone() })
-                    .await?
-                else {
-                    return Err(Failure::Internal);
-                };
-                return Ok(
-                    json!({"operationId":id,"kind":"delete","status":if cancelled{"cancelled"}else{"completed"},"sessionId":if cancelled{Some(&id)}else{None},"scope":if cancelled{"one"}else{"all"},"targetResolutionSeconds":null,"completedSessions":if cancelled{0}else{1},"eligibleSessions":1,"error":null}),
-                );
-            }
             "session.prune.resume" => {
                 p.only(&["operationId"])?;
                 Operation::ResumeMaintenance {

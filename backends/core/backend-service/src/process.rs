@@ -102,6 +102,22 @@ fn run(weak: Weak<Mutex<BackendService>>, stop: Arc<AtomicBool>) {
             let epoch = s.epoch_ms();
             let now = s.monotonic_ms();
             s.expire_file_transfers(now);
+            if let Err(error) = s.store.cleanup_released_deletes() {
+                let detail = match error {
+                    float_view_product_store::Error::Io => "io_failure",
+                    float_view_product_store::Error::Full => "storage_full",
+                    float_view_product_store::Error::Corrupt
+                    | float_view_product_store::Error::UnsafePath => "corrupt_storage",
+                    _ => "database_failure",
+                };
+                s.diagnostics.event(
+                    now,
+                    epoch,
+                    "delete_cleanup",
+                    serde_json::json!({"detail":detail}),
+                    true,
+                );
+            }
             if epoch == 0 {
                 return None;
             }

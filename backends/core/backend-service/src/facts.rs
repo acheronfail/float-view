@@ -301,7 +301,6 @@ pub enum Completion {
     Sessions(SessionPage),
     Session(SessionSource),
     Maintenance(Option<Maintenance>),
-    CancelDelete(bool),
     Export {
         file_name: String,
         presented: bool,

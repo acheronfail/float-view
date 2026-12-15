@@ -95,7 +95,7 @@ The shared service SHALL own session creation, catalog summaries, keyset queries
 #### Scenario: Delete during a reader or export
 
 - **WHEN** deletion races with a historical reader, export or maintenance lease
-- **THEN** existing deferred-delete/cancel semantics protect active resources and final cleanup updates catalog state exactly once
+- **THEN** an exclusive maintenance lease blocks deletion. Otherwise the service durably hides the session, refreshes board totals immediately and lets existing readers and exports finish. The service automatically removes the files and catalog row after the last lease closes or on recovery, without a second visible deletion
 
 ### Requirement: Shared portable lifecycle policy
 

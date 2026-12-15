@@ -778,11 +778,6 @@ impl BackendService {
                 self.refresh_boards().map_err(store_failure)?;
                 f::Completion::Unit
             }
-            Operation::CancelDelete { id } => f::Completion::CancelDelete(
-                self.store
-                    .cancel_pending_delete(&id)
-                    .map_err(store_failure)?,
-            ),
             Operation::GetMaintenance => f::Completion::Maintenance(
                 self.store
                     .maintenance()

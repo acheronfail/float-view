@@ -105,6 +105,7 @@ pub struct ProductStore {
     maintenance_failure: Option<Maintenance>,
     cursor_epoch: String,
     leases: lifecycle::Leases,
+    deletes_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     file_budget: files::FileBudgets,
 }
 impl ProductStore {
@@ -129,6 +130,7 @@ impl ProductStore {
             maintenance_failure: None,
             cursor_epoch: identifier()?,
             leases: std::sync::Arc::default(),
+            deletes_ready: std::sync::Arc::default(),
             file_budget: std::sync::Arc::default(),
         };
         store.cleanup_staging()?;

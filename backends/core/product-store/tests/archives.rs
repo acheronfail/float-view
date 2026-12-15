@@ -583,7 +583,7 @@ fn source_delete_waits_for_export_while_another_session_keeps_recording() {
     writer.close().unwrap();
     let export = thread.join().unwrap();
     assert!(export.path().exists());
-    store.cleanup_deletes().unwrap();
+    store.cleanup_released_deletes().unwrap();
     assert!(!path.exists());
     drop(export);
 }

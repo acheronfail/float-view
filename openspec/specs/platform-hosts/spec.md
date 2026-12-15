@@ -366,12 +366,12 @@ Opening a historical request SHALL acquire a lease only while the catalog row is
 #### Scenario: Coordinate leases and maintenance
 
 - **WHEN** a historical read overlaps storage maintenance
-- **THEN** deletion and pruning SHALL prevent new leases before requesting cancellation from existing leases and SHALL mutate or remove SQLite files only after every reader releases them. If release is slow, the operation SHALL remain visibly pending and cancellable instead of deleting beneath an open connection or relying on a correctness timeout. Pending deletion cancellation SHALL restore readability only when it wins before irreversible file removal; otherwise deletion SHALL report its stable completed result. Export, compaction, and recovery SHALL use the same file-lifecycle boundary wherever their snapshot or file operations could race a reader. Startup SHALL perform bounded integrity checks and reconcile catalog counts/boundaries/revisions from the authoritative marker before any recovered session can be queried.
+- **THEN** deletion and pruning SHALL wait for readers to release their leases before changing or removing SQLite files. Pruning SHALL prevent new leases before requesting cancellation from existing leases and remain visibly pending and cancellable during a slow release. Export, compaction, and recovery SHALL use the same file-lifecycle boundary wherever their snapshot or file operations could race a reader. Startup SHALL perform bounded integrity checks and reconcile catalog counts/boundaries/revisions from the authoritative marker before any recovered session can be queried.
 
 #### Scenario: Delete during a historical read
 
 - **WHEN** deletion begins while a completed-session query holds a read lease
-- **THEN** no new query opens, cancellation is requested from the existing query, and files are removed only after its connection closes even when release exceeds the performance target
+- **THEN** no new query or export opens. Existing readers and exports may finish. The owner removes files after the last lease closes, regardless of elapsed time
 
 #### Scenario: Interrupted catalog update
 

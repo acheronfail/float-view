@@ -1741,10 +1741,6 @@ export class MockBackend {
         );
         return accepted(id);
       }
-      case 'session.delete.cancel':
-        return this.operation?.operationId === string(params.operationId)
-          ? success(id, this.operation)
-          : failure(id, 'not_found', 'Deletion operation was not found');
       case 'session.prune.preview':
       case 'session.prune.start': {
         const preview = request.method === 'session.prune.preview';

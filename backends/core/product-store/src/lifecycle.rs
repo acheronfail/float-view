@@ -1,14 +1,17 @@
 use crate::{
     Error, ProductStore, Result, Session,
     boards::{timestamp, validate_id},
-    limits, root,
+    limits,
     sessions::remove_session_files,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 pub(crate) type Leases = Arc<Mutex<BTreeMap<String, LeaseCount>>>;
@@ -17,6 +20,7 @@ pub(crate) struct LeaseCount {
     pub readers: usize,
     pub bulk_readers: usize,
     pub exclusive: bool,
+    notify_delete: Option<Arc<AtomicBool>>,
 }
 /// A worker retains this lease until its file access has actually ended.
 pub struct SessionLease {
@@ -41,6 +45,9 @@ impl Drop for SessionLease {
                 n.bulk_readers -= 1;
             }
             if n.readers == 0 {
+                if let Some(ready) = &n.notify_delete {
+                    ready.store(true, Ordering::Release);
+                }
                 leases.remove(&self.id);
             }
         }
@@ -180,32 +187,6 @@ impl ProductStore {
         }
         self.cleanup_deletes()
     }
-    pub fn cancel_pending_delete(&mut self, id: &str) -> Result<bool> {
-        validate_id(id)?;
-        let filename: Option<String> = self
-            .catalog
-            .query_row(
-                "SELECT file_name FROM session_catalog WHERE session_id=? AND pending_delete=1 AND EXISTS(SELECT 1 FROM saved_device WHERE saved_device.device_history_id=session_catalog.device_history_id)",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let Some(filename) = filename else {
-            return Ok(false);
-        };
-        let path = self.owned_session_path(id, &filename)?;
-        if !path.try_exists()? {
-            return Ok(false);
-        }
-        root::require_kind(&path, false)?;
-        let revision = crate::next_revision(self.catalog_revision)?;
-        self.catalog.execute(
-            "UPDATE session_catalog SET pending_delete=0 WHERE session_id=? AND pending_delete=1",
-            [id],
-        )?;
-        self.catalog_revision = revision;
-        Ok(true)
-    }
     pub fn forget_board(&mut self, id: &str) -> Result<()> {
         let board = self.board(id)?;
         let leases = self.leases.lock().map_err(|_| Error::Database)?;
@@ -244,9 +225,18 @@ impl ProductStore {
         self.catalog_revision = revision;
         self.cleanup_deletes()
     }
+    /// The process owner polls this signal. The catalog remains authoritative
+    /// across shutdown, missed ticks and interrupted file removal.
+    pub fn cleanup_released_deletes(&mut self) -> Result<()> {
+        if self.deletes_ready.swap(false, Ordering::AcqRel) {
+            self.cleanup_deletes()?;
+        }
+        Ok(())
+    }
+
     /// Repeatable bounded keyset batches. Leases prevent deleting files being
     /// read/exported; no reader or OS presentation callback owns catalog mutation.
-    pub fn cleanup_deletes(&mut self) -> Result<()> {
+    pub(crate) fn cleanup_deletes(&mut self) -> Result<()> {
         let mut after = String::new();
         loop {
             let rows = {
@@ -261,12 +251,15 @@ impl ProductStore {
             }
             for (id, file) in rows {
                 after = id.clone();
-                if self
+                // Register under the same lock as final release. Either the
+                // last reader signals us, or it already left and we can unlink.
+                if let Some(lease) = self
                     .leases
                     .lock()
                     .map_err(|_| Error::Database)?
-                    .contains_key(&id)
+                    .get_mut(&id)
                 {
+                    lease.notify_delete = Some(self.deletes_ready.clone());
                     continue;
                 }
                 let path = self.owned_session_path(&id, &file)?;

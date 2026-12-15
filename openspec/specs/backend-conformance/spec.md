@@ -62,7 +62,12 @@ The canonical software suite SHALL verify that Apple and Android implement the s
 
 ### Requirement: Complete contract coverage
 
-The canonical suite SHALL cover every mandatory WebSocket control method including standalone `session.list`, pending-delete cancel, and prune preview/start/cancel, session-data HTTP request kind, result shape, state event, stable error, authentication rule, ordering invariant, lifecycle behavior, persistence behavior, and resource bound visible to the frontend. A required scenario MUST create its prerequisite device, Board Profile, session, history revision, snapshot, cursor, prune job, or session-list page and MUST fail rather than silently skip its assertions when that state is absent. Historical assertions SHALL use `session.get` metadata plus `series`, `samples`, and `events`; `session.getDiagnostics`, embedded `SessionDetail`, and session-group assertions SHALL NOT remain.
+The canonical suite SHALL cover every mandatory WebSocket control method including standalone `session.list`, confirmed session deletion, and prune preview/start/cancel, session-data HTTP request kind, result shape, state event, stable error, authentication rule, ordering invariant, lifecycle behavior, persistence behavior, and resource bound visible to the frontend.
+
+#### Scenario: Required scenario setup
+
+- **WHEN** the suite prepares a required scenario
+- **THEN** the scenario MUST create its prerequisite device, Board Profile, session, history revision, snapshot, cursor, prune job, or session-list page and MUST fail rather than silently skip its assertions when that state is absent. Historical assertions SHALL use `session.get` metadata plus `series`, `samples`, and `events`; `session.getDiagnostics`, embedded `SessionDetail`, and session-group assertions SHALL NOT remain.
 
 #### Scenario: Contract operation added
 
@@ -83,6 +88,7 @@ The canonical suite SHALL cover every mandatory WebSocket control method includi
 
 - **WHEN** canonical conformance creates disposable standalone sessions
 - **THEN** it exercises single/batch pruning and query/deletion coordination without creating or unlinking a session group
+- **AND** confirmed deletion immediately removes the session from new reads, lists, board counts and visible storage totals, including on repeated deletion
 
 ### Requirement: Minimal target adapters
 
@@ -587,7 +593,12 @@ The mock, shared Rust history owner and canonical conformance SHALL consume one 
 
 ### Requirement: Canonical SQLite storage and reader verification
 
-Native verification SHALL create the shared current schema verbatim and SHALL inspect representative query plans and lifecycle behavior for both hosts. It SHALL verify dedicated stable-column persistence, bounded extension decoding, field-presence discovery after late samples, marker/catalog publication order, in-process and restart reconciliation, history/prune metadata, incremental auto-vacuum, read-only WAL snapshots, writer non-obstruction, cancellability, two-read concurrency, cancellation-release and ordinary-completion target measurements, and reader coordination with deletion/export/pruning/recovery. Series and sample-page query plans MUST use an elapsed index without avoidable full-range sorting or temporary ordering.
+Native verification SHALL create the shared current schema verbatim and SHALL inspect representative query plans and lifecycle behavior for both hosts.
+
+#### Scenario: Verify native storage
+
+- **WHEN** the native storage suite runs
+- **THEN** it SHALL verify dedicated stable-column persistence, bounded extension decoding, field-presence discovery after late samples, marker/catalog publication order, in-process and restart reconciliation, history/prune metadata, incremental auto-vacuum, read-only WAL snapshots, writer non-obstruction, cancellability, two-read concurrency, cancellation-release and ordinary-completion target measurements, and reader coordination with deletion/export/pruning/recovery. Series and sample-page query plans MUST use an elapsed index without avoidable full-range sorting or temporary ordering.
 
 #### Scenario: Requested stable columns only
 
@@ -601,8 +612,9 @@ Native verification SHALL create the shared current schema verbatim and SHALL in
 
 #### Scenario: Delete with an open lease
 
-- **WHEN** deletion races a completed-session query
-- **THEN** no session files are removed beneath an open connection and no new reader starts after pending deletion
+- **WHEN** deletion races a completed-session query or export
+- **THEN** existing readers finish safely, new readers are refused and source files disappear automatically after the last lease closes
+- **AND** restart completes interrupted removal without restoring the deleted session
 
 #### Scenario: Slow cancellation
 

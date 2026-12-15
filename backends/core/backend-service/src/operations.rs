@@ -167,9 +167,6 @@ pub enum Operation {
     DeleteSession {
         id: String,
     },
-    CancelDelete {
-        id: String,
-    },
     GetMaintenance,
     ResumeMaintenance {
         id: String,

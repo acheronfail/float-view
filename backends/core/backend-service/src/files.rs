@@ -1011,6 +1011,58 @@ mod tests {
         );
     }
     #[test]
+    fn confirmed_deletion_hides_a_session_and_the_process_reclaims_it_after_export() {
+        use std::time::{Duration, Instant};
+        let (dir, service, id) = setup();
+        drop(service);
+        let process = crate::Process::open(dir.path()).unwrap();
+        let (source, transfer, work, revision) = {
+            let mut service = process.service.lock().unwrap();
+            assert_eq!(
+                service.published_snapshot().saved_boards[0]
+                    .summary
+                    .session_count,
+                1
+            );
+            let path = service.store.session_path(&id).unwrap();
+            let (transfer, work) = service
+                .begin_export(1, &id, ExportFormat::Archive, 0)
+                .unwrap();
+            service
+                .dispatch(
+                    2,
+                    crate::operations::Operation::DeleteSession { id: id.clone() },
+                )
+                .unwrap();
+            let summary = &service.published_snapshot().saved_boards[0].summary;
+            assert_eq!(summary.session_count, 0);
+            assert_eq!(summary.total_storage_bytes, Some(0));
+            assert!(matches!(
+                service.begin_export(2, &id, ExportFormat::Archive, 0),
+                Err(Error::NotFound)
+            ));
+            (path, transfer, work, service.catalog_revision())
+        };
+        assert!(source.exists());
+        let completion = work.run();
+        let mut service = process.service.lock().unwrap();
+        assert!(matches!(
+            service.complete_file_work(completion, 1).unwrap(),
+            FileResult::Exported { .. }
+        ));
+        let archive = service.present_export(1, transfer, 2).unwrap();
+        drop(service);
+        let until = Instant::now() + Duration::from_secs(5);
+        while source.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!source.exists());
+        assert!(archive.exists());
+        assert_eq!(process.service.lock().unwrap().catalog_revision(), revision);
+        process.shutdown().unwrap();
+    }
+
+    #[test]
     fn csv_zip_presentation_uses_service_filename_and_preserves_lease() {
         let (_dir, mut service, id) = setup();
         let (transfer, work) = service.begin_export(1, &id, ExportFormat::Csv, 0).unwrap();

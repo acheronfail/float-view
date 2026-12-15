@@ -984,7 +984,7 @@ export interface SessionListPage {
   nextCursor: string | null;
 }
 
-export type SessionOperationKind = 'delete' | 'prunePreview' | 'prune';
+export type SessionOperationKind = 'prunePreview' | 'prune';
 export type SessionOperationStatus =
   | 'awaitingResume'
   | 'queued'
@@ -1519,7 +1519,6 @@ export interface BackendMethods {
   'session.export.status': { params: { operationId: string }; result: SessionExportProgress };
   'session.export.cancel': { params: { operationId: string }; result: SessionExportProgress };
   'session.delete': { params: { sessionId: string }; result: Accepted };
-  'session.delete.cancel': { params: { operationId: string }; result: SessionOperationState };
   'session.prune.preview': {
     params: { scope: 'one' | 'all'; sessionId?: string; targetResolutionSeconds: number };
     result: SessionPrunePreview;

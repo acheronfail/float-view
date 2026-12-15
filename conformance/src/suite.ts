@@ -1158,18 +1158,29 @@ async function exerciseProductMethods(
   await expectError(client.request('session.get', { sessionId: 'missing-session' }), 'not_found');
 
   const beforeDelete = await client.request('state.get', {});
-  const storageBeforeDelete = beforeDelete.savedDevices.find(
+  const summaryBeforeDelete = beforeDelete.savedDevices.find(
     (board) => board.savedDeviceId === profileDevice.savedDeviceId
-  )!.summary.totalStorageBytes;
+  )!.summary;
+  const storageBeforeDelete = summaryBeforeDelete.totalStorageBytes;
   assert.ok(storageBeforeDelete !== null && storageBeforeDelete > 0);
   await client.request('session.delete', { sessionId: session.sessionId });
   const deleted = await client.request('session.list', { savedDeviceId: profileDevice.savedDeviceId, limit: 100 });
   assert.ok(!deleted.items.some((item) => item.sessionId === session.sessionId));
   const afterDelete = await client.request('state.get', {});
-  const storageAfterDelete = afterDelete.savedDevices.find(
+  const summaryAfterDelete = afterDelete.savedDevices.find(
     (board) => board.savedDeviceId === profileDevice.savedDeviceId
-  )!.summary.totalStorageBytes;
+  )!.summary;
+  assert.equal(summaryAfterDelete.sessionCount, summaryBeforeDelete.sessionCount - 1);
+  const storageAfterDelete = summaryAfterDelete.totalStorageBytes;
   assert.ok(storageAfterDelete !== null && storageAfterDelete < storageBeforeDelete);
+  await expectError(
+    // @ts-expect-error Confirmed deletion has no cancellation method.
+    client.request('session.delete.cancel', { operationId: session.sessionId }),
+    'invalid_request'
+  );
+  await expectError(client.request('session.get', { sessionId: session.sessionId }), 'not_found');
+  await client.request('session.delete', { sessionId: session.sessionId });
+  assert.equal((await client.request('state.get', {})).sessionCatalogRevision, afterDelete.sessionCatalogRevision);
   await client.request('device.connect', { deviceId: device.deviceId, trackingMode: 'saved' });
   const withLayout = await client.waitForState((s) => s.activeConnection?.state === 'ready');
   assert.deepEqual(withLayout.activeConnection!.liveWidgetSlots, layoutProfile.values.liveWidgetSlots);
@@ -2409,7 +2420,6 @@ export const mandatoryMethods: BackendMethod[] = [
   'session.export.status',
   'session.export.cancel',
   'session.delete',
-  'session.delete.cancel',
   'session.prune.preview',
   'session.prune.start',
   'session.prune.resume',

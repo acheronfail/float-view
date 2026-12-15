@@ -219,7 +219,7 @@ fn active_and_unreadable_sessions_are_never_deleted_as_empty() {
     assert_eq!(std::fs::read(&path).unwrap(), b"broken session");
 }
 #[test]
-fn deletion_waits_for_reader_and_export_leases_and_can_be_cancelled() {
+fn deletion_hides_the_session_once_and_waits_for_all_readers() {
     let (_dir, mut store, board) = setup();
     let s = store.create_session(&board, 1, u64::MAX).unwrap();
     record(&store, &s.session_id);
@@ -229,19 +229,63 @@ fn deletion_waits_for_reader_and_export_leases_and_can_be_cancelled() {
     store.delete_session(&s.session_id).unwrap();
     assert!(reader.path().exists());
     assert!(matches!(store.session(&s.session_id), Err(Error::NotFound)));
-    assert!(store.cancel_pending_delete(&s.session_id).unwrap());
-    assert!(store.session(&s.session_id).is_ok());
+    assert!(matches!(
+        store.lease_session(&s.session_id),
+        Err(Error::NotFound)
+    ));
+    assert!(
+        store
+            .sessions(None, 10, None, false)
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    assert_eq!(
+        store
+            .board_history(&s.device_history_id)
+            .unwrap()
+            .session_count,
+        0
+    );
+    assert_eq!(
+        store
+            .board_session_storage_bytes(&s.device_history_id, None)
+            .unwrap(),
+        0
+    );
+    let revision = store.catalog_revision();
     store.delete_session(&s.session_id).unwrap();
+    assert_eq!(store.catalog_revision(), revision);
     drop(reader);
-    store.cleanup_deletes().unwrap();
+    store.cleanup_released_deletes().unwrap();
     assert!(export.path().exists());
     let path = export.path().to_owned();
     drop(export);
-    store.cleanup_deletes().unwrap();
+    store.cleanup_released_deletes().unwrap();
     assert!(!path.exists());
-    assert!(!store.cancel_pending_delete(&s.session_id).unwrap());
     store.delete_session(&s.session_id).unwrap();
+    assert_eq!(store.catalog_revision(), revision);
 }
+#[test]
+fn restart_finishes_deletion_when_the_owner_stopped_before_last_release() {
+    let (dir, mut store, board) = setup();
+    let s = store.create_session(&board, 1, u64::MAX).unwrap();
+    record(&store, &s.session_id);
+    store.close_session(&s.session_id, 2, "done").unwrap();
+    let reader = store.lease_session(&s.session_id).unwrap();
+    let path = reader.path().to_owned();
+    store.delete_session(&s.session_id).unwrap();
+    drop(store);
+    assert!(path.exists());
+    drop(reader);
+    let reopened = ProductStore::open(dir.path()).unwrap();
+    assert!(!path.exists());
+    assert!(matches!(
+        reopened.session(&s.session_id),
+        Err(Error::NotFound)
+    ));
+}
+
 #[test]
 fn interruption_removes_provisional_sessions_but_forget_retains_leased_files_until_cleanup() {
     let (dir, mut store, board) = setup();
@@ -256,11 +300,10 @@ fn interruption_removes_provisional_sessions_but_forget_retains_leased_files_unt
     let lease = store.lease_session(&s.session_id).unwrap();
     let path = lease.path().to_owned();
     store.forget_board(&board).unwrap();
-    assert!(!store.cancel_pending_delete(&s.session_id).unwrap());
     assert!(matches!(store.board(&board), Err(Error::NotFound)));
     assert!(path.exists());
     drop(lease);
-    store.cleanup_deletes().unwrap();
+    store.cleanup_released_deletes().unwrap();
     assert!(!path.exists());
 }
 
