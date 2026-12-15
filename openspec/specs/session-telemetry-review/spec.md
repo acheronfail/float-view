@@ -22,12 +22,18 @@ Review SHALL load metadata first and disclose pruning. Authenticated columnar se
 
 ### Requirement: Historical chart groups and scales
 
-Review SHALL group compatible fields by metadata without changing the independent source columns. Each group SHALL use one fixed axis domain when specified, otherwise a deterministic domain derived from all finite values including hidden lines. Axis labels and tooltips SHALL use the same formatting, including percentage ranges for bounded ratios, without changing transported values. Multi-field groups SHALL show one line per field and a legend below the plot.
+Review SHALL group compatible fields by metadata while preserving independent source columns. Each group SHALL share one vertical axis. Fixed axes SHALL retain their specified bounds. Automatic axes and displayed minima and maxima SHALL use only finite readings from visible lines within the viewport and any active map filter. Axis labels and tooltips SHALL format values consistently. Multi-field groups SHALL show one line per field and a legend below the plot.
 
-#### Scenario: Review bounded duty cycle
+#### Scenario: Automatic voltage scale
 
-- **WHEN** a session contains duty-cycle ratios within the normal bounded range
-- **THEN** the duty-cycle chart always includes `0%` and `100%` as its axis endpoints and tooltip values use the same percentage formatting
+- **WHEN** the rider hides a charging voltage line at 0 V while pack voltage ranges from 72 to 76 V
+- **THEN** the axis fits the pack readings and the displayed minimum and maximum are 72 and 76 V
+- **AND** showing charging voltage again brings 0 V back into the range
+
+#### Scenario: Fixed load scale
+
+- **WHEN** the rider hides a load line while duty cycle remains visible
+- **THEN** the shared axis still spans `0%` to `100%` and duty cycle tooltips display the underlying ratios as percentages
 
 #### Scenario: Compare temperatures
 
@@ -46,7 +52,7 @@ Review SHALL group compatible fields by metadata without changing the independen
 
 ### Requirement: Historical chart legends
 
-Chart controls, legends and session annotations SHALL follow the [shared telemetry interaction rules](../live-board-dashboard/spec.md#requirement-detailed-telemetry-interactions) on desktop and touch. Each legend item SHALL expose and toggle only its line’s visibility. Hiding a line SHALL leave the backend data, series requests, shared domain, ticks and viewport unchanged.
+Chart controls, legends and session annotations SHALL follow the [shared telemetry interaction rules](../live-board-dashboard/spec.md#requirement-detailed-telemetry-interactions) on desktop and touch. Each legend item SHALL expose and toggle only its line’s visibility. Visibility changes SHALL follow the [chart scaling rules](#requirement-historical-chart-groups-and-scales) without changing backend data, series requests or the shared time viewport.
 
 #### Scenario: Show or hide one chart line
 
