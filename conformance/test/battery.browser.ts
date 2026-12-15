@@ -39,7 +39,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.route(`${endpoint.origin}/api/bootstrap`, (route) =>
         route.fulfill({ json: { webSocketUrl: endpoint.webSocketUrl, platform: 'web' } })
       );
-      let projection: 'normal' | 'missing' | 'reconnecting' | 'other-board' = 'normal';
+      let projection: 'normal' | 'missing' | 'out-of-range' | 'reconnecting' | 'other-board' = 'normal';
       let rejectSave = false;
       await page.routeWebSocket('**/api/ws?*', (socket) => {
         const server = socket.connectToServer();
@@ -59,6 +59,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           if (state?.activeConnection) {
             if (projection === 'missing' && state.activeConnection.latestSample)
               state.activeConnection.latestSample.batteryLevel = null;
+            if (projection === 'out-of-range' && state.activeConnection.latestSample)
+              state.activeConnection.latestSample.batteryLevel = 1.1;
             if (projection === 'reconnecting') state.activeConnection.state = 'reconnecting';
             if (projection === 'other-board') state.activeConnection.savedDeviceId = 'other-board';
           }
@@ -119,9 +121,19 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('dialog', { name: 'Board actions', exact: true }).waitFor({ state: 'hidden' });
       const detail = page.getByRole('region', { name: 'Detailed board telemetry', exact: true });
       const batteryCharge = detail.getByRole('region', { name: 'Battery charge', exact: true });
-      await batteryCharge.getByRole('button', { name: 'Battery setup required', exact: true }).press('Enter');
       const reportedLabel = 'Controller-reported battery level:';
+      const reportedRow = batteryCharge.getByText(reportedLabel, { exact: true }).locator('..');
+      await reportedRow.getByText(/^\d+%$/).waitFor();
       assert.equal(await detail.getByText(reportedLabel, { exact: true }).count(), 1);
+      projection = 'out-of-range';
+      await reportedRow.getByText('Unavailable', { exact: true }).waitFor();
+      assert.equal(
+        await batteryCharge.locator('dt').count(),
+        1,
+        'the fallback never duplicates the controller reading'
+      );
+      projection = 'normal';
+      await batteryCharge.getByRole('button', { name: 'Battery setup required', exact: true }).press('Enter');
       await batteryDialog.waitFor();
       const selector = page.getByLabel('Battery cell profile', { exact: true });
       const minimum = page.getByLabel('Display empty voltage per cell', { exact: true });
@@ -187,9 +199,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const estimatedRow = batteryCharge.getByText('Estimated battery level:', { exact: true }).locator('..');
       await estimatedRow.waitFor();
       assert.ok((await estimatedRow.innerText()).includes(`${percent}%`));
-      const reportedRow = batteryCharge.getByText(reportedLabel, { exact: true }).locator('..');
       const reportedPercent = Math.round(configured.activeConnection!.latestSample!.batteryLevel! * 100);
       assert.equal(await reportedRow.locator('dd').innerText(), `${reportedPercent}%`);
+      projection = 'out-of-range';
+      await reportedRow.getByText('110%', { exact: true }).waitFor();
+      assert.ok((await estimatedRow.innerText()).includes(`${percent}%`), 'raw readings do not affect the estimate');
+      projection = 'normal';
       await estimatedRow.getByText('Uses smoothed voltage readings.').waitFor();
       await estimatedRow.getByText('at least 30 seconds of steady voltage').waitFor();
       const originalViewport = page.viewportSize()!;

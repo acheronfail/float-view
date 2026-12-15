@@ -773,7 +773,13 @@ Tunes SHALL open a [full-screen overlay](../app-navigation/spec.md#requirement-f
 
 ### Requirement: Shared estimated battery percentage in live views
 
-The live power widget and detailed view SHALL prefer the authoritative estimated fraction rounded to the same nearest integer percentage. For a saved board whose estimate is unavailable specifically because battery configuration is incomplete, both SHALL instead display the controller-reported fraction rounded identically when it is finite and in [0,1]. Text, widget fill, color thresholds, and accessible percentage SHALL use the selected source consistently. The primary detailed value and accessible widget value SHALL identify whether the percentage is estimated or controller-reported, and the detailed view SHALL retain the separate “Controller-reported battery level” raw value. Both SHALL retain existing stale/dimmed connection behavior, charging indication, and raw pack voltage. Widget per-cell voltage SHALL use the same resolved series count as estimation and be unavailable when no count can be resolved. Guests, BMS-only connections, and estimate failures other than incomplete configuration SHALL retain unavailable primary percentages rather than acquire this fallback.
+The live power widget and Detailed view SHALL prefer the shared battery estimate. Both SHALL fall back to a valid controller reading only when a saved board lacks estimation configuration. Detailed view and the widget's accessible label SHALL identify the source. Text, fill, colour thresholds and accessibility SHALL use the same rounded integer percentage. Detailed view SHALL show the controller reading exactly once, as either the primary fallback or a separate diagnostic row.
+
+#### Scenario: Raw controller percentage outside the display range
+
+- **WHEN** the estimate is 50 percent and the controller reports a fraction of 1.1
+- **THEN** the primary readings and widget fill remain at 50 percent
+- **AND** the secondary Controller-reported battery level row shows 110 percent. This diagnostic row preserves finite readings above 100 percent or below zero without clamping
 
 #### Scenario: Controller percentage disagrees
 
@@ -785,19 +791,25 @@ The live power widget and detailed view SHALL prefer the authoritative estimated
 
 - **WHEN** a saved board lacks estimation configuration and reports battery level 0.8
 - **THEN** both primary percentage displays and widget fill use 80 percent with controller-reported source semantics and a battery setup warning
-- **AND** pack voltage remains visible and per-cell voltage is unavailable if no series count is resolved
+- **AND** Detailed view shows no second controller row
 
 #### Scenario: Reported zero or unavailable value
 
 - **WHEN** a saved board lacks estimation configuration
 - **THEN** a reported fraction of zero displays 0 percent
-- **AND** a missing, non-finite, or out-of-range reported fraction displays the unavailable placeholder without fabricated fill
+- **AND** if the reading is missing, non-finite or outside `[0, 1]`, the primary percentage is unavailable with no fabricated fill or duplicate diagnostic row
 - **AND** the battery setup warning remains available in either case
 
 #### Scenario: Other estimate failures
 
 - **WHEN** estimation is unavailable because of a series mismatch, missing voltage, or a guest or BMS-only connection
 - **THEN** the primary percentage stays unavailable and the missing-configuration fallback and setup warning are not shown
+
+#### Scenario: Voltage and charging indicators
+
+- **WHEN** the selected percentage source changes or becomes unavailable
+- **THEN** raw pack voltage and charging indication remain independent of that selection
+- **AND** the widget uses the same resolved series count as estimation for per-cell voltage and marks that voltage unavailable when the count is unknown
 
 #### Scenario: Connection becomes nonready
 
