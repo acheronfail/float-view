@@ -53,7 +53,7 @@ WebSocket requests SHALL use `{ id, method, params }`, successes `{ id, result }
 #### Scenario: Session-data envelopes
 
 - **WHEN** a client posts a session-data query
-- **THEN** requests and results use bounded discriminated shapes for `series`, `samples`, `events`, `locations`, `markers` and `connectionContexts`, with bounded errors in the same frontend-visible vocabulary
+- **THEN** the request and result follow the [session-data protocol](#requirement-bounded-compressed-session-data-protocol) for that kind and bounded errors use the [shared error codes](#requirement-stable-errors)
 
 #### Scenario: Successful request
 
@@ -251,7 +251,7 @@ The contract SHALL support revision-checked saved-device custom-name updates, pe
 #### Scenario: Published historical fields
 
 - **WHEN** the frontend requests historical data
-- **THEN** `session.get` SHALL return the requested summary, ordered available numeric-field descriptors, event count, recorded/stored sample counts, prune metadata, and one published snapshot containing history revision, committed sample sequence, committed event sequence, and committed elapsed boundary, but SHALL NOT contain historical numeric points or transition collections. Historical overview series, exact or retained sample pages, and event pages SHALL use the session-data endpoint and a snapshot returned by `session.get`.
+- **THEN** `session.get` SHALL return the requested summary, ordered available numeric-field descriptors, event count, recorded/stored sample counts, prune metadata, and one published snapshot containing history revision, committed sample sequence, committed event sequence, and committed elapsed boundary, but SHALL NOT contain historical numeric points or transition collections. Clients SHALL use the [session-data endpoint](#requirement-authenticated-loopback-transport) to query history at that snapshot.
 - **AND** available numeric-field descriptors SHALL include only fields with at least one non-null saved value at or before the returned committed sample sequence. Zero SHALL count as a recorded value. Availability SHALL describe the whole published session independently of map or time filters, and SHALL NOT be inferred from firmware version or current settings. See [chart availability](../session-telemetry-review/spec.md#scenario-missing-or-unavailable-field) for presentation.
 
 #### Scenario: Firmware does not publish a metric
@@ -286,8 +286,8 @@ The contract SHALL support revision-checked saved-device custom-name updates, pe
 
 #### Scenario: Historical data review
 
-- **WHEN** the frontend submits an authenticated series, samples, or events request for the returned snapshot
-- **THEN** the backend returns the corresponding bounded committed history with the same platform-neutral names, units, nullability, and sequence ordering
+- **WHEN** the frontend submits a valid authenticated session-data query for the returned snapshot
+- **THEN** the backend returns bounded committed history with the platform-neutral names, units, nullability and ordering defined for that kind
 
 #### Scenario: Configure history gaps
 
@@ -732,28 +732,29 @@ The WebSocket control contract SHALL expose `session.list` for board-scoped sess
 
 ### Requirement: Bounded compressed session-data protocol
 
-The hand-written contract SHALL define explicit columnar JSON request/result unions for `series`, `samples`, and `events`. Every request SHALL identify one session, one previously published snapshot including history revision, one bounded inclusive elapsed range, and only the fields, gap policy, bucket/page limits, mode, and cursor applicable to its kind.
+For every [mandatory query kind](#requirement-complete-mandatory-contract), the hand-written `SessionDataRequest` and `SessionDataResult` unions SHALL define the JSON shapes discriminated by `kind`. Each request SHALL identify one session, a [published snapshot](#requirement-stable-published-session-snapshots) including history revision, a bounded inclusive elapsed range and only the parameters applicable to its kind.
 
-#### Scenario: Successful columnar response
+#### Scenario: Successful session-data response
 
 - **WHEN** a query succeeds
-- **THEN** the response echoes session, snapshot, revision, range and applicable gap policy, uses equal-length parallel arrays and advertises standard HTTP gzip encoding when accepted
-- **AND** it respects composed observation, collection and decoded-byte limits
-- **AND** the frontend counts the decoded stream before parsing, validates array lengths and rejects malformed, mismatched, excessive, unsupported or unrequested data
+- **THEN** the response SHALL echo the kind, session ID, complete snapshot including history revision, range and any applicable gap policy
+- **AND** the result respects the [session-data limits](#scenario-session-data-limits) and bounds for its kind
+- **AND** parallel arrays describing the same rows have equal lengths
+- **AND** the frontend counts decoded bytes before parsing, then validates the result against the request and rejects malformed, mismatched, excessive, unsupported or unrequested data
 
-#### Scenario: Compressed range query
+#### Scenario: Compressed response
 
-- **WHEN** an authenticated client requests valid fields and an elapsed range with gzip accepted
-- **THEN** the backend returns gzip-encoded columnar JSON whose decoded result satisfies every declared field, array, observation, and byte bound
+- **WHEN** a session-data query succeeds and the client accepts gzip
+- **THEN** the backend returns gzip-compressed JSON with `Content-Encoding: gzip`
 
 #### Scenario: Oversized decoded stream
 
-- **WHEN** a response stream expands beyond 4,194,304 decoded bytes or declares inconsistent parallel arrays
+- **WHEN** a response stream exceeds the [decoded byte limit](#scenario-session-data-limits)
 - **THEN** the frontend aborts and reports a bounded invalid-backend response without parsing or retaining the complete body
 
 #### Scenario: Client cancellation
 
-- **WHEN** the frontend aborts a superseded overview, zoom, sample, or event request
+- **WHEN** the frontend aborts a superseded session-data request
 - **THEN** the backend requests native interruption, eventually releases all work and leases, and remains responsive to durable persistence and a later valid request without relying on a correctness timeout
 
 ### Requirement: Resolution-aware historical series
@@ -867,7 +868,7 @@ The backend SHALL support cancellable preview and execution for one completed ri
 
 ### Requirement: Stable published session snapshots
 
-The per-session database SHALL durably identify the history revision, latest committed sample sequence, event sequence, recorded/stored sample counts, event count, and elapsed boundary. `session.get` SHALL expose only a boundary that has also converged into the catalog and authoritative application state. Every session-data response SHALL echo the requested revision and boundary. Native persistence SHALL remain authoritative while the frontend is absent.
+The per-session database SHALL durably identify the history revision, latest committed sample sequence, event sequence, recorded/stored sample counts, event count, and elapsed boundary. `session.get` SHALL expose only a boundary that has also converged into the catalog and authoritative application state. Native persistence SHALL remain authoritative while the frontend is absent.
 
 #### Scenario: Boundary validation
 
