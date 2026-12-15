@@ -30,6 +30,7 @@ if (metadata) {
 // Use the prepared nightly base: a newly pushed stable tag must not invalidate an in-flight build.
 const stable = channel === 'stable';
 const nightly = channel === 'nightly';
+const previousTag = releaseNotesBase(tag, commit);
 const files = assetNames(version, selectedPlatforms(commit));
 if (files.length === 0) throw new Error('No platforms selected for publication');
 for (const file of files) if (!existsSync(file)) throw new Error(`Missing release asset ${file}`);
@@ -40,7 +41,6 @@ if (nightly && publishedBuild && Number(publishedBuild) > Number(identity.buildN
 } else if (!nightly && release && !release.draft) {
   console.log(`${tag} is already published; preserving its assets.`);
 } else {
-  const previousTag = releaseNotesBase(tag, commit);
   const notes = releaseNotes(tag, commit, previousTag, process.env.GH_REPO!);
   if (nightly) {
     // Create the immutable source tag before the release so its API request never

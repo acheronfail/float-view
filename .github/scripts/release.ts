@@ -1,12 +1,12 @@
 import { readSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { releaseNotes, releaseNotesBase } from './notes.ts';
+import { releaseNotes } from './notes.ts';
 import { bumpVersion, compareRelease, git, isCandidateVersion, latestStable, parseVersion, type Bump } from './version.ts';
 
 export function preview(ref = 'HEAD', cwd = process.cwd()) {
   const commit = git(['rev-parse', '--verify', '--end-of-options', `${ref}^{commit}`], cwd);
-  const version = bumpVersion(latestStable(commit, cwd) ?? 'v0.0.0', 'patch');
-  const previousTag = releaseNotesBase(version, commit, cwd);
+  const previousTag = latestStable(commit, cwd);
+  const version = bumpVersion(previousTag, 'patch');
   const notes = releaseNotes(version, commit, previousTag, process.env.GH_REPO ?? 'acheronfail/float-view', cwd);
   return { commit, previousTag, version, notes };
 }
@@ -44,23 +44,18 @@ export function release(
   const commit = git(['rev-parse', 'HEAD'], cwd);
   if (commit !== git(['rev-parse', 'origin/master'], cwd))
     throw new Error('Master must match origin/master; push or pull first');
-  const stable = latestStable(commit, cwd);
-  const base = stable ?? 'v0.0.0';
+  const base = latestStable(commit, cwd);
   const candidates = git(['tag', '--list', '--merged', commit], cwd)
     .split('\n')
-    .filter((tag) => isCandidateVersion(tag) && (!stable || compareRelease(tag, stable) > 0))
+    .filter((tag) => isCandidateVersion(tag) && compareRelease(tag, base) > 0)
     .sort(compareRelease);
   process.stderr.write(
-    `Current release candidates since ${stable ?? 'the start of history'}:\n` +
+    `Current release candidates since ${base}:\n` +
     (candidates.length ? candidates.map((tag) => `  ${tag}\n`).join('') : '  (none)\n')
   );
   let version: string;
   if (bump === 'candidate') {
-    const target = candidateBump
-      ? bumpVersion(base, candidateBump as Bump)
-      : parseVersion(base).major < 1
-        ? 'v1.0.0'
-        : bumpVersion(base, 'patch');
+    const target = bumpVersion(base, (candidateBump ?? 'patch') as Bump);
     if (git(['tag', '--list', target], cwd)) throw new Error(`Stable version ${target} is already reserved`);
     const prefix = `${target}-rc.`;
     const numbers = git(['tag', '--list', `${prefix}*`], cwd)
@@ -94,7 +89,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (action === 'preview') {
     const result = preview(ref);
     console.error(
-      `Previewing ${result.version}: ${result.previousTag ?? 'start of history'}..${ref ?? 'HEAD'} (${result.commit})`
+      `Previewing ${result.version}: ${result.previousTag}..${ref ?? 'HEAD'} (${result.commit})`
     );
     console.log(result.notes);
   } else {

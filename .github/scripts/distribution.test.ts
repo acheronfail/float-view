@@ -88,7 +88,7 @@ function fixture(message = 'app: Show live telemetry') {
   git(['-c', 'core.hooksPath=/dev/null', 'commit', '--allow-empty', '-m', message], cwd);
   const sha = git(['rev-parse', 'HEAD'], cwd);
   git(['update-ref', 'refs/remotes/origin/master', sha], cwd);
-  const metadata = resolveVersion(sha, null, cwd, 'v1.0.0');
+  const metadata = resolveVersion(sha, null, cwd);
   const statePath = join(cwd, 'state.json');
   const executable = join(cwd, 'gh');
   writeFileSync(executable, fakeGh);
@@ -307,7 +307,7 @@ test('a newer nightly retains release identity while advancing its version tag a
   git(['-c', 'core.hooksPath=/dev/null', 'commit', '--allow-empty', '-m', 'next nightly'], f.cwd);
   const commit = git(['rev-parse', 'HEAD'], f.cwd);
   git(['update-ref', 'refs/remotes/origin/master', commit], f.cwd);
-  const next = resolveVersion(commit, null, f.cwd, 'v1.0.0');
+  const next = resolveVersion(commit, null, f.cwd);
   for (const file of assetNames(next.version)) writeFileSync(join(f.cwd, file), 'next package');
   const overrides = { GITHUB_SHA: commit, FLOAT_VIEW_VERSION: next.version };
   assert.equal(f.run('prepare', overrides).status, 0);
@@ -541,22 +541,20 @@ test('Mac upload checks and retries remain independent and forbidden on master',
 });
 
 
-test('first stable publication includes app history despite earlier candidates', () => {
+test('missing stable history stops preparation and publication before GitHub access', () => {
   const f = fixture();
   git(['tag', '-d', 'v0.1.49'], f.cwd);
   git(['tag', 'v1.0.0-rc.1'], f.cwd);
-  git(['-c', 'core.hooksPath=/dev/null', 'commit', '--allow-empty', '-m', 'apple: Fix candidate startup'], f.cwd);
-  const sha = git(['rev-parse', 'HEAD'], f.cwd);
-  git(['update-ref', 'refs/remotes/origin/master', sha], f.cwd);
-  for (const tag of ['v1.0.0-rc.2', 'v1.0.0']) git(['tag', tag], f.cwd);
-  for (const file of assetNames('v1.0.0')) writeFileSync(join(f.cwd, file), 'package');
-  const result = f.run('publish', { GITHUB_SHA: sha, GITHUB_REF: 'refs/tags/v1.0.0', FLOAT_VIEW_VERSION: 'v1.0.0' });
-  assert.equal(result.status, 0, result.stderr);
-  const body = f.state().releases[0]!.body!;
-  assert.match(body, /Show live telemetry/);
-  assert.match(body, /Fix candidate startup/);
-  assert.match(body, /commits\/v1.0.0/);
-  assert.doesNotMatch(body, /compare\/v1.0.0-rc/);
+  for (const target of [null, 'v1.0.0-rc.2', 'v1.0.0']) {
+    if (target) git(['tag', target], f.cwd);
+    const env = target ? { GITHUB_REF: `refs/tags/${target}`, FLOAT_VIEW_VERSION: target } : undefined;
+    for (const script of ['prepare', 'publish']) {
+      const result = f.run(script, env);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /No stable ancestor tag.*Fetch complete Git history and tags/);
+    }
+  }
+  assert.deepEqual(f.state(), { releases: [], actions: [] });
 });
 
 test('Android store bundles require explicit release tags and independent manual selection', () => {
@@ -627,6 +625,7 @@ test('a tagged Android-only build skips Apple jobs and publishes only the APK', 
   const publication = f.run('publish', ref);
   assert.equal(publication.status, 0, publication.stderr);
   const release = f.state().releases[0]!;
+  assert.ok('make_latest' in release);
   assert.equal(release.make_latest, 'false');
   assert.equal(release.prerelease, false);
   assert.deepEqual(release.assets.map(asset => asset.name), [apk]);

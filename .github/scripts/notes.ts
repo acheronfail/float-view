@@ -1,6 +1,6 @@
 import { git, isCandidateVersion, isNightlyVersion, latestRelease, latestStable, parseVersion } from './version.ts';
 
-export function releaseNotesBase(tag: string, commit: string, cwd = process.cwd()): string | null {
+export function releaseNotesBase(tag: string, commit: string, cwd = process.cwd()): string {
   parseVersion(tag);
   if (isNightlyVersion(tag)) return latestRelease(commit, cwd);
   if (isCandidateVersion(tag)) return latestRelease(commit, cwd, tag);
@@ -23,12 +23,12 @@ function escapeMarkdown(value: string): string {
 export function releaseNotes(
   tag: string,
   commit: string,
-  previousTag: string | null,
+  previousTag: string,
   repository: string,
   cwd = process.cwd()
 ): string {
   const url = `https://github.com/${repository}`;
-  const range = previousTag ? `${previousTag}..${commit}` : commit;
+  const range = `${previousTag}..${commit}`;
   // Include direct and branch commits, without duplicating merge commit titles.
   const log = git(['log', '--reverse', '--no-merges', '--format=%H%x09%s', range, '--'], cwd);
   const groups = new Map<string, string[]>();
@@ -50,8 +50,6 @@ export function releaseNotes(
     return entries ? [`## ${heading}\n\n${entries.join('\n')}`] : [];
   });
   if (!sections.length) sections.push('No changes since the previous release.');
-  const changelog = previousTag
-    ? `${url}/compare/${encodeURIComponent(previousTag)}...${encodeURIComponent(tag)}`
-    : `${url}/commits/${encodeURIComponent(tag)}`;
+  const changelog = `${url}/compare/${encodeURIComponent(previousTag)}...${encodeURIComponent(tag)}`;
   return `${sections.join('\n\n')}\n\n**Full Changelog**: ${changelog}`;
 }

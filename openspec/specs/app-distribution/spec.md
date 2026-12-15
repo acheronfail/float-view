@@ -8,36 +8,37 @@ Define predictable app versions and downloadable builds for continuous developme
 
 ### Requirement: Stable versions follow explicit tags
 
-Stable builds SHALL use strict `vX.Y.Z` tags on master history as their version source. The release helper SHALL derive patch, minor or major increments from the greatest stable ancestor tag, reset lower components and push an annotated tag only from a clean, current master checkout. Published stable releases SHALL retain their tags and assets on reruns.
+Stable builds SHALL use strict `vX.Y.Z` tags on master history as their version source. The release helper SHALL derive patch, minor or major increments from the greatest stable ancestor tag, reset lower components and push an annotated tag only from a clean, current master checkout. Release operations SHALL stop with recovery guidance if no stable base is available. Published stable tags and assets SHALL be preserved.
 
 #### Scenario: Explicit semantic increments
 
-- **WHEN** the latest stable ancestor is `v0.1.49`
-- **THEN** patch, minor and major release requests produce `v0.1.50`, `v0.2.0` and `v1.0.0` respectively
+- **WHEN** the latest stable ancestor is `v1.2.3`
+- **THEN** patch, minor and major release requests produce `v1.2.4`, `v1.3.0` and `v2.0.0` respectively
 
 #### Scenario: Invalid or unsafe release request
 
 - **WHEN** a tag is malformed, outside master history, already reserved, or the helper checkout is dirty or behind origin/master
 - **THEN** release creation fails before publishing or replacing a stable release
 
-### Requirement: Nightlies identify development commits
+#### Scenario: Missing stable history
 
-Master pushes and manual master runs SHALL resolve commit-identified rolling nightly prereleases without marking them latest. Before the first stable v1.0.0 tag, nightlies SHALL target v1.0.0; afterward they SHALL use the next patch after the greatest stable ancestor. Unchanged successful commits SHALL skip ordinary nightly rebuilding. Master/nightly runs SHALL NOT select store jobs. Failed publication SHALL remain retryable.
+- **WHEN** release preview, tag creation, build preparation or publication cannot find a reachable stable `vX.Y.Z` tag, strictly earlier in version for a tagged build
+- **THEN** the operation stops before confirmation, tag creation, packaging or publication and instructs the operator to fetch complete history and tags
+- **AND** candidate, nightly and unrelated tags cannot substitute for a stable base
+
+### Requirement: Nightlies follow the latest stable ancestor
+
+Master pushes and manual master runs SHALL resolve commit-identified rolling nightly prereleases without marking them latest. Nightlies SHALL use the next patch after the greatest stable ancestor and count commits since that tag. Unchanged successful commits SHALL skip ordinary nightly rebuilding. Master/nightly runs SHALL NOT select store jobs. Failed publication SHALL remain retryable.
 
 #### Scenario: Development after a minor release
 
-- **WHEN** three commits follow `v0.2.0` in historical version resolution
-- **THEN** the general next-patch resolver produces `v0.2.1-nightly.3.g<source-hash>` without creating a stable patch tag; current pre-v1 launch preparation applies the explicit v1.0.0 target
+- **WHEN** three commits follow `v1.2.0`
+- **THEN** the build uses `v1.2.1-nightly.3.g<source-hash>` without creating a stable tag
 
 #### Scenario: Unchanged source or failed build
 
 - **WHEN** the current commit already has a successfully published Nightly, or a platform build fails
 - **THEN** ordinary unchanged builds are skipped, and failures do not replace the last successful Nightly
-
-#### Scenario: Launch preparation after old tags are removed
-
-- **WHEN** historical pre-v1 tags have been removed and no stable v1.0.0 tag exists
-- **THEN** a fresh rolling nightly is `v1.0.0-nightly.<count>.g<hash>` with defined commit-count semantics and no stable v1.0.0 tag is created
 
 ### Requirement: Native build identity is independent
 
@@ -95,24 +96,6 @@ Build apps SHALL honor exact `[skip ios]`, `[skip android]` and `[skip macos]` m
 - **WHEN** the source commit has no skip markers and an earlier commit has one
 - **THEN** the earlier marker does not suppress any platform
 
-### Requirement: Historical development releases receive one cleanup
-
-The approved pre-v1 cleanup SHALL remove all existing pre-v1 GitHub releases/assets and matching local/remote version tags while retaining commit history. Publication SHALL pause and active jobs SHALL drain before deletion against an enumerated cleanup manifest. The rolling nightly channel SHALL resume afterward. This exception SHALL NOT permit deletion of later stable release history.
-
-#### Scenario: Clean historical development releases
-
-- **WHEN** the approved cleanup runs
-- **THEN** old v0.x stable and prerelease downloads and their version tags are removed, unrelated refs/commits remain intact, and a fresh preparation nightly can publish
-
-### Requirement: Version one is reserved until acceptance
-
-The first supported stable launch SHALL be v1.0.0. Its stable tag SHALL NOT be created or pushed until repository release-candidate and applicable TestFlight-delivered checks pass. Preparation nightlies SHALL remain available before that point. Numbered candidate tags select protected store build/upload work before the stable tag; TestFlight processing and delivered-device acceptance SHALL precede production store release. Upload SHALL NOT implicitly invite testers or submit review.
-
-#### Scenario: Candidate is still under test
-
-- **WHEN** a 1.0.0 candidate has outstanding acceptance checks
-- **THEN** testing uses increasing native build identifiers without creating the stable tag or publishing production store releases
-
 ### Requirement: Sideload distribution remains available
 
 Stable and nightly GitHub releases SHALL retain an unsigned iOS IPA for sideloading, a signed Android APK and a universal macOS ZIP. Contributors SHALL retain documented local source-build commands without store-upload credentials. Store packages SHALL use the same application owners and shared frontend as corresponding sideload packages.
@@ -153,7 +136,8 @@ Store jobs SHALL use Release packages from stable `vX.Y.Z` or numbered `vX.Y.Z-r
 #### Scenario: Prepare TestFlight before stable publication
 
 - **WHEN** `just release candidate` runs on clean master matching origin/master
-- **THEN** it pushes the next immutable numbered candidate tag for v1.0.0 before launch, or the next patch after launch; its Release builds share the CI native number, keep Apple marketing version vX.Y.Z, publish a separate GitHub prerelease without changing Latest/Nightly, and use the same tag-restricted store signing/upload readiness gates
+- **THEN** it pushes the next immutable numbered candidate for the next patch unless the operator selects a different semantic bump
+- **AND** its Release builds share the CI native number, keep Apple marketing version vX.Y.Z, publish a separate GitHub prerelease without changing Latest/Nightly, and use the same tag-restricted store signing/upload readiness gates
 
 #### Scenario: Signing proceeds without manual approval
 

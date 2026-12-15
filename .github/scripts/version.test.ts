@@ -83,6 +83,7 @@ test('greatest numeric stable ancestor determines nightly base, excluding unrela
 
 test('tag builds require an exact stable tag and master ancestry', () => {
   const dir = repository();
+  git(['tag', 'v0.1.49'], dir);
   git(['tag', 'v0.2.0'], dir);
   remote(dir);
   const sha = git(['rev-parse', 'HEAD'], dir);
@@ -114,7 +115,7 @@ for (const [args, version] of [
   [['patch'], 'v0.1.50'],
   [['minor'], 'v0.2.0'],
   [['major'], 'v1.0.0'],
-  [['candidate'], 'v1.0.0-rc.1'],
+  [['candidate'], 'v0.1.50-rc.1'],
   [['candidate', 'minor'], 'v0.2.0-rc.1'],
 ] as const) {
   test(`release ${args.join(' ')} CLI requires confirmation before tagging and pushing`, () => {
@@ -150,19 +151,20 @@ for (const [args, version] of [
 
 test('release confirmation runs before the local tag exists', () => {
   const dir = repository();
+  git(['tag', 'v1.2.3'], dir);
   const origin = remote(dir);
   assert.throws(
     () =>
       confirmedRelease('patch', dir, undefined, (version, sha) => {
-        assert.equal(version, 'v0.0.1');
+        assert.equal(version, 'v1.2.4');
         assert.equal(sha, git(['rev-parse', 'HEAD'], dir));
-        assert.equal(git(['tag', '--list'], dir), '');
+        assert.equal(git(['tag', '--list'], dir), 'v1.2.3');
         return false;
       }),
     /Release cancelled/
   );
-  assert.equal(git(['tag', '--list'], dir), '');
-  assert.equal(git(['tag', '--list'], origin), '');
+  assert.equal(git(['tag', '--list'], dir), 'v1.2.3');
+  assert.equal(git(['tag', '--list'], origin), 'v1.2.3');
 });
 
 test('release helper rejects dirty, non-master and unpushed commits', () => {
@@ -238,8 +240,10 @@ test('release preview uses publication notes on dirty, unpushed branches without
   assert.throws(() => preview('missing-ref', dir));
 });
 
-test('release preview CLI prints Markdown and supports the first release', () => {
+test('release preview CLI prints Markdown without prompting', () => {
   const dir = repository();
+  git(['tag', 'v1.2.3'], dir);
+  commit(dir);
   const script = new URL('./release.ts', import.meta.url).pathname;
   const result = spawnSync(process.execPath, ['--strip-types', script, 'preview'], {
     cwd: dir,
@@ -247,45 +251,36 @@ test('release preview CLI prints Markdown and supports the first release', () =>
     env: { ...process.env, GH_REPO: 'test/repo' },
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stderr, /Previewing v0\.0\.1: start of history\.\.HEAD/);
+  assert.ok(result.stderr.includes('Previewing v1.2.4: v1.2.3..HEAD'));
   assert.doesNotMatch(result.stderr, /\[y\/N\]/);
   assert.match(result.stdout, /^## Other changes/);
-  assert.match(result.stdout, /https:\/\/github.com\/test\/repo\/commits\/v0.0.1/);
-  assert.equal(git(['tag', '--list'], dir), '');
+  assert.ok(result.stdout.includes('https://github.com/test/repo/compare/v1.2.3...v1.2.4'));
+  assert.equal(git(['tag', '--list'], dir), 'v1.2.3');
 });
 
-test('launch nightlies target v1.0.0 and keep their count through pre-v1 tag cleanup', () => {
+test('release commands reject missing stable history before prompting or tagging', () => {
   const dir = repository();
-  git(['tag', 'v0.3.0'], dir);
-  const sha = commit(dir);
-  const before = resolveVersion(sha, null, dir, 'v1.0.0');
-  assert.equal(before.version, `v1.0.0-nightly.2.g${sha.slice(0, 12)}`);
-  git(['tag', '-d', 'v0.3.0'], dir);
-  assert.equal(resolveVersion(sha, null, dir, 'v1.0.0').version, before.version);
-  git(['tag', 'v1.0.0'], dir);
-  const after = commit(dir);
-  assert.equal(resolveVersion(after, null, dir, 'v1.0.0').version, `v1.0.1-nightly.1.g${after.slice(0, 12)}`);
-});
-
-test('candidate helper reserves immutable numbered prereleases before and after launch', () => {
-  const dir = repository();
-  git(['tag', 'v0.3.0'], dir);
+  git(['tag', 'v1.2.3-rc.1'], dir);
+  git(['checkout', '-b', 'unrelated'], dir);
+  commit(dir);
+  git(['tag', 'v1.2.2'], dir);
+  git(['checkout', 'master'], dir);
   const origin = remote(dir);
-  const sha = git(['rev-parse', 'HEAD'], dir);
-  assert.equal(release('candidate', dir), 'v1.0.0-rc.1');
-  assert.equal(git(['cat-file', '-t', 'refs/tags/v1.0.0-rc.1'], origin), 'tag');
-  assert.equal(release('candidate', dir), 'v1.0.0-rc.2');
-  assert.equal(git(['tag', '--list', 'v1.0.0'], dir), '');
-  assert.equal(git(['rev-parse', 'v1.0.0-rc.1^{commit}'], origin), sha);
-  assert.deepEqual(resolveVersion(sha, 'v1.0.0-rc.2', dir), {
-    version: 'v1.0.0-rc.2', appVersion: '1.0.0', channel: 'candidate', tag: 'v1.0.0-rc.2', configuration: 'Release',
-  });
-  assert.match(resolveVersion(sha, null, dir, 'v1.0.0').version, /^v1\.0\.0-nightly\./);
-  git(['tag', 'v1.0.0'], dir);
-  git(['push', 'origin', 'v1.0.0'], dir);
-  assert.equal(release('candidate', dir), 'v1.0.1-rc.1');
-  assert.equal(git(['rev-parse', 'v1.0.0-rc.1^{commit}'], origin), sha);
-  assert.equal(git(['status', '--porcelain'], dir), '');
+  const before = git(['tag', '--list'], dir);
+  const script = new URL('./release.ts', import.meta.url).pathname;
+  for (const args of [[], ['patch'], ['candidate'], ['preview']]) {
+    const result = spawnSync(process.execPath, ['--strip-types', script, ...args], {
+      cwd: dir,
+      encoding: 'utf8',
+      input: 'yes\n',
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /No stable ancestor tag.*Fetch complete Git history and tags/);
+    assert.doesNotMatch(result.stderr, /Create tag/);
+    assert.equal(result.stdout, '');
+  }
+  assert.equal(git(['tag', '--list'], dir), before);
+  assert.equal(git(['tag', '--list'], origin), before);
 });
 
 test('candidate bumps reserve separate immutable sequences and CLI supports minor', () => {
@@ -363,31 +358,18 @@ test('release CLI lists fetched RCs before default, explicit and candidate promp
   }
 });
 
-for (const stable of [null, 'v1.2.1']) {
-  test(`release CLI shows an empty list with stable base ${stable}`, () => {
-    const dir = repository();
-    if (stable) {
-      git(['tag', 'v1.2.1-rc.1'], dir);
-      git(['tag', stable], dir);
-    }
-    remote(dir);
-    for (const [args, version] of [
-      [[], stable ? 'v1.2.2' : 'v0.0.1'],
-      [['candidate', 'minor'], stable ? 'v1.3.0-rc.1' : 'v0.1.0-rc.1'],
-    ] as const) {
-      const result = spawnSync(
-        process.execPath,
-        ['--strip-types', new URL('./release.ts', import.meta.url).pathname, ...args],
-        { cwd: dir, encoding: 'utf8', input: 'n\n' }
-      );
-      assert.notEqual(result.status, 0);
-      assert.ok(result.stderr.includes(
-        `Current release candidates since ${stable ?? 'the start of history'}:\n  (none)\nCreate tag ${version} at `
-      ), result.stderr);
-      assert.match(result.stderr, /Release cancelled/);
-    }
+test('release CLI excludes candidates already covered by the stable base', () => {
+  const dir = repository();
+  git(['tag', 'v1.2.1-rc.1'], dir);
+  git(['tag', 'v1.2.1'], dir);
+  remote(dir);
+  const result = spawnSync(process.execPath, ['--strip-types', new URL('./release.ts', import.meta.url).pathname], {
+    cwd: dir, encoding: 'utf8', input: 'n\n',
   });
-}
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes('Current release candidates since v1.2.1:\n  (none)\nCreate tag v1.2.2 at '));
+  assert.match(result.stderr, /Release cancelled/);
+});
 
 test('candidate metadata rejects zero, padded, malformed or overflowing numbers', () => {
   assert.equal(parseVersion('v1.0.0-rc.12').appVersion, '1.0.0');
@@ -413,7 +395,7 @@ test('Apple native version consumers strip the candidate suffix without changing
 
 test('note bases advance numerically through candidates and stable releases on the source history', () => {
   const dir = repository();
-  assert.equal(latestRelease('HEAD', dir), null);
+  assert.throws(() => latestRelease('HEAD', dir), /No stable ancestor tag/);
   git(['tag', 'v0.3.0'], dir);
   git(['tag', 'v1.0.0-rc.1'], dir);
   assert.equal(latestRelease('HEAD', dir, 'v1.0.0-rc.1'), 'v0.3.0');
