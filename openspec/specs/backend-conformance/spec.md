@@ -841,7 +841,7 @@ The canonical suite SHALL verify stable opaque board identity, archive import as
 #### Scenario: Forget board cleanup
 
 - **WHEN** conformance confirms Forget board for an inactive board
-- **THEN** every target removes that board's profile, private routing metadata, and all owned session files/catalog rows while preserving other boards
+- **THEN** every target hides the board and its history immediately, preserves other boards and accepts a repeat request without advancing the catalog revision
 
 #### Scenario: Active board cannot be forgotten
 

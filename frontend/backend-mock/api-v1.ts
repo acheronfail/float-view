@@ -694,6 +694,10 @@ export class MockBackend {
 
   private removeSession(sessionId: string) {
     this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== sessionId);
+    this.clearSessionDetails(sessionId);
+  }
+
+  private clearSessionDetails(sessionId: string) {
     this.rideMarkers.delete(sessionId);
     this.ridingIntervals.delete(sessionId);
     this.connectionContexts.delete(sessionId);
@@ -1066,9 +1070,14 @@ export class MockBackend {
       }
       case 'savedDevice.delete': {
         const savedDeviceId = string(params.savedDeviceId);
-        const current = savedDeviceId
-          ? this.state.savedDevices.find((device) => device.savedDeviceId === savedDeviceId)
-          : undefined;
+        if (
+          Object.keys(params).length !== 1 ||
+          !savedDeviceId ||
+          savedDeviceId.includes('\0') ||
+          Buffer.byteLength(savedDeviceId) > 128
+        )
+          return failure(id, 'invalid_request', 'A valid saved board ID is required');
+        const current = this.state.savedDevices.find((device) => device.savedDeviceId === savedDeviceId);
         if (!current) return accepted(id);
         if (this.state.activeConnection?.savedDeviceId === savedDeviceId) {
           return failure(id, 'invalid_state', 'Disconnect the board before forgetting it');
@@ -1076,7 +1085,11 @@ export class MockBackend {
         if (this.state.pausedRide?.savedDeviceId === savedDeviceId) {
           return failure(id, 'invalid_state', 'End the paused ride before forgetting this board');
         }
-        this.sessionCatalog = this.sessionCatalog.filter((item) => item.deviceHistoryId !== current.deviceHistoryId);
+        this.sessionCatalog = this.sessionCatalog.filter((item) => {
+          if (item.deviceHistoryId !== current.deviceHistoryId) return true;
+          this.clearSessionDetails(item.sessionId);
+          return false;
+        });
         this.profiles.delete(current.savedDeviceId);
         this.change(
           {

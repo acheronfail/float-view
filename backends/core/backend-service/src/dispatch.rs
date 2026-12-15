@@ -632,18 +632,12 @@ impl BackendService {
                 {
                     return Err(Failure::InvalidState);
                 }
-                let removed = self.store.forget_board(&id);
+                if !self.store.forget_board(&id).map_err(store_failure)? {
+                    return Ok(Dispatch::Complete(Box::new(f::Completion::Unit)));
+                }
                 self.policy.settings = self.store.settings().map_err(store_failure)?;
                 self.refresh_boards().map_err(store_failure)?;
                 self.step_auto_connect()?;
-                if let Err(error) = removed {
-                    if error != store::Error::NotFound
-                        && !self.policy.boards.iter().any(|b| b.saved_device_id == id)
-                    {
-                        self.changed()?;
-                    }
-                    return Err(store_failure(error));
-                }
                 f::Completion::Unit
             }
             Operation::UpdateSettings {

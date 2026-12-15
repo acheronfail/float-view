@@ -94,6 +94,7 @@ impl Drop for Process {
 fn run(weak: Weak<Mutex<BackendService>>, stop: Arc<AtomicBool>) {
     // Deadlines must advance even when the host has no new OS facts.
     let mut clock = (0, Instant::now());
+    let mut cleanup_after = Instant::now();
     while !stop.load(Ordering::Acquire) {
         let Some(owner) = weak.upgrade() else {
             break;
@@ -102,7 +103,11 @@ fn run(weak: Weak<Mutex<BackendService>>, stop: Arc<AtomicBool>) {
             let epoch = s.epoch_ms();
             let now = s.monotonic_ms();
             s.expire_file_transfers(now);
-            if let Err(error) = s.store.cleanup_released_deletes() {
+            if Instant::now() >= cleanup_after
+                && let Err(error) = s.store.cleanup_released_deletes()
+            {
+                // A persistent filesystem failure must not retry or log on every tick.
+                cleanup_after = Instant::now() + Duration::from_secs(30);
                 let detail = match error {
                     float_view_product_store::Error::Io => "io_failure",
                     float_view_product_store::Error::Full => "storage_full",

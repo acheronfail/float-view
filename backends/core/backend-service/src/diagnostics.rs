@@ -863,6 +863,61 @@ mod tests {
         assert!(!d.ring.back().unwrap().1.contains("PRIVATE"));
     }
     #[test]
+    fn committed_board_removal_reports_cleanup_failure_separately() {
+        use crate::{Process, operations::Operation};
+        use float_view_application_runtime::session::SessionWriter;
+
+        let t = Temp::new();
+        let root = t.0.join("product");
+        fs::create_dir(&root).unwrap();
+        let process = Process::open(&root).unwrap();
+        {
+            let mut s = process.service.lock().unwrap();
+            let board = s
+                .store
+                .ensure_board("local", None, Some(&[1; 12]), 1)
+                .unwrap();
+            let id = board.saved_device_id;
+            let session = s.store.create_session(&id, 1, u64::MAX).unwrap();
+            let path = s.store.session_path(&session.session_id).unwrap();
+            let mut writer = SessionWriter::open(&path).unwrap();
+            writer
+                .append_ride_marker("00000000-0000-4000-8000-000000000001", 500, 501, false)
+                .unwrap();
+            writer.close().unwrap();
+            s.store
+                .close_session(&session.session_id, 502, "done")
+                .unwrap();
+            s.refresh_boards().unwrap();
+            fs::create_dir(path.with_extension("sqlite-journal")).unwrap();
+            s.dispatch(1, Operation::DeleteSavedBoard { id }).unwrap();
+            assert!(s.policy.boards.is_empty());
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let s = process.service.lock().unwrap();
+            if s.diagnostics
+                .ring
+                .iter()
+                .any(|(_, row)| row.contains("delete_cleanup"))
+            {
+                assert_eq!(
+                    latest(&s, "delete_cleanup"),
+                    json!({"detail":"corrupt_storage"})
+                );
+                break;
+            }
+            drop(s);
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing cleanup diagnostic"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        process.shutdown().unwrap();
+    }
+
+    #[test]
     fn all_backend_failures_are_closed_correlated_and_capture_without_a_session() {
         let t = Temp::new();
         let root = t.0.join("product");

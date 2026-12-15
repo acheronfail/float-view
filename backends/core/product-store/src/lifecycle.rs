@@ -187,8 +187,13 @@ impl ProductStore {
         }
         self.cleanup_deletes()
     }
-    pub fn forget_board(&mut self, id: &str) -> Result<()> {
-        let board = self.board(id)?;
+    /// Returns whether this request committed a new removal.
+    pub fn forget_board(&mut self, id: &str) -> Result<bool> {
+        let board = match self.board(id) {
+            Ok(board) => board,
+            Err(Error::NotFound) => return Ok(false),
+            Err(error) => return Err(error),
+        };
         let leases = self.leases.lock().map_err(|_| Error::Database)?;
         for (session, _) in leases.iter().filter(|(_, lease)| lease.exclusive) {
             if self.session(session)?.device_history_id == board.device_history_id {
@@ -223,13 +228,19 @@ impl ProductStore {
         tx.execute("DELETE FROM saved_device WHERE saved_device_id=?", [id])?;
         tx.commit()?;
         self.catalog_revision = revision;
-        self.cleanup_deletes()
+        // The transaction is final. Let the process owner reclaim files and
+        // report cleanup failures independently of the request.
+        self.deletes_ready.store(true, Ordering::Release);
+        Ok(true)
     }
     /// The process owner polls this signal. The catalog remains authoritative
     /// across shutdown, missed ticks and interrupted file removal.
     pub fn cleanup_released_deletes(&mut self) -> Result<()> {
-        if self.deletes_ready.swap(false, Ordering::AcqRel) {
-            self.cleanup_deletes()?;
+        if self.deletes_ready.swap(false, Ordering::AcqRel)
+            && let Err(error) = self.cleanup_deletes()
+        {
+            self.deletes_ready.store(true, Ordering::Release);
+            return Err(error);
         }
         Ok(())
     }

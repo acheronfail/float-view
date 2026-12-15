@@ -2725,7 +2725,23 @@ export async function runRideContinuityConformance(target: Target) {
     );
     assert.deepEqual((await client.request('session.get', { sessionId })).snapshot, beforePrune.snapshot);
     await expectError(client.request('session.prune.start', confirmation), 'invalid_state');
-    return { target: target.name, revision: final.revision };
+    await expectError(client.request('savedDevice.delete', { savedDeviceId: '' }), 'invalid_request');
+    const forget = () => client!.request('savedDevice.delete', { savedDeviceId });
+    assert.deepEqual(await forget(), { accepted: true });
+    const removed = await client.request('state.get', {});
+    assert.equal(removed.sessionCatalogRevision, final.sessionCatalogRevision + 1);
+    assert.deepEqual(
+      removed.savedDevices,
+      final.savedDevices.filter((board) => board.savedDeviceId !== savedDeviceId)
+    );
+    await expectError(client.request('boardProfile.get', { savedDeviceId }), 'not_found');
+    await expectError(client.request('session.get', { sessionId }), 'not_found');
+    await expectError(client.request('session.list', { savedDeviceId, limit: 1 }), 'not_found');
+    assert.deepEqual(await forget(), { accepted: true });
+    const repeatedDeletion = await client.request('state.get', {});
+    assert.equal(repeatedDeletion.sessionCatalogRevision, removed.sessionCatalogRevision);
+    assert.deepEqual(repeatedDeletion.settings, removed.settings);
+    return { target: target.name, revision: repeatedDeletion.revision };
   } finally {
     client?.close();
     await target.stop();

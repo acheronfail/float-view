@@ -533,8 +533,8 @@ The shared Rust service selected by Apple and Android SHALL derive the same vers
 
 #### Scenario: Preserve portable board associations
 
-- **WHEN** a board archive is imported or a board is forgotten
-- **THEN** archive import SHALL merge sessions into a matching `deviceHistoryId` or create a configurable board entry before attaching them. The shared service SHALL implement `savedDevice.delete` with the same all-owned-history cleanup and SHALL reject deletion while that board is actively connected.
+- **WHEN** a board archive is imported
+- **THEN** archive import SHALL merge sessions into a matching `deviceHistoryId` or create a configurable board entry before attaching them.
 
 #### Scenario: Cross-platform board identity
 
@@ -549,7 +549,7 @@ The shared Rust service selected by Apple and Android SHALL derive the same vers
 #### Scenario: Forget parity
 
 - **WHEN** an inactive board is forgotten on either host
-- **THEN** the board, profile, private routing metadata, and all sessions owned by its history identity are removed with equivalent catalog revision behavior
+- **THEN** both hosts follow the [shared deletion and cleanup rules](../backend-contract/spec.md#requirement-irreversible-saved-board-deletion)
 
 ### Requirement: Shared BMS ownership
 

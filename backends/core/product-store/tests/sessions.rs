@@ -332,12 +332,21 @@ fn interruption_removes_provisional_sessions_but_forget_retains_leased_files_unt
     store.close_session(&s.session_id, 2, "done").unwrap();
     let lease = store.lease_session(&s.session_id).unwrap();
     let path = lease.path().to_owned();
-    store.forget_board(&board).unwrap();
+    let revision = store.catalog_revision();
+    assert!(store.forget_board(&board).unwrap());
+    assert_eq!(store.catalog_revision(), revision + 1);
+    store.cleanup_released_deletes().unwrap();
     assert!(matches!(store.board(&board), Err(Error::NotFound)));
+    assert!(matches!(
+        store.lease_session(&s.session_id),
+        Err(Error::NotFound)
+    ));
+    assert!(!store.forget_board(&board).unwrap());
     assert!(path.exists());
     drop(lease);
     store.cleanup_released_deletes().unwrap();
     assert!(!path.exists());
+    assert_eq!(store.catalog_revision(), revision + 1);
 }
 
 #[test]
@@ -474,8 +483,8 @@ fn storage_totals_include_unloaded_sessions_and_follow_deletion() {
 }
 
 #[test]
-fn cleanup_failure_after_board_removal_does_not_leave_auto_connect_selection() {
-    let (_dir, mut store, board) = setup();
+fn board_removal_survives_cleanup_failure_and_retries_without_another_request() {
+    let (dir, mut store, board) = setup();
     let selected = store
         .update_settings(
             store.settings().unwrap().revision,
@@ -488,12 +497,43 @@ fn cleanup_failure_after_board_removal_does_not_leave_auto_connect_selection() {
     record(&store, &session.session_id);
     store.close_session(&session.session_id, 2, "done").unwrap();
     let path = store.session_path(&session.session_id).unwrap();
-    std::fs::remove_file(&path).unwrap();
+    let original = dir.file("held.sqlite");
+    std::fs::rename(&path, &original).unwrap();
     std::fs::create_dir(&path).unwrap();
-    assert!(store.forget_board(&board).is_err());
+    assert!(store.forget_board(&board).unwrap());
+    let revision = store.catalog_revision();
+    assert_eq!(store.cleanup_released_deletes(), Err(Error::UnsafePath));
+    assert!(path.is_dir());
     assert!(matches!(store.board(&board), Err(Error::NotFound)));
+    assert!(matches!(
+        store.session(&session.session_id),
+        Err(Error::NotFound)
+    ));
     assert_eq!(store.settings().unwrap().auto_connect_saved_device_id, None);
     assert_eq!(store.settings().unwrap().revision, selected.revision + 1);
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::rename(original, &path).unwrap();
+    store.cleanup_released_deletes().unwrap();
+    assert!(!path.exists());
+    assert!(!store.forget_board(&board).unwrap());
+    assert_eq!(store.catalog_revision(), revision);
+    assert_eq!(store.settings().unwrap().revision, selected.revision + 1);
+}
+
+#[test]
+fn restart_reclaims_board_files_when_the_owner_stopped_after_commit() {
+    let (dir, mut store, board) = setup();
+    let s = store.create_session(&board, 1, u64::MAX).unwrap();
+    record(&store, &s.session_id);
+    store.close_session(&s.session_id, 2, "done").unwrap();
+    let path = store.session_path(&s.session_id).unwrap();
+    assert!(store.forget_board(&board).unwrap());
+    drop(store);
+    assert!(path.exists());
+    let mut reopened = ProductStore::open(dir.path()).unwrap();
+    assert!(!path.exists());
+    assert!(!reopened.forget_board(&board).unwrap());
+    assert_eq!(reopened.forget_board(""), Err(Error::InvalidInput));
 }
 
 #[test]

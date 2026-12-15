@@ -958,17 +958,24 @@ The session-data contract SHALL add a bounded `locations` kind with cursor, limi
 
 ### Requirement: Irreversible saved-board deletion
 
-The `savedDevice.delete` method SHALL accept a saved-device identifier and return `Accepted` only after the native owner has removed that saved board, its Board Profile, private routing metadata, and all session files and catalog rows owned by its `deviceHistoryId`. The operation SHALL be irreversible, SHALL increment catalog state once after cleanup, and SHALL fail with `invalid_state` when that board is connected or has a paused ride.
+`savedDevice.delete` SHALL return `Accepted` once the board, Board Profile and private routing metadata are durably removed and all sessions owned by its `deviceHistoryId` are hidden from new reads and exports. This irreversible operation SHALL clear any matching auto-connect selection and advance the catalog revision once. Physical cleanup SHALL follow the reader and export rules for session deletion.
 
 #### Scenario: Repeat deletion
 
-- **WHEN** the board has already been removed
-- **THEN** the method returns `not_found` without further changes
+- **WHEN** a valid identifier names an absent board, including during pending cleanup
+- **THEN** the method returns `{ accepted: true }` without further changes
 
 #### Scenario: Delete inactive board
 
 - **WHEN** the frontend requests `savedDevice.delete` for an inactive saved board
-- **THEN** the backend removes the board and all of its owned sessions in one native operation and returns `{ accepted: true }`
+- **THEN** the backend commits removal atomically and returns `{ accepted: true }` without waiting for existing readers or exports
+
+#### Scenario: Failed removal or cleanup
+
+- **WHEN** the removal transaction fails
+- **THEN** the request fails and the board, sessions and auto-connect selection remain unchanged
+- **WHEN** file cleanup fails after commit
+- **THEN** deletion remains successful, the backend records a diagnostic and retries pending cleanup with bounded frequency, including recovery after restart
 
 #### Scenario: Active board deletion is rejected
 

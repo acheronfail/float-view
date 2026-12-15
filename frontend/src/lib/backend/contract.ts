@@ -1479,6 +1479,7 @@ export interface BackendMethods {
     };
     result: SavedDevice;
   };
+  /** Idempotent. Acceptance confirms durable removal from history. File cleanup may follow. */
   'savedDevice.delete': { params: { savedDeviceId: string }; result: Accepted };
   'announcements.openVoiceSettings': { params: Record<string, never>; result: { accepted: true } };
   /** Manual preview: requires a free speech slot, independent of the automatic repeat interval. */
