@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import {
+  holdNextPruneAt,
   simulateInterruptedPrune,
   startMockServer,
   stopMockServer,
@@ -94,6 +95,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       for (const resume of [false, true]) {
         const batch = { scope: 'all' as const, targetResolutionSeconds: 10 };
         const preview = await client.request('session.prune.preview', batch);
+        holdNextPruneAt('running');
         await client.request('session.prune.start', { ...batch, previewOperationId: preview.operation.operationId });
         simulateInterruptedPrune();
         const decision = page.getByRole('region', { name: 'Interrupted pruning' });
@@ -125,26 +127,19 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
       if (name === 'chromium')
         await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
-      // Hold the final mock phase on screen to represent a large ride's longer
-      // cleanup. Requests and cancellation still use the real mock transport.
-      await page.routeWebSocket(endpoint.webSocketUrl, (socket) => {
-        const server = socket.connectToServer();
-        server.onMessage((message) => {
-          const value = JSON.parse(String(message));
-          const operation = value.event === 'state.changed' ? value.data?.sessionOperation : undefined;
-          if (operation?.kind === 'prune' && operation.status === 'completed') operation.status = 'reclaiming';
-          socket.send(JSON.stringify(value));
-        });
-      });
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
       await page.goto(`${endpoint.origin}/#/sessions`);
       await page.locator('footer[aria-label="Session storage"]').waitFor();
-      for (const activation of ['touch', 'keyboard']) {
+      for (const [activation, sessionId] of [
+        ['touch', 'session-1'],
+        ['keyboard', 'session-2'],
+      ] as const) {
+        holdNextPruneAt('reclaiming');
         await client.request('session.prune.start', {
           scope: 'one',
-          sessionId: 'session-1',
+          sessionId,
           targetResolutionSeconds: 5,
         });
         const status = page.getByRole('status').filter({ hasText: 'Reclaiming space…' });
@@ -158,7 +153,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           await page.keyboard.press('Enter');
         }
         await status.waitFor({ state: 'hidden' });
-        assert.equal((await client.request('state.get', {})).sessionOperation?.status, 'cancelled');
+        const cancelled = (await client.request('state.get', {})).sessionOperation;
+        assert.equal(cancelled?.status, 'cancelled');
+        assert.equal(cancelled.pruneOutcome?.prunedSessions, 1);
+        assert.equal(cancelled.pruneOutcome?.cleanupPending, true);
         const summary = page.getByRole('region', { name: 'Pruning summary' });
         await summary.getByText('Pruning cancelled').waitFor();
         await summary.getByRole('button', { name: 'Dismiss' }).focus();

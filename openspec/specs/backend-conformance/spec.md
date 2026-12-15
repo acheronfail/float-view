@@ -669,37 +669,34 @@ Verification SHALL include a deterministic 150,000-sample complete-catalog sessi
 
 ### Requirement: Canonical pruning conformance
 
-The mock, shared Rust pruner and canonical black-box targets SHALL consume immutable pruning vectors covering exact retained sequences, protected evidence, counts, revisions, cancellation and recovery.
+Rust tests SHALL verify the [pruning algorithm and transaction guarantees](../backend-contract/spec.md#requirement-irreversible-bounded-ride-pruning) against the shared implementation. Black-box tests SHALL verify the public protocol. Mock and frontend tests SHALL verify the states and decisions visible to riders.
 
-#### Scenario: Apply immutable pruning vectors
+#### Scenario: Selection and storage
 
-- **WHEN** canonical prune vectors run
-- **THEN** conformance SHALL apply immutable pruning vectors to the mock, shared Rust and decoded black-box targets. Vectors SHALL define elapsed-zero bucket alignment, first/last rows, first non-null field sources, per-field minimum/maximum roles, greedy maximum-coverage selection, stable field and extension ordering, nulls, multi-role rows, phase-boundary pairs, event sources, earliest-tied summary sources, the eight ordinary-row cap, aligned coarser re-pruning, recorded/stored counts, and expected history revisions. Canonical scenarios SHALL cover preview, one ride, preview-bound batches, rejected stale confirmations, active or paused rides, rides completed or imported after preview, deleted members, restart with explicit resume or stop, ineligible skips, cancellation before commit, cancellation between rides, crash recovery, stale snapshots/cursors, exports, bounded selector/temp-file resources, WAL checkpoint, and interrupted incremental compaction.
+- **WHEN** Rust runs immutable pruning fixtures through the selector and SQLite store
+- **THEN** it checks exact retained sequences, protected evidence, uncovered roles at the row cap, recorded and stored counts and revisions across initial and coarser pruning
 
-#### Scenario: Deterministic capped selection
+#### Scenario: Interruption and reclamation
 
-- **WHEN** a bucket offers more than eight ordinary source candidates across many numeric fields
-- **THEN** every implementation retains the same at-most-eight rows after protected evidence and reports the same uncovered roles
+- **WHEN** Rust tests interrupt work before and after commit, between rides, at WAL checkpoint and during incremental vacuum
+- **THEN** they check atomic recovery, the [restart decision](../backend-contract/spec.md#requirement-explicit-batch-restart-decision) and [cleanup retries](../backend-contract/spec.md#requirement-prune-completion-and-deferred-space-recovery) without repeating committed work
+- **AND** native tests measure [resource bounds](../platform-hosts/spec.md#requirement-shared-ride-pruning) on large rides, check staging cleanup and distinguish measured savings from estimates
 
-#### Scenario: Atomic cancellation and batch progress
+#### Scenario: Public pruning results
 
-- **WHEN** cancellation or process interruption occurs at each transaction and between-ride seam
-- **THEN** every ride is either wholly old or wholly revised, completed batch work is not repeated, and bounded progress reaches the same recoverable state
+- **WHEN** black-box tests preview and start a single ride or a [preview-bound batch](../backend-contract/spec.md#requirement-preview-determines-batch-membership)
+- **THEN** they check stale confirmation rejection, [eligibility and skips](../backend-contract/spec.md#requirement-batch-pruning-eligibility-and-savings), published progress and outcomes, stale snapshot and cursor rejection after revision changes, and retained evidence in fresh reads and exports
 
-#### Scenario: Logical prune before compaction
+#### Scenario: Cancellation before and after completion
 
-- **WHEN** pruning commits and incremental vacuum is interrupted
-- **THEN** exact retained history, revision, events, summaries, and export disclosure remain correct while reclaimable pages stay resumable
+- **WHEN** the mock holds an eligible ride in the running phase and the client cancels over the socket
+- **THEN** tests verify the cancellation event, unchanged catalog revision and unchanged ride history on readback
+- **AND** each target separately checks the [completed operation](../backend-contract/spec.md#scenario-cancellation-after-a-terminal-result) by comparing the cancellation response and state snapshot with the original result
 
-#### Scenario: Bounded pruning resources
+#### Scenario: Frontend recovery
 
-- **WHEN** preview and pruning process a pathological raw ride and are cancelled at selection, checkpoint, and vacuum seams
-- **THEN** measured native memory remains independent of raw sequence count, temporary keep storage is removed, and actual file reclamation remains distinguishable from its preview estimate
-
-#### Scenario: Stale consumer after prune
-
-- **WHEN** a frontend uses a pre-prune snapshot, cursor, cache response, or export read after the history revision advances
-- **THEN** every target rejects or discards it and requires refreshed metadata without mixing removed and retained rows
+- **WHEN** the mock publishes progress, a restart decision or deferred cleanup
+- **THEN** frontend tests check the available actions and outcome and discard cached responses from older history revisions
 
 ### Requirement: Location contract coverage
 

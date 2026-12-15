@@ -1094,27 +1094,20 @@ async function exerciseProductMethods(
   });
   assert.equal(prune.kind, 'prune');
   assert.ok(['queued', 'running', 'reclaiming', 'completed'].includes(prune.status));
+  let finished = prune;
   if (prune.status !== 'completed') {
-    const observed = await client.request('state.get', {});
-    if (
-      !observed.sessionOperation ||
-      observed.sessionOperation.operationId !== prune.operationId ||
-      !['completed', 'cancelled', 'failed'].includes(observed.sessionOperation.status)
-    ) {
-      const terminal = await client.waitForState(
-        (value) => {
-          const operation = value.sessionOperation;
-          return (
-            operation?.operationId === prune.operationId &&
-            ['completed', 'cancelled', 'failed'].includes(operation.status)
-          );
-        },
-        { afterRevision: observed.revision }
+    await client.request('state.get', {});
+    const terminal = await client.waitForState((state) => {
+      const operation = state.sessionOperation;
+      return (
+        operation?.operationId === prune.operationId && ['completed', 'cancelled', 'failed'].includes(operation.status)
       );
-      assert.ok(terminal.sessionOperation);
-    }
+    });
+    assert.ok(terminal.sessionOperation);
+    finished = terminal.sessionOperation;
   }
-  assert.ok(Number.isSafeInteger(prune.completedSessions));
+  assert.equal(finished.status, 'completed');
+  assert.ok(Number.isSafeInteger(finished.completedSessions));
   const afterPrune = await client.request('session.get', { sessionId: session.sessionId });
   assert.ok(afterPrune.snapshot.historyRevision >= detail.snapshot.historyRevision);
   const prunedMarkers = await client.sessionData({
@@ -1140,8 +1133,9 @@ async function exerciseProductMethods(
   if (originalMarkers.kind === 'markers' && prunedMarkers.kind === 'markers')
     assert.deepEqual(prunedMarkers.markers, originalMarkers.markers);
 
-  const cancelledPrune = await client.request('session.prune.cancel', { operationId: prune.operationId });
-  assert.ok(['completed', 'cancelled'].includes(cancelledPrune.status));
+  const lateCancel = await client.request('session.prune.cancel', { operationId: prune.operationId });
+  assert.deepEqual(lateCancel, finished);
+  assert.deepEqual((await client.request('state.get', {})).sessionOperation, finished);
   // The same target cannot remove any more rows from the ride just processed.
   const repeat = await client.request('session.prune.preview', { scope: 'all', targetResolutionSeconds: 5 });
   const { eligibleSessions, completedSessions } = repeat.operation;

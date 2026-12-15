@@ -606,6 +606,10 @@ export function simulateMockSpeedCalibrationResult(mm: number, supported = true)
   activeMockBackend?.simulateSpeedCalibrationResult(mm, supported);
 }
 
+export function holdNextPruneAt(phase: 'running' | 'reclaiming'): void {
+  activeMockBackend?.holdNextPruneAt(phase);
+}
+
 /** Native lifecycle stand-in for deterministic integration tests, independent of sockets. */
 export function simulateInterruptedPrune(): void {
   activeMockBackend?.simulateInterruptedPrune();

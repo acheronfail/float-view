@@ -732,6 +732,11 @@ The backend SHALL support cancellable preview and execution for one completed ri
 - **WHEN** the user cancels an all-rides prune after some rides commit and while another ride is being processed
 - **THEN** completed rides remain pruned, the current ride rolls back unless already committed, later rides remain unchanged, and bounded application state reports the terminal progress
 
+#### Scenario: Cancellation after a terminal result
+
+- **WHEN** `session.prune.cancel` names the current completed, cancelled or failed operation
+- **THEN** the backend returns its existing state and outcome unchanged, including any pending cleanup
+
 #### Scenario: Invalid re-prune
 
 - **WHEN** a previously pruned ride is requested at an equal, finer, non-multiple, or misaligned resolution

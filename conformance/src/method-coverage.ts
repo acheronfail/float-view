@@ -70,7 +70,7 @@ const scenarios = {
   'session.prune.preview': 'productMethods',
   'session.prune.resume': 'interruptedPrune',
   'session.prune.start': 'productMethods',
-  'session.prune.cancel': 'productMethods',
+  'session.prune.cancel': 'activePrune',
 
   // Authenticated session-data requests share the published snapshot checks.
   series: 'productMethods',

@@ -596,6 +596,7 @@ export class MockBackend {
   private pruneMembers = new Map<SessionSummary, number>();
   private pruned = new WeakMap<SessionSummary, MockPrune>();
   private operationTimer?: ReturnType<typeof setTimeout>;
+  private heldPrunePhase?: 'running' | 'reclaiming';
 
   constructor(
     publish: (event: StateChanged) => void = () => {},
@@ -3117,6 +3118,11 @@ export class MockBackend {
     return { value: { items, catalogRevision: this.state.sessionCatalogRevision, nextCursor } };
   }
 
+  /** Keep one operation in a real, cancellable phase until cancellation or interruption. */
+  holdNextPruneAt(phase: 'running' | 'reclaiming'): void {
+    this.heldPrunePhase = phase;
+  }
+
   simulateInterruptedPrune(): void {
     if (
       this.operation?.kind !== 'prune' ||
@@ -3126,6 +3132,7 @@ export class MockBackend {
       return;
     if (this.operationTimer) clearTimeout(this.operationTimer);
     this.operationTimer = undefined;
+    this.heldPrunePhase = undefined;
     this.operation = { ...this.operation, status: 'awaitingResume' };
     this.change({ ...this.state, sessionOperation: this.operation });
   }
@@ -3186,7 +3193,8 @@ export class MockBackend {
           this.state.sessionCatalogRevision + (status === 'reclaiming' && completedSessions > 0 ? 1 : 0),
         sessionOperation: next,
       });
-      if (status !== 'completed') this.advancePrune(operation, status === 'running' ? 'reclaiming' : 'completed');
+      if (status !== this.heldPrunePhase && status !== 'completed')
+        this.advancePrune(operation, status === 'running' ? 'reclaiming' : 'completed');
     }, 10);
     this.operationTimer.unref?.();
   }
@@ -3206,8 +3214,10 @@ export class MockBackend {
 
   private cancelOperation(): SessionOperationState {
     const operation = this.operation!;
+    if (['completed', 'cancelled', 'failed'].includes(operation.status)) return operation;
     if (this.operationTimer) clearTimeout(this.operationTimer);
     this.operationTimer = undefined;
+    this.heldPrunePhase = undefined;
     const cancelled = {
       ...operation,
       status: 'cancelled' as const,

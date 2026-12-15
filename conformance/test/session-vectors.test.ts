@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SESSION_DATA_VECTORS } from '../../frontend/src/lib/backend/session-vectors.ts';
-import { reduceSeries, selectPruneRows } from '../../frontend/src/lib/backend/session-reference.ts';
+import { reduceSeries } from '../../frontend/src/lib/backend/session-reference.ts';
 import { csvLocationColumns, nearestLocation } from '../../frontend/src/lib/backend/location-projection.ts';
 import { ConformanceClient } from '../src/client.ts';
 import { getMockBootstrap, startMockServer, stopMockServer } from '../../frontend/backend-mock/index.ts';
@@ -13,19 +13,6 @@ test('canonical historical vectors are immutable and preserve M4 role order', ()
   assert.deepEqual(result.speedKph!.values, vector.expectedSegments.speedKph);
   assert.deepEqual(result.packVoltageV!.values, vector.expectedSegments.packVoltageV);
   assert.ok(result.extensionLate!.sequence.includes(12));
-});
-
-test('canonical pruning vectors retain protected source evidence at aligned resolutions', () => {
-  const vector = SESSION_DATA_VECTORS[0]!;
-  const eventSources = new Set(vector.events.map((event) => event.sourceSampleSequence));
-  const retained = selectPruneRows(vector.samples, vector.fields, 5, new Set([12]), eventSources);
-  assert.deepEqual(
-    retained,
-    [...retained].sort((left, right) => left - right)
-  );
-  assert.ok(retained.includes(10));
-  assert.ok(retained.includes(18));
-  assert.ok(retained.includes(12));
 });
 
 test('CSV location projection is opt-in, nearest, tie-stable, and independently bounded', () => {

@@ -1,10 +1,49 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { simulateInterruptedPrune } from '../../frontend/backend-mock/index.ts';
+import { holdNextPruneAt, simulateInterruptedPrune } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
 import { assertMethodCoverage } from '../src/method-coverage.ts';
 import { runConformance, runRideContinuityConformance } from '../src/suite.ts';
 import { mockTarget } from '../targets/mock.ts';
+
+test('cancelling a running prune preserves uncommitted ride history', async () => {
+  const endpoint = await mockTarget.start();
+  const client = await ConformanceClient.open(endpoint.url, endpoint.origin);
+  try {
+    const sessionId = 'session-1';
+    const before = await client.request('session.get', { sessionId });
+    holdNextPruneAt('running');
+    const started = await client.request('session.prune.start', {
+      scope: 'one',
+      sessionId,
+      targetResolutionSeconds: 10,
+    });
+    assert.equal(started.eligibleSessions, 1);
+    const { operationId } = started;
+    const running = await client.waitForState(
+      (s) => s.sessionOperation?.operationId === operationId && s.sessionOperation.status === 'running'
+    );
+    const cancelled = await client.request('session.prune.cancel', { operationId });
+    assert.equal(cancelled.status, 'cancelled');
+    assert.equal(cancelled.completedSessions, 0);
+    assert.equal(cancelled.pruneOutcome?.prunedSessions, 0);
+    assert.equal(cancelled.pruneOutcome?.unchangedSessions, 1);
+    assert.equal(cancelled.pruneOutcome?.cleanupPending, false);
+    const published = await client.waitForState(
+      (s) => s.sessionOperation?.operationId === operationId && s.sessionOperation.status === 'cancelled',
+      { afterRevision: running.revision }
+    );
+    assert.deepEqual(published.sessionOperation, cancelled);
+    const after = await client.request('state.get', {});
+    assert.deepEqual(after.sessionOperation, cancelled);
+    assert.equal(after.sessionCatalogRevision, running.sessionCatalogRevision);
+    assert.deepEqual(await client.request('session.get', { sessionId }), before);
+    assertMethodCoverage('activePrune', client);
+  } finally {
+    client.close();
+    await mockTarget.stop();
+  }
+});
 
 test('only a successful resume of an interrupted prune counts towards coverage', async () => {
   const endpoint = await mockTarget.start();
@@ -14,6 +53,7 @@ test('only a successful resume of an interrupted prune counts towards coverage',
     assert.throws(() => assertMethodCoverage('interruptedPrune', client), /session\.prune\.resume/);
     const batch = { scope: 'all' as const, targetResolutionSeconds: 10 };
     const preview = await client.request('session.prune.preview', batch);
+    holdNextPruneAt('running');
     const { operationId } = await client.request('session.prune.start', {
       ...batch,
       previewOperationId: preview.operation.operationId,

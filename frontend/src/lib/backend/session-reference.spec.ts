@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  decodeCursor,
-  encodeCursor,
-  paginateSamples,
-  reduceSeries,
-  selectPruneRows,
-  type ReferenceSample,
-} from './session-reference';
+import { decodeCursor, encodeCursor, paginateSamples, reduceSeries, type ReferenceSample } from './session-reference';
 import { SESSION_DATA_VECTORS } from './session-vectors';
 
 const rows: ReferenceSample[] = [
@@ -31,10 +24,6 @@ describe('reference historical kernels', () => {
     expect(result.voltage.values).toEqual([60, 55, 62, 58]);
     expect(result.voltage.generations).toEqual([0, 0, 0, 1]);
     expect(result.voltage.sequence).toEqual([1, 2, 3, 4]);
-  });
-
-  it('retains endpoints, event sources, first field values, and extrema deterministically', () => {
-    expect(selectPruneRows(rows, ['voltage', 'current'], 5, new Set(), new Set([2]))).toEqual([1, 2, 3, 4]);
   });
 
   it('round-trips bounded revision-bound cursors and pages without duplication', () => {
@@ -65,29 +54,5 @@ describe('reference historical kernels', () => {
     const replay = encodeCursor({ ...seed, snapshot: { ...vector.snapshot, historyRevision: 99 } });
     expect(() => decodeCursor(replay)).not.toThrow();
     expect(decodeCursor(replay).snapshot.historyRevision).toBe(99);
-  });
-
-  it('keeps deterministic protected and capped prune candidates at coarser resolutions', () => {
-    const vector = SESSION_DATA_VECTORS[0]!;
-    const protectedSequences = new Set([12, 17]);
-    const eventSources = new Set(vector.events.map((event) => event.sourceSampleSequence));
-    const fine = selectPruneRows(
-      vector.samples,
-      vector.fields,
-      vector.pruneResolutionSeconds[0]!,
-      protectedSequences,
-      eventSources
-    );
-    const coarse = selectPruneRows(
-      vector.samples,
-      vector.fields,
-      vector.pruneResolutionSeconds[1]!,
-      protectedSequences,
-      eventSources
-    );
-    expect(fine).toEqual([...fine].sort((left, right) => left - right));
-    expect(coarse).toEqual([...coarse].sort((left, right) => left - right));
-    expect(fine).toEqual(expect.arrayContaining([10, 18, 12, 17]));
-    expect(coarse.length).toBeLessThanOrEqual(fine.length);
   });
 });
