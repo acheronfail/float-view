@@ -47,7 +47,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
       await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
       const timeline = page.getByRole('group', { name: 'Ride timeline' });
-      const clear = page.getByRole('button', { name: 'Clear chart inspection' });
+      const clear = page.getByRole('button', { name: 'Clear point', exact: true });
+      const reset = timeline.getByRole('button', { name: 'Reset zoom', exact: true });
       const guide = chart.locator('..').locator('[data-history-inspection]');
       let box = (await chart.boundingBox())!;
       const touch = (type: string, ratio: number, id = 1) =>
@@ -105,8 +106,18 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await mkdir(screenshots, { recursive: true });
         await page.screenshot({ path: screenshots + '/timeline-' + name + '.png' });
       }
+      const trackBeforeClear = await timeline.locator('svg').boundingBox();
+      const clearBox = (await clear.boundingBox())!;
+      const resetBox = (await reset.boundingBox())!;
+      assert.ok(clearBox.height >= 44 && resetBox.height >= 44);
+      assert.equal(clearBox.y + clearBox.height / 2, resetBox.y + resetBox.height / 2);
+      assert.ok(clearBox.x + clearBox.width < resetBox.x);
       await clear.tap();
       await guide.waitFor({ state: 'detached' });
+      assert.equal(await clear.count(), 0);
+      assert.equal(await value(start), a);
+      assert.equal(await value(end), a + 30000);
+      assert.deepEqual(await timeline.locator('svg').boundingBox(), trackBeforeClear);
       box = (await chart.boundingBox())!;
       await touch('pointerdown', 0.3);
       await touch('pointerdown', 0.7, 2);
@@ -162,8 +173,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press('ArrowRight');
       assert.ok((await value(start)) > 0);
       assert.equal(await value(end), span);
-      await page.getByRole('button', { name: 'Reset chart zoom' }).tap();
+      await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
+      box = (await chart.boundingBox())!;
+      await tap();
+      await guide.waitFor({ state: 'attached' });
+      await reset.tap();
       await timeline.waitFor({ state: 'detached' });
+      await guide.waitFor({ state: 'attached' });
+      await clear.press('Enter');
+      await guide.waitFor({ state: 'detached' });
       if (name === 'chromium') {
         // A real two-contact gesture also goes through the browser's native scroll arbitration.
         await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });

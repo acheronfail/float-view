@@ -58,7 +58,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await chart.dispatchEvent('pointerdown', { ...secondaryPointer, buttons: 4 });
       await chart.dispatchEvent('pointermove', { ...secondaryPointer, buttons: 4, clientX: box.x + box.width * 0.6 });
       await chart.dispatchEvent('pointerup', { ...secondaryPointer, buttons: 0 });
-      const reset = page.getByRole('button', { name: 'Reset chart zoom', exact: true });
+      const reset = page.getByRole('button', { name: 'Reset zoom', exact: true });
       assert.equal(await reset.count(), 0);
 
       const zoomed = page.waitForRequest((request) => {
@@ -75,7 +75,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.ok(Math.abs(zoom.endElapsedMs - 36000) < 200);
       await reset.waitFor();
       const resetBox = (await reset.boundingBox())!;
-      assert.ok(resetBox.x > 1000 && resetBox.y > 650 && resetBox.y + resetBox.height <= 760);
+      const rightEdge = resetBox.x + resetBox.width;
+      assert.ok(rightEdge > 1050 && rightEdge <= 1100 && resetBox.y > 650 && resetBox.y + resetBox.height <= 760);
       for (const activation of [
         { button: 2, isPrimary: true },
         { button: 0, isPrimary: false },

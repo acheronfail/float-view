@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Icon from '$lib/ui/Icon.svelte';
   import PressButton from '$lib/ui/PressButton.svelte';
   import { isPrimaryPointerActivation } from '$lib/ui/activation';
   import { formatChartElapsedTime } from './chart-tooltip';
@@ -90,92 +89,92 @@
 <div
   role="group"
   aria-label="Ride timeline"
-  class="pointer-events-auto flex w-full items-center gap-1 rounded-2xl border border-outline bg-surface p-1.5 shadow-xl"
+  class="pointer-events-auto w-full rounded-2xl border border-outline bg-surface p-1.5 shadow-xl"
 >
-  <div class="min-w-0 flex-1">
-    <div class="flex justify-between gap-1 px-2 font-mono text-[10px] text-muted">
-      <span>{startLabel}</span><span>{endLabel}</span>
+  <div class="flex items-center gap-1.5 text-xs font-semibold">
+    <div class="mr-auto pl-2 font-mono text-[11px] font-medium text-balance text-muted">
+      <span>{startLabel}</span> – <span>{endLabel}</span>
     </div>
-    <div
-      role="group"
-      aria-label="Adjust time range"
-      class="relative flex h-11 touch-pan-y items-center px-8 select-none"
-      onpointerdown={begin}
-      onpointermove={(event) => update(event, false)}
-      onpointerup={(event) => update(event, true)}
-      onpointercancel={cancel}
-      onlostpointercapture={cancel}
+    {#if onclear}
+      <PressButton
+        class="min-h-11 shrink-0 touch-manipulation rounded-xl bg-elevated px-2.5 text-foreground"
+        onactivate={onclear}
+      >
+        Clear point
+      </PressButton>
+    {/if}
+    <PressButton
+      class="min-h-11 shrink-0 touch-manipulation rounded-xl bg-accent-soft px-2.5 text-on-accent-soft"
+      onactivate={onreset}
     >
-      <div class="relative h-8 w-full rounded bg-canvas" bind:this={track}>
-        <svg
-          class="pointer-events-none h-full w-full text-muted"
-          aria-hidden="true"
-          viewBox="0 0 320 32"
-          preserveAspectRatio="none"
-        >
-          <path
-            d={overview.path}
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-            vector-effect="non-scaling-stroke"
-          />
-          {#each overview.markers as percent (percent)}
-            <rect x={percent * 3.2 - 1} width="2" height="12" fill="var(--color-orange-500)" />
-          {/each}
-          {#each overview.faults as percent (percent)}
-            <rect x={percent * 3.2 - 1} width="2" height="16" fill="var(--app-danger)" />
-          {/each}
-        </svg>
-        <div
-          class="absolute inset-y-0 rounded border-y-2 border-accent bg-accent/15"
-          style:left={left + '%'}
-          style:right={100 - right + '%'}
-        ></div>
-        {#each parts as part (part)}
-          {@const start = part === 'start'}
-          {@const end = part === 'end'}
-          <div
-            role="slider"
-            tabindex="0"
-            data-part={part}
-            aria-label={start ? 'Range start' : end ? 'Range end' : 'Visible window'}
-            aria-valuemin={end ? range.startElapsedMs + 1 : 0}
-            aria-valuemax={start ? range.endElapsedMs - 1 : end ? duration : duration - span}
-            aria-valuenow={end ? range.endElapsedMs : range.startElapsedMs}
-            aria-valuetext={start ? startLabel : end ? endLabel : startLabel + ' – ' + endLabel}
-            onkeydown={(event) => key(event, part)}
-            class="absolute top-1/2 flex h-11 -translate-y-1/2 items-center rounded focus-visible:outline-2 focus-visible:outline-accent {start
-              ? 'w-7 -translate-x-full cursor-ew-resize justify-end'
-              : end
-                ? 'w-7 cursor-ew-resize'
-                : 'z-10 min-w-6 -translate-x-1/2 cursor-grab active:cursor-grabbing'}"
-            style:left={positions[part]}
-            style:width={part === 'window' ? right - left + '%' : undefined}
-          >
-            {#if start || end}
-              <span class="flex h-9 w-4 items-center justify-center rounded bg-accent-fill text-on-accent"
-                ><span class="h-4 w-0.5 rounded bg-current"></span></span
-              >
-            {/if}
-          </div>
+      Reset zoom
+    </PressButton>
+  </div>
+  <div
+    role="group"
+    aria-label="Adjust time range"
+    class="relative flex h-11 touch-pan-y items-center px-8 select-none"
+    onpointerdown={begin}
+    onpointermove={(event) => update(event, false)}
+    onpointerup={(event) => update(event, true)}
+    onpointercancel={cancel}
+    onlostpointercapture={cancel}
+  >
+    <div class="relative h-8 w-full rounded bg-canvas" bind:this={track}>
+      <svg
+        class="pointer-events-none h-full w-full text-muted"
+        aria-hidden="true"
+        viewBox="0 0 320 32"
+        preserveAspectRatio="none"
+      >
+        <path
+          d={overview.path}
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.5"
+          stroke-linecap="round"
+          vector-effect="non-scaling-stroke"
+        />
+        {#each overview.markers as percent (percent)}
+          <rect x={percent * 3.2 - 1} width="2" height="12" fill="var(--color-orange-500)" />
         {/each}
-      </div>
+        {#each overview.faults as percent (percent)}
+          <rect x={percent * 3.2 - 1} width="2" height="16" fill="var(--app-danger)" />
+        {/each}
+      </svg>
+      <div
+        class="absolute inset-y-0 rounded border-y-2 border-accent bg-accent/15"
+        style:left={left + '%'}
+        style:right={100 - right + '%'}
+      ></div>
+      {#each parts as part (part)}
+        {@const start = part === 'start'}
+        {@const end = part === 'end'}
+        <div
+          role="slider"
+          tabindex="0"
+          data-part={part}
+          aria-label={start ? 'Range start' : end ? 'Range end' : 'Visible window'}
+          aria-valuemin={end ? range.startElapsedMs + 1 : 0}
+          aria-valuemax={start ? range.endElapsedMs - 1 : end ? duration : duration - span}
+          aria-valuenow={end ? range.endElapsedMs : range.startElapsedMs}
+          aria-valuetext={start ? startLabel : end ? endLabel : startLabel + ' – ' + endLabel}
+          onkeydown={(event) => key(event, part)}
+          class="absolute top-1/2 flex h-11 -translate-y-1/2 items-center rounded focus-visible:outline-2 focus-visible:outline-accent {start
+            ? 'w-7 -translate-x-full cursor-ew-resize justify-end'
+            : end
+              ? 'w-7 cursor-ew-resize'
+              : 'z-10 min-w-6 -translate-x-1/2 cursor-grab active:cursor-grabbing'}"
+          style:left={positions[part]}
+          style:width={part === 'window' ? right - left + '%' : undefined}
+        >
+          {#if start || end}
+            <span class="flex h-9 w-4 items-center justify-center rounded bg-accent-fill text-on-accent"
+              ><span class="h-4 w-0.5 rounded bg-current"></span></span
+            >
+          {/if}
+        </div>
+      {/each}
     </div>
   </div>
-  {#if onclear}
-    <PressButton
-      class="grid size-11 place-items-center rounded-lg text-muted"
-      aria-label="Clear chart inspection"
-      onactivate={onclear}><Icon name="x" class="size-5" /></PressButton
-    >
-  {/if}
-  <PressButton
-    class="flex min-h-11 min-w-11 flex-col items-center justify-center rounded-xl bg-accent-fill px-2 text-xs font-semibold text-on-accent"
-    aria-label="Reset chart zoom"
-    onactivate={onreset}
-  >
-    <Icon name="rotate-cw" class="size-4" />Reset
-  </PressButton>
 </div>

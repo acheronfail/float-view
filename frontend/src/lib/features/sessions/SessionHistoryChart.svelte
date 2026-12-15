@@ -1214,7 +1214,6 @@
         >
       {/if}
       <PressButton
-        aria-label="Clear chart inspection"
         class="pointer-events-auto min-h-11 shrink-0 rounded-full border border-outline bg-surface px-4 text-sm shadow-lg"
         onactivate={dismissInspection}
       >

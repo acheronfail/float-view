@@ -89,40 +89,32 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             );
 
             let bounds = (await chart.boundingBox())!;
+            // WebKit reports pointer coordinates at whole CSS pixels.
+            const reading = page.getByText(/^(?:49\.9|50(?:\.1)?)s session time$/).first();
             if (input === 'touch') {
-              await page.mouse.move(bounds.x + bounds.width * 0.75, bounds.y + bounds.height / 2);
-              await chart.dispatchEvent('pointerdown', {
-                pointerType: 'touch',
-                pointerId: 1,
-                isPrimary: true,
-                button: 0,
-                clientX: bounds.x + bounds.width * 0.75,
-                clientY: bounds.y + bounds.height / 2,
-              });
-              await page.getByText('50s session time', { exact: true }).first().waitFor();
-              await chart.dispatchEvent('pointermove', {
-                pointerType: 'touch',
-                pointerId: 1,
-                isPrimary: true,
-                buttons: 1,
-                clientX: bounds.x + bounds.width * 0.5,
-                clientY: bounds.y + bounds.height / 2,
-              });
+              const touch = (type: string, ratio: number) =>
+                chart.dispatchEvent(type, {
+                  pointerType: 'touch',
+                  pointerId: 1,
+                  isPrimary: true,
+                  button: 0,
+                  buttons: type === 'pointerup' ? 0 : 1,
+                  clientX: bounds.x + bounds.width * ratio,
+                  clientY: bounds.y + bounds.height / 2,
+                });
+              await touch('pointerdown', 0.8);
+              await touch('pointermove', 0.75);
+              await reading.waitFor();
+              await touch('pointermove', 0.5);
               await page.getByRole('status').filter({ hasText: 'Recording break · 0:20 missing' }).first().waitFor();
-              await chart.dispatchEvent('pointerup', {
-                pointerType: 'touch',
-                pointerId: 1,
-                isPrimary: true,
-                button: 0,
-              });
+              await touch('pointerup', 0.5);
               assert.deepEqual(errors, []);
               return;
             }
             const move = (ratio: number) =>
               page.mouse.move(bounds.x + bounds.width * ratio, bounds.y + bounds.height / 2);
             await move(0.75);
-            // WebKit reports pointer coordinates at whole CSS pixels.
-            await page.getByText(/^(?:49\.9|50(?:\.1)?)s session time$/).first().waitFor();
+            await reading.waitFor();
             await move(0.5);
             await page
               .getByRole('status')
@@ -157,7 +149,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             const pan = (await panned).postDataJSON().range;
             assert.ok(Math.abs(pan.startElapsedMs - 5000) < 200);
             assert.ok(Math.abs(pan.endElapsedMs - 45000) < 200);
-            await page.getByRole('button', { name: 'Reset chart zoom', exact: true }).click();
+            await page.getByRole('button', { name: 'Reset zoom', exact: true }).click();
             await separator.waitFor({ state: 'attached' });
             await page.getByRole('button', { name: 'Show/hide the map', exact: true }).click();
             const filter = page.getByRole('switch', { name: 'Filter charts by map', exact: true });

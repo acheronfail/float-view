@@ -416,7 +416,7 @@
 
 <section
   aria-labelledby="app-title"
-  class="space-y-2 py-2 has-[[data-chart-controls]]:pb-24"
+  class="space-y-2 py-2 has-[[data-chart-controls]]:pb-32"
   style={`--section-header-top: calc(var(--app-header-bottom) + ${locationMapHeight}px)`}
 >
   {#if backendState.selectedSession}
