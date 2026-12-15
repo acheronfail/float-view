@@ -101,7 +101,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       projection = 'normal';
       await warning.tap();
       const batteryDialog = page.getByRole('dialog', { name: 'Battery configuration', exact: true });
+      const fallbackHelp = page.getByText(
+        'Until you configure your battery, Float View uses the charge percentage reported by your controller when available. Configure your battery for a more accurate estimate.',
+        { exact: true }
+      );
       await batteryDialog.waitFor();
+      await fallbackHelp.waitFor();
       assert.equal(await page.getByRole('dialog').count(), 1);
       assert.equal(await batteryDialog.getByLabel('Display name', { exact: true }).count(), 0);
       assert.equal(await batteryDialog.getByLabel('Motor', { exact: true }).count(), 0);
@@ -116,6 +121,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press('Escape');
       await batteryDialog.waitFor({ state: 'hidden' });
       assert.equal(await warning.evaluate((el) => el === document.activeElement), true);
+      await page.getByRole('button', { name: 'Board actions', exact: true }).click();
+      await page.getByRole('button', { name: 'Board profile', exact: true }).click();
+      await series.waitFor();
+      assert.equal(await fallbackHelp.count(), 0, 'Board profile omits Live setup guidance');
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog', { name: 'Board configuration', exact: true }).waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
       await page.getByRole('button', { name: 'Detailed View', exact: true }).click();
       await page.getByRole('dialog', { name: 'Board actions', exact: true }).waitFor({ state: 'hidden' });
@@ -135,6 +146,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       projection = 'normal';
       await batteryCharge.getByRole('button', { name: 'Battery setup required', exact: true }).press('Enter');
       await batteryDialog.waitFor();
+      await fallbackHelp.waitFor();
       const selector = page.getByLabel('Battery cell profile', { exact: true });
       const minimum = page.getByLabel('Display empty voltage per cell', { exact: true });
       await selector.waitFor({ timeout: 5000 }).catch(async (error) => {
@@ -167,6 +179,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await selector.dispatchEvent('click', { detail: 1 });
       await client.waitForState((s) => s.activeConnection?.batteryEstimate.profileId === 'molicel-p45b');
       assert.equal(methods.filter((m) => m === 'boardProfile.update').length, before + 1);
+      await fallbackHelp.waitFor({ state: 'hidden' });
+      assert.equal(await batteryDialog.isVisible(), true);
       await minimum.fill('4.2');
       await minimum.press('Tab');
       await page.getByRole('alert').filter({ hasText: 'Enter a voltage' }).waitFor();
@@ -267,6 +281,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press('Enter');
       await batteryDialog.waitFor();
       await batteryDialog.getByRole('status').filter({ hasText: 'controller reports 18 series cells' }).waitFor();
+      assert.equal(await fallbackHelp.count(), 0, 'a series mismatch has no controller fallback');
       await page.keyboard.press('Escape');
       await batteryDialog.waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();

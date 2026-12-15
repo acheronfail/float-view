@@ -818,16 +818,17 @@ The live power widget and Detailed view SHALL prefer the shared battery estimate
 
 ### Requirement: Saved board battery estimation controls
 
-The board editor and battery modal SHALL share a Basic/Advanced segmented control and revisioned saves. Basic SHALL offer searchable presets and summarize configured values. Advanced SHALL provide bounded cell profile, S/P counts, optional pack capacity, and display-empty voltage. It SHALL explain that the 3.0 V default and overrides affect the displayed estimate only. Both modes SHALL support keyboard and primary-pointer operation and retain saved settings across view recreation.
+[Board Profile](../app-navigation/spec.md#requirement-routed-saved-board-configuration) and Live battery setup SHALL share a Basic/Advanced segmented control, validation and revisioned saves. Basic SHALL offer searchable presets and summarize configured values. Advanced SHALL validate the cell profile, series and parallel counts, optional pack capacity and display-empty voltage. It SHALL explain that the 3.0 V default and overrides affect only the displayed estimate.
 
 #### Scenario: Configure a saved board
 
 - **WHEN** the user selects P45B, valid pack counts, and a valid empty voltage
-- **THEN** the configuration is saved through the existing profile request and both live views use the resulting shared estimate
+- **THEN** the existing profile request saves the settings and Live and Detailed use the resulting estimate
+- **AND** reopening either editor restores the saved values
 
 #### Scenario: Keyboard and touch configuration
 
-- **WHEN** the user activates or changes an estimation control with keyboard or primary touch input
+- **WHEN** the user activates or changes an estimation control in either mode with keyboard or a primary pointer
 - **THEN** the intended interaction occurs once without duplicate saves caused by synthesized clicks
 
 #### Scenario: Generic profile and incomplete setup
@@ -852,45 +853,47 @@ Basic SHALL group presets by manufacturer and show each pack's cell, series and 
 - **WHEN** search finds no match
 - **THEN** Basic displays an empty state and offers Custom / not listed, which opens Advanced without saving a preset
 
-### Requirement: Contextual battery configuration modal
+### Requirement: Live battery setup
 
-Both live views SHALL provide a small warning icon button next to the primary battery percentage when the saved board is missing estimation configuration. Its accessible name SHALL communicate that battery setup is required. Activating it SHALL open a modal explaining the board-reported fallback and presenting the same Basic/Advanced battery form as the full board editor: named preset selection and summary in Basic; cell profile, series count, parallel count, optional pack capacity, and display-empty voltage in Advanced, with identical validation and save semantics. The modal SHALL expose a title, focus containment, keyboard dismissal, and focus restoration. Only one board configuration modal SHALL be active at a time.
+When a saved board lacks estimation settings, Live and Detailed SHALL show a warning button labelled `Battery setup required` beside the primary percentage. The button SHALL open the [shared battery editor](#requirement-saved-board-battery-estimation-controls) in a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) for that board. Only one board configuration overlay SHALL be active at a time.
 
 #### Scenario: Open battery setup
 
-- **WHEN** the warning is activated by primary mouse, primary touch, keyboard, or assistive technology
-- **THEN** exactly one battery configuration modal opens for that saved board with existing values populated
-- **AND** unrelated board configuration controls are absent
+- **WHEN** the user activates the warning by primary pointer, keyboard or assistive technology
+- **THEN** the overlay shows the saved battery settings and omits unrelated Board Profile controls
+- **AND** it explains that Float View uses the [controller percentage when available](#requirement-shared-estimated-battery-percentage-in-live-views) until setup is complete and that configuration improves the estimate
 
 #### Scenario: Cancelled or non-primary activation
 
 - **WHEN** a pointer gesture is cancelled or a non-primary pointer activates the warning
-- **THEN** no modal opens
+- **THEN** no overlay opens
 
 #### Scenario: Configuration becomes complete
 
-- **WHEN** valid battery settings are saved and the authoritative state supplies an estimate
-- **THEN** both views switch to the estimate and remove the warning without reconnecting
-- **AND** an already open battery modal remains open until dismissed
+- **WHEN** the saved settings take effect and Float View supplies an estimate
+- **THEN** Live and Detailed switch to the estimate and remove the warning without reconnecting
+- **AND** the overlay stays open and removes the fallback explanation
+
+#### Scenario: Configuration conflict
+
+- **WHEN** the user opens battery settings to [resolve a series-count mismatch](#requirement-explain-battery-configuration-conflicts)
+- **THEN** the overlay explains the mismatch and omits the fallback explanation
 
 #### Scenario: Validation or persistence failure
 
-- **WHEN** entered values are invalid, a save fails, or a profile revision conflicts
-- **THEN** the user receives validation or save feedback and the UI does not claim those changes were saved
-- **AND** percentage and warning changes follow accepted authoritative state only
+- **WHEN** a battery edit fails validation or the save fails
+- **THEN** the editor shows the error and the percentage and warning continue to reflect only accepted settings
 
-#### Scenario: Close and reopen
+#### Scenario: Return to the dashboard
 
-- **WHEN** the user closes the modal after a valid edit
-- **THEN** the pending field edit participates in the existing serialized save flow before ordinary closure completes
-- **AND** focus returns to the warning or a stable Live control if the warning no longer exists
-- **AND** reopening or recreating the view reads persisted configuration
+- **WHEN** the overlay closes after the setup warning has disappeared
+- **THEN** focus returns to Board actions
 
 #### Scenario: Telemetry and board lifecycle
 
-- **WHEN** telemetry refreshes or the same saved board reconnects while the modal is open
-- **THEN** unrelated updates do not erase in-progress input or multiply open editors
-- **AND** if the active board identity changes or the edited board is removed, the editor is invalidated without applying its queued edits to another board
+- **WHEN** telemetry refreshes or the same saved board reconnects while the overlay is open
+- **THEN** in-progress input is preserved
+- **AND** if the active board changes or the edited board is removed, the editor closes without applying its queued edits to another board
 
 ### Requirement: Named presets and non-destructive setup modes
 
@@ -933,7 +936,14 @@ An unconfigured battery or saved named preset SHALL open in Basic; an existing p
 
 ### Requirement: Pack capacity and temporal estimate explanation
 
-Battery configuration SHALL offer optional full-pack capacity in Ah with validation from 0.1 through 200. Basic preset selection SHALL provide sourced nominal capacity when known and a summary of actual configured values; Basic SHALL NOT require capacity entry or expose a generic/approximation label or missing-curve warning. Advanced SHALL allow manual capacity entry, override, and clear, and explain that parallel cells multiply cell Ah while series cells do not. Advanced help or battery details SHALL explain that absent capacity uses a smoothed voltage estimate, while capacity enables charge tracking with gradual settled-voltage correction. Battery help or detailed presentation SHALL identify the current estimation method and provisional status without implying measured absolute accuracy. The full board editor and battery-only configuration surface SHALL use the same Basic/Advanced field semantics and revisioned persistence. Mode switches, reads, and reconnects SHALL NOT restore cleared or overridden capacity; explicit preset selection SHALL restore its defaults. Capacity SHALL NOT be inferred from a curve name or series count. Missing capacity SHALL NOT trigger the missing-configuration warning or controller-reported fallback. Both live views SHALL use the same authoritative temporal percentage, while raw voltage, raw controller percentage, charging state, and firmware alerts SHALL retain their existing responsiveness.
+The [shared battery editor](#requirement-saved-board-battery-estimation-controls) SHALL accept optional full-pack capacity from 0.1 to 200 Ah. Basic SHALL supply sourced nominal capacity when known and summarize actual settings without requiring manual entry. Advanced SHALL allow entering, overriding or clearing capacity. Capacity SHALL NOT be inferred from a curve name or series count.
+
+#### Scenario: Explain capacity and estimation
+
+- **WHEN** a rider configures capacity in Advanced
+- **THEN** the editor explains that parallel cells multiply cell Ah and series cells do not
+- **AND** Advanced help or battery details explain that adding capacity enables charge tracking with gradual settled-voltage correction
+- **AND** battery help or details identify the current method and provisional status as an estimate
 
 #### Scenario: Optional capacity entry
 
@@ -943,7 +953,8 @@ Battery configuration SHALL offer optional full-pack capacity in Ah with validat
 #### Scenario: No capacity supplied
 
 - **WHEN** an otherwise configured board has no capacity
-- **THEN** its voltage-smoothed estimate remains available and no missing-configuration warning is added because of capacity
+- **THEN** its voltage-smoothed estimate remains available without a setup warning or controller fallback
+- **AND** Advanced help or battery details explain that the estimate uses smoothed voltage
 
 #### Scenario: Provisional estimate
 
@@ -953,19 +964,15 @@ Battery configuration SHALL offer optional full-pack capacity in Ah with validat
 #### Scenario: Sudden voltage sag
 
 - **WHEN** load sharply reduces measured voltage while the tracked percentage changes slowly
-- **THEN** voltage and any firmware low-voltage alert update normally without waiting for percentage smoothing
-
-#### Scenario: Shared controls and input
-
-- **WHEN** capacity is edited from the full board editor or an available battery-only modal using primary pointer or keyboard
-- **THEN** validation and saving behave identically, occur without duplicate activation, and accepted values survive view recreation
+- **THEN** Live and Detailed share the same tracked percentage
+- **AND** raw voltage, controller percentage, charging state and firmware alerts update without waiting for percentage smoothing
 
 #### Scenario: Preset nominal capacity and override
 
 - **WHEN** a rider selects an ADV2 preset
 - **THEN** the saved pack capacity is 10 Ah and Basic summarizes nominal capacity without requiring manual cell calculations
 - **WHEN** the rider changes capacity to 8.7 Ah or clears it in Advanced and returns to Basic
-- **THEN** the entered value or absence remains through reconnect and view recreation, and no mode switch reapplies the nominal value
+- **THEN** the entered value or absence survives mode changes, profile reads, reconnects and view recreation without reapplying the nominal value
 
 #### Scenario: Generic curve with capacity
 
@@ -1200,7 +1207,7 @@ The live dashboard SHALL identify an active IMU timeout as a Refloat error witho
 
 ### Requirement: Explain battery configuration conflicts
 
-For saved-board `series_mismatch` estimates, all live views SHALL explain that the selected battery's series count disagrees with the controller, the percentage is unavailable, and offer the battery configuration modal. Widgets SHALL identify the mismatch. The editor SHALL explain the conflict and show the controller count when known. Correcting configuration SHALL remove the warning without reconnecting.
+For saved-board `series_mismatch` estimates, all live views SHALL explain that the selected battery's series count disagrees with the controller, the percentage is unavailable, and offer [Live battery setup](#requirement-live-battery-setup). Widgets SHALL identify the mismatch. The editor SHALL explain the conflict and show the controller count when known. Correcting configuration SHALL remove the warning without reconnecting.
 
 #### Scenario: Wrong battery variant
 
