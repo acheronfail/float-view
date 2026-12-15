@@ -14,7 +14,7 @@ Every supported backend SHALL implement the mandatory control and session-data c
 
 - **WHEN** Android, iOS, or macOS is declared supported
 - **THEN** every mandatory control method and session-data request kind is available with the same request, result, event, and error semantics
-- **AND** the backend SHALL implement the WebSocket control methods `state.get`, `diagnostics.list`, `diagnostics.capture`, `diagnostics.prepare`, `diagnostics.export`, `diagnostics.clear`, `diagnostics.uiError`, `diagnostics.report`, `uiState.get`, `uiState.set`, `bluetooth.requestPermission`, `bluetooth.scan`, `device.connect`, `device.selectController`, `device.disconnect`, `controller.shutdown`, `refloat.control.set`, `refloat.fatalError.clear`, `savedDevice.update`, `savedDevice.delete`, `settings.update`, `announcements.test`, `announcements.openVoiceSettings`, `boardProfile.get`, `boardProfile.update`, `session.list`, `session.get`, `session.marker.add`, `session.end`, `session.extendPause`, `session.export`, `session.delete`, `session.prune.preview`, `session.prune.start`, and `session.prune.cancel`, plus the authenticated session-data request kinds `series`, `samples`, `events`, `locations`, `markers`, and `connectionContexts`
+- **AND** the mandatory WebSocket methods are all keys of [`BackendMethods`](../../../frontend/src/lib/backend/contract.ts). Authenticated session-data requests support every [`SessionDataKind`](../../../frontend/src/lib/backend/session-data.ts)
 
 #### Scenario: Unsupported method
 

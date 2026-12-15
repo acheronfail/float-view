@@ -73,6 +73,7 @@ The canonical suite SHALL cover every mandatory WebSocket control method includi
 
 - **WHEN** a new frontend-visible control method or session-data request kind is introduced
 - **THEN** the change is incomplete until canonical success and relevant authentication, failure, cancellation, and bound scenarios cover it
+- **AND** type checking SHALL reject an incomplete or obsolete mapping of contract operations to scenarios. The combined run SHALL fail if a mapped scenario never runs or lacks a successful response for any assigned operation
 
 #### Scenario: Backend drift
 

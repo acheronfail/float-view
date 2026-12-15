@@ -9,7 +9,6 @@ import {
 import { validBoardAppearance } from '../../frontend/src/lib/backend/board-appearance.ts';
 import type {
   AppState,
-  BackendMethod,
   ConnectionIssueCode,
   RefloatConfigurationField,
   RefloatEditorDraft,
@@ -18,6 +17,7 @@ import type {
   RefloatConfigurationSchemaPage,
 } from '../../frontend/src/lib/backend/contract.ts';
 import { ConformanceClient, ConformanceError } from './client.ts';
+import { assertMethodCoverage } from './method-coverage.ts';
 import { exerciseTransport, exerciseBoardExports, exerciseAppTransfer } from './transport.ts';
 
 export interface Target {
@@ -42,7 +42,12 @@ export interface PhysicalTarget extends Target {
 }
 
 /** Focused board export coverage through each production host without unrelated permission flows. */
-export async function runBoardExportConformance(target: Target) {
+export async function runBoardExportConformance(
+  target: Target,
+  scenario: 'appTransfer' | 'boardExport' = process.env.FLOAT_VIEW_CONFORMANCE_SCENARIOS === 'app-transfer'
+    ? 'appTransfer'
+    : 'boardExport'
+) {
   let client: ConformanceClient | undefined;
   try {
     const endpoint = await target.start();
@@ -65,9 +70,10 @@ export async function runBoardExportConformance(target: Target) {
     const board = ready.activeConnection!.savedDeviceId!;
     await client.request('session.end', { sessionId: ready.activeConnection!.activeSession!.sessionId });
     await client.waitForState((state) => !state.activeConnection && !state.pausedRide);
-    if (process.env.FLOAT_VIEW_CONFORMANCE_SCENARIOS === 'app-transfer')
+    if (scenario === 'appTransfer')
       await exerciseAppTransfer(endpoint, client, target.verifyFilePresentation?.bind(target));
     else await exerciseBoardExports(endpoint, client, board, target.verifyFilePresentation?.bind(target));
+    assertMethodCoverage(scenario, client);
     return { target: target.name, revision: (await client.request('state.get', {})).revision };
   } finally {
     client?.close();
@@ -437,6 +443,7 @@ export async function runConformance(target: Target) {
     assertState(scanned);
     assert.ok(scanned.revision >= initial.revision);
 
+    assertMethodCoverage('initialConnection', client);
     client.close();
     const replacementEndpoint = await target.endpoint();
     client = await ConformanceClient.open(replacementEndpoint.url, replacementEndpoint.origin);
@@ -459,6 +466,7 @@ export async function runConformance(target: Target) {
       target.recreateFrontend,
       target.name === 'direct'
     );
+    assertMethodCoverage('productMethods', client);
     if (['android', 'ios', 'macos', 'direct'].includes(target.name)) {
       await exerciseTransport(await target.endpoint(), target.verifyFilePresentation?.bind(target));
     }
@@ -2369,63 +2377,6 @@ async function exerciseDiagnostics(client: ConformanceClient) {
   await client.request('diagnostics.clear', {});
 }
 
-export const mandatoryMethods: BackendMethod[] = [
-  'permissions.recover',
-  'state.get',
-  'uiState.get',
-  'uiState.set',
-  'diagnostics.report',
-  'diagnostics.list',
-  'diagnostics.capture',
-  'diagnostics.prepare',
-  'diagnostics.export',
-  'diagnostics.clear',
-  'diagnostics.uiError',
-  'bluetooth.requestPermission',
-  'location.requestPermission',
-  'location.openSettings',
-  'bluetooth.scan',
-  'device.connect',
-  'device.selectController',
-  'device.disconnect',
-  'session.end',
-  'session.extendPause',
-  'refloat.control.set',
-  'refloat.fatalError.clear',
-  'refloat.remoteTilt.input',
-  'controller.shutdown',
-  'refloat.configuration.draft.get',
-  'refloat.configuration.draft.set',
-  'refloat.configuration.open',
-  'refloat.configuration.schema',
-  'refloat.configuration.read',
-  'refloat.configuration.write',
-  'refloat.tune.list',
-  'refloat.tune.get',
-  'refloat.tune.create',
-  'refloat.tune.update',
-  'refloat.tune.delete',
-  'refloat.tune.apply',
-  'savedDevice.update',
-  'savedDevice.delete',
-  'settings.update',
-  'announcements.test',
-  'announcements.openVoiceSettings',
-  'boardProfile.get',
-  'boardProfile.update',
-  'session.list',
-  'session.get',
-  'session.marker.add',
-  'session.export',
-  'session.export.status',
-  'session.export.cancel',
-  'session.delete',
-  'session.prune.preview',
-  'session.prune.start',
-  'session.prune.resume',
-  'session.prune.cancel',
-];
-
 async function exerciseBatteryEstimate(client: ConformanceClient, state: AppState) {
   const id = state.activeConnection!.savedDeviceId!;
   await exerciseBatteryPresets(client, id);
@@ -2701,6 +2652,7 @@ export async function runRideContinuityConformance(target: Target) {
     assert.ok(Date.parse(extended.pausedRide!.resumeUntil) > Date.now() + 119 * 60_000);
     await client.request('session.extendPause', { sessionId });
     const repeated = await client.request('state.get', {});
+    assertMethodCoverage('rideContinuity', client);
     assert.ok(Date.parse(repeated.pausedRide!.resumeUntil) >= Date.parse(extended.pausedRide!.resumeUntil));
     client.close();
     client = await ConformanceClient.open(endpoint.url, endpoint.origin);

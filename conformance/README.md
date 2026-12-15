@@ -11,12 +11,16 @@ Run from `conformance/`:
 ```sh
 npm ci
 npm test
+npm run test:methods
 npm run mock
 npm run direct
 npm run physical -- macos <fixture-port>
 npm run physical -- android <fixture-port> <adb-serial>
 npm run physical -- ios <fixture-port> <device-id>
 ```
+
+`npm run test:methods` type-checks the contract coverage map and runs its mock and
+direct scenarios together, including calibration and temporary app-data transfers.
 
 `direct` uses the production Rust service with synthetic OS facts. `macos`, `ios`
 and `android` use software native hosts. Select coverage with the root
@@ -35,14 +39,15 @@ for native HTML appearance and frontend recreation checks without BLE interactio
 These software checks complement the early-script browser tests and do not establish
 physical launch appearance.
 
-| Location                | Responsibility                                   |
-| ----------------------- | ------------------------------------------------ |
-| `src/suite.ts`          | Canonical public-contract scenarios              |
-| `fixture/`              | Reusable protocol simulation and topology        |
-| `fixture-dev/`          | Manual fixture controller                        |
-| `test/*.test.ts`        | Harness and simulator tests                      |
-| `test/*.browser.ts`     | Chromium/WebKit interaction and rendering checks |
-| `physical-checkpoints/` | Reusable procedures and brief outcomes           |
+| Location                 | Responsibility                                   |
+| ------------------------ | ------------------------------------------------ |
+| `src/method-coverage.ts` | Contract methods and their required scenarios    |
+| `src/suite.ts`           | Canonical public-contract scenarios              |
+| `fixture/`               | Reusable protocol simulation and topology        |
+| `fixture-dev/`           | Manual fixture controller                        |
+| `test/*.test.ts`         | Harness and simulator tests                      |
+| `test/*.browser.ts`      | Chromium/WebKit interaction and rendering checks |
+| `physical-checkpoints/`  | Reusable procedures and brief outcomes           |
 
 Build the frontend before browser tests; use the
 [development guide](../docs/development.md#verification) for commands, shared-port

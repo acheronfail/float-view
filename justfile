@@ -341,6 +341,6 @@ verify: build
     xcodebuild -project backends/apple/ios/float-view.xcodeproj -scheme float-view \
       -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
       -derivedDataPath /tmp/float-view-ios CODE_SIGNING_ALLOWED=NO clean build
-    cd conformance && npm run direct && npm run macos && npm run ios && npm run android
+    cd conformance && npm run test:methods && npm run direct && npm run macos && npm run ios && npm run android
     just audit
     cd conformance && node --strip-types src/audit-simulation.ts

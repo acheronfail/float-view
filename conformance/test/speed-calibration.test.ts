@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { makeDirectTarget } from '../targets/direct.ts';
 import { InteractiveTelemetrySource } from '../fixture/telemetry.ts';
 import { ConformanceClient } from '../src/client.ts';
+import { assertMethodCoverage } from '../src/method-coverage.ts';
 import { assertState } from '../src/suite.ts';
 
 test('direct: temporary GPS calibration recommends and applies only the diameter', { timeout: 150_000 }, async () => {
@@ -32,6 +33,14 @@ test('direct: temporary GPS calibration recommends and applies only the diameter
     );
     assertState(state);
     assert.equal(state.settings.locationRecordingEnabled, false);
+    await client.request('speedCalibration.start', { diameterMm: 280 });
+    await client.waitForState((s) => s.speedCalibration.status === 'collecting');
+    assert.deepEqual(await client.request('speedCalibration.cancel', {}), { accepted: true });
+    const cancelled = (await client.request('state.get', {})).speedCalibration;
+    assert.equal(cancelled.status, 'idle');
+    assert.equal(cancelled.currentDiameterMm, state.speedCalibration.currentDiameterMm);
+    assert.equal(cancelled.acceptedSamples, 0);
+    assert.equal(cancelled.applyAvailable, false);
     await client.request('speedCalibration.start', { diameterMm: 280 });
     state = await client.waitForState((s) => s.speedCalibration.measurementStatus === 'waitingGps');
     telemetry.setScene('cruise');
@@ -67,6 +76,7 @@ test('direct: temporary GPS calibration recommends and applies only the diameter
     assert.ok(Math.abs(state.speedCalibration.currentDiameterMm! - 268.8) < 0.001);
     assert.equal(state.settings.locationRecordingEnabled, false);
     assertState(state);
+    assertMethodCoverage('speedCalibration', client);
   } finally {
     await client?.close();
     await target.stop();
