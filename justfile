@@ -46,10 +46,6 @@ android-rust-host:
     backends/core/build-android-runtime.sh host debug \
       "$PWD/backends/core/target/android/application-runtime-host/debug"
 
-android-rust-codec-test:
-    cd backends/android && ./gradlew testDebugUnitTest \
-      --tests fail.acheron.floatview.application.RustApplicationRuntimeTest
-
 android-rust-packaging:
     #!/usr/bin/env bash
     set -euo pipefail
