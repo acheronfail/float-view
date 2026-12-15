@@ -101,7 +101,7 @@ Session details SHALL show recorded Refloat and controller firmware versions, te
 
 ### Requirement: Context survives session maintenance and portability
 
-Committed context SHALL survive disconnect, restart/recovery, telemetry/location pruning and native archive export/import with payload, identity, ordering and timestamps intact. Context alone SHALL not exempt a session from existing automatic discard rules. Explicit session/board deletion SHALL remove it. CSV SHALL remain telemetry-only.
+Committed context SHALL survive disconnect, restart/recovery, telemetry/location pruning and native archive export/import with payload, identity, ordering and timestamps intact. The backend SHALL apply the [final retention decision](../backend-contract/spec.md#scenario-final-retention-decision) independently of connection context. Explicit session/board deletion SHALL remove it. CSV SHALL remain telemetry-only.
 
 #### Scenario: Prune and archive round trip
 
@@ -118,6 +118,6 @@ Committed context SHALL survive disconnect, restart/recovery, telemetry/location
 #### Scenario: Normal session retention
 
 - **WHEN** an otherwise discardable session contains only connection context
-- **THEN** existing no-riding and minimum-distance policies still apply
+- **THEN** the backend discards the session and its context together
 - **WHEN** a user explicitly deletes a retained session or forgets its board
 - **THEN** its context is deleted with the owned session data

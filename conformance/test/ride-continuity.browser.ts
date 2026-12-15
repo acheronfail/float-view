@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { join } from 'node:path';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
-import { ConformanceClient } from '../src/client.ts';
+import { ConformanceClient, ConformanceError } from '../src/client.ts';
 import { assertPressCancelsOutside } from './support/drag-from-control.ts';
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
@@ -23,6 +23,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       });
       const ready = await client.waitForState((s) => s.activeConnection?.state === 'ready');
       const sessionId = ready.activeConnection!.activeSession!.sessionId;
+      await client.request('session.marker.add', { sessionId, operationId: crypto.randomUUID() });
       const page = await browser.newPage({
         hasTouch: true,
         viewport: { width: 390, height: 844 },
@@ -170,18 +171,25 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         trackingMode: 'saved',
       });
       const next = await client.waitForState((s) => s.activeConnection?.state === 'ready');
+      const nextSessionId = next.activeConnection!.activeSession!.sessionId;
+      await client.request('settings.update', {
+        expectedRevision: next.settings.revision,
+        patch: { minimumSessionDistance: 1000 },
+      });
       await page.goto(`${endpoint.origin}/#/live`);
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
       await actions.getByRole('button', { name: 'Disconnect', exact: true }).click();
       await confirm.getByRole('button', { name: 'Disconnect', exact: true }).click();
       await card.waitFor();
-      const nextSessionId = next.activeConnection!.activeSession!.sessionId;
       assert.equal((await client.request('state.get', {})).pausedRide?.sessionId, nextSessionId);
       await card.getByRole('button', { name: 'End ride', exact: true }).click();
       const ending = page.getByRole('alertdialog', { name: 'End ride?', exact: true });
       await ending.getByRole('button', { name: 'End ride', exact: true }).tap();
       await client.waitForState((s) => s.pausedRide === null);
-      assert.equal((await client.request('session.get', { sessionId: nextSessionId })).summary.state, 'completed');
+      await assert.rejects(
+        client.request('session.get', { sessionId: nextSessionId }),
+        (error) => error instanceof ConformanceError && error.error.code === 'not_found'
+      );
       assert.equal(sent.filter((m) => m === 'session.end').length, 2);
       assert.deepEqual(errors, []);
     } finally {

@@ -252,6 +252,10 @@ test('failed retry, replacement interruption, and frontend recovery remain autho
   ];
   for (const code of issueCodes) {
     const backend = connectedBackend();
+    if (code === 'controller_changed') {
+      const sessionId = state(backend).activeConnection!.activeSession!.sessionId;
+      result(handle(backend, 3, 'session.marker.add', { sessionId, operationId: crypto.randomUUID() }));
+    }
     backend.simulateConnectionFailure(code, 'x'.repeat(2_000));
     const failed = state(backend);
     assertState(failed);

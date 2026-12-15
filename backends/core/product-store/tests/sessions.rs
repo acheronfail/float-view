@@ -87,6 +87,39 @@ fn fault_only_sessions_survive_distance_filter_and_restart() {
 }
 
 #[test]
+fn idle_sessions_keep_committed_fault_transitions_even_after_they_clear() {
+    use float_view_refloat_telemetry_service::{FirmwareFault, StopCondition};
+
+    let (_dir, mut store, board) = setup();
+    for (fault, stop, latched, retain) in [
+        (None, StopCondition::None, false, false),
+        (
+            Some(FirmwareFault::Driver),
+            StopCondition::None,
+            false,
+            true,
+        ),
+        (None, StopCondition::ImuTimeout, false, true),
+        (None, StopCondition::None, true, true),
+    ] {
+        let s = store.create_session(&board, 1, u64::MAX).unwrap();
+        let mut writer = SessionWriter::open(store.session_path(&s.session_id).unwrap()).unwrap();
+        let mut samples = [sample(1, 0), sample(2, 100)];
+        samples[0].firmware_fault = fault;
+        samples[0].stop_condition = Some(stop);
+        samples[0].fatal_error_latched = Some(latched);
+        samples[1].stop_condition = Some(StopCondition::None);
+        samples[1].fatal_error_latched = Some(false);
+        writer.append_samples(&samples).unwrap();
+        writer.close().unwrap();
+        let closed = store
+            .close_session(&s.session_id, 1_000_200, "disconnect")
+            .unwrap();
+        assert_eq!(closed.is_some(), retain, "{fault:?} {stop:?} {latched}");
+    }
+}
+
+#[test]
 fn session_snapshots_are_immutable_and_creation_is_storage_gated() {
     let (_dir, mut store, board) = setup();
     assert_eq!(

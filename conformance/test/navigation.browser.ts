@@ -37,6 +37,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       });
       const ready = await client.waitForState((s) => s.activeConnection?.state === 'ready');
       const connection = ready.activeConnection!;
+      await client.request('session.marker.add', {
+        sessionId: connection.activeSession!.sessionId,
+        operationId: crypto.randomUUID(),
+      });
       const boardHref = `#/sessions/boards/${encodeURIComponent(connection.savedDeviceId!)}`;
       const page = await browser.newPage({
         hasTouch: true,

@@ -154,17 +154,12 @@ Session charts SHALL show vertical orange marker bars at their exact elapsed tim
 
 ### Requirement: Marker retention and portability
 
-Committed markers SHALL survive disconnect, WebView replacement, process restart, session recovery, telemetry/location pruning, and native archive export/import with identity, ordering, time, and optional location intact. A session containing a committed marker SHALL be exempt from automatic no-riding and minimum-distance discard. Deleting a session or board SHALL remove its markers. Sessions without markers SHALL retain their existing retention policy. CSV SHALL remain telemetry-only.
+Committed markers SHALL survive disconnect, WebView replacement, process restart, session recovery, telemetry/location pruning, and native archive export/import with identity, ordering, time, and optional location intact. The backend SHALL apply the [final retention decision](../backend-contract/spec.md#scenario-final-retention-decision) to marked and unmarked sessions. Deleting a session or board SHALL remove its markers. CSV SHALL remain telemetry-only.
 
 #### Scenario: Validate imported markers
 
 - **WHEN** reading marker data from an archive
 - **THEN** imports validate payload types, ordering, bounds and coordinates, handling incompatible development formats explicitly without migrations or legacy readers
-
-#### Scenario: Short stationary marked session
-
-- **WHEN** a session with a committed marker ends without riding or below the configured minimum distance
-- **THEN** it remains available for review, including after recovery finalization
 
 #### Scenario: Prune and archive round trip
 

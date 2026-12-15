@@ -33,6 +33,7 @@ import {
   type AppState,
   type DiscoveredDevice,
   type ActiveConnection,
+  type LiveSample,
   type LiveWidgetSlots,
   type BoardHistorySummary,
   type BackendError,
@@ -220,9 +221,9 @@ const readyRefloatControls = (overrides: Partial<RefloatControls> = {}): Refloat
   headlightsEnabled: true,
   fatalErrorClearAvailable: true,
   imuTimeoutAvailable: false,
-  fatalErrorLatched: true,
+  fatalErrorLatched: false,
   fatalErrorActive: false,
-  fatalErrorClearable: true,
+  fatalErrorClearable: false,
   pendingAction: null,
   ...overrides,
 });
@@ -525,6 +526,9 @@ export class MockBackend {
   private nextSession = 3;
   private sessionCatalog: SessionSummary[] = [secondSession, session];
   private activeSessionId?: string;
+  // A single saved ride owns these observations across pauses and reconnects.
+  private observedRiding = false;
+  private recordedFault = false;
   private pendingCandidates: ControllerCandidate[] = [];
   private advertising = true;
   private foreground = true;
@@ -660,13 +664,68 @@ export class MockBackend {
     return result;
   }
 
-  private finishRide(sessionId: string) {
+  private disconnect(reason: SessionInterruptionReason) {
+    this.cancelAutoConnect();
+    const deviceId = this.state.activeConnection?.deviceId;
+    if (deviceId) this.refloatDrafts.delete(deviceId);
+    if (deviceId && this.uiCheckpoint?.live?.deviceId === deviceId) this.uiCheckpoint = null;
+    const activeSessionId = this.activeSessionId;
+    if (activeSessionId) this.interruptionReasons.set(activeSessionId, reason);
+    this.activeSessionId = undefined;
+    const pausedRide =
+      activeSessionId && this.state.activeConnection?.savedDeviceId
+        ? {
+            sessionId: activeSessionId,
+            savedDeviceId: this.state.activeConnection.savedDeviceId,
+            displayName: this.state.activeConnection.displayName ?? 'Board',
+            resumeUntil: new Date(Date.now() + this.state.settings.rideResumeWindowMinutes * 60_000).toISOString(),
+          }
+        : this.state.pausedRide;
+    this.change(
+      {
+        ...this.state,
+        activeConnection: null,
+        pausedRide,
+      },
+      Boolean(activeSessionId)
+    );
+    this.scheduleRideExpiry();
+  }
+
+  private removeSession(sessionId: string) {
+    this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== sessionId);
+    this.rideMarkers.delete(sessionId);
+    this.ridingIntervals.delete(sessionId);
+    this.connectionContexts.delete(sessionId);
+    this.recordingBreaks.delete(sessionId);
     this.interruptionReasons.delete(sessionId);
+  }
+
+  private finalizeSession(sessionId: string, state: 'completed' | 'interrupted') {
+    const session = this.findSession({ sessionId });
+    if (!session) return;
+    const meetsMinimum = this.observedRiding && (session.distanceM ?? 0) >= this.state.settings.minimumSessionDistance;
+    if (!meetsMinimum && !this.recordedFault && !this.rideMarkers.has(sessionId)) {
+      this.removeSession(sessionId);
+      return;
+    }
+    this.interruptionReasons.delete(sessionId);
+    this.sessionCatalog = this.sessionCatalog.map((item) =>
+      item.sessionId === sessionId
+        ? {
+            ...item,
+            endedAt: new Date().toISOString(),
+            state,
+            integrity: state === 'interrupted' ? 'gaps' : item.integrity,
+          }
+        : item
+    );
+  }
+
+  private finishRide(sessionId: string) {
     if (this.rideExpiryTimer) clearTimeout(this.rideExpiryTimer);
     this.rideExpiryTimer = undefined;
-    this.sessionCatalog = this.sessionCatalog.map((s) =>
-      s.sessionId === sessionId ? { ...s, endedAt: new Date().toISOString(), state: 'completed' } : s
-    );
+    this.finalizeSession(sessionId, 'completed');
     this.activeSessionId = undefined;
     this.change(
       {
@@ -860,7 +919,11 @@ export class MockBackend {
                 totalElapsedMs: 0,
               }
             : null);
-        if (activeSession && !resumable) this.sessionCatalog = [activeSession, ...this.sessionCatalog];
+        if (activeSession && !resumable) {
+          this.observedRiding = false;
+          this.recordedFault = false;
+          this.sessionCatalog = [activeSession, ...this.sessionCatalog];
+        }
         this.change(
           {
             ...this.state,
@@ -1053,36 +1116,9 @@ export class MockBackend {
         this.finishRide(params.sessionId);
         return accepted(id);
       }
-      case 'device.disconnect': {
-        this.cancelAutoConnect();
-        const deviceId = this.state.activeConnection?.deviceId;
-        if (deviceId) this.refloatDrafts.delete(deviceId);
-        if (deviceId && this.uiCheckpoint?.live?.deviceId === deviceId) this.uiCheckpoint = null;
-        const activeSessionId = this.activeSessionId;
-        if (activeSessionId) this.interruptionReasons.set(activeSessionId, 'pause');
-        this.activeSessionId = undefined;
-        const pausedRide =
-          activeSessionId && this.state.activeConnection?.savedDeviceId
-            ? {
-                sessionId: activeSessionId,
-                savedDeviceId: this.state.activeConnection.savedDeviceId,
-                displayName: this.state.activeConnection.displayName ?? 'Board',
-                resumeUntil: new Date(Date.now() + this.state.settings.rideResumeWindowMinutes * 60_000).toISOString(),
-              }
-            : this.state.activeConnection?.deviceKind === 'bms'
-              ? this.state.pausedRide
-              : null;
-        this.change(
-          {
-            ...this.state,
-            activeConnection: null,
-            pausedRide,
-          },
-          Boolean(activeSessionId)
-        );
-        this.scheduleRideExpiry();
+      case 'device.disconnect':
+        this.disconnect('pause');
         return accepted(id);
-      }
       case 'controller.shutdown':
         if (Object.keys(params).length !== 0) {
           return failure(id, 'invalid_request', 'Controller shutdown takes no parameters');
@@ -1732,18 +1768,8 @@ export class MockBackend {
       case 'session.delete': {
         const found = this.findSession(params);
         if (!found) return accepted(id);
-        this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== found.sessionId);
-        this.rideMarkers.delete(found.sessionId);
-        this.ridingIntervals.delete(found.sessionId);
-        this.connectionContexts.delete(found.sessionId);
-        this.recordingBreaks.delete(found.sessionId);
-        this.interruptionReasons.delete(found.sessionId);
-        this.change(
-          {
-            ...this.state,
-          },
-          true
-        );
+        this.removeSession(found.sessionId);
+        this.change(this.state, true);
         return accepted(id);
       }
       case 'session.prune.preview':
@@ -1888,7 +1914,11 @@ export class MockBackend {
     });
   }
 
-  publishTelemetry(): void {
+  publishTelemetry(
+    observation: Partial<
+      Pick<LiveSample, 'rideState' | 'firmwareFault' | 'stopCondition' | 'faultHistory' | 'imuTimeoutHistory'>
+    > = {}
+  ): void {
     const active = this.state.activeConnection;
     if (!active || active.state !== 'ready') return;
     if (active.deviceKind === 'bms') {
@@ -1929,6 +1959,7 @@ export class MockBackend {
       fatalErrorLatched: active.refloatControls?.fatalErrorLatched ?? null,
       lastFirmwareFault: null,
       faultHistory: [],
+      ...observation,
       packVoltageV: 58.4 - sequence * 0.002,
       load: { duty: 0.42, motor: 0.2, battery: 0.18, winner: { source: 'duty' as const, fraction: 0.42 } },
       dutyCycle: 0.42,
@@ -2390,7 +2421,7 @@ export class MockBackend {
     if (!active) return;
     const activeSessionId = active.activeSession?.sessionId;
     this.activeSessionId = undefined;
-    if (activeSessionId) this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== activeSessionId);
+    if (activeSessionId) this.removeSession(activeSessionId);
     this.change(
       {
         ...this.state,
@@ -2477,15 +2508,7 @@ export class MockBackend {
     if (!active) return;
     const activeSessionId = active.activeSession?.sessionId;
     this.activeSessionId = undefined;
-    if (activeSessionId) {
-      this.sessionCatalog = this.sessionCatalog
-        .map((item) =>
-          item.sessionId === activeSessionId
-            ? { ...item, endedAt: new Date().toISOString(), state: 'interrupted' as const, integrity: 'gaps' as const }
-            : item
-        )
-        .filter((item) => code === 'controller_changed' || item.sessionId !== activeSessionId);
-    }
+    if (activeSessionId) this.finalizeSession(activeSessionId, 'interrupted');
     this.change(
       {
         ...this.state,
@@ -2813,7 +2836,7 @@ export class MockBackend {
     });
     if (this.shutdownOutcome === 'disconnect') {
       this.shutdownOutcome = 'no-op';
-      this.change({ ...this.state, activeConnection: null });
+      this.disconnect('unknown');
       return accepted(id);
     }
     const pending = this.state.activeConnection!;
@@ -3500,6 +3523,16 @@ export class MockBackend {
                 ? 'notReady'
                 : null;
       next = { ...next, speedCalibration: { ...c, applyAvailable: reason === null, applyBlockReason: reason } };
+    }
+    const sample = next.activeConnection?.latestSample;
+    if (next.activeConnection?.activeSession && sample && sample.sequence !== previous?.latestSample?.sequence) {
+      this.observedRiding ||= sample.rideState === 'riding';
+      this.recordedFault ||=
+        sample.firmwareFault !== null ||
+        sample.stopCondition === 'imuTimeout' ||
+        sample.fatalErrorLatched === true ||
+        sample.faultHistory.length > 0 ||
+        sample.imuTimeoutHistory.length > 0;
     }
     this.state = {
       ...next,

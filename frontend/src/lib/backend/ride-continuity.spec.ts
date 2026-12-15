@@ -1,12 +1,84 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { MockBackend } from '../../../backend-mock/api-v1';
-import type { AppState } from './contract';
+import type { AppState, LiveSample } from './contract';
 const state = (b: MockBackend) => (b.handle({ id: 1, method: 'state.get', params: {} }) as { result: AppState }).result;
 const connect = (b: MockBackend) => {
   b.handle({ id: 2, method: 'bluetooth.scan', params: {} });
   b.handle({ id: 3, method: 'device.connect', params: { deviceId: 'mock-board', trackingMode: 'saved' } });
 };
 afterEach(() => vi.useRealTimers());
+
+it('requires a riding sample and applies the current distance threshold at final closure', () => {
+  const b = new MockBackend();
+  for (const [rideState, minimum, retained] of [
+    ['idle', 0, false],
+    ['riding', 100, false],
+    ['riding', 'exact', true],
+  ] as const) {
+    connect(b);
+    b.publishTelemetry({ rideState });
+    b.publishTelemetry({ rideState });
+    const { sessionId, distanceM } = state(b).activeConnection!.activeSession!;
+    expect(distanceM).toBeGreaterThan(0);
+    b.handle({ id: 4, method: 'device.disconnect', params: {} });
+    expect(b.hasSession(sessionId)).toBe(true);
+    const minimumSessionDistance = minimum === 'exact' ? distanceM : minimum;
+    b.handle({
+      id: 5,
+      method: 'settings.update',
+      params: { expectedRevision: state(b).settings.revision, patch: { minimumSessionDistance } },
+    });
+    expect(state(b).settings.minimumSessionDistance).toBe(minimumSessionDistance);
+    expect(b.handle({ id: 6, method: 'session.end', params: { sessionId } })).toMatchObject({
+      result: { accepted: true },
+    });
+    expect(b.hasSession(sessionId)).toBe(retained);
+    if (!retained) expect(b.contextRows(sessionId)).toEqual([]);
+  }
+});
+
+it('retains idle rides with committed fault evidence across pauses and clearing', () => {
+  const b = new MockBackend();
+  for (const { fatalErrorLatched, ...observation } of [
+    { firmwareFault: 'driver' },
+    { stopCondition: 'imuTimeout' },
+    { faultHistory: [{ code: 3, reason: 'driver', elapsedMs: null, observedElapsedMs: 10 }] },
+    { imuTimeoutHistory: [{ active: false, elapsedMs: null, observedElapsedMs: 10 }] },
+    { fatalErrorLatched: true },
+  ] satisfies Partial<LiveSample>[]) {
+    connect(b);
+    const sessionId = state(b).activeConnection!.activeSession!.sessionId;
+    if (fatalErrorLatched) b.simulateRefloatControls({ fatalErrorLatched });
+    b.publishTelemetry({ rideState: 'idle', ...observation });
+    b.handle({ id: 4, method: 'device.disconnect', params: {} });
+    connect(b);
+    b.publishTelemetry({ rideState: 'idle' });
+    b.handle({ id: 5, method: 'session.end', params: { sessionId } });
+    expect(b.handle({ id: 6, method: 'session.get', params: { sessionId } })).toMatchObject({
+      result: { summary: { state: 'completed' } },
+    });
+  }
+  connect(b);
+  const clean = state(b).activeConnection!.activeSession!.sessionId;
+  b.publishTelemetry();
+  b.simulateConnectionFailure('controller_changed', 'Controller changed');
+  expect(b.hasSession(clean)).toBe(false);
+});
+
+it('keeps a provisional ride paused after controller shutdown until final closure', () => {
+  const b = new MockBackend();
+  connect(b);
+  b.publishTelemetry({ rideState: 'idle' });
+  b.simulateRideState('idle');
+  b.simulateShutdownOutcome('disconnect');
+  const sessionId = state(b).activeConnection!.activeSession!.sessionId;
+  b.handle({ id: 4, method: 'controller.shutdown', params: {} });
+  expect(state(b).pausedRide?.sessionId).toBe(sessionId);
+  expect(b.hasSession(sessionId)).toBe(true);
+  b.handle({ id: 5, method: 'session.end', params: { sessionId } });
+  expect(b.hasSession(sessionId)).toBe(false);
+});
+
 it('resumes repeated breaks and rejects stale completion without affecting the ride', () => {
   vi.useFakeTimers();
   const b = new MockBackend();
@@ -59,6 +131,7 @@ it('expires the paused ride and accepts only whole minute settings', () => {
   b.handle({ id: 4, method: 'device.disconnect', params: {} });
   vi.advanceTimersByTime(60 * 60_000);
   expect(state(b).pausedRide).toBeNull();
+  expect(b.hasSession(id)).toBe(false);
   connect(b);
   expect(state(b).activeConnection!.activeSession!.sessionId).not.toBe(id);
 });

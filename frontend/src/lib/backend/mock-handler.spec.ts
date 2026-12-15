@@ -483,18 +483,11 @@ describe('deterministic mock backend', () => {
   it('pages one saved board beyond fifty sessions without offset state', () => {
     const backend = new MockBackend();
     for (let index = 0; index < 51; index += 1) {
-      backend.handle({ id: index * 3 + 1, method: 'bluetooth.scan', params: {} });
-      backend.handle({
-        id: index * 3 + 2,
-        method: 'device.connect',
-        params: { deviceId: 'mock-board', trackingMode: 'saved' },
-      });
-      const current = (backend.handle({ id: 999, method: 'state.get', params: {} }) as { result: AppState }).result;
-      backend.handle({
-        id: index * 3 + 3,
-        method: 'session.end',
-        params: { sessionId: current.activeConnection!.activeSession!.sessionId },
-      });
+      backend.importSession(
+        new TextEncoder().encode(
+          JSON.stringify({ sessionId: `page-${index}`, deviceHistoryId: 'history-board', displayName: 'Board' })
+        )
+      );
     }
     const items: string[] = [];
     const revisions = new Set<number>();
@@ -898,6 +891,7 @@ describe('deterministic mock backend', () => {
     backend.handle({ id: 1, method: 'bluetooth.scan', params: {} });
     backend.handle({ id: 2, method: 'device.connect', params: { deviceId: 'mock-board', trackingMode: 'guest' } });
 
+    backend.simulateRefloatControls({ fatalErrorLatched: true, fatalErrorClearable: true });
     for (const [id, control, enabled] of [
       [3, 'package', false],
       [4, 'package', true],

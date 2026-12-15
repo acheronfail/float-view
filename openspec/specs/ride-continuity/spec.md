@@ -8,7 +8,7 @@ Keep a saved ride continuous across deliberate disconnects, charging breaks and 
 
 ### Requirement: Bounded durable ride pause
 
-Disconnect SHALL release Bluetooth and stop automatic retries while leaving one saved ride resumable. Resume eligibility SHALL survive process restart without initiating Bluetooth work. The window SHALL start at disconnection, default to 60 minutes, and accept whole minutes from 1 through 1,440 independently of Bluetooth retry duration. Retention SHALL run only at final closure.
+Disconnect SHALL release Bluetooth and stop automatic retries while leaving one saved ride resumable. Resume eligibility SHALL survive process restart without initiating Bluetooth work. The window SHALL start at disconnection, default to 60 minutes, and accept whole minutes from 1 through 1,440 independently of Bluetooth retry duration. The [final retention decision](../backend-contract/spec.md#scenario-final-retention-decision) SHALL run only at final closure.
 
 #### Scenario: Charging break and restart
 

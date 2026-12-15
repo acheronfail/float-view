@@ -204,8 +204,10 @@ A ready saved-mode connection SHALL automatically resume an eligible paused ride
 #### Scenario: Final retention decision
 
 - **WHEN** a saved session closes or is recovered without eligible continuity
-- **THEN** the backend keeps it if it has a committed ride marker or if a persisted sample entered `riding` and accumulated session distance reaches `minimumSessionDistance`
-- **AND** otherwise it deletes the catalog entry and session files, ignoring guest samples, locations, summaries and ride metadata in all cases
+- **THEN** the backend retains it if a committed sample entered `riding` and accumulated session distance reaches the current `minimumSessionDistance`
+- **AND** the backend also retains the session regardless of riding or distance if it contains a committed ride marker, firmware fault, IMU timeout stop or fatal error latch activation
+- **AND** committed firmware fault history or IMU timeout history also qualifies, even when the fault has cleared
+- **AND** otherwise the backend deletes the catalog entry and session files. Guest samples, locations, summaries and connection metadata never qualify a ride for retention
 
 #### Scenario: Ready saved board
 
@@ -217,15 +219,10 @@ A ready saved-mode connection SHALL automatically resume an eligible paused ride
 - **WHEN** a supported guest-mode board becomes ready
 - **THEN** the backend starts live telemetry without creating a session, saved-device record, catalog row, or durable ride log
 
-#### Scenario: Idle-only saved connection
+#### Scenario: Ordinary short or idle session
 
-- **WHEN** a provisional saved-mode session closes without a committed ride marker or any persisted sample entering `riding`
-- **THEN** the backend deletes the session even if idle telemetry accumulated distance
-
-#### Scenario: Ride below the configured minimum
-
-- **WHEN** a provisional saved-mode session has no committed ride marker and entered `riding` but closes below `minimumSessionDistance`
-- **THEN** the backend deletes the session instead of exposing it in session history
+- **WHEN** a session without a qualifying marker or fault event closes below the minimum distance or with only idle samples
+- **THEN** it is discarded even if idle telemetry accumulated distance
 
 #### Scenario: Live sample ordering
 
@@ -246,11 +243,6 @@ A ready saved-mode connection SHALL automatically resume an eligible paused ride
 
 - **WHEN** the backend removes or replaces the active connection
 - **THEN** its retained live sample, tracking mode, and active-session association are cleared; no guest state is promoted to saved history
-
-#### Scenario: Explicitly marked session
-
-- **WHEN** a saved-mode session containing a committed ride marker closes or is recovered without riding or below the configured minimum distance
-- **THEN** the backend retains the session and its marker for review; explicit user deletion remains available
 
 ### Requirement: Current frontend product operations
 
