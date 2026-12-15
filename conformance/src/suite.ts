@@ -16,6 +16,7 @@ import type {
   RefloatConfigurationSummary,
   RefloatConfigurationSchemaPage,
 } from '../../frontend/src/lib/backend/contract.ts';
+import type { SessionDataRequest, SessionDataRequestBase } from '../../frontend/src/lib/backend/session-data.ts';
 import { ConformanceClient, ConformanceError } from './client.ts';
 import { assertMethodCoverage } from './method-coverage.ts';
 import { exerciseTransport, exerciseBoardExports, exerciseAppTransfer } from './transport.ts';
@@ -1110,13 +1111,14 @@ async function exerciseProductMethods(
   assert.ok(Number.isSafeInteger(finished.completedSessions));
   const afterPrune = await client.request('session.get', { sessionId: session.sessionId });
   assert.ok(afterPrune.snapshot.historyRevision >= detail.snapshot.historyRevision);
-  const prunedMarkers = await client.sessionData({
-    kind: 'markers',
+  const prunedMarkerRequest = {
+    kind: 'markers' as const,
     sessionId: session.sessionId,
     snapshot: afterPrune.snapshot,
     range: historyRange,
     limit: 256,
-  });
+  };
+  const prunedMarkers = await client.sessionData(prunedMarkerRequest);
   assert.equal(afterPrune.markerCount, detail.markerCount);
   assert.equal(afterPrune.connectionContextCount, detail.connectionContextCount);
   assert.deepEqual(afterPrune.recordingBreaks, detail.recordingBreaks);
@@ -1181,6 +1183,17 @@ async function exerciseProductMethods(
     'invalid_request'
   );
   await expectError(client.request('session.get', { sessionId: session.sessionId }), 'not_found');
+  await expectSessionDataFailure(client, prunedMarkerRequest, 'deleted session at its last revision');
+  // Replay the original snapshot too. Revision zero is valid only for an existing session.
+  const original = { sessionId: session.sessionId, snapshot: detail.snapshot, range: historyRange };
+  for (const request of historyRequests(original)) {
+    await expectSessionDataFailure(client, request, `deleted session: ${request.kind}`);
+    await expectSessionDataFailure(
+      client,
+      { ...request, sessionId: 'missing-session' },
+      `unknown session: ${request.kind}`
+    );
+  }
   await client.request('session.delete', { sessionId: session.sessionId });
   assert.equal((await client.request('state.get', {})).sessionCatalogRevision, afterDelete.sessionCatalogRevision);
   await client.request('device.connect', { deviceId: device.deviceId, trackingMode: 'saved' });
@@ -1197,12 +1210,24 @@ async function exerciseProductMethods(
   );
 }
 
-async function expectSessionDataFailure(
-  client: ConformanceClient,
-  request: Parameters<ConformanceClient['sessionData']>[0],
-  label: string
-) {
-  await assert.rejects(client.sessionData(request), () => true, label);
+function historyRequests(prefix: Omit<SessionDataRequestBase, 'kind'>): SessionDataRequest[] {
+  return [
+    { ...prefix, kind: 'series', fields: ['speedKph'], buckets: 16, gapPolicy: { thresholdSeconds: null } },
+    { ...prefix, kind: 'samples', fields: ['speedKph'], mode: 'window', limit: 100 },
+    { ...prefix, kind: 'events', limit: 100 },
+    { ...prefix, kind: 'markers', limit: 256 },
+    { ...prefix, kind: 'connectionContexts', limit: 64 },
+    { ...prefix, kind: 'locations', limit: 100 },
+    {
+      ...prefix,
+      kind: 'rideTime',
+      range: { startElapsedMs: 0, endElapsedMs: prefix.snapshot.committedElapsedMs },
+    },
+  ];
+}
+
+async function expectSessionDataFailure(client: ConformanceClient, request: SessionDataRequest, label: string) {
+  await assert.rejects(client.sessionData(request), /HTTP 400/, label);
 }
 
 async function createCompletedSession(
@@ -1448,19 +1473,7 @@ async function createCompletedSession(
     snapshot: savedMarker.snapshot,
     range: { startElapsedMs: 0, endElapsedMs: secondMarker.snapshot.committedElapsedMs },
   };
-  for (const request of [
-    { ...prefix, kind: 'series' as const, fields: ['speedKph'], buckets: 16, gapPolicy: { thresholdSeconds: null } },
-    { ...prefix, kind: 'samples' as const, fields: ['speedKph'], mode: 'window' as const, limit: 100 },
-    { ...prefix, kind: 'events' as const, limit: 100 },
-    { ...prefix, kind: 'markers' as const, limit: 256 },
-    { ...prefix, kind: 'connectionContexts' as const, limit: 64 },
-    { ...prefix, kind: 'locations' as const, limit: 100 },
-    {
-      ...prefix,
-      kind: 'rideTime' as const,
-      range: { startElapsedMs: 0, endElapsedMs: savedMarker.snapshot.committedElapsedMs },
-    },
-  ]) {
+  for (const request of historyRequests(prefix)) {
     const result = await client.sessionData(request);
     assert.deepEqual(result.snapshot, savedMarker.snapshot);
     if (result.kind === 'samples')

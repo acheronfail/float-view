@@ -2993,9 +2993,9 @@ export class MockBackend {
       .map((session) => session.sessionId);
   }
 
-  historyRevision(sessionId: string): number {
+  historyRevision(sessionId: string): number | null {
     const session = this.findSession({ sessionId });
-    return session ? (this.pruned.get(session)?.revision ?? 0) : 0;
+    return session ? (this.pruned.get(session)?.revision ?? 0) : null;
   }
 
   hasSession(sessionId: string): boolean {
