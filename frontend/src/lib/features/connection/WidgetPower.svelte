@@ -134,7 +134,7 @@
         class:text-foreground={sample?.packVoltageV != null}
         class="font-mono text-sm font-semibold tabular-nums"
       >
-        {#if !sample?.packVoltageV}
+        {#if sample?.packVoltageV == null}
           —
         {:else}
           <span class="text-xs text-muted uppercase tall:text-xs taller:text-sm">Pack</span>

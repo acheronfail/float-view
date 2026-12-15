@@ -837,6 +837,14 @@ The live power widget and Detailed view SHALL prefer the shared battery estimate
 - **THEN** raw pack voltage and charging indication remain independent of that selection
 - **AND** the widget uses the same resolved series count as estimation for per-cell voltage and marks that voltage unavailable when the count is unknown
 
+#### Scenario: Zero or missing pack voltage
+
+- **WHEN** the controller reports zero pack voltage
+- **THEN** Live, Detailed and Custom display zero wherever pack voltage is shown
+- **AND** Live shows `0.00 V` per cell when the series count is known and omits the cell reading when it is unknown
+- **WHEN** the pack voltage is missing
+- **THEN** the pack reading is unavailable and no per-cell voltage is calculated
+
 #### Scenario: Connection becomes nonready
 
 - **WHEN** the last sample and matching estimate are retained while reconnecting

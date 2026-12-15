@@ -31,18 +31,17 @@ describe('battery power gauge', () => {
     expect(body).not.toContain('aria-valuenow=');
   });
 
-  it('shows pack and per-cell voltage when the configured series count is available', () => {
-    const sample = {
-      packVoltageV: 75.6,
-      batteryLevel: 0.64,
-      charging: false,
-    } as LiveSample;
-    const { body } = render(GaugePower, {
-      props: { sample, charging: false, estimate: { ...emptyEstimate(), level: 0.5, seriesCount: 18 } },
-    });
-
-    expect(body).toContain('75.6 V');
-    expect(body).toContain('4.20 V');
+  it.each([
+    { packVoltageV: 75.6, seriesCount: 18, pack: '75.6 V', cell: '4.20 V' },
+    { packVoltageV: 0, seriesCount: 18, pack: '0.0 V', cell: '0.00 V' },
+    { packVoltageV: 0, seriesCount: null, pack: '0.0 V', cell: null },
+  ])('shows $pack with series count $seriesCount', ({ packVoltageV, seriesCount, pack, cell }) => {
+    const sample = { packVoltageV } as LiveSample;
+    const estimate = { ...emptyEstimate(), level: 0.5, seriesCount };
+    const { body } = render(GaugePower, { props: { sample, charging: false, estimate } });
+    expect(body).toContain(pack);
+    if (cell) expect(body).toContain(cell);
+    else expect(body).not.toContain('>Cell<');
     expect(body).toContain('50%');
   });
 
@@ -56,6 +55,8 @@ describe('battery power gauge', () => {
       props: { sample, charging: false, estimate: emptyEstimate() },
     });
 
+    expect(body).not.toContain('0.0 V');
+    expect(body).not.toContain('0.00 V');
     expect(body.match(/text-muted/g)).toHaveLength(4);
     expect(body.match(/>—<\/span>|>—<\/output>/g)).toHaveLength(1);
   });
