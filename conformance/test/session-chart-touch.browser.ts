@@ -94,7 +94,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const a = await value(start);
       assert.ok(Math.abs(a - 12000) < 300);
       assert.equal((await value(end)) - a, 30000);
-      assert.ok(await timeline.locator('svg path').getAttribute('d'));
+      assert.equal(await timeline.locator('svg path').count(), 0);
+      assert.ok((await timeline.locator('svg line').count()) > 2);
+      for (const label of ['0:00', '0:30', '1:00']) await timeline.getByText(label, { exact: true }).waitFor();
       const menu = page.getByRole('button', { name: 'Session actions', exact: true });
       await menu.tap();
       await timeline.waitFor({ state: 'hidden' });
@@ -123,6 +125,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await touch('pointerdown', 0.7, 2);
       await touch('pointermove', 0.2);
       await touch('pointermove', 1, 2);
+      const nextFrame = () =>
+        page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+      await nextFrame();
+      await chart.locator('g[transform]').first().waitFor({ state: 'attached' });
+      assert.ok(Math.abs((await value(start)) - a - 6000) < 300);
+      assert.ok(Math.abs((await value(end)) - (await value(start)) - 15000) < 300);
       assert.ok(
         ranges.every((range) => range.startElapsedMs === 0 || range.startElapsedMs === a),
         'preview does not fetch'
@@ -135,6 +143,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       );
       assert.ok(Math.abs((await value(end)) - (await value(start)) - 15000) < 300);
       assert.equal(await guide.count(), 0);
+      // Both fingers move together. Discarding this preview must restore the previous window.
+      await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
+      const settled = [await value(start), await value(end)];
+      box = (await chart.boundingBox())!;
+      await touch('pointerdown', 0.3);
+      await touch('pointerdown', 0.7, 2);
+      await touch('pointermove', 0.2);
+      await touch('pointermove', 0.6, 2);
+      await nextFrame();
+      for (const [i, slider] of [start, end].entries()) {
+        assert.ok(Math.abs((await value(slider)) - settled[i]! - 1500) < 150);
+      }
+      await touch('pointercancel', 0.6, 2);
+      await touch('pointerup', 0.2);
+      await chart.locator('g[transform]').first().waitFor({ state: 'detached' });
+      assert.deepEqual([await value(start), await value(end)], settled);
       const drag = async (slider: typeof start, dx: number, cancel = false) => {
         const rect = (await slider.boundingBox())!;
         const contact = {
@@ -182,6 +206,33 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await guide.waitFor({ state: 'attached' });
       await clear.press('Enter');
       await guide.waitFor({ state: 'detached' });
+      // Zoom until the true range is narrower than one pixel on the ruler.
+      await chart.focus();
+      for (let i = 0; i < 9; i++) await page.keyboard.press('Shift+Equal');
+      const narrowStart = await value(start);
+      const narrowSpan = (await value(end)) - narrowStart;
+      assert.ok(narrowSpan * track.width < 60000);
+      const grip = (await windowSlider.boundingBox())!;
+      assert.ok(grip.width >= 44 && grip.height >= 44);
+      await drag(windowSlider, grip.width / 2);
+      assert.ok(Math.abs((await value(start)) - narrowStart - narrowSpan / 2) <= 1);
+      assert.equal((await value(end)) - (await value(start)), narrowSpan);
+      for (const key of ['Home', 'End']) {
+        await windowSlider.press(key);
+        for (const slider of [start, windowSlider, end]) {
+          const rect = (await slider.boundingBox())!;
+          assert.ok(rect.x >= 0 && rect.x + rect.width <= 390);
+          assert.ok(
+            await slider.evaluate((node) => {
+              const { x, y, width, height } = node.getBoundingClientRect();
+              return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+            }),
+            'each slider remains independently reachable at the session edges'
+          );
+        }
+      }
+      await reset.tap();
+      await timeline.waitFor({ state: 'detached' });
       if (name === 'chromium') {
         // A real two-contact gesture also goes through the browser's native scroll arbitration.
         await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });

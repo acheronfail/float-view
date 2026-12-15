@@ -2,7 +2,13 @@
   import { defaultUnitPreferences } from '$lib/backend/contract';
   import { displayMeasurement, displayUnit } from '$lib/features/measurements/format';
   import { faultLabel, type RideFault } from '$lib/features/faults/faults';
-  import { compactElapsed, compactViewport, originalViewport, recordingTimeline } from './recording-time';
+  import {
+    compactElapsed,
+    compactViewport,
+    originalElapsed,
+    originalViewport,
+    recordingTimeline,
+  } from './recording-time';
   import { MapSeriesLoader } from './map-series';
   import { chartMarkerGroups } from './marker-groups';
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -13,7 +19,7 @@
   import { backendState } from '$lib/backend/state.svelte';
   import { reportFrontendPerformance } from '$lib/backend/performance-log';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
-  import { buildPathSegments, axisTicks, formatAxisTick, zeroReference, type NumericDomain } from './history-geometry';
+  import { axisTicks, formatAxisTick, zeroReference, type NumericDomain } from './history-geometry';
   import { elevationPath, elevationY, inspectElevation, visibleElevation } from './elevation-history';
   import { historyTrend } from './history-trend';
   import { ENERGY_COUNTERS, loadSessionEnergy } from './session-energy';
@@ -84,6 +90,8 @@
     initialViewport ?? { startElapsedMs: 0, endElapsedMs: metadata.summary.totalElapsedMs }
   );
   let previewViewport = $state<Viewport | null>(null);
+  let pendingPreview: Viewport | null = null;
+  let previewFrame: number | null = null;
   let result = $state<SessionSeriesResult | null>(null);
   let loading = $state(false);
   let error = $state<string | null>(null);
@@ -164,11 +172,6 @@
   const duration = $derived(Math.max(1, metadata.summary.totalElapsedMs));
   const compactDuration = $derived(Math.max(1, compactElapsed(duration, metadata.recordingBreaks)));
   const isZoomed = $derived(viewport.endElapsedMs - viewport.startElapsedMs < duration);
-  // Retain only the bounded full-ride speed path when range results replace the charts.
-  const overviewKey = $derived(
-    JSON.stringify([metadata.summary.sessionId, metadata.snapshot, backendState.settings?.historyGapThresholdSeconds])
-  );
-  let speedOverview = $state({ key: '', path: '' });
   const timedFaults = $derived(
     firmwareFaults.flatMap((fault) => (fault.elapsedMs === null ? [] : [{ ...fault, elapsedMs: fault.elapsedMs }]))
   );
@@ -177,7 +180,8 @@
     const positions = (items: { sequence: number; elapsedMs: number }[]) =>
       chartMarkerGroups(items, full, 320, undefined, metadata.recordingBreaks).map((group) => group.percent);
     return {
-      path: speedOverview.key === overviewKey ? speedOverview.path : '',
+      midpointMs: originalElapsed(compactDuration / 2, metadata.recordingBreaks),
+      endMs: duration,
       markers: positions(markers),
       faults: positions(timedFaults),
     };
@@ -222,11 +226,7 @@
     if (!inspectionVisible) return null;
     const ratio = axis.ratioAt(inspectionMs);
     if (ratio === null || ratio < 0 || ratio > 1) return null;
-    return {
-      ratio,
-      elapsedMs: inspectionMs,
-      recordingBreak: axis.recordingSeparators.find((gap) => Math.abs(gap.ratio - ratio) * width <= 5) ?? null,
-    };
+    return { ratio, elapsedMs: inspectionMs };
   });
   const plotEvents = {
     onpointerdown: beginGesture,
@@ -513,17 +513,6 @@
               backendState.settings?.historyGapThresholdSeconds ?? null
             );
       if (generation !== loadGeneration) return;
-      if (!filterByMap && !isZoomed && groupResult.columns.speedKph) {
-        speedOverview = {
-          key: overviewKey,
-          path: buildPathSegments(groupResult.columns.speedKph, {
-            width: 320,
-            height: 32,
-            viewport,
-            recordingBreaks: metadata.recordingBreaks,
-          }).join(' '),
-        };
-      }
       groupResults.set(index, groupResult);
       rebuildResult();
       const paintStarted = globalThis.performance?.now() ?? Date.now();
@@ -659,7 +648,7 @@
 
   function reset() {
     if (filterByMap) return;
-    previewViewport = null;
+    clearPreview();
     viewport = clampViewport({ startElapsedMs: 0, endElapsedMs: duration }, duration);
   }
 
@@ -670,13 +659,33 @@
     return clampViewport(result, duration);
   }
 
+  // Both contacts can move within one frame. Paint only the latest range, but
+  // keep it available for a release that arrives before the next frame.
+  function queuePreview(range: Viewport) {
+    pendingPreview = range;
+    if (previewFrame !== null) return;
+    previewFrame = requestAnimationFrame(() => {
+      previewFrame = null;
+      previewViewport = pendingPreview;
+      pendingPreview = null;
+      reportGesturePreview();
+    });
+  }
+
+  function clearPreview() {
+    if (previewFrame !== null) cancelAnimationFrame(previewFrame);
+    previewFrame = null;
+    pendingPreview = null;
+    previewViewport = null;
+  }
+
   function changeTimeline(range: Viewport | null, commit: boolean) {
     if (filterByMap) return;
-    previewViewport = range ? fromCompact(range) : null;
-    if (commit && previewViewport) {
+    if (range && !commit) return queuePreview(fromCompact(range));
+    clearPreview();
+    if (range) {
       oninspect();
-      viewport = previewViewport;
-      previewViewport = null;
+      viewport = fromCompact(range);
     }
   }
 
@@ -684,7 +693,7 @@
     pointers.clear();
     selectionStartElapsedMs = null;
     selectionEndElapsedMs = null;
-    previewViewport = null;
+    clearPreview();
     gesture = null;
     gestureStartedAt = null;
     gesturePreviewReported = false;
@@ -776,27 +785,24 @@
       const [first, second] = pointers.values();
       const midpoint = (first!.x + second!.x) / 2;
       const distance = Math.max(1, Math.hypot(second!.x - first!.x, second!.y - first!.y));
-      previewViewport = fromCompact(
-        pinchViewport(
-          start,
-          gesture.distance,
-          distance,
-          (x - bounds.left) / width,
-          compactDuration,
-          (midpoint - bounds.left) / width
+      queuePreview(
+        fromCompact(
+          pinchViewport(
+            start,
+            gesture.distance,
+            distance,
+            (x - bounds.left) / width,
+            compactDuration,
+            (midpoint - bounds.left) / width
+          )
         )
       );
-      reportGesturePreview();
     } else if (gesture.kind === 'pan') {
       const delta = ((x - event.clientX) / width) * (start.endElapsedMs - start.startElapsedMs);
-      previewViewport = fromCompact(panViewport(start, delta, compactDuration));
+      const range = fromCompact(panViewport(start, delta, compactDuration));
+      queuePreview(range);
       panEdge =
-        delta < 0 && previewViewport.startElapsedMs === 0
-          ? 'start'
-          : delta > 0 && previewViewport.endElapsedMs === duration
-            ? 'end'
-            : null;
-      reportGesturePreview();
+        delta < 0 && range.startElapsedMs === 0 ? 'start' : delta > 0 && range.endElapsedMs === duration ? 'end' : null;
     } else if (gesture.kind === 'zoom') {
       selectionEndElapsedMs = elapsedAtClientX(event.clientX, bounds);
       reportGesturePreview();
@@ -806,6 +812,7 @@
   function endGesture(event: PointerEvent) {
     if (!gesture || !pointers.has(event.pointerId)) return;
     const { kind, x, y, bounds, plot } = gesture;
+    const preview = pendingPreview ?? previewViewport;
     if (kind === 'pending' && touchDirection(event.clientX - x, event.clientY - y) === 'pending') {
       const doubleTap =
         !filterByMap &&
@@ -819,9 +826,9 @@
           pinchViewport(gesture.viewport, 1, 2, (x - bounds.left) / Math.max(1, bounds.width), compactDuration)
         );
       }
-    } else if (previewViewport && !filterByMap) {
+    } else if (preview && !filterByMap) {
       oninspect();
-      viewport = previewViewport;
+      viewport = preview;
     } else if (kind === 'zoom' && selectionStartElapsedMs !== null && selectionEndElapsedMs !== null) {
       const start = Math.min(selectionStartElapsedMs, selectionEndElapsedMs);
       const end = Math.max(selectionStartElapsedMs, selectionEndElapsedMs);
@@ -926,6 +933,7 @@
   });
 
   onDestroy(() => {
+    clearPreview();
     if (inspectionFrame !== null && typeof window !== 'undefined') window.cancelAnimationFrame(inspectionFrame);
     if (resizeFrame !== null && typeof window !== 'undefined') window.cancelAnimationFrame(resizeFrame);
     longTaskObserver?.disconnect();
@@ -937,7 +945,7 @@
 </script>
 
 <div bind:this={plot} class="mt-3">
-  {#if axis.recordingSeparators.length}
+  {#if metadata.recordingBreaks.some(([, , reason]) => reason === 'pause')}
     <p class="text-xs text-muted">Dashed bars mark deliberate pauses.</p>
   {/if}
   {#if filterByMap}

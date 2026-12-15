@@ -5,6 +5,7 @@ export const iconClasses = {
   bookmark: 'i-lucide-bookmark',
   'circle-help': 'i-lucide-circle-help',
   flag: 'i-lucide-flag',
+  'move-horizontal': 'i-lucide-move-horizontal',
   'arrow-left': 'i-lucide-arrow-left',
   'chevron-right': 'i-lucide-chevron-right',
   bell: 'i-lucide-bell',

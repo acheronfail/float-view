@@ -76,7 +76,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await reset.waitFor();
       const resetBox = (await reset.boundingBox())!;
       const rightEdge = resetBox.x + resetBox.width;
-      assert.ok(rightEdge > 1050 && rightEdge <= 1100 && resetBox.y > 650 && resetBox.y + resetBox.height <= 760);
+      const bottomEdge = resetBox.y + resetBox.height;
+      assert.ok(rightEdge > 1050 && rightEdge <= 1100 && bottomEdge > 650 && bottomEdge <= 760);
       for (const activation of [
         { button: 2, isPrimary: true },
         { button: 0, isPrimary: false },

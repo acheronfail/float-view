@@ -44,7 +44,7 @@
     axis: Timeline;
     selection: { leftX: number; rightX: number; startX: number; endX: number } | null;
     panEdge: 'start' | 'end' | null;
-    inspection: { ratio: number | null; elapsedMs: number; recordingBreak: RecordingBreak | null } | null;
+    inspection: { ratio: number } | null;
     inspectionTimeLabel: string;
     readings: PlotReading[];
     allowPinch: boolean;
@@ -64,9 +64,6 @@
   } = $props();
 
   const shortcuts = 'Left and right arrows pan, + and − zoom, Home resets the range.';
-  const tooltipRatio = $derived(
-    readings.length ? readings[0]!.x / CHART_WIDTH : (inspection?.recordingBreak?.ratio ?? null)
-  );
 
   function tooltipStyle(ratio: number): string {
     ratio = Math.max(0, Math.min(1, ratio));
@@ -97,11 +94,13 @@
   </div>
   <div class="relative isolate min-w-0 flex-1">
     {@render annotations?.()}
+    <!-- Keep the whole clipped SVG on one composited layer. During pinch and pan
+         WebKit can otherwise repaint separate page tiles at different scales. -->
     <!-- The chart keeps its image semantics while accepting focused viewport shortcuts. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <svg
       use:chartTouchInspection={allowPinch}
-      class="block h-full w-full touch-pan-y rounded bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      class="block h-full w-full transform-gpu touch-pan-y overflow-hidden rounded bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
       preserveAspectRatio="none"
       role="img"
@@ -150,7 +149,6 @@
       {/each}
       {#each axis.recordingSeparators as gap (gap.end)}
         <g data-recording-break data-start-elapsed-ms={gap.start} data-end-elapsed-ms={gap.end}>
-          <title>{recordingBreakLabel(gap)}</title>
           <line
             x1={gap.ratio * CHART_WIDTH}
             x2={gap.ratio * CHART_WIDTH}
@@ -194,7 +192,7 @@
         <span
           data-history-inspection
           class="absolute inset-0 border-l border-dashed border-accent will-change-transform"
-          style:transform={`translate3d(min(${(inspection.ratio ?? 0) * 100}%, calc(100% - 1px)), 0, 0)`}
+          style:transform={`translate3d(min(${inspection.ratio * 100}%, calc(100% - 1px)), 0, 0)`}
         ></span>
       </span>
       <!-- Keep dots in CSS pixels: the plot SVG stretches each axis independently. -->
@@ -218,14 +216,13 @@
         aria-hidden="true"
       ></div>
     {/if}
-    {#if inspection && tooltipRatio !== null}
+    {#if inspection && readings.length}
       <div
         class="pointer-events-none absolute top-1 z-30 w-max rounded border border-outline bg-surface px-2 py-1 font-mono text-[10px] leading-tight wrap-anywhere shadow"
-        style={tooltipStyle(tooltipRatio)}
+        style={tooltipStyle(inspection.ratio)}
         role="status"
       >
         <p>{inspectionTimeLabel}</p>
-        {#if inspection.recordingBreak}<p>{recordingBreakLabel(inspection.recordingBreak)}</p>{/if}
         <div class="space-y-0.5">
           {#each readings as reading (reading.id)}
             <div class="flex flex-wrap gap-x-2" style:color={reading.color}>

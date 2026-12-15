@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from '$lib/ui/Icon.svelte';
   import PressButton from '$lib/ui/PressButton.svelte';
   import { isPrimaryPointerActivation } from '$lib/ui/activation';
   import { formatChartElapsedTime } from './chart-tooltip';
@@ -16,20 +17,23 @@
     range: Viewport;
     duration: number;
     labels: Viewport;
-    overview: { path: string; markers: number[]; faults: number[] };
+    overview: { midpointMs: number; endMs: number; markers: number[]; faults: number[] };
     onchange: (range: Viewport | null, commit: boolean) => void;
     onreset: () => void;
     onclear?: () => void;
   } = $props();
   const parts = ['start', 'window', 'end'] as const;
+  const ticks = Array.from({ length: 41 }, (_, i) => i);
+
   const left = $derived((100 * range.startElapsedMs) / duration);
   const right = $derived((100 * range.endElapsedMs) / duration);
-  // Leave a separate pan target between the grips even for subpixel time windows.
-  const center = $derived((left + right) / 2);
+  // The grip stays usable even when the true interval (the underline) is subpixel.
+  // Clamp the enlarged control between the ends so both handles remain reachable.
+  const middle = $derived(`clamp(1.5rem, ${(left + right) / 2}%, calc(100% - 1.5rem))`);
   const positions = $derived({
-    start: `min(${left}%, calc(${center}% - 0.75rem))`,
-    window: center + '%',
-    end: `max(${right}%, calc(${center}% + 0.75rem))`,
+    start: `min(${left}%, calc(${middle} - 1.5rem))`,
+    window: middle,
+    end: `max(${right}%, calc(${middle} + 1.5rem))`,
   });
   const span = $derived(range.endElapsedMs - range.startElapsedMs);
   const startLabel = $derived(formatChartElapsedTime(labels.startElapsedMs));
@@ -38,13 +42,25 @@
   let drag: { id: number; part: TimelinePart; start: Viewport; x: number; scale: number; jump: number | null } | null =
     null;
 
+  function clock(elapsedMs: number, tenths = false) {
+    const time = Math.round(elapsedMs / (tenths ? 100 : 1000));
+    const seconds = tenths ? Math.floor(time / 10) : time;
+    const hours = Math.floor(seconds / 3600);
+    const minutes = String(Math.floor(seconds / 60) % 60);
+    const prefix = hours ? `${hours}:${minutes.padStart(2, '0')}` : minutes;
+    return `${prefix}:${String(seconds % 60).padStart(2, '0')}${tenths ? '.' + (time % 10) : ''}`;
+  }
+
   function begin(event: PointerEvent) {
     if (drag || !isPrimaryPointerActivation(event)) return;
     const bounds = track.getBoundingClientRect();
-    const scale = duration / Math.max(1, bounds.width);
-    const time = (event.clientX - bounds.left) * scale;
+    const trackScale = duration / Math.max(1, bounds.width);
+    const time = (event.clientX - bounds.left) * trackScale;
     const target = (event.target as Element).closest<HTMLElement>('[data-part]');
     const part = target?.dataset.part as TimelinePart | undefined;
+    // Dragging by one grip width pans one visible window, even at high zoom.
+    // The resize handles and taps elsewhere still use the whole session scale.
+    const scale = part === 'window' && target ? span / target.getBoundingClientRect().width : trackScale;
     const jump = part ? null : time - (range.startElapsedMs + range.endElapsedMs) / 2;
     drag = { id: event.pointerId, part: part ?? 'window', start: range, x: event.clientX, scale, jump };
     if (event.isTrusted) (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
@@ -93,7 +109,7 @@
 >
   <div class="flex items-center gap-1.5 text-xs font-semibold">
     <div class="mr-auto pl-2 font-mono text-[11px] font-medium text-balance text-muted">
-      <span>{startLabel}</span> – <span>{endLabel}</span>
+      <span>{clock(labels.startElapsedMs, true)}</span> – <span>{clock(labels.endElapsedMs, true)}</span>
     </div>
     {#if onclear}
       <PressButton
@@ -113,39 +129,43 @@
   <div
     role="group"
     aria-label="Adjust time range"
-    class="relative flex h-11 touch-pan-y items-center px-8 select-none"
+    class="relative flex h-11 touch-pan-y items-center px-10 select-none"
     onpointerdown={begin}
     onpointermove={(event) => update(event, false)}
     onpointerup={(event) => update(event, true)}
     onpointercancel={cancel}
     onlostpointercapture={cancel}
   >
-    <div class="relative h-8 w-full rounded bg-canvas" bind:this={track}>
+    <div class="relative h-8 w-full rounded bg-elevated" bind:this={track}>
       <svg
         class="pointer-events-none h-full w-full text-muted"
         aria-hidden="true"
         viewBox="0 0 320 32"
         preserveAspectRatio="none"
       >
-        <path
-          d={overview.path}
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          vector-effect="non-scaling-stroke"
-        />
+        {#each ticks as tick (tick)}
+          {@const major = tick % 5 === 0}
+          <line
+            x1={tick * 8}
+            x2={tick * 8}
+            y1={major ? 6 : 11}
+            y2={major ? 26 : 21}
+            stroke="currentColor"
+            stroke-opacity={major ? 0.8 : 0.4}
+            vector-effect="non-scaling-stroke"
+          />
+        {/each}
         {#each overview.markers as percent (percent)}
-          <rect x={percent * 3.2 - 1} width="2" height="12" fill="var(--color-orange-500)" />
+          <rect x={percent * 3.2 - 1.5} width="3" height="20" rx="1" fill="var(--color-orange-500)" />
         {/each}
         {#each overview.faults as percent (percent)}
-          <rect x={percent * 3.2 - 1} width="2" height="16" fill="var(--app-danger)" />
+          <rect x={percent * 3.2 - 1.5} y="12" width="3" height="20" rx="1" fill="var(--app-danger)" />
         {/each}
       </svg>
       <div
-        class="absolute inset-y-0 rounded border-y-2 border-accent bg-accent/15"
-        style:left={left + '%'}
-        style:right={100 - right + '%'}
+        class="pointer-events-none absolute bottom-0 h-1 min-w-0.5 -translate-x-1/2 rounded-full bg-accent"
+        style:left={`${(left + right) / 2}%`}
+        style:width={right - left + '%'}
       ></div>
       {#each parts as part (part)}
         {@const start = part === 'start'}
@@ -161,20 +181,31 @@
           aria-valuetext={start ? startLabel : end ? endLabel : startLabel + ' – ' + endLabel}
           onkeydown={(event) => key(event, part)}
           class="absolute top-1/2 flex h-11 -translate-y-1/2 items-center rounded focus-visible:outline-2 focus-visible:outline-accent {start
-            ? 'w-7 -translate-x-full cursor-ew-resize justify-end'
+            ? 'w-10 -translate-x-full cursor-ew-resize justify-end'
             : end
-              ? 'w-7 cursor-ew-resize'
-              : 'z-10 min-w-6 -translate-x-1/2 cursor-grab active:cursor-grabbing'}"
+              ? 'w-10 cursor-ew-resize'
+              : 'z-10 min-w-12 -translate-x-1/2 cursor-grab active:cursor-grabbing'}"
           style:left={positions[part]}
           style:width={part === 'window' ? right - left + '%' : undefined}
         >
           {#if start || end}
-            <span class="flex h-9 w-4 items-center justify-center rounded bg-accent-fill text-on-accent"
+            <span class="flex h-9 w-5 items-center justify-center rounded bg-accent-fill text-on-accent"
               ><span class="h-4 w-0.5 rounded bg-current"></span></span
             >
+          {:else}
+            <span class="flex h-8 w-full items-center justify-center bg-accent/15 text-on-accent-soft">
+              <span class="grid h-5 w-8 place-items-center rounded-md bg-accent-soft">
+                <Icon name="move-horizontal" class="size-5" />
+              </span>
+            </span>
           {/if}
         </div>
       {/each}
     </div>
+  </div>
+  <div class="mx-10 grid grid-cols-3 font-mono text-[10px] leading-3 text-muted" aria-hidden="true">
+    <span>{clock(0)}</span>
+    <span class="text-center">{clock(overview.midpointMs)}</span>
+    <span class="text-right">{clock(overview.endMs)}</span>
   </div>
 </div>

@@ -180,8 +180,9 @@ Mouse gestures, direct touch gestures and focused keyboard shortcuts SHALL contr
 #### Scenario: Navigate the whole ride with one hand
 
 - **WHEN** zoomed without map filtering
-- **THEN** a shared timeline shows the window within the ride with available speed, marker and fault context
+- **THEN** a shared time ruler shows the window within the whole session, with elapsed time labels and available marker and fault indicators
 - **AND** adjusting either end resizes the window, dragging the window pans and tapping outside recenters it
+- **AND** even when the window spans less than a pixel, the center grip remains separate from the handles and dragging its width pans one visible window
 - **AND** ordinary range limits, recording breaks, keyboard access and settled range requests apply
 
 #### Scenario: Select an annotation
@@ -209,6 +210,7 @@ One crosshair SHALL synchronize elapsed time across charts. Each loaded group SH
 
 - **WHEN** inspection is active on a chart with multiple visible lines
 - **THEN** exactly one tooltip is rendered for that chart, its value lines are separated vertically and colored to match their line tokens, and each marker uses the shared elapsed position and its field’s corresponding y-position
+- **AND** nearby [pause details](../ride-continuity/spec.md#requirement-compact-confirmed-recording-breaks) remain in the chart’s accessible description and are omitted from the tooltip
 
 #### Scenario: Tooltip near an edge
 
