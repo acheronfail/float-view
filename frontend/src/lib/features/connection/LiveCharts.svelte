@@ -57,7 +57,11 @@
           ? 'Waiting for live data'
           : 'Live'}</span
       >
-      <span>History is available in Session</span>
+      {#if connection?.trackingMode === 'guest'}
+        <span>Guest rides aren’t saved</span>
+      {:else if connection?.activeSession}
+        <span>See Current ride for history</span>
+      {/if}
     </div>
     <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
       {#each chartGroups as group (group.title)}

@@ -1015,6 +1015,22 @@ Firmware-fault and Refloat-disabled warnings SHALL appear above Live, Detailed a
 - **WHEN** authoritative flywheel state requires its non-dismissible safety overlay
 - **THEN** that overlay retains its existing exclusive interaction policy
 
+### Requirement: Live charts overlay
+
+The Live action menu SHALL offer `Live charts…` on saved and guest board connections. It SHALL open a full-screen overlay on Live using the [shared live trend history](#requirement-shared-bounded-live-trend-history). Opening and closing it SHALL preserve the active connection and recording state.
+
+#### Scenario: Saved recording
+
+- **WHEN** a rider opens `Live charts…` while recording
+- **THEN** the overlay shows rolling readings and directs the rider to [Current ride](../app-navigation/spec.md#requirement-current-ride-access) for the full recording
+- **AND** dismissing it returns to the same Live dashboard
+
+#### Scenario: Guest readings
+
+- **WHEN** a guest opens `Live charts…`
+- **THEN** the overlay shows rolling readings and explains that guest rides are not saved
+- **AND** opening it neither creates a recording nor offers recorded history
+
 ### Requirement: Shared bounded live trend history
 
 Custom charts and the live-chart overlay SHALL share one in-memory history for the active live screen, limited to 30 seconds and 1,500 points total. History SHALL consume existing delivered samples without additional telemetry requests, durable writes or background collection. Duplicate sample sequences SHALL NOT append duplicate points.

@@ -67,13 +67,17 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const menu = page.getByRole('button', { name: 'Board actions', exact: true });
       await menu.tap();
       const option = page.getByRole('button', { name: 'Live charts…', exact: true });
+      await option.waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Current ride', exact: true }).count(), 0);
       await option.click({ button: 'right' });
       await option.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 2 });
       await option.dispatchEvent('pointerup', { button: 0, isPrimary: false, pointerId: 2 });
       assert.equal(await menu.getAttribute('aria-expanded'), 'true');
       await option.tap();
       const charts = page.getByRole('dialog', { name: 'Live charts', exact: true });
-      await charts.waitFor();
+      await charts.getByText('Guest rides aren’t saved', { exact: true }).waitFor();
+      assert.match(page.url(), /#\/live$/);
+      assert.equal((await client.request('state.get', {})).activeConnection?.activeSession, null);
       assert.equal(await charts.getByRole('img').count(), 7);
       const remote = charts.getByRole('region', { name: 'Remote input', exact: true });
       assert.equal(

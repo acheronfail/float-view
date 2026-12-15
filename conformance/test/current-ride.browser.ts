@@ -124,6 +124,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const menu = page.getByRole('button', { name: 'Board actions', exact: true });
         assert.equal(await page.getByRole('button', { name: /Current ride/ }).count(), 0);
         await menu.click();
+        await page.getByRole('button', { name: 'Live charts…', exact: true }).click();
+        const charts = page.getByRole('dialog', { name: 'Live charts', exact: true });
+        await charts.getByText('See Current ride for history', { exact: true }).waitFor();
+        assert.match(page.url(), /#\/live$/);
+        await charts.getByRole('button', { name: 'Done', exact: true }).click();
+        await charts.waitFor({ state: 'hidden' });
+        assert.equal((await client.request('state.get', {})).activeConnection?.activeSession?.sessionId, sessionId);
+        await menu.click();
         const current = page.getByRole('button', { name: 'Current ride', exact: true });
         await current.waitFor();
         await current.dispatchEvent('pointerdown', { pointerId: 11, isPrimary: false, button: 0 });

@@ -227,17 +227,24 @@ Route parameters and navigation state SHALL remain bounded and MUST NOT be used 
 
 ### Requirement: Current ride access
 
-The Live action menu SHALL offer Charts… and Sessions SHALL offer Current ride for an active saved session. Live SHALL NOT reserve dashboard space for a separate current-ride button. It SHALL open the shared session viewer without disconnecting or changing recording. The active viewer SHALL provide Back to Live and Recording or Reconnecting status. Guest connections SHALL NOT offer recorded current-ride review.
+For an active saved session, the Live action menu and Sessions SHALL offer `Current ride`. Both SHALL open the same session viewer as the active recording in board history. Opening and leaving the viewer SHALL preserve the connection and recording. The viewer SHALL show Recording or Reconnecting and return to the entry point. Live SHALL keep this shortcut in the menu without a separate dashboard button.
 
-#### Scenario: Open and return
+#### Scenario: Open from Live
 
-- **WHEN** a saved-mode rider opens Charts… from Live or Current ride from Sessions and returns to Live
-- **THEN** the same connection and session remain active throughout
+- **WHEN** the rider chooses `Current ride` from Board actions
+- **THEN** the viewer opens the active recording and `Back to board` returns to Live
+
+#### Scenario: Open from Sessions or board history
+
+- **WHEN** the rider opens `Current ride` from Sessions
+- **THEN** the viewer's `Sessions` link returns to the saved-board index
+- **AND** opening the active recording from a board's history instead provides `Board sessions` to return to that history
 
 #### Scenario: Guest connection
 
 - **WHEN** the connection is in guest mode
-- **THEN** Charts… and Current ride are absent
+- **THEN** neither Live nor Sessions offers `Current ride`
+- **AND** the [Live charts overlay](../live-board-dashboard/spec.md#requirement-live-charts-overlay) remains available
 
 ### Requirement: Most recent ride access
 
