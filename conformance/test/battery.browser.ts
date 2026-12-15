@@ -110,6 +110,21 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await page.getByRole('dialog').count(), 1);
       assert.equal(await batteryDialog.getByLabel('Display name', { exact: true }).count(), 0);
       assert.equal(await batteryDialog.getByLabel('Motor', { exact: true }).count(), 0);
+      const capacityHelp = page.locator('#battery-capacity-help');
+      async function checkCapacityHelp() {
+        const capacity = page.getByRole('spinbutton', { name: 'Pack capacity (Ah, optional)', exact: true });
+        assert.equal(await capacity.getAttribute('aria-describedby'), 'battery-capacity-help');
+        await capacityHelp.waitFor();
+        const text = (await capacityHelp.innerText()).replace(/\s+/g, ' ');
+        assert.match(text, /Multiply cell capacity by the number of parallel cells/);
+        assert.match(text, /20S2P with 5 Ah cells is 10 Ah/);
+        assert.match(
+          text,
+          /tracks charge using battery current and gradually corrects the estimate when voltage settles/
+        );
+        assert.match(text, /Otherwise, it uses smoothed voltage readings/);
+      }
+      await checkCapacityHelp();
       const series = page.getByLabel('Battery series cells (S)', { exact: true });
       await series.fill('19');
       projection = 'reconnecting';
@@ -125,6 +140,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('button', { name: 'Board profile', exact: true }).click();
       await series.waitFor();
       assert.equal(await fallbackHelp.count(), 0, 'Board profile omits Live setup guidance');
+      await checkCapacityHelp();
       await page.keyboard.press('Escape');
       await page.getByRole('dialog', { name: 'Board configuration', exact: true }).waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
@@ -282,6 +298,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await batteryDialog.waitFor();
       await batteryDialog.getByRole('status').filter({ hasText: 'controller reports 18 series cells' }).waitFor();
       assert.equal(await fallbackHelp.count(), 0, 'a series mismatch has no controller fallback');
+      assert.equal(await capacityHelp.count(), 0, 'Basic mode omits Advanced capacity help');
       await page.keyboard.press('Escape');
       await batteryDialog.waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();

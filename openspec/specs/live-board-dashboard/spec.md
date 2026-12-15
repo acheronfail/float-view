@@ -940,10 +940,10 @@ The [shared battery editor](#requirement-saved-board-battery-estimation-controls
 
 #### Scenario: Explain capacity and estimation
 
-- **WHEN** a rider configures capacity in Advanced
-- **THEN** the editor explains that parallel cells multiply cell Ah and series cells do not
-- **AND** Advanced help or battery details explain that adding capacity enables charge tracking with gradual settled-voltage correction
-- **AND** battery help or details identify the current method and provisional status as an estimate
+- **WHEN** the rider opens Advanced in Board Profile or Live battery setup
+- **THEN** inline help directly below the optional pack capacity field explains that total Ah equals cell Ah multiplied by the parallel count, independent of series count. A 20S2P pack with 5 Ah cells has 10 Ah capacity
+- **AND** the help explains that Float View tracks charge using battery current and gradually corrects the estimate when voltage settles. Without capacity it uses smoothed voltage readings
+- **AND** the field exposes both explanations as its accessible description. Basic mode omits this help
 
 #### Scenario: Optional capacity entry
 
@@ -954,12 +954,12 @@ The [shared battery editor](#requirement-saved-board-battery-estimation-controls
 
 - **WHEN** an otherwise configured board has no capacity
 - **THEN** its voltage-smoothed estimate remains available without a setup warning or controller fallback
-- **AND** Advanced help or battery details explain that the estimate uses smoothed voltage
 
 #### Scenario: Provisional estimate
 
-- **WHEN** a connection starts under load or resumes after missing telemetry
-- **THEN** battery help or details identifies the estimate as provisional until settled convergence
+- **WHEN** Detailed view shows a charge estimate
+- **THEN** it identifies the current estimation method
+- **AND** when a connection starts under load or resumes after missing telemetry, it marks the estimate as provisional until it settles
 
 #### Scenario: Sudden voltage sag
 
