@@ -213,7 +213,7 @@ Board summaries and board-scoped session lists SHALL be derived from the existin
 
 ### Requirement: Session pruning controls and outcomes
 
-Sessions SHALL offer Prune all across saved boards. Session detail SHALL offer pruning for one eligible ride. The [pruning contract](../backend-contract/spec.md#requirement-irreversible-bounded-ride-pruning) governs which rides can change. The UI SHALL distinguish estimated savings before pruning from measured recovery afterward.
+Sessions SHALL offer Prune all across saved boards. Session detail SHALL offer pruning for one eligible ride and disable preview at its current resolution. The [pruning contract](../backend-contract/spec.md#requirement-irreversible-bounded-ride-pruning) governs which rides can change. The UI SHALL distinguish estimated savings before pruning from measured recovery afterward.
 
 #### Scenario: Review a batch preview
 

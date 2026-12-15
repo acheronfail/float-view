@@ -1080,37 +1080,33 @@ async function exerciseProductMethods(
     },
     'stale revision'
   );
-  const prunePreview = await client.request('session.prune.preview', {
-    scope: 'one',
-    sessionId: session.sessionId,
-    targetResolutionSeconds: 5,
-  });
+  const single = { scope: 'one' as const, sessionId: session.sessionId, targetResolutionSeconds: 5 };
+  const prunePreview = await client.request('session.prune.preview', single);
   assert.equal(prunePreview.operation.kind, 'prunePreview');
   assert.equal(prunePreview.operation.status, 'completed');
-  assert.ok(prunePreview.estimatedStoredSampleCount <= prunePreview.recordedSampleCount);
-  const prune = await client.request('session.prune.start', {
-    scope: 'one',
-    sessionId: session.sessionId,
-    targetResolutionSeconds: 5,
-  });
-  assert.equal(prune.kind, 'prune');
-  assert.ok(['queued', 'running', 'reclaiming', 'completed'].includes(prune.status));
-  let finished = prune;
-  if (prune.status !== 'completed') {
+  assert.ok(prunePreview.estimatedStoredSampleCount < prunePreview.recordedSampleCount);
+  const pruneOne = async () => {
+    const started = await client.request('session.prune.start', single);
+    assert.equal(started.kind, 'prune');
+    assert.ok(['queued', 'running', 'reclaiming', 'completed'].includes(started.status));
+    if (started.status === 'completed') return started;
     await client.request('state.get', {});
     const terminal = await client.waitForState((state) => {
       const operation = state.sessionOperation;
       return (
-        operation?.operationId === prune.operationId && ['completed', 'cancelled', 'failed'].includes(operation.status)
+        operation?.operationId === started.operationId &&
+        ['completed', 'cancelled', 'failed'].includes(operation.status)
       );
     });
-    assert.ok(terminal.sessionOperation);
-    finished = terminal.sessionOperation;
-  }
-  assert.equal(finished.status, 'completed');
-  assert.ok(Number.isSafeInteger(finished.completedSessions));
+    assert.equal(terminal.sessionOperation?.status, 'completed');
+    return terminal.sessionOperation;
+  };
+  const finished = await pruneOne();
+  assert.equal(finished.completedSessions, 1);
+  assert.equal(finished.pruneOutcome?.prunedSessions, 1);
   const afterPrune = await client.request('session.get', { sessionId: session.sessionId });
-  assert.ok(afterPrune.snapshot.historyRevision >= detail.snapshot.historyRevision);
+  assert.equal(afterPrune.prune.targetResolutionSeconds, single.targetResolutionSeconds);
+  assert.equal(afterPrune.snapshot.historyRevision, detail.snapshot.historyRevision + 1);
   const prunedMarkerRequest = {
     kind: 'markers' as const,
     sessionId: session.sessionId,
@@ -1135,9 +1131,26 @@ async function exerciseProductMethods(
   if (originalMarkers.kind === 'markers' && prunedMarkers.kind === 'markers')
     assert.deepEqual(prunedMarkers.markers, originalMarkers.markers);
 
-  const lateCancel = await client.request('session.prune.cancel', { operationId: prune.operationId });
+  const lateCancel = await client.request('session.prune.cancel', { operationId: finished.operationId });
   assert.deepEqual(lateCancel, finished);
   assert.deepEqual((await client.request('state.get', {})).sessionOperation, finished);
+  const revision = (await client.request('state.get', {})).sessionCatalogRevision;
+  const same = await client.request('session.prune.preview', single);
+  assert.equal(same.skipped, true);
+  assert.equal(same.operation.eligibleSessions, 0);
+  assert.equal(same.skipReason, 'already_at_or_below_target');
+  assert.equal(same.estimatedStoredSampleCount, afterPrune.storedSampleCount);
+  assert.equal(same.estimatedReclaimableBytes, 0);
+  const unchanged = await pruneOne();
+  assert.equal(unchanged.completedSessions, 1);
+  assert.equal(unchanged.pruneOutcome?.prunedSessions, 0);
+  assert.equal(unchanged.pruneOutcome?.unchangedSessions, 1);
+  assert.deepEqual(await client.request('session.get', { sessionId: single.sessionId }), afterPrune);
+  assert.equal((await client.request('state.get', {})).sessionCatalogRevision, revision);
+  for (const targetResolutionSeconds of [2, 7]) {
+    await expectError(client.request('session.prune.preview', { ...single, targetResolutionSeconds }), 'invalid_state');
+  }
+
   // The same target cannot remove any more rows from the ride just processed.
   const repeat = await client.request('session.prune.preview', { scope: 'all', targetResolutionSeconds: 5 });
   const { eligibleSessions, completedSessions } = repeat.operation;
@@ -1516,6 +1529,8 @@ async function createCompletedSession(
     }),
     /HTTP 400/
   );
+  // Keep enough samples for the first prune to remove rows before testing an equal-resolution retry.
+  await client.waitForState((state) => (state.activeConnection?.activeSession?.sampleCount ?? 0) >= 16);
   await client.request('session.end', { sessionId: markerSession.sessionId });
   await client.waitForState((value) => value.activeConnection === null, {
     afterRevision: ridingState.revision,

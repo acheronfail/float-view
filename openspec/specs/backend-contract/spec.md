@@ -819,12 +819,12 @@ A `samples` window query SHALL return chronological exact retained source rows f
 
 ### Requirement: Irreversible bounded ride pruning
 
-The backend SHALL support cancellable preview and execution for one completed ride or a frozen batch. Only one maintenance job SHALL run at once. Preview SHALL process rides sequentially within the historical reader limit and return only bounded aggregate counts. Execution SHALL process rides sequentially with per-ride atomic commits. Cancellation after commit SHALL reconcile and count that ride before stopping.
+The backend SHALL support cancellable preview and execution for one completed ride or a [frozen batch](#requirement-batch-pruning-eligibility-and-savings). Only one maintenance job SHALL run at once. Both phases SHALL process rides sequentially. Preview SHALL respect the historical reader limit and return bounded aggregate counts. Execution SHALL commit each ride atomically. Cancellation after commit SHALL reconcile and count that ride before stopping.
 
 #### Scenario: Retain representative source rows
 
 - **WHEN** a ride is pruned
-- **THEN** pruning SHALL use elapsed-zero-aligned whole-second buckets and retain only real source rows: session endpoints, the first non-null source for each recorded numeric field, both sides of observed riding-phase boundaries, event source samples, deterministic summary-maximum source samples, and at most eight additional rows per bucket selected as bucket endpoints then by deterministic maximum coverage of ordered per-field minimum/maximum roles. Equal summary maxima SHALL protect the earliest `(elapsedMs, sequence)` source. Selection SHALL stream with memory bounded by field count and one bucket and SHALL use bounded-lifecycle file-backed SQLite staging proportional to retained sequences rather than raw history. It SHALL never prune an active or deleting ride. Re-pruning SHALL require a strictly coarser integer-multiple resolution. Each ride SHALL commit or roll back atomically, preserve recorded count, available-field metadata, summaries, transitions, and elapsed coverage, update stored count/policy, and increment history revision.
+- **THEN** pruning SHALL use elapsed-zero-aligned whole-second buckets and retain only real source rows: session endpoints, the first non-null source for each recorded numeric field, both sides of observed riding-phase boundaries, event source samples, deterministic summary-maximum source samples, and at most eight additional rows per bucket selected as bucket endpoints then by deterministic maximum coverage of ordered per-field minimum/maximum roles. Equal summary maxima SHALL protect the earliest `(elapsedMs, sequence)` source. Selection SHALL stream with memory bounded by field count and one bucket and SHALL use bounded-lifecycle file-backed SQLite staging proportional to retained sequences rather than raw history. It SHALL never prune an active or deleting ride. Removing samples SHALL preserve recorded count, available-field metadata, summaries, transitions and elapsed coverage, update stored count and policy, and increment history revision once.
 
 #### Scenario: Preview one ride
 
@@ -833,8 +833,8 @@ The backend SHALL support cancellable preview and execution for one completed ri
 
 #### Scenario: Prune one ride
 
-- **WHEN** pruning a completed ride commits successfully
-- **THEN** only deterministically retained source rows remain, protected evidence and original summaries/events remain reachable, stored count decreases or remains equal, and all older snapshots conflict with the newer history revision
+- **WHEN** pruning removes samples from a completed ride
+- **THEN** only deterministically retained source rows remain, protected evidence and original summaries/events remain reachable, stored count decreases, and all older snapshots conflict with the newer history revision
 
 #### Scenario: Batch cancellation
 
@@ -846,10 +846,13 @@ The backend SHALL support cancellable preview and execution for one completed ri
 - **WHEN** `session.prune.cancel` names the current completed, cancelled or failed operation
 - **THEN** the backend returns its existing state and outcome unchanged, including any pending cleanup
 
-#### Scenario: Invalid re-prune
+#### Scenario: Re-prune a ride
 
-- **WHEN** a previously pruned ride is requested at an equal, finer, non-multiple, or misaligned resolution
-- **THEN** a single-ride request is rejected and a batch request reports that ride as skipped without changing its revision
+- **WHEN** a single-ride request repeats the stored resolution
+- **THEN** preview reports `skipped` with `already_at_or_below_target` and zero estimated savings. Execution succeeds with one unchanged ride and zero pruned rides. Both preserve samples, pruning metadata and history revision
+- **AND** [pending space recovery](#requirement-prune-completion-and-deferred-space-recovery) may continue without removing more samples
+- **WHEN** a single-ride request changes the resolution
+- **THEN** the backend rejects it unless the target is a strictly coarser aligned integer multiple of the stored resolution
 
 #### Scenario: Pruned export
 

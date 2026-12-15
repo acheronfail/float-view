@@ -3195,7 +3195,7 @@ export class MockBackend {
       scope,
       targetResolutionSeconds,
       completedSessions: kind === 'prunePreview' ? reviewed : 0,
-      eligibleSessions: this.pruneMembers.size,
+      eligibleSessions: kind === 'prune' && scope === 'one' ? 1 : this.pruneMembers.size,
       error: null,
     };
     this.operation = operation;
@@ -3250,6 +3250,8 @@ export class MockBackend {
     const completed: SessionOperationState = {
       ...operation,
       status: 'completed',
+      // A single skipped ride completes its job without committing a prune.
+      completedSessions: operation.scope === 'one' ? 1 : operation.completedSessions,
       pruneOutcome: this.pruneOutcome(operation, operation.completedSessions, cleanupPending),
     };
     this.operation = completed;
@@ -3265,10 +3267,7 @@ export class MockBackend {
   private pruneOutcome(operation: SessionOperationState, prunedSessions: number, cleanupPending: boolean) {
     return {
       prunedSessions,
-      unchangedSessions: Math.max(
-        0,
-        (operation.scope === 'one' ? 1 : (operation.eligibleSessions ?? 0)) - prunedSessions
-      ),
+      unchangedSessions: Math.max(0, (operation.eligibleSessions ?? 0) - prunedSessions),
       recoveredBytes: null,
       cleanupPending,
       cleanupIncomplete: false,
