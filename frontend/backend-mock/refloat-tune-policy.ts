@@ -1,3 +1,4 @@
+import { tuneCompatibilityVersion } from '../src/lib/backend/refloat-tune-version.ts';
 import type { RefloatConfigurationIdentity } from '../src/lib/backend/contract.ts';
 
 /** Supported patch families preserve running state from Refloat 1.1 onward. */
@@ -6,18 +7,6 @@ export function supportsRidingTuneApply(packageVersion: string | null | undefine
     /^1\.[123]\.(?:0|[1-9]\d{0,2})(?:-[A-Za-z][A-Za-z0-9.+-]{0,19})?$/.test(packageVersion ?? '') &&
     Number((packageVersion ?? '').split(/[.-]/)[2]) <= 255
   );
-}
-
-/** Preserve the existing public/stored identity normalization for audited betas. */
-export function tunePackageVersion(version: string): string {
-  return version === '1.3.1-beta2' || version === '1.3.1-beta3' ? '1.3.1' : version;
-}
-
-/** Compatibility key only; saved and observed patch identities remain unchanged. */
-export function tuneCompatibilityVersion(version: string): string {
-  const canonical = tunePackageVersion(version);
-  const match = /^(1\.[0-3])\.(0|[1-9]\d{0,2})$/.exec(canonical);
-  return match && Number(match[2]) <= 255 ? `${match[1]}.x` : canonical;
 }
 
 // Audited full-schema equivalence within stable minors. Keep aligned with the

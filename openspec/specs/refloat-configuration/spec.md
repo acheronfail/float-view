@@ -127,7 +127,7 @@ A Refloat configuration write SHALL require the active ready read/write connecti
 
 ### Requirement: Saved configurations and Tune application
 
-Native persistence SHALL store bounded revisioned named Tunes with opaque ID, optional description, package name, Tune-family version, full-schema fingerprint, wire signature, typed values and timestamps. List/apply/overwrite SHALL match supported stable minor, audited schema equivalence and wire signature. Cross-minor and unknown-schema Tunes SHALL remain isolated. Stored stable versions and fingerprints SHALL remain unchanged. Create/update/delete SHALL retain revision-conflict rules.
+Native persistence SHALL store bounded revisioned named Tunes with opaque ID, optional description, package name, Tune-family version, full-schema fingerprint, wire signature, typed portable values and timestamps. Filtered listing, apply and overwrite SHALL follow [Tune family compatibility](#requirement-bounded-tune-family-compatibility). Unfiltered listing SHALL include incompatible Tunes. Create/update/delete SHALL retain revision-conflict rules.
 
 #### Scenario: Apply Tune while riding
 
@@ -146,7 +146,7 @@ Native persistence SHALL store bounded revisioned named Tunes with opaque ID, op
 
 #### Scenario: Compatible Tune list
 
-- **WHEN** Tunes are opened for Refloat 1.1.2
+- **WHEN** the service lists Tunes filtered for Refloat 1.1.2
 - **THEN** applicable results contain bounded compatible records from stable 1.1.x with the active signature
 
 #### Scenario: Package upgrade
@@ -333,6 +333,7 @@ Stable patches within each verified minor SHALL share Tunes across audited schem
 - **WHEN** a saved Tune belongs to a supported stable minor family, including after overwrite from another patch
 - **THEN** its card displays the compatible range, such as Refloat 1.3.x, while its stored source identity remains unchanged
 - **AND** versions outside these families retain their exact label
+- **AND** matching labels alone do not establish compatibility. The [Tune library](../live-board-dashboard/spec.md#requirement-saved-tune-library) uses the backend's filtered results for the connected board
 
 #### Scenario: Existing beta Tune on stable
 

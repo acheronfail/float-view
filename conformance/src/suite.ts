@@ -1,5 +1,5 @@
 import { validatePermissions } from '../../frontend/src/lib/backend/permissions.ts';
-import { tunePackageVersion, tuneCompatibilityVersion } from '../../frontend/backend-mock/refloat-tune-policy.ts';
+import { tunePackageVersion, tuneCompatibilityVersion } from '../../frontend/src/lib/backend/refloat-tune-version.ts';
 import assert from 'node:assert/strict';
 import {
   liveWidgetFields,

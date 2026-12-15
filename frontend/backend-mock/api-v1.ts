@@ -2,7 +2,8 @@ import { defaultUnitPreferences, emptySpeedCalibration, measurementKinds } from 
 import type { SessionExportProgress } from '../src/lib/backend/contract.ts';
 import type { ConnectionContextEvent } from '../src/lib/backend/contract.ts';
 import { MockDiagnostics } from './diagnostics.ts';
-import { supportsRidingTuneApply, sameRefloatTuneIdentity, tunePackageVersion } from './refloat-tune-policy.ts';
+import { supportsRidingTuneApply, sameRefloatTuneIdentity } from './refloat-tune-policy.ts';
+import { tunePackageVersion } from '../src/lib/backend/refloat-tune-version.ts';
 import { validBoardAppearance } from '../src/lib/backend/board-appearance.ts';
 import { validRefloatEditorDraft } from '../src/lib/backend/refloat-editor-draft.ts';
 import type { RefloatEditorDraft } from '../src/lib/backend/contract.ts';

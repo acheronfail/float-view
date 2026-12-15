@@ -10,6 +10,7 @@
     RefloatTune,
     RefloatTuneSummary,
   } from '$lib/backend/contract';
+  import { tuneCompatibilityVersion } from '$lib/backend/refloat-tune-version';
   import { backendState } from '$lib/backend/state.svelte';
   import InformationDialog from '$lib/ui/InformationDialog.svelte';
   import Menu from '$lib/ui/Menu.svelte';
@@ -42,7 +43,11 @@
       return 'Read the board tune before applying.';
     }
     if (!compatibleTuneIds.has(tune.tuneId)) {
-      return 'This tune uses a different Refloat version or configuration.';
+      const required = tuneCompatibilityVersion(tune.identity.packageVersion);
+      const board = current.identity.packageVersion;
+      return required === tuneCompatibilityVersion(board)
+        ? 'This tune uses a different configuration and cannot be applied to this board.'
+        : `Requires Refloat ${required}. This board uses ${board}.`;
     }
     return null;
   }
@@ -514,7 +519,7 @@
                 class:border-outline={!!reason}
                 class:text-muted={!!reason}
                 class:border-accent={!reason}
-                class:text-accent={!reason}>Refloat {tune.identity.packageVersion}</span
+                class:text-accent={!reason}>Refloat {tuneCompatibilityVersion(tune.identity.packageVersion)}</span
               >
             </span>
             {#if tune.description}<span class="mt-1 block text-sm">{tune.description}</span>{/if}

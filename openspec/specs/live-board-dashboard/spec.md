@@ -740,24 +740,36 @@ The live-board action surface SHALL present `Configure Refloat` after configurat
 - **WHEN** runtime lighting differs from `leds.on` or `leds.headlights_on` in the configuration
 - **THEN** the UI presents the values as current runtime override and persistent startup default respectively rather than implying they have diverged accidentally
 
-### Requirement: Exact-version Tunes experience
+### Requirement: Saved Tune library
 
-Tunes SHALL present bounded named full Refloat configurations applicable to the active exact package version and schema signature, support create/rename/describe/delete with revision-conflict recovery, show a bounded diff from current values, and apply only through the normal persistent-write confirmation and verification flow. UI copy SHALL identify these records as complete Refloat configurations and MUST NOT claim compatibility with upstream Refloat's curated QML Tune subset or migrations.
+Tunes SHALL open a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) listing all saved Tunes, with backend-matched Tunes first. Cards SHALL show the version label defined by [Tune family compatibility](../refloat-configuration/spec.md#requirement-bounded-tune-family-compatibility). The library SHALL support saving, renaming, describing and deleting Tunes with revision-conflict recovery.
 
-#### Scenario: Matching Tunes
+#### Scenario: Browse a mixed library
 
-- **WHEN** the user opens Tunes for a supported active package
-- **THEN** a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) lists only applicable exact-version/signature records with bounded metadata
+- **WHEN** the user opens Tunes and scrolls through the library
+- **THEN** each Tune appears once, even when compatible and unfiltered pages overlap
+- **AND** each card shows its name, version label, optional description and availability
+
+#### Scenario: Describe saved Tunes
+
+- **WHEN** the library describes what a Tune contains
+- **THEN** it identifies the portable Refloat settings and makes no claim of compatibility with upstream QML Tunes or migrations
+
+#### Scenario: Manage an incompatible Tune
+
+- **WHEN** a saved Tune is incompatible with the connected board
+- **THEN** its card shows `Unavailable` and selecting it explains whether the version family or configuration differs
+- **AND** rename and delete remain available. Overwrite is disabled and no apply request is sent
 
 #### Scenario: Apply Tune
 
-- **WHEN** the user confirms an eligible saved configuration whose values differ from a fresh normal-mode current revision
-- **THEN** the frontend sends one apply request and reports success only after native readback verification
+- **WHEN** the user selects a compatible Tune
+- **THEN** the UI follows [Tune review and confirmation](../refloat-configuration/spec.md#requirement-review-tune-application-before-writing) and reports a successful write only after verified readback
 
 #### Scenario: Version changes
 
-- **WHEN** the connected Refloat exact version changes
-- **THEN** records from the former version disappear from the applicable list and are not silently transformed
+- **WHEN** the user reopens Tunes after the connected package changes
+- **THEN** the library reflects compatibility with the new board configuration without changing stored Tunes
 
 ### Requirement: Shared estimated battery percentage in live views
 
