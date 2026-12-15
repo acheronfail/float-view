@@ -12,6 +12,66 @@ import { ConformanceClient } from '../src/client.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  test(`${name}: batch preview counts skips and prevents empty confirmation`, { timeout: 60000 }, async () => {
+    const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
+    const endpoint = getMockBootstrap(port);
+    const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
+    const browser = await engine.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      if (name === 'chromium')
+        await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
+      await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+      await page.goto(`${endpoint.origin}/#/sessions`);
+      await page.locator('footer[aria-label="Session storage"]').waitFor();
+      page.setDefaultTimeout(5000);
+      await client.request('session.prune.start', { scope: 'one', sessionId: 'session-1', targetResolutionSeconds: 6 });
+      await client.waitForState((s) => s.sessionOperation?.status === 'completed', { afterRevision: 0 });
+      const open = async () => {
+        await page.getByRole('button', { name: 'Session actions', exact: true }).tap();
+        await page.getByRole('button', { name: 'Prune all', exact: true }).tap();
+      };
+      const dialog = page.getByRole('alertdialog', { name: 'Prune all sessions?' });
+      const preview = async (seconds: number, eligible: number, skipped: number) => {
+        const field = dialog.getByLabel('Target resolution');
+        await field.fill(String(seconds));
+        await field.blur();
+        await dialog.getByRole('button', { name: 'Preview', exact: true }).tap();
+        await dialog.getByText('Eligible sessions: ' + eligible, { exact: true }).waitFor();
+        await dialog.getByText('Skipped sessions: ' + skipped, { exact: true }).waitFor();
+        const confirm = dialog.getByRole('button', { name: 'Prune all', exact: true });
+        assert.equal(await confirm.isEnabled(), eligible > 0);
+        return confirm;
+      };
+      await open();
+      const confirm = await preview(10, 1, 1);
+      await dialog.getByText('Estimated space recoverable: 137.5 KB').waitFor();
+      await confirm.tap();
+      await dialog.waitFor({ state: 'hidden' });
+      await client.waitForState(
+        (s) =>
+          s.sessionOperation?.scope === 'all' &&
+          s.sessionOperation.kind === 'prune' &&
+          s.sessionOperation.status === 'completed',
+        { afterRevision: 0 }
+      );
+      assert.equal((await client.request('session.get', { sessionId: 'session-1' })).prune.targetResolutionSeconds, 6);
+      assert.equal((await client.request('session.get', { sessionId: 'session-2' })).prune.targetResolutionSeconds, 10);
+      await open();
+      await preview(5, 0, 2);
+      await dialog.getByText(/No sessions can be pruned/).waitFor();
+      await dialog.getByText('Estimated space recoverable: 0 B').waitFor();
+      await preview(30, 2, 0);
+      await client.request('session.delete', { sessionId: 'session-1' });
+      await client.request('session.delete', { sessionId: 'session-2' });
+      await preview(10, 0, 0);
+      await dialog.getByText('There are no completed sessions to prune.').waitFor();
+    } finally {
+      await browser.close();
+      client.close();
+      await stopMockServer();
+    }
+  });
   test(`${name}: interrupted batches wait for a touch or keyboard decision`, { timeout: 60000 }, async () => {
     const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
     const endpoint = getMockBootstrap(port);

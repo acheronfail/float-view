@@ -357,6 +357,83 @@ fn preview_all(store: &mut ProductStore) -> String {
 }
 
 #[test]
+fn mixed_batches_count_skips_and_only_prune_eligible_rides() {
+    for (prior, target) in [(10, 10), (15, 10), (12, 20)] {
+        let (_dir, mut store, ids) = setup();
+        // Put the incompatible ride first. Neither preview nor confirmation
+        // may stop before the later rides.
+        store
+            .begin_maintenance(Some(&ids[0]), prior, false, 1)
+            .unwrap();
+        finish_job(&mut store);
+        let unchanged = store.session(&ids[0]).unwrap();
+        assert_eq!(unchanged.history_revision, 1);
+        store.begin_maintenance(None, target, true, 2).unwrap();
+        finish_job(&mut store);
+        let preview = store.maintenance().unwrap().unwrap();
+        assert_eq!(
+            (preview.completed_sessions, preview.skipped_sessions),
+            (3, 1)
+        );
+        let expected = preview.retained_samples - unchanged.stored_sample_count;
+        assert!(expected < 200);
+        store
+            .confirm_batch(&preview.operation_id, target, 3)
+            .unwrap();
+        finish_job(&mut store);
+        let job = store.maintenance().unwrap().unwrap();
+        assert_eq!(job.completed_sessions, 2);
+        assert_eq!(job.retained_samples, expected);
+        assert_eq!(job.reclaimable_bytes, preview.reclaimable_bytes);
+        assert_eq!(store.session(&ids[0]).unwrap(), unchanged);
+        for id in &ids[1..] {
+            assert_eq!(store.session(id).unwrap().history_revision, 1);
+        }
+        store.begin_maintenance(None, target, true, 4).unwrap();
+        finish_job(&mut store);
+        let skipped = store.maintenance().unwrap().unwrap();
+        assert_eq!(
+            (skipped.completed_sessions, skipped.skipped_sessions),
+            (3, 3)
+        );
+        assert_eq!(skipped.reclaimable_bytes, 0);
+    }
+}
+
+#[test]
+fn batch_excludes_unchanged_samples_and_accepts_a_coarser_multiple() {
+    let (_dir, mut store, ids) = setup();
+    store.begin_maintenance(None, 1, true, 1).unwrap();
+    finish_job(&mut store);
+    assert_eq!(store.maintenance().unwrap().unwrap().skipped_sessions, 3);
+    store
+        .begin_maintenance(Some(&ids[0]), 10, false, 2)
+        .unwrap();
+    finish_job(&mut store);
+    let preview = store.begin_maintenance(None, 20, true, 3).unwrap();
+    finish_job(&mut store);
+    assert_eq!(store.maintenance().unwrap().unwrap().skipped_sessions, 0);
+    store.confirm_batch(&preview.operation_id, 20, 4).unwrap();
+    finish_job(&mut store);
+    assert_eq!(store.session(&ids[0]).unwrap().history_revision, 2);
+}
+
+#[test]
+fn unreadable_history_is_not_a_batch_skip() {
+    let (_dir, mut store, ids) = setup();
+    let path = store.session_path(&ids[0]).unwrap();
+    store.begin_maintenance(None, 10, true, 1).unwrap();
+    let work = store.next_maintenance_work(2).unwrap().unwrap();
+    let db = Connection::open(path).unwrap();
+    db.execute("DELETE FROM session_metadata", []).unwrap();
+    drop(db);
+    let job = store.complete_maintenance_work(work.run(3), 4).unwrap();
+    assert_eq!(job.state, "failed");
+    assert_eq!(job.skipped_sessions, 0);
+    assert!(store.confirm_batch(&job.operation_id, 10, 5).is_err());
+}
+
+#[test]
 fn preview_authorizes_only_reviewed_members_once() {
     let (dir, mut store, ids) = setup();
     // Model a ride that was still recording (including paused) when the

@@ -1134,6 +1134,12 @@ async function exerciseProductMethods(
 
   const cancelledPrune = await client.request('session.prune.cancel', { operationId: prune.operationId });
   assert.ok(['completed', 'cancelled'].includes(cancelledPrune.status));
+  // The same target cannot remove any more rows from the ride just processed.
+  const repeat = await client.request('session.prune.preview', { scope: 'all', targetResolutionSeconds: 5 });
+  const { eligibleSessions, completedSessions } = repeat.operation;
+  assert.ok(eligibleSessions !== null && eligibleSessions >= 0 && eligibleSessions < completedSessions);
+  assert.equal(repeat.skipped, eligibleSessions === 0);
+  if (repeat.skipped) assert.equal(repeat.estimatedReclaimableBytes, 0);
   const csvExport = await client.request('session.export', {
     sessionId: session.sessionId,
     format: 'csv',
@@ -2692,6 +2698,8 @@ export async function runRideContinuityConformance(target: Target) {
     assert.equal(replaced.pausedRide?.sessionId, sessionId);
     assert.equal(replaced.pausedRide?.resumeUntil, repeated.pausedRide?.resumeUntil);
     const pausedPreview = await client.request('session.prune.preview', batch);
+    assert.equal(pausedPreview.operation.eligibleSessions, activePreview.operation.eligibleSessions);
+    assert.equal(pausedPreview.skipped, pausedPreview.operation.eligibleSessions === 0);
     assert.equal(pausedPreview.operation.completedSessions, activePreview.operation.completedSessions);
     await expectError(client.request('session.prune.start', batch as never), 'invalid_request');
     await expectError(
@@ -2730,7 +2738,7 @@ export async function runRideContinuityConformance(target: Target) {
     const final = complete(current)
       ? current
       : await client.waitForState(complete, { afterRevision: current.revision });
-    assert.equal(final.sessionOperation?.completedSessions, pausedPreview.operation.completedSessions);
+    assert.equal(final.sessionOperation?.completedSessions, pausedPreview.operation.eligibleSessions);
     assert.deepEqual((await client.request('session.get', { sessionId })).snapshot, beforePrune.snapshot);
     await expectError(client.request('session.prune.start', confirmation), 'invalid_state');
     return { target: target.name, revision: final.revision };

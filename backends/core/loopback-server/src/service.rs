@@ -81,9 +81,20 @@ impl Backend {
             let recorded = service
                 .maintenance_recorded_samples()
                 .map_err(|_| Failure::Internal)?;
-            Ok(
-                serde_json::json!({"operation":operation,"recordedSampleCount":recorded,"estimatedStoredSampleCount":record.retained_samples,"estimatedReclaimableBytes":record.reclaimable_bytes,"skipped":record.completed_sessions==record.skipped_sessions,"skipReason":if record.completed_sessions==record.skipped_sessions{Some("already_at_or_below_target")}else{None}}),
-            )
+            let skipped = record.completed_sessions == record.skipped_sessions;
+            let reason = if record.scope == "all" {
+                "no_eligible_sessions"
+            } else {
+                "already_at_or_below_target"
+            };
+            Ok(serde_json::json!({
+                "operation": operation,
+                "recordedSampleCount": recorded,
+                "estimatedStoredSampleCount": record.retained_samples,
+                "estimatedReclaimableBytes": record.reclaimable_bytes,
+                "skipped": skipped,
+                "skipReason": skipped.then_some(reason)
+            }))
         } else {
             Ok(operation)
         }

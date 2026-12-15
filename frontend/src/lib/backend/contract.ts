@@ -1002,7 +1002,9 @@ export interface SessionOperationState {
   sessionId: string | null;
   scope: 'one' | 'all';
   targetResolutionSeconds: number | null;
+  /** A completed prune preview counts all reviewed sessions, including skips. */
   completedSessions: number;
+  /** For a completed preview, the subset that would lose samples. */
   eligibleSessions: number | null;
   error: BackendError | null;
 }

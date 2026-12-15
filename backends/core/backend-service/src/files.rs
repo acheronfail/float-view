@@ -829,6 +829,9 @@ mod tests {
         ));
     }
     fn setup() -> (support::TestDirectory, BackendService, String) {
+        setup_with_samples(1)
+    }
+    fn setup_with_samples(count: u64) -> (support::TestDirectory, BackendService, String) {
         let dir = support::TestDirectory::new();
         let mut service = BackendService::open(dir.path()).unwrap();
         service
@@ -845,9 +848,14 @@ mod tests {
             .unwrap();
         let mut writer =
             SessionWriter::open(service.store.session_path(&session.session_id).unwrap()).unwrap();
-        let mut sample = support::sample(1, 0);
-        sample.ride_state = RideState::Riding;
-        writer.append_samples(&[sample]).unwrap();
+        let samples: Vec<_> = (1..=count)
+            .map(|i| {
+                let mut sample = support::sample(i, i - 1);
+                sample.ride_state = RideState::Riding;
+                sample
+            })
+            .collect();
+        writer.append_samples(&samples).unwrap();
         writer.close().unwrap();
         service
             .store
@@ -917,7 +925,7 @@ mod tests {
     #[test]
     fn interrupted_batch_is_published_before_work_is_admitted() {
         use crate::operations::Operation;
-        let (dir, mut service, _) = setup();
+        let (dir, mut service, _) = setup_with_samples(10);
         let preview = service.begin_maintenance(None, 10, true, 1).unwrap();
         while let Some(work) = service.next_maintenance_work(2).unwrap() {
             service.complete_maintenance_work(work.run(3), 4).unwrap();

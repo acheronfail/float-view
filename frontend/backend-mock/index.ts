@@ -366,7 +366,7 @@ function createWebSocketServer(
 }
 
 function mockSessionDataResult(request: SessionDataRequest): Record<string, unknown> {
-  if (request.snapshot.historyRevision !== 0) {
+  if (request.snapshot.historyRevision !== activeMockBackend?.historyRevision(request.sessionId)) {
     throw new Error('Published session history revision is stale');
   }
   if (request.kind === 'rideTime') {

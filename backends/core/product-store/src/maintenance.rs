@@ -65,6 +65,7 @@ pub struct MaintenanceWork {
     session_id: String,
     previous: Option<String>,
     resolution: u64,
+    batch: bool,
     preview: bool,
     lease: SessionLease,
     cancellation: MaintenanceCancellation,
@@ -103,9 +104,13 @@ impl MaintenanceWork {
         let metadata = reader.metadata()?;
         let marker = reader.marker()?;
         drop(reader);
-        // A crash after session commit but before job progress must not prune twice.
-        if metadata.retained_resolution_seconds == self.resolution {
-            if !self.preview {
+        let current = metadata.retained_resolution_seconds;
+        // Only a resolution mismatch is skippable. Reader and selector errors
+        // must still fail the job. A replay after commit may need compaction.
+        if current == self.resolution
+            || (self.batch && !SessionPruner::accepts_resolution(current, self.resolution))
+        {
+            if !self.preview && current == self.resolution {
                 self.reclaim(on_reclaiming)?;
             }
             return Ok(WorkResult {
@@ -394,6 +399,7 @@ impl ProductStore {
             session_id: id,
             previous: job.last_session_id,
             resolution: job.target_resolution_seconds,
+            batch: job.scope == "all",
             preview: job.kind == "prune_preview",
             lease,
             cancellation: MaintenanceCancellation::default(),
@@ -414,11 +420,14 @@ impl ProductStore {
                     && matches!(j.state.as_str(), "running" | "cancel_requested")
             })
             .ok_or(Error::Busy)?;
-        // Even a failed worker may have committed. Keep the lease until reconciled.
-        self.reconcile_session(&work.session_id)?;
+        // Only execution can commit. Re-reading corrupt metadata after a failed
+        // preview would leave the job running and hide the worker failure.
+        if !work.preview {
+            self.reconcile_session(&work.session_id)?;
+        }
         match completion.result {
             Ok(value) => {
-                if job.scope == "all" && job.kind == "prune_preview" {
+                if job.scope == "all" && job.kind == "prune_preview" && !value.skipped {
                     self.catalog.execute(
                         "UPDATE prune_member SET reviewed=1 WHERE session_id=?",
                         [&work.session_id],

@@ -16,10 +16,19 @@ pub fn bluetooth(facts: &Bluetooth, scanning: bool) -> Value {
     result
 }
 pub fn maintenance(job: &Maintenance) -> Value {
+    let eligible = if job.kind == "prune_preview" && job.state == "completed" {
+        job.completed_sessions.checked_sub(job.skipped_sessions)
+    } else if job.scope == "one" {
+        Some(1)
+    } else if job.state == "completed" {
+        Some(job.completed_sessions)
+    } else {
+        None
+    };
     json!({"operationId":job.operation_id,"kind":if job.kind == "prune_preview" {"prunePreview"}else{"prune"},
         "status":match job.state.as_str() { "cancel_requested" => "cancelling", "pending" => "queued", state => state },"sessionId":job.session_id,
         "scope":job.scope,"targetResolutionSeconds":job.target_resolution_seconds,"completedSessions":job.completed_sessions,
-        "eligibleSessions":if job.scope=="one" { Some(1) } else if job.state=="completed" { Some(job.completed_sessions) } else { None },
+        "eligibleSessions":eligible,
         "error":job.error.as_ref().map(|_|error(&Failure::Internal))})
 }
 fn firmware_info(firmware: &Firmware, version: &str) -> Value {

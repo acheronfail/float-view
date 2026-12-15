@@ -31,6 +31,8 @@
   const resolutionValid = $derived(validPruneResolution(targetResolutionSeconds, existingResolutionSeconds));
   const previewCurrent = $derived(preview !== null && previewResolution === targetResolutionSeconds);
 
+  const nothingToPrune = $derived(previewCurrent && preview?.skipped === true);
+
   $effect(() => {
     if (open && !wasOpen) {
       targetResolutionSeconds = suggestedPruneResolution(existingResolutionSeconds);
@@ -47,7 +49,7 @@
   }
 
   async function proceed() {
-    if (busy || !resolutionValid) return;
+    if (busy || !resolutionValid || nothingToPrune) return;
     busy = true;
     operationError = null;
     try {
@@ -78,7 +80,7 @@
   confirmLabel={previewCurrent ? (scope === 'all' ? 'Prune all' : 'Prune') : 'Preview'}
   appearance="warning"
   {busy}
-  confirmDisabled={!resolutionValid}
+  confirmDisabled={!resolutionValid || nothingToPrune}
   error={operationError}
   onconfirm={proceed}
   {oncancel}
@@ -116,8 +118,19 @@
   {/if}
   {#if previewCurrent && preview}
     <div class="mt-4 rounded-lg border border-outline bg-canvas p-3 text-sm">
-      {#if scope === 'all'}<p>Sessions previewed: {preview.operation.completedSessions}</p>{/if}
-      {#if preview.skipped}
+      {#if scope === 'all'}
+        {@const eligible = preview.operation.eligibleSessions ?? 0}
+        <p>Eligible sessions: {eligible.toLocaleString()}</p>
+        <p>Skipped sessions: {(preview.operation.completedSessions - eligible).toLocaleString()}</p>
+        <p class="mt-1 text-muted">{formatPruneBytes(preview.estimatedReclaimableBytes)}</p>
+        {#if nothingToPrune}
+          <p class="mt-2" role="status">
+            {preview.operation.completedSessions === 0
+              ? 'There are no completed sessions to prune.'
+              : 'No sessions can be pruned at this resolution. Try a larger multiple of the existing resolution.'}
+          </p>
+        {/if}
+      {:else if preview.skipped}
         <p>No samples would be removed at this resolution.</p>
       {:else}
         <p>

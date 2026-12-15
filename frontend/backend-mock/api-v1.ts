@@ -305,7 +305,14 @@ const sessionFields = Object.entries(detailedSeriesValues({}))
         : ('stable' as const),
   }));
 
-function sessionMetadata(summary: SessionSummary): SessionMetadata {
+interface MockPrune {
+  resolution: number;
+  stored: number;
+  revision: number;
+}
+
+function sessionMetadata(summary: SessionSummary, pruned?: MockPrune): SessionMetadata {
+  const storedSampleCount = pruned?.stored ?? summary.sampleCount;
   const hasLocation = summary.sessionId === 'session-1';
   return {
     summary,
@@ -315,15 +322,15 @@ function sessionMetadata(summary: SessionSummary): SessionMetadata {
     fields: summary.sampleCount > 0 ? sessionFields : [],
     eventCount: summary.eventCount,
     recordedSampleCount: summary.sampleCount,
-    storedSampleCount: summary.sampleCount,
+    storedSampleCount,
     prune: {
-      targetResolutionSeconds: null,
+      targetResolutionSeconds: pruned?.resolution ?? null,
       recordedSampleCount: summary.sampleCount,
-      storedSampleCount: summary.sampleCount,
+      storedSampleCount,
       policy: null,
     },
     snapshot: {
-      historyRevision: 0,
+      historyRevision: pruned?.revision ?? 0,
       committedSampleSequence: Math.max(0, summary.sampleCount - 1),
       committedEventSequence: Math.max(0, summary.eventCount - 1),
       committedElapsedMs: summary.totalElapsedMs,
@@ -585,7 +592,8 @@ export class MockBackend {
   };
 
   private operation?: SessionOperationState;
-  private pruneMembers = new Set<SessionSummary>();
+  private pruneMembers = new Map<SessionSummary, number>();
+  private pruned = new WeakMap<SessionSummary, MockPrune>();
   private operationTimer?: ReturnType<typeof setTimeout>;
 
   constructor(
@@ -1600,13 +1608,13 @@ export class MockBackend {
               : null,
           });
         }
-        return success(id, { marker, snapshot: sessionMetadata(found).snapshot });
+        return success(id, { marker, snapshot: sessionMetadata(found, this.pruned.get(found)).snapshot });
       }
       case 'session.get': {
         const found = this.findSession(params);
         return found
           ? success(id, {
-              ...sessionMetadata(found),
+              ...sessionMetadata(found, this.pruned.get(found)),
               recordingBreaks: structuredClone(this.recordingBreaks.get(found.sessionId) ?? []),
               connectionContextCount: this.connectionContexts.get(found.sessionId)?.length ?? 0,
               markerCount: this.rideMarkers.get(found.sessionId)?.length ?? 0,
@@ -1780,24 +1788,38 @@ export class MockBackend {
                 item.sessionId !== this.state.pausedRide?.sessionId &&
                 (preview || this.pruneMembers.has(item))
             );
-        this.pruneMembers = new Set(members);
+        const eligible = new Map<SessionSummary, number>();
+        let estimatedStoredSampleCount = 0;
+        let estimatedReclaimableBytes = 0;
+        for (const item of members) {
+          const current = this.pruned.get(item);
+          const stored = current?.stored ?? item.sampleCount;
+          const compatible = !current || (target > current.resolution && target % current.resolution === 0);
+          if (!compatible && !all && current?.resolution !== target)
+            return failure(id, 'invalid_state', 'Choose a coarser multiple of the current resolution');
+          const retained = compatible
+            ? Math.min(stored, Math.ceil(item.totalElapsedMs / (target * 1000)) * 8 + 2)
+            : stored;
+          if (retained < stored) eligible.set(item, retained);
+          estimatedStoredSampleCount += retained;
+          estimatedReclaimableBytes += (stored - retained) * 256;
+        }
+        this.pruneMembers = eligible;
         const operation = this.startOperation(
           preview ? 'prunePreview' : 'prune',
           found?.sessionId ?? null,
           all ? 'all' : 'one',
-          target
+          target,
+          members.length
         );
         if (!preview) return success(id, operation);
         const estimate: SessionPrunePreview = {
           operation,
           recordedSampleCount: members.reduce((sum, item) => sum + item.sampleCount, 0),
-          estimatedStoredSampleCount: members.reduce(
-            (sum, item) => sum + Math.min(item.sampleCount, Math.ceil(item.totalElapsedMs / (target * 1000)) * 8 + 2),
-            0
-          ),
-          estimatedReclaimableBytes: found ? Math.max(0, found.sampleCount - 2) * 256 : null,
-          skipped: members.length === 0,
-          skipReason: null,
+          estimatedStoredSampleCount,
+          estimatedReclaimableBytes,
+          skipped: eligible.size === 0,
+          skipReason: eligible.size ? null : all ? 'no_eligible_sessions' : 'already_at_or_below_target',
         };
         return success(id, estimate);
       }
@@ -2966,6 +2988,11 @@ export class MockBackend {
       .map((session) => session.sessionId);
   }
 
+  historyRevision(sessionId: string): number {
+    const session = this.findSession({ sessionId });
+    return session ? (this.pruned.get(session)?.revision ?? 0) : 0;
+  }
+
   hasSession(sessionId: string): boolean {
     return Boolean(this.findSession({ sessionId }));
   }
@@ -3106,7 +3133,8 @@ export class MockBackend {
     kind: SessionOperationState['kind'],
     sessionId: string | null,
     scope: SessionOperationState['scope'],
-    targetResolutionSeconds: number
+    targetResolutionSeconds: number,
+    reviewed: number
   ): SessionOperationState {
     const operation: SessionOperationState = {
       operationId: `${kind}-${this.state.revision + 1}`,
@@ -3115,7 +3143,7 @@ export class MockBackend {
       sessionId,
       scope,
       targetResolutionSeconds,
-      completedSessions: kind === 'prunePreview' ? this.pruneMembers.size : 0,
+      completedSessions: kind === 'prunePreview' ? reviewed : 0,
       eligibleSessions: this.pruneMembers.size,
       error: null,
     };
@@ -3131,15 +3159,28 @@ export class MockBackend {
     this.operationTimer = setTimeout(() => {
       this.operationTimer = undefined;
       if (this.operation?.operationId !== operation.operationId || this.operation.status === 'cancelled') return;
+      let completedSessions = 0;
+      if (status === 'completed' && operation.targetResolutionSeconds) {
+        for (const item of this.sessionCatalog) {
+          const stored = this.pruneMembers.get(item);
+          if (stored === undefined) continue;
+          this.pruned.set(item, {
+            resolution: operation.targetResolutionSeconds,
+            stored,
+            revision: (this.pruned.get(item)?.revision ?? 0) + 1,
+          });
+          completedSessions++;
+        }
+      }
       const next: SessionOperationState = {
         ...operation,
         status,
-        completedSessions: status === 'completed' ? (operation.eligibleSessions ?? 0) : 0,
+        completedSessions,
       };
       this.operation = next;
       this.change({
         ...this.state,
-        sessionCatalogRevision: this.state.sessionCatalogRevision + (status === 'completed' ? 1 : 0),
+        sessionCatalogRevision: this.state.sessionCatalogRevision + (completedSessions > 0 ? 1 : 0),
         sessionOperation: next,
       });
       if (status !== 'completed') this.advancePrune(operation, status === 'running' ? 'reclaiming' : 'completed');
