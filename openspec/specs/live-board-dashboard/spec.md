@@ -284,6 +284,11 @@ The shared live view SHALL present an accessible modal controller-selection prom
 - **WHEN** the user activates one candidate with a primary pointer or keyboard
 - **THEN** the frontend sends one selection request, prevents duplicate activation while pending, and follows subsequent authoritative state
 
+#### Scenario: User disconnects instead
+
+- **WHEN** the user chooses to disconnect while the prompt is visible
+- **THEN** the frontend requests disconnection and closes the prompt when authoritative state removes the active connection
+
 ### Requirement: Detailed sample timing
 
 In Source availability, Detailed view SHALL show Realtime sample as the local observation time (`HH:mm:ss.SSS`) and Slow sample as the age of the latest slow reading relative to the device clock. Age SHALL update while the sample is retained, even without new telemetry. The same rules apply to [compact and selectable readings](../refloat-telemetry-pipeline/spec.md#requirement-durable-detailed-telemetry-lifecycle).
@@ -353,43 +358,9 @@ The live experience SHALL surface package state and mode, footpad state, wheelsl
 - **WHEN** wheelslip is active and only one footpad side is engaged
 - **THEN** both states are conveyed accessibly and neither is inferred solely from current or speed
 
-### Requirement: Detailed historical telemetry review
-
-Session review SHALL expose metadata first, then the same supported detailed fields through bounded authenticated columnar series and sample-window requests, plus observed semantic transitions through chronological event pages. It SHALL preserve nullability and units, allow inspection of fixture-generated scenes after disconnect, cap each data request to 16 fields/1,024 buckets/65,536 observations, cap sample pages at 2,000 rows and event pages at 500 rows, and disclose retained/pruned history metadata. The review SHALL compose compatible fields into metadata-defined visual chart groups without changing the independent field columns returned by the data service. Each chart group SHALL use one y-axis: either an explicitly defined fixed domain or a deterministic domain derived from all finite values in the group, including lines currently hidden from view. Display formatting SHALL be consistent between axis labels and tooltip values; bounded ratio fields SHALL be able to show their semantic percentage range without changing transported values. A multi-field group SHALL render one line per field and a legend below the plot. During inspection, each chart group SHALL render one tooltip at the shared elapsed position, with one newline-separated, field-colored value line for each visible field and a marker at that field’s corresponding y-position.
-
-#### Scenario: Review field weakening
-
-- **WHEN** a session includes field-weakening current and high duty
-- **THEN** historical detail shows both raw series in their contract units, with each field assigned to its metadata-defined chart group
-
-#### Scenario: Review bounded duty cycle
-
-- **WHEN** a session contains duty-cycle ratios within the normal bounded range
-- **THEN** the duty-cycle chart always includes `0%` and `100%` as its axis endpoints and tooltip values use the same percentage formatting
-
-#### Scenario: Compare temperatures
-
-- **WHEN** a session contains motor temperature and controller temperature
-- **THEN** both fields appear as separate colored lines in one temperature chart with one shared °C axis, a legend underneath, and one consolidated tooltip containing separate colored lines for both values
-
-#### Scenario: Hidden line does not change the shared scale
-
-- **WHEN** one line in a multi-field chart is hidden through its legend
-- **THEN** the remaining line is omitted from the SVG while the chart domain, ticks, viewport, series requests, and other line states remain stable
-
-#### Scenario: Missing or unavailable field
-
-- **WHEN** a requested group column is absent, null, or split by a continuity gap
-- **THEN** the affected line remains unavailable or broken without being replaced by zero, connected across the gap, or allowed to block other loaded lines in the group
-
-#### Scenario: Recreated session route
-
-- **WHEN** the session route or frontend controller is recreated
-- **THEN** metadata-defined grouping and axis policies are rebuilt, all lines start visible, and no prior route’s hidden-line state or stale geometry is applied
-
 ### Requirement: Detailed telemetry interactions
 
-Any interactive telemetry disclosure, group selector, chart control, session annotation control, or historical chart legend SHALL use native semantics, appropriate `touch-action`, primary Pointer Events with cancellation, and a guarded keyboard and assistive-technology click path without double activation. A chart legend item SHALL expose whether its associated line is visible, SHALL toggle only that line, and SHALL remain operable on desktop and touch clients. Hidden legend items SHALL be visibly greyed and struck through and SHALL also expose an equivalent non-color state. Legend state SHALL not change historical request bounds, viewport state, or backend data.
+Any interactive telemetry disclosure, group selector, chart control, session annotation control, or historical chart legend SHALL use native semantics, appropriate `touch-action`, primary Pointer Events with cancellation, and a guarded keyboard and assistive-technology click path without double activation.
 
 #### Scenario: Touch disclosure
 
@@ -400,157 +371,6 @@ Any interactive telemetry disclosure, group selector, chart control, session ann
 
 - **WHEN** a non-primary pointer or cancelled gesture targets a detailed telemetry control
 - **THEN** no action is performed
-
-#### Scenario: Prompt recovered
-
-- **WHEN** the frontend is recreated while selection remains pending
-- **THEN** the prompt is reconstructed from `state.get` without starting another connection or discovery request
-
-#### Scenario: User disconnects instead
-
-- **WHEN** the user chooses to disconnect while the prompt is visible
-- **THEN** the frontend requests disconnection and closes the prompt when authoritative state removes the active connection
-
-#### Scenario: Show or hide one chart line
-
-- **WHEN** the user activates a legend item with a primary pointer, touch, keyboard, or assistive technology
-- **THEN** the associated line toggles exactly once, the legend exposes the new pressed/visibility state, and all other lines remain unchanged
-
-#### Scenario: Hidden legend item remains discoverable
-
-- **WHEN** a line is hidden
-- **THEN** its legend label remains present, greyed, and struck through, with accessible text indicating that activation will show the line again
-
-#### Scenario: Hide every line
-
-- **WHEN** the user hides every line in a multi-field chart
-- **THEN** the chart and legend remain available, no line is rendered, and any legend item can restore its line without changing the shared viewport
-
-#### Scenario: Consolidated multi-line tooltip
-
-- **WHEN** inspection is active on a chart with multiple visible lines
-- **THEN** exactly one tooltip is rendered for that chart, its value lines are separated vertically and colored to match their line tokens, and each value has a marker at the same elapsed x-position
-
-### Requirement: Progressive responsive SVG chart groups
-
-One route-scoped session controller SHALL own metadata, history revision, captured gap policy, the shared elapsed viewport, request generations, bounded cache, and independent loading/error state for series groups and events. After measuring a positive width it SHALL load the first visible stable group, use one reusable intersection boundary to prefetch nearby stable or extension groups for the current viewport, and abort or ignore obsolete work on resize, snapshot or revision replacement, gap-policy change, navigation, or frontend recreation. Stable groups SHALL contain at most nine fields and negotiated extensions SHALL be chunked into groups of at most eight. Cache ownership SHALL be bounded by both entry count and decoded bytes.
-
-#### Scenario: Initial visible group
-
-- **WHEN** metadata is available and the first chart group has a positive measured width
-- **THEN** that group is requested before offscreen groups and produces a useful overview without waiting for the complete catalog
-
-#### Scenario: Scroll to a later group
-
-- **WHEN** a later group approaches the viewport after zoom or pan changed the shared range
-- **THEN** the reusable loader requests that group for the newest snapshot, range, and measured resolution rather than the original overview
-
-#### Scenario: Responsive resize
-
-- **WHEN** the chart width changes repeatedly during layout or orientation changes
-- **THEN** integer CSS-pixel bucket targets are coalesced and geometry converges on the latest width without fetching lossless history or duplicating equivalent requests
-
-#### Scenario: Frontend recreation
-
-- **WHEN** the WebView or route controller is replaced
-- **THEN** native logging continues, obsolete requests/cache are released, and a new controller reconstructs metadata and visible history from the backend
-
-### Requirement: Shared bounded historical viewport
-
-All loaded charts SHALL share one inclusive elapsed viewport bounded by the published session range with a minimum one-millisecond span. Visible native buttons SHALL provide zoom in/out, pan earlier/later, and full-duration reset. During a pan or pinch, current bounded paths SHALL provide animation-frame transform/clip feedback without a series request per pointer move; after input settles, the controller SHALL abort the prior generation, request refined current-resolution geometry, and render only a response matching the newest session, history revision, snapshot, gap policy, fields, range, buckets, and generation. An uncached settled pan or zoom SHALL target 250 milliseconds on the iPhone 12 and Samsung Galaxy S9 reference devices; exceeding the target SHALL NOT turn a bounded cancellable operation into a correctness failure.
-
-#### Scenario: Pinch into a short incident
-
-- **WHEN** two touch contacts narrow a four-hour overview to a short elapsed range
-- **THEN** the current SVG responds during the gesture and the settled chart replaces it with extrema-preserving range data within the target
-
-#### Scenario: Range zoom
-
-- **WHEN** a background drag selects an elapsed range near either session edge
-- **THEN** the selected range remains clamped to the published session bounds, superseded work is cancelled, and the newest matching response wins
-
-#### Scenario: Full-range reset
-
-- **WHEN** reset is activated by pointer, keyboard, or assistive technology
-- **THEN** all chart groups return to the published complete elapsed range through the same bounded request model
-
-### Requirement: Synchronous crosshair tooltip presentation
-
-Crosshair position SHALL map to elapsed time, and each loaded chart group SHALL derive its tooltip values synchronously from the loaded series at that position. One shared crosshair SHALL synchronize elapsed position across the charts without issuing an exact-value lookup request. Tooltips SHALL show the field label, formatted value, and unit, remain within the visible viewport, keep the inspected field markers visible, and not intercept plot pointers. Pointer leave SHALL dismiss the inspection, and newer series geometry SHALL keep the crosshair and tooltip position coherent.
-
-#### Scenario: Shared chart inspection
-
-- **WHEN** pointer or touch inspection activates an elapsed position
-- **THEN** every chart with loaded data renders its own tooltip from the corresponding loaded series values at the shared position
-
-#### Scenario: Tooltip near an edge
-
-- **WHEN** inspection occurs near a chart edge
-- **THEN** the tooltip repositions within the visible chart viewport without obscuring or capturing the plot pointer
-
-### Requirement: Historical chart time display
-
-The session review menu SHALL offer a **Show ride time** toggle under Chart display. By default, chart tooltips SHALL show elapsed session time. When enabled, all chart tooltips, including elevation, SHALL show accumulated riding time. The choice SHALL apply to the open review. Inspection, chart geometry, map synchronization and recording-break annotations SHALL continue to use the session timeline.
-
-#### Scenario: Inspect after a stop or reconnect
-
-- **WHEN** the rider switches the tooltip to Ride time
-- **THEN** tooltip timestamps exclude idle time and recording interruptions while preserving the shared inspected point
-- **AND** switching back restores the session timestamp
-
-#### Scenario: Pruned or unavailable data
-
-- **WHEN** the riding clock is reconstructed from pruned samples
-- **THEN** the tooltip identifies the result as estimated
-- **WHEN** the riding clock is loading or unavailable
-- **THEN** the tooltip indicates that state without presenting session time as ride time
-
-### Requirement: Range-bound historical transition pages
-
-The session feature SHALL request chronological transition pages for the current history revision, snapshot, and visible elapsed range, preserve deterministic order without duplicate rows, expose explicit continuation controls, and discard the cursor/page collection when the revision, snapshot, or range changes. It SHALL never automatically accumulate all session transitions in memory.
-
-#### Scenario: Continue events
-
-- **WHEN** more than 500 transitions exist in the visible range and the user requests continuation
-- **THEN** the next validated page appends in chronological order without duplicates or loss
-
-#### Scenario: Viewport changes during paging
-
-- **WHEN** the user pans or zooms after one or more event pages loaded
-- **THEN** old pages and cursors cannot populate the new range and the first new-range page becomes authoritative
-
-### Requirement: Completed and growing session query compatibility
-
-The route-scoped controller SHALL use one published metadata revision and snapshot for every historical request and SHALL be able to replace either with newer metadata without replacing its querying, caching, rendering, tooltip, or event model. A history-revision change SHALL abort and discard every older cache entry, cursor, and series response before refreshing. This change SHALL continue to enter history through the sessions screen; presenting active-session history from the live screen and presenting ride-prune controls are deferred.
-
-#### Scenario: Completed session
-
-- **WHEN** the user opens a completed session
-- **THEN** overview, zoom, retained-window, and event queries use its stable final revision and boundary and disclose whether the ride was pruned
-
-#### Scenario: Future active-session entry point
-
-- **WHEN** a future live-screen feature supplies newer active-session metadata
-- **THEN** the existing historical controller can refresh the growing ride through the same protocol and rendering model
-
-#### Scenario: Ride pruned outside the route
-
-- **WHEN** refreshed metadata reports a newer history revision
-- **THEN** the controller rejects every stale result and reconstructs the viewport from retained history without claiming that removed samples remain exact
-
-### Requirement: Configurable historical continuity threshold
-
-The shared settings UI SHALL expose an optional history-gap threshold stored in seconds. It SHALL accept only finite values from 0.1 through 3,600, SHALL allow the value to be cleared to automatic mode, and SHALL explain that automatic mode uses ride phase, persistence cadence, and retained pruning resolution. A settings revision SHALL invalidate series geometry whose cache key captured another gap policy without invalidating retained sample rows solely because continuity presentation changed.
-
-#### Scenario: Set explicit threshold
-
-- **WHEN** a user saves a valid threshold in seconds
-- **THEN** subsequent chart requests and cache keys capture that value and gaps appear wherever an elapsed delta exceeds it
-
-#### Scenario: Restore automatic gaps
-
-- **WHEN** the user clears the configured value
-- **THEN** subsequent charts use the phase- and resolution-aware derived default and explain that automatic mode is active
 
 ### Requirement: Live location option and warning
 

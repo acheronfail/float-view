@@ -60,7 +60,7 @@ Home SHALL show Bluetooth readiness, discovery, and connection controls when no 
 #### Scenario: Recovered controller selection
 
 - **WHEN** the recovered active connection is awaiting a controller choice and the chosen destination is Live
-- **THEN** the live route presents that choice from authoritative candidates without returning to Home
+- **THEN** Live presents the [controller prompt](../live-board-dashboard/spec.md#requirement-ambiguous-controller-prompt) from [candidates restored by `state.get`](../vesc-device-connection/spec.md#scenario-frontend-recreation-during-selection) without returning to Home or starting another connection or discovery request
 
 #### Scenario: Recovered failed connection
 
@@ -299,7 +299,7 @@ Sessions SHALL link to the most recently started saved session across all boards
 
 ### Requirement: Ongoing ride review
 
-The active viewer SHALL follow the growing persisted ride by default, using bounded consistent snapshots. Inspection SHALL pause following and preserve chart selections, field visibility and map position. Jump to live SHALL resume following. Refresh SHALL stop while hidden or unmounted, allow at most one metadata refresh in flight, and reject stale responses after navigation.
+The active viewer SHALL follow the growing persisted ride by default, using [bounded consistent snapshots](../session-telemetry-review/spec.md#requirement-completed-and-growing-session-query-compatibility). Inspection SHALL pause following and preserve chart selections, field visibility and map position. Jump to live SHALL resume following. Refresh SHALL stop while hidden or unmounted, allow at most one metadata refresh in flight, and reject stale responses after navigation.
 
 #### Scenario: Inspect and resume
 
