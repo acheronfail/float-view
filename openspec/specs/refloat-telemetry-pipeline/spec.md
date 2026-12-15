@@ -101,7 +101,12 @@ The shared backend SHALL normalize all supported wire families to the `backend-c
 
 ### Requirement: Bounded negotiated extension fields
 
-Known negotiated realtime string IDs SHALL map to typed fields. Unknown valid negotiated IDs whose transmitted values are numeric MAY be retained in an extension map containing at most 32 entries with finite values. A negotiated layout SHALL contain at most 64 fields, each UTF-8 field name SHALL be at most 64 bytes, and all encoded names together SHALL be at most 4,096 bytes. Duplicate IDs, excessive lists, oversized names, or response shapes inconsistent with the negotiated layout SHALL fail telemetry setup or drop the response deterministically and MUST NOT create unbounded state or storage.
+Known negotiated realtime string IDs SHALL map to typed fields. Unknown valid negotiated IDs whose transmitted values are numeric MAY be retained in an extension map containing at most 32 entries with finite values. A negotiated layout SHALL contain at most 64 fields, each UTF-8 field name SHALL be at most 64 bytes, and all encoded names together SHALL be at most 4,096 bytes.
+
+#### Scenario: Invalid layout or response
+
+- **WHEN** IDs repeat, lists or names exceed bounds or responses conflict with the negotiated layout
+- **THEN** telemetry setup fails or the response drops deterministically without unbounded state or storage
 
 #### Scenario: Future numeric field
 
@@ -224,7 +229,7 @@ The product SHALL expose source-available raw actual, requested, directional, fi
 
 ### Requirement: Configuration safety evidence
 
-The native application SHALL use authoritative normalized Refloat telemetry as safety evidence for every device mutation and for current-configuration authority. Persistent configuration eligibility SHALL require exactly idle ride state, normal package mode, and a fresh sample belonging to the current connection generation. While flywheel mode is active, every mutation except eligible flywheel disable SHALL be unavailable, loaded current configuration SHALL be invalidated, and command 93 SHALL be withheld so temporary in-memory calibration cannot become an authoritative base. Missing, unknown, stale, or contradictory required safety evidence MUST make the write unavailable. Footpad readings SHALL NOT be required safety evidence for configuration writes. Configuration reads SHALL remain independent of ride-session persistence and SHALL NOT create samples, events, aggregates, extensions, or exports.
+The native application SHALL use authoritative normalized Refloat telemetry as safety evidence for every device mutation and for current-configuration authority. Persistent configuration eligibility SHALL require exactly idle ride state, normal package mode, and a fresh sample belonging to the current connection generation. Missing, unknown, stale, or contradictory required safety evidence MUST make the write unavailable. Footpad readings SHALL NOT be required for writes.
 
 #### Scenario: Fresh idle evidence
 
@@ -240,11 +245,13 @@ The native application SHALL use authoritative normalized Refloat telemetry as s
 
 - **WHEN** current or default values are requested while riding in non-flywheel package mode
 - **THEN** the read may proceed at scheduler priority without changing or persisting telemetry state
+- **AND** configuration reads are independent of ride persistence and create no samples, events, aggregates, extensions or exports
 
 #### Scenario: Configuration access during flywheel
 
 - **WHEN** authoritative telemetry reports flywheel mode
 - **THEN** schema and default reads may continue, current reads are rejected or withheld, and no current revision or device mutation is authorized except eligible flywheel disable
+- **AND** loaded current values are invalidated and command 93 is withheld to prevent temporary calibration becoming an authoritative base
 
 ### Requirement: Audited custom configuration exception
 

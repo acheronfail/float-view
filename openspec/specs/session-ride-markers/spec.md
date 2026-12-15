@@ -32,12 +32,13 @@ The live view SHALL provide a centre target on its main large gauge that saves a
 
 ### Requirement: Durable and session-scoped marker creation
 
-The authenticated marker command SHALL identify the intended session and a bounded operation ID. The session owner SHALL assign a stable marker identity and authoritative session-relative elapsed time, persist it with the logs, and acknowledge success only after durable commit. Creation SHALL require an active saved session with an attached writer and SHALL NOT depend on a recent telemetry sample or available GPS. Markers SHALL extend review duration when their time follows the last sample without making later publication regress.
+The authenticated marker command SHALL identify the intended session and a bounded operation ID. The session owner SHALL assign a stable marker identity and authoritative session-relative elapsed time, persist it with the logs, and acknowledge success only after durable commit. Creation SHALL require an active saved session with an attached writer and SHALL NOT depend on a recent telemetry sample or available GPS.
 
 #### Scenario: Saved session while idle
 
 - **WHEN** an eligible session receives a marker command between telemetry samples or while stationary
 - **THEN** the committed marker records the session clock time rather than the last sample time, and is visible within the published review duration
+- **AND** markers after the last sample extend review duration and subsequent publication never regresses
 
 #### Scenario: Guest or ended session
 
@@ -61,7 +62,7 @@ The authenticated marker command SHALL identify the intended session and a bound
 
 ### Requirement: Optional recorded location
 
-A marker SHALL contain either a recent accepted recorded location from the same session or no location. The selected fix SHALL already be committed, precede or equal the marker time, and be no more than 10 seconds old by both session elapsed time and observation timestamp. Location recording and permission SHALL permit capture at that time. Stored coordinates, accuracy, and source observation time SHALL remain stable after creation; the application SHALL NOT interpolate, substitute a future fix, or reuse another session's fix.
+A marker SHALL contain either a recent accepted recorded location from the same session or no location. The selected fix SHALL already be committed, precede or equal the marker time, and be no more than 10 seconds old by both session elapsed time and observation timestamp. Location recording and permission SHALL permit capture at that time. The application SHALL NOT interpolate coordinates, substitute future fixes or reuse another session's fix.
 
 #### Scenario: Recent fix
 
@@ -99,7 +100,13 @@ A confirmed save for the currently displayed session SHALL produce an approximat
 
 ### Requirement: Bounded marker history and admission
 
-The system SHALL admit at most 1,000 markers per session and at most one new marker per 500 ms. Duplicate operation IDs SHALL return their existing result before applying these limits. Marker reads SHALL be authenticated, filtered by session, committed published snapshot and elapsed range, cursor-paged at no more than 256 markers per page, and constrained by existing byte limits. Results SHALL be ordered by elapsed time and stable event sequence. Metadata SHALL include a marker count without embedding marker arrays. Reads and UI collections SHALL remain bounded independently of telemetry event volume.
+The system SHALL admit at most 1,000 markers per session and at most one new marker per 500 ms. Duplicate operation IDs SHALL return their existing result before applying these limits. Metadata SHALL include a marker count without embedding marker arrays. Reads and UI collections SHALL remain bounded independently of telemetry event volume.
+
+#### Scenario: Reading markers
+
+- **WHEN** a client requests a marker page
+- **THEN** authenticated reads filter by session, committed published snapshot and elapsed range, using cursor pages of at most 256 markers within existing byte limits
+- **AND** results sort by elapsed time then stable event sequence
 
 #### Scenario: Full session or rapid submissions
 
@@ -118,7 +125,12 @@ The system SHALL admit at most 1,000 markers per session and at most one new mar
 
 ### Requirement: Synchronized marker review
 
-Session charts SHALL show vertical orange marker bars at their exact elapsed times on each visible time-series plot, independent of telemetry downsampling. The map SHALL show high-contrast orange marker icons distinct from the rider icon for markers with coordinates. A compact marker navigator SHALL provide previous/next and individual marker selection with marker index and elapsed time. Selecting any marker SHALL select the same elapsed time across charts and map, reveal that time in the chart viewport, and centre the map on its recorded position when present. Selection SHALL support touch, mouse, keyboard, and assistive activation.
+Session charts SHALL show vertical orange marker bars at their exact elapsed times on each visible time-series plot, independent of telemetry downsampling. The map SHALL show high-contrast orange marker icons distinct from the rider icon for markers with coordinates. A compact marker navigator SHALL provide previous/next and individual marker selection with marker index and elapsed time. Selection SHALL support touch, mouse, keyboard, and assistive activation.
+
+#### Scenario: Synchronize any selection
+
+- **WHEN** a marker is selected from any surface
+- **THEN** charts and map select its elapsed time, the chart viewport reveals it and the map centres on its recorded position when present
 
 #### Scenario: Select a chart or map marker
 
@@ -142,7 +154,12 @@ Session charts SHALL show vertical orange marker bars at their exact elapsed tim
 
 ### Requirement: Marker retention and portability
 
-Committed markers SHALL survive disconnect, WebView replacement, process restart, session recovery, telemetry/location pruning, and native archive export/import with identity, ordering, time, and optional location intact. A session containing a committed marker SHALL be exempt from automatic no-riding and minimum-distance discard. Explicit session or board deletion SHALL still remove the owned markers. Sessions without markers SHALL retain their existing retention policy. CSV SHALL remain telemetry-only. Imports SHALL validate marker payload types, ordering, bounds, and coordinates; incompatible development formats SHALL use explicit format handling without migrations or legacy readers.
+Committed markers SHALL survive disconnect, WebView replacement, process restart, session recovery, telemetry/location pruning, and native archive export/import with identity, ordering, time, and optional location intact. A session containing a committed marker SHALL be exempt from automatic no-riding and minimum-distance discard. Deleting a session or board SHALL remove its markers. Sessions without markers SHALL retain their existing retention policy. CSV SHALL remain telemetry-only.
+
+#### Scenario: Validate imported markers
+
+- **WHEN** reading marker data from an archive
+- **THEN** imports validate payload types, ordering, bounds and coordinates, handling incompatible development formats explicitly without migrations or legacy readers
 
 #### Scenario: Short stationary marked session
 

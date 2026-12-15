@@ -91,16 +91,19 @@ The development browser SHALL remain a disposable client. Bluetooth, application
 - **WHEN** the development browser requests an operation with native permission or export presentation
 - **THEN** the selected native host performs that presentation without a frontend platform branch
 
-### Requirement: Locked source-built Apple Rust frame codec
+### Requirement: Locked source-built Apple Rust runtime
 
-The repository SHALL build the Apple Rust frame-codec static library from the committed workspace and lockfile with the pinned toolchain, locked dependency resolution, and offline mode. It SHALL support the current macOS host architecture, iOS device architecture, and active Intel or Apple Silicon iOS simulator architecture without committing native archives, generating bindings, or downloading tools during an Apple build.
+Apple builds SHALL compile the [runtime archive](../apple-unified-runtime-cutover/spec.md#requirement-apple-retains-only-the-coarse-binding) offline from the committed workspace and lockfile using the pinned Rust toolchain and locked dependencies. All root `just` paths compiling Apple backends SHALL build the matching target and configuration before Swift linkage. The iOS Xcode build SHALL invoke the same target/configuration mapping for its active SDK and architectures.
 
-Root `just` build, test, verification, run, and development paths that compile the Apple backend SHALL build the matching Rust target and configuration before Swift linkage. The iOS Xcode build SHALL invoke the same target/configuration mapping for its active SDK and architectures. The hand-written ABI version and symbol audit SHALL cover only version, encode, exact decode, and stream scan. Missing Rust targets, mismatched ABI versions, absent archives, unsupported architecture sets, scanner-symbol drift, and link failures SHALL stop with actionable diagnostics rather than silently selecting Swift behavior or a stale binary.
+#### Scenario: Apple build failures
+
+- **WHEN** a target or archive is absent, an architecture is unsupported, the ABI or symbols drift, or linkage fails
+- **THEN** the build fails and reports the cause without downloading tools, falling back to Swift or selecting stale binaries
 
 #### Scenario: Clean macOS development build
 
 - **WHEN** a developer builds, tests, runs, or starts browser development for macOS from a clean ignored-artifact state
-- **THEN** the pinned locked Rust host archive containing the scanner ABI is built first and the shared Apple backend links and executes it
+- **THEN** the locked Rust runtime archive for the host architecture is built first and the shared Apple backend links and executes it
 
 #### Scenario: Clean iOS simulator build
 
@@ -120,23 +123,26 @@ Root `just` build, test, verification, run, and development paths that compile t
 #### Scenario: Audit repository artifacts
 
 - **WHEN** repository verification inspects tracked files and the linked archive
-- **THEN** no generated header or native binary is tracked and the application ABI exports exactly its approved version, encode, exact-decode, and stream-scan entry points
+- **THEN** no generated binding or native binary is tracked and the archive exports only approved runtime C entry points
 
-### Requirement: Locked source-built Android Rust frame codec
+### Requirement: Locked source-built Android Rust runtime
 
-The repository SHALL build the Android Rust frame-codec JNI library from the committed workspace and lockfile with the pinned Rust toolchain, locked dependency resolution, and the pinned Android NDK. It SHALL support the host JVM architecture used by Android local unit tests plus every Android ABI packaged by the application, without committing native libraries, generating bindings, adding a native Gradle module, or downloading toolchains during an Android build.
+Android builds SHALL compile the [runtime JNI library](../android-unified-runtime-cutover/spec.md#requirement-android-packages-one-coarse-runtime-library) offline from the committed workspace and lockfile with locked dependencies, pinned Rust and pinned NDK for device targets. Root `just` and Gradle paths SHALL build the matching target and configuration before Kotlin compilation, JVM tests, packaging or launch.
 
-Root `just` and Gradle build, test, verification, run, and development paths that compile or execute the Android backend SHALL build the matching Rust target and configuration before Kotlin compilation, local JVM test execution, application packaging, or launch. Missing Rust targets, NDK/linker mismatches, stale or absent libraries, ABI-version drift, unexpected JNI symbols, unsupported architecture sets, and load/link failures SHALL stop with actionable diagnostics rather than selecting Kotlin behavior or an older artifact. The source and symbol audits SHALL require the version, encode, exact-decode, and stream-scan entry points and SHALL reject a Kotlin framing algorithm or unapproved JNI application symbol.
+#### Scenario: Android build failures
+
+- **WHEN** a target or library is missing, an artifact is stale, an architecture is unsupported, the NDK, linker, ABI version or JNI symbols differ from expectations, or loading or linking fails
+- **THEN** the build fails and reports the cause without fetching tools, using Kotlin fallback or selecting older artifacts
 
 #### Scenario: Run Android local unit tests
 
 - **WHEN** Gradle runs the Android host-JVM unit-test suite from a clean ignored-artifact state
-- **THEN** it first builds and loads the matching host Rust JNI library and every Kotlin codec-dependent test executes the selected Rust encode, exact-decode, and stream-scan paths
+- **THEN** it first builds and loads the matching host Rust JNI library and runtime tests exercise that binding
 
 #### Scenario: Build Android Debug and Release applications
 
 - **WHEN** Gradle assembles either supported build type from a clean ignored-artifact state
-- **THEN** the helper builds matching locked Rust libraries for every packaged Android ABI and the APK contains exactly one current codec library per ABI
+- **THEN** the helper builds matching locked Rust libraries for every packaged Android ABI and the APK contains exactly one current runtime library per ABI
 
 #### Scenario: Missing native prerequisite
 
@@ -146,4 +152,5 @@ Root `just` and Gradle build, test, verification, run, and development paths tha
 #### Scenario: Audit Android native artifacts
 
 - **WHEN** repository verification inspects tracked files, generated libraries, source ownership, and packaged APK contents
-- **THEN** no native binary or generated binding is tracked, Kotlin contains no framing decision algorithm, and the JNI library exports exactly its approved ABI-version, encode, exact-decode, and stream-scan application entry points for each architecture
+- **THEN** no native binary or generated binding is tracked, Kotlin contains no framing decision algorithm, and each architecture exports only approved application-runtime JNI entry points
+- **AND** the build adds no native Gradle module

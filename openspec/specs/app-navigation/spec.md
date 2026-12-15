@@ -40,7 +40,12 @@ The frontend SHALL show exactly three primary tabs and display them only on Home
 
 ### Requirement: Home and live connection flow
 
-Home SHALL show Bluetooth readiness, discovery, and connection controls when no board is active. Discovery SHALL include an advertising saved board whose exact platform identifier matches even when its advertisement omits the UART service, while unrelated advertisements remain hidden. An accepted explicit connection request, an automatic connection while Home is displayed, or a recovered active connection without a preferred restored destination SHALL navigate to a live view that represents connecting, identifying, selecting-controller, ready, reconnecting, disconnected, and failed backend states. During frontend startup, an eligible process-lifetime UI checkpoint destination SHALL take precedence over recovered Home-to-Live navigation. Foreground auto-connect SHALL preserve a displayed or restoring non-live destination; its lifecycle discovery SHALL not depend on mounting Home.
+Home SHALL show Bluetooth readiness, discovery, and connection controls when no board is active. Live SHALL represent connecting, identifying, selecting-controller, ready, reconnecting, disconnected and failed states. Accepted explicit connections and automatic connections on Home SHALL open Live. During startup an eligible process-lifetime UI checkpoint SHALL take precedence over navigation for a recovered connection.
+
+#### Scenario: Saved board discovery
+
+- **WHEN** Home shows discovery results
+- **THEN** Home includes saved boards advertising without a UART service UUID and excludes unrelated devices under the [shared discovery rule](../vesc-device-connection/spec.md#requirement-bounded-vesc-ble-discovery-and-stream-setup)
 
 #### Scenario: Accepted connection
 
@@ -79,8 +84,9 @@ Home SHALL show Bluetooth readiness, discovery, and connection controls when no 
 
 #### Scenario: Automatic connection during restoration
 
-- **WHEN** foreground auto-connect admits a connection before or after a non-live checkpoint destination is restored
+- **WHEN** foreground auto-connect admits a connection while a non-live destination is displayed or being restored
 - **THEN** the frontend preserves that destination and reflects connection state through normal authoritative snapshots without navigation to Live
+- **AND** foreground discovery works even when Home is not mounted
 
 #### Scenario: Automatic connection from Home
 

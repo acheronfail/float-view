@@ -154,7 +154,13 @@ The controller SHALL compose one stable THOR300 identity, one audited VESC firmw
 
 ### Requirement: Selectable direct and VESC Express topology
 
-The controller SHALL expose each composed controller/package combination either as a directly connected BLE VESC or behind a VESC Express 6.05 BLE transport with a bounded configuration of one or more CAN-connected motor controllers. Controller firmware SHALL be selected from audited stable 6.02, 6.05, 6.06, and 7.00 variants that share one source-faithful `vescCoreReadOnly` identity implementation with version-applicable optional tails. Each Express controller SHALL have one unique canonical decimal CAN ID in the inclusive range `0` through `253`, with the common single-controller configuration defaulting to `1`. Interactive fixture development MAY present the common single-controller editor while conformance composes multiple controllers through the same simulator types.
+The controller SHALL expose each composed controller/package combination either as a directly connected BLE VESC or behind a VESC Express 6.05 BLE transport with a bounded configuration of one or more CAN-connected motor controllers. Controller firmware SHALL be selected from audited stable 6.02, 6.05, 6.06, and 7.00 variants that share one source-faithful `vescCoreReadOnly` identity implementation with version-applicable optional tails.
+
+#### Scenario: Express addressing
+
+- **WHEN** configuring Express controllers
+- **THEN** each has a unique canonical decimal CAN ID from `0` through `253`, defaulting to `1` for a single controller
+- **AND** the interactive editor may expose a single controller while conformance composes multiple controllers with the same simulator types
 
 #### Scenario: Direct controller discovery
 
@@ -242,7 +248,12 @@ Each selectable Refloat codec SHALL reproduce its exact source identity and impl
 
 ### Requirement: Read-only Refloat device simulation
 
-While powered on, the coordinator SHALL answer the composed configuration's allowlisted VESC transport identity, optional CAN discovery, controller identity, Refloat identity, applicable telemetry reads, exact Refloat product controls, and exact eligible VESC-core shutdown for recognised release and test firmware through real BLE. It MUST NOT answer forced-shutdown, restart, broadcast-shutdown, motor-control, firmware-write, arbitrary persistent-configuration, tuning, recording, history, Handtest, remote, RC-move, unknown, or malformed requests. Audited test-version firmware SHALL permit the same guarded writes as release firmware.
+While powered on, the coordinator SHALL answer the composed configuration's allowlisted VESC transport identity, optional CAN discovery, controller identity, Refloat identity, applicable telemetry reads, exact Refloat product controls, and exact eligible VESC-core shutdown for recognised release and test firmware through real BLE. Audited test-version firmware SHALL permit the same guarded writes as release firmware.
+
+#### Scenario: Excluded traffic
+
+- **WHEN** a peer requests forced shutdown, restart, broadcast shutdown, motor control, firmware write, arbitrary persistent configuration, tuning, recording, history, Handtest, remote or RC-move, or sends unknown or malformed traffic
+- **THEN** the coordinator supplies no response
 
 #### Scenario: Native backend connects
 
@@ -329,7 +340,7 @@ The fixture development server SHALL bind only to `127.0.0.1:11004` and SHALL re
 
 ### Requirement: Observable and accessible manual controls
 
-The Svelte control surface SHALL present serial attachment, one saved-configuration form containing direct or Express topology, retained Express CAN ID, controller firmware, and exact Refloat package, plus desired power, observed BLE connection, ride mode, current synthetic telemetry, bounded diagnostics, and request counters from complete authoritative snapshots. Interactive controls MUST retain native button semantics and support primary pointer and keyboard activation without double activation.
+The Svelte controls SHALL show serial attachment, desired power, observed BLE connection, ride mode, synthetic telemetry, bounded diagnostics and request counters from complete authoritative snapshots. One saved-configuration form SHALL cover direct or Express topology, retained Express CAN ID, controller firmware and exact Refloat package. Interactive controls MUST retain native button semantics and support primary pointer and keyboard activation without double activation.
 
 #### Scenario: State refresh
 
@@ -377,31 +388,35 @@ The complete software gate SHALL type-check and test the fixture development ser
 
 ### Requirement: Editable scenario workbench
 
-`just fixture dev` SHALL provide a manual scenario workbench that composes an editable BLE endpoint, at most 16 controller candidates, at most 64 discovered CAN IDs, audited VESC 6.02/6.05/6.06/7.00 identities, source-package identities, discovery behavior, notification fragmentation, and semantic telemetry state while a separately launched `just dev <platform>` application is operated by the developer. The workbench MUST NOT automatically drive the product, choose the product's active controller, assert product outcomes, or report pass/fail. Float View SHALL request telemetry from only its one selected route even when the scenario advertises multiple candidates; an audited test-version selection SHALL permit guarded writes.
+`just fixture dev` SHALL provide a manual scenario workbench that composes an editable BLE endpoint, at most 16 controller candidates, at most 64 discovered CAN IDs, audited VESC 6.02/6.05/6.06/7.00 identities, source-package identities, discovery behavior, notification fragmentation, and semantic telemetry state while a separately launched `just dev <platform>` application is operated by the developer.
 
 #### Scenario: Reproduce a reported setup
 
 - **WHEN** a developer configures an Express endpoint, a non-motor CAN node, two motor controllers, and a controller omitted from ping
 - **THEN** the simulator answers the developer-operated application's requests according to that topology until the developer changes or powers off the scenario
+- **AND** Float View requests telemetry only from its selected route even with multiple candidates
 
 #### Scenario: Manual investigation
 
 - **WHEN** the connected product reaches a state the developer wants to inspect
 - **THEN** the workbench waits for manual actions and does not advance through a scripted test or select a controller on the product's behalf
+- **AND** the workbench never drives the product, asserts outcomes or reports pass/fail
 
 #### Scenario: Audited controller version selection
 
 - **WHEN** a developer selects VESC 6.02, 6.05, 6.06, or 7.00 while the scenario is powered off
 - **THEN** the next identity response changes source-faithfully and composes with any audited Refloat release without duplicating a declared board profile
+- **AND** audited test-version selections permit guarded writes
 
 ### Requirement: Bounded shareable scenario documents
 
-The workbench SHALL import and export a versioned human-readable scenario document of at most 65,536 UTF-8 bytes containing topology, public simulated identities, discovery behavior, fragmentation, semantic telemetry baseline, coherent scene selection, and explicit overrides. Documents SHALL be strictly validated. Raw controller UUID bytes, serial paths, launch tokens, power state, and real Bluetooth identifiers MUST NOT be imported, exported, or displayed. A scenario-local controller alias of at most 64 UTF-8 bytes SHALL deterministically resolve to a private simulated UUID on the server.
+The workbench SHALL import and export a versioned human-readable scenario document of at most 65,536 UTF-8 bytes containing topology, public simulated identities, discovery behavior, fragmentation, semantic telemetry baseline, coherent scene selection, and explicit overrides. Documents SHALL be strictly validated. Raw controller UUID bytes, serial paths, launch tokens, power state, and real Bluetooth identifiers MUST NOT be imported, exported, or displayed.
 
 #### Scenario: Share a bug reproduction
 
 - **WHEN** a developer exports a valid configured scenario and another developer imports it
 - **THEN** both workbenches expose equivalent wire identity, topology, discovery, and telemetry behavior without sharing a real controller identifier
+- **AND** the server deterministically resolves a scenario-local controller alias of at most 64 UTF-8 bytes to a private simulated UUID
 
 #### Scenario: Invalid imported document
 
@@ -410,7 +425,12 @@ The workbench SHALL import and export a versioned human-readable scenario docume
 
 ### Requirement: Semantic telemetry scenes and overrides
 
-The workbench SHALL own one version-independent semantic board-state model and project it into the exact selected Refloat wire family. It SHALL provide coherent manual scenes for idle, engaged, cruise, acceleration, braking, ATR, high current, high duty, field weakening, supported pushback states, temperatures, voltage states, wheelslip, footpad combinations, stop conditions, darkride, hand-test, flywheel, charging, and firmware fault. Developers SHALL be able to override bounded individual values, freeze or resume generated motion, and restore scene defaults.
+The workbench SHALL own one version-independent semantic board-state model and project it into the exact selected Refloat wire family. Developers SHALL be able to override bounded individual values, freeze or resume generated motion, and restore scene defaults.
+
+#### Scenario: Manual scene coverage
+
+- **WHEN** selecting a coherent manual scene
+- **THEN** choices include idle, engaged, cruise, acceleration, braking, ATR, high current, high duty, field weakening, supported pushback states, temperatures, voltage states, wheelslip, footpad combinations, stop conditions, darkride, hand-test, flywheel, charging and firmware fault
 
 #### Scenario: Coherent high-load scene
 
@@ -534,7 +554,12 @@ The fixture control surface SHALL expose bounded atomic BMS topology, CAN-ID, re
 
 ### Requirement: Version-specific disposable Refloat configuration
 
-The interactive fixture SHALL compose each selected audited Refloat release with its exact source-derived compressed custom schema, signature, defaults, and mutable current configuration at index `0`. It SHALL implement commands 92–95 with source-correct chunks and complete signed values through the existing direct/CAN topology, validate full writes, reproduce documented firmware normalization, and make later command 93 reads reflect accepted values. Configuration state SHALL be disposable, bounded, non-actuating, reset when the selected package changes, and available to canonical scripted scenarios without moving scenario logic into ESP32 firmware.
+The interactive fixture SHALL compose each selected audited Refloat release with its exact source-derived compressed custom schema, signature, defaults, and mutable current configuration at index `0`. It SHALL implement commands 92–95 with source-correct chunks and complete signed values through the existing direct/CAN topology, validate full writes, reproduce documented firmware normalization, and make later command 93 reads reflect accepted values.
+
+#### Scenario: Disposable configuration
+
+- **WHEN** running manual or canonical scripted scenarios
+- **THEN** bounded, non-actuating configuration resets on package change and stays available to scripted scenarios without scenario logic in ESP32 firmware
 
 #### Scenario: Schema chunk sequence
 
@@ -558,7 +583,7 @@ The interactive fixture SHALL compose each selected audited Refloat release with
 
 ### Requirement: Strict custom-configuration rejection
 
-Custom-configuration mutations SHALL require audited writable firmware, index `0`, complete valid signatures/values and safe normal mode. The fixture SHALL reject unknown indexes, malformed/partial values, unsafe state, arbitrary app-data tuning, firmware/motor-control writes and motor configuration beyond audited diameter-only patches. Flywheel SHALL permit only eligible disable, withhold/invalidate current values and require a fresh command-93 read on return; schema/default reads remain available.
+Custom-configuration mutations SHALL require audited writable firmware, index `0`, complete valid signatures/values and safe normal mode. The fixture SHALL reject unknown indexes, malformed/partial values, unsafe state, arbitrary app-data tuning, firmware/motor-control writes and motor configuration beyond audited diameter-only patches.
 
 #### Scenario: Test firmware write
 
@@ -579,6 +604,7 @@ Custom-configuration mutations SHALL require audited writable firmware, index `0
 
 - **WHEN** simulated flywheel mode is active and a client requests command 93, command 95, Tune apply, or another mutation
 - **THEN** the fixture supplies no current snapshot or mutation success except for eligible flywheel disable and preserves disposable persistent configuration values
+- **AND** current values are invalidated and require a fresh command-93 read on return to normal mode, while schema and defaults remain readable
 
 ### Requirement: Read-only lighting refresh during flywheel simulation
 

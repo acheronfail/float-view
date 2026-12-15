@@ -54,20 +54,16 @@ an apply-ready response or successful validation alone does not establish readin
 [AGENTS.md](../AGENTS.md#completing-work) owns completion and authorization policy.
 The commands below implement that workflow; they do not require separate Git phases.
 
-Validation errors block completion. Fix warnings in new or changed requirements;
-unchanged existing editorial warnings are reported separately and do not block
-unrelated work. In particular, existing requirements longer than 500 characters
-produce warnings; do not describe those results as a strict-validation pass.
-`--strict` promotes warnings to failures and is an optional editorial audit.
-Inspect JSON `issues` for touched specs and ready changes so non-strict summaries
-do not hide warnings; compare warned requirements with the pre-change version
-before classifying a warning as unchanged.
+Strict OpenSpec validation is required for canonical specs, archived task
+completion and each implementation-ready change. Both errors and warnings block
+completion. Keep each requirement body within 500 characters. Use scenarios for
+specific cases, separate independent requirements and link to existing rules
+where they already cover the behavior.
 
 ```sh
 just spec-check                     # Canonical specs and archived task completion
 just spec-check CHANGE_NAME         # One implementation-ready active change
-OPENSPEC_TELEMETRY=0 openspec validate CAPABILITY --type spec --no-interactive --json
-OPENSPEC_TELEMETRY=0 openspec validate --specs --strict --no-interactive # Editorial audit
+OPENSPEC_TELEMETRY=0 openspec validate CAPABILITY --type spec --strict --no-interactive --json
 ```
 
 An intentionally unfinished proposal must say so and identify its remaining

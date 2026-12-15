@@ -23,7 +23,13 @@ Every supported backend SHALL implement the mandatory control and session-data c
 
 ### Requirement: Authenticated loopback transport
 
-The backend SHALL bind only to loopback and expose `/`, `/api/bootstrap`, `/api/ws`, and the session-data URL identified by bootstrap. Bootstrap SHALL provide the WebSocket URL, session-data URL, and one random per-launch token. The WebSocket SHALL validate the token and expected Origin. Every session-data request SHALL be an Origin-bearing POST, SHALL validate the same token from `X-Float-View-Token` and the exact expected Origin before reading the bounded body or resolving a session, and SHALL return `Cache-Control: no-store` without placing the token in a URL, response, error, or log. Browser development SHALL resolve both data transports through the authenticated development origin rather than introducing cross-origin behavior.
+The backend SHALL bind only to loopback and expose `/`, `/api/bootstrap`, `/api/ws`, and the session-data URL identified by bootstrap. Bootstrap SHALL provide the WebSocket URL, session-data URL, and one random per-launch token. The WebSocket SHALL validate the token and expected Origin. Browser development SHALL use the authenticated development origin for both data transports.
+
+#### Scenario: Authenticated session data
+
+- **WHEN** a client requests session data
+- **THEN** the backend requires POST, the exact expected Origin and the same token in `X-Float-View-Token` before reading the bounded body or resolving a session
+- **AND** it returns `Cache-Control: no-store` and keeps the token out of URLs, responses, errors and logs
 
 #### Scenario: Valid frontend connection
 
@@ -42,7 +48,12 @@ The backend SHALL bind only to loopback and expose `/`, `/api/bootstrap`, `/api/
 
 ### Requirement: Bounded request protocol
 
-WebSocket control requests SHALL use `{ id, method, params }`; successes SHALL use `{ id, result }`; and failures SHALL use `{ id, error }`. Session-data POST bodies and results SHALL use the bounded discriminated shapes defined for `series`, `samples`, `events`, `locations`, `markers`, and `connectionContexts`, with bounded errors using the same frontend-visible error vocabulary. Every accepted WebSocket request ID and every accepted HTTP request MUST receive exactly one terminal result unless its client connection is cancelled, and IDs, messages, bodies, decoded responses, queues, timeouts, retries, cursors, and collections MUST be bounded.
+WebSocket requests SHALL use `{ id, method, params }`, successes `{ id, result }` and failures `{ id, error }`. Every accepted WebSocket request ID and every accepted HTTP request MUST receive exactly one terminal result unless its client connection is cancelled, and IDs, messages, bodies, decoded responses, queues, timeouts, retries, cursors, and collections MUST be bounded.
+
+#### Scenario: Session-data envelopes
+
+- **WHEN** a client posts a session-data query
+- **THEN** requests and results use bounded discriminated shapes for `series`, `samples`, `events`, `locations`, `markers` and `connectionContexts`, with bounded errors in the same frontend-visible vocabulary
 
 #### Scenario: Successful request
 
@@ -75,12 +86,20 @@ The contract SHALL use only `invalid_request`, `invalid_state`, `permission_requ
 
 ### Requirement: Authoritative application state
 
-`state.get` SHALL return a bounded `AppState` containing a monotonic revision, a separate monotonic `sessionCatalogRevision`, Bluetooth state, discovered devices with an explicit saved-board match when known, saved devices with a stable opaque logical identity, resolved identity, and optional local platform association, active connection with `trackingMode` (`saved` or `guest`) and nullable saved-device identity, connection state, detected direct-or-CAN controller route, bounded controller candidates when selection is required, bounded connection issue when failed, firmware, complete live-only Refloat control state when protocol discovery has begun, complete bounded controller-action state, saved-mode active-session summary when present, the latest successfully persisted sample for saved mode or bounded ephemeral latest sample for guest mode when known, and settings. Recent session summaries and session groups SHALL NOT be included; standalone or board-filtered session summaries SHALL be retrieved through `session.list`. Historical series, private controller UUIDs, raw VESC firmware identifiers, and diagnostic windows MUST NOT be included.
+`state.get` SHALL return a bounded `AppState` with a monotonic revision and separate monotonic `sessionCatalogRevision`, Bluetooth and device state, active connection details when present and settings. Session summaries SHALL be listed separately via board-scoped `session.list`. Historical series, private controller UUIDs, raw VESC firmware identifiers, and diagnostic windows MUST NOT be included.
+
+#### Scenario: Active connection snapshot
+
+- **WHEN** the backend publishes an active connection
+- **THEN** it includes `trackingMode` (`saved` or `guest`), nullable saved-device identity, connection state, detected direct or CAN route, bounded candidates during selection, a bounded issue on failure, firmware and complete bounded controller actions
+- **AND** complete live-only Refloat controls appear once discovery begins
+- **AND** saved mode includes any active session summary and latest successfully persisted sample, while guest mode includes only its bounded ephemeral sample when known
 
 #### Scenario: Initial state
 
 - **WHEN** the frontend requests `state.get` after connecting
 - **THEN** it receives all bounded state needed to render the main application, including saved-board matches, tracking mode, and current Refloat control availability when active, with no session-summary or session-group collection
+- **AND** discovered devices identify known saved matches and saved devices include stable opaque logical identity, resolved identity and optional local platform association
 
 #### Scenario: Guest state
 
@@ -99,7 +118,7 @@ The contract SHALL use only `invalid_request`, `invalid_state`, `permission_requ
 
 ### Requirement: Authoritative state events
 
-Every frontend-visible coarse state change, every successfully persisted saved-mode active-session sample, and every bounded guest live-sample update intended for LiveView SHALL increment the state revision and publish `{ event: "state.changed", data: AppState }`. Saved-mode sample-driven events SHALL occur at the configured phase-appropriate persistence cadence; guest sample-driven events SHALL use the same bounded live update cadence without creating catalog-visible persistence. The backend SHALL conflate pending state events to the newest complete snapshot rather than allowing an unbounded queue or preserving an older pending snapshot.
+Every frontend-visible coarse state change, every successfully persisted saved-mode active-session sample, and every bounded guest live-sample update intended for LiveView SHALL increment the state revision and publish `{ event: "state.changed", data: AppState }`. The backend SHALL conflate pending state events to the newest complete snapshot rather than allowing an unbounded queue or preserving an older pending snapshot.
 
 #### Scenario: Connection transition
 
@@ -110,11 +129,13 @@ Every frontend-visible coarse state change, every successfully persisted saved-m
 
 - **WHEN** the native persistence gate selects a saved-mode telemetry sample and its durable append succeeds
 - **THEN** the frontend receives a newer complete state containing that sample and resulting active-session aggregates
+- **AND** publication follows the phase-appropriate configured persistence cadence
 
 #### Scenario: Ephemeral guest sample
 
 - **WHEN** a guest telemetry sample is available for live display
 - **THEN** the frontend receives a bounded state update containing it without a durable session append or catalog revision change
+- **AND** guest publication uses the same bounded live update cadence
 
 #### Scenario: Skipped probe
 
@@ -133,7 +154,13 @@ Every frontend-visible coarse state change, every successfully persisted saved-m
 
 ### Requirement: Backend-owned Bluetooth operations
 
-The backend SHALL own permission resolution, bounded scanning, saved-board matching, stable logical identity derivation, explicit saved-or-guest connection intent, BLE stream setup, connection, controller identification and selection validation, reconnect, disconnection, protocol polling, and firmware discovery. Exactly zero or one BLE device MAY be active. A connection generation SHALL retain its tracking mode for retries and lifecycle recovery. Explicit connections SHALL originate from Home discovery results. The backend SHALL also permit a saved-mode connection from a matching discovery result during the bounded foreground auto-connect opportunity. Saved-board history and configuration routes SHALL not themselves start Bluetooth work; foreground discovery SHALL be independent of the displayed route.
+The backend SHALL own permission resolution, bounded scanning, saved-board matching, stable logical identity derivation, explicit saved-or-guest connection intent, BLE stream setup, connection, controller identification and selection validation, reconnect, disconnection, protocol polling, and firmware discovery. Exactly zero or one BLE device MAY be active. A connection generation SHALL retain its tracking mode for retries and lifecycle recovery.
+
+#### Scenario: Connection entry points
+
+- **WHEN** starting Bluetooth work
+- **THEN** explicit connections originate from Home discovery results and saved-board history and configuration routes never initiate Bluetooth work
+- **AND** bounded foreground auto-connect can use a matching saved-mode discovery result independently of the displayed route
 
 #### Scenario: Bounded scan
 
@@ -172,7 +199,13 @@ The backend SHALL own permission resolution, bounded scanning, saved-board match
 
 ### Requirement: Backend-owned durable sessions
 
-A ready saved-mode connection SHALL automatically resume an eligible paused ride or create one provisional durable session, and all saved-mode live display, review data reads, and persistence SHALL derive from one sequenced native sample pipeline. The latest saved-mode sample SHALL become frontend-visible only after the same sample is selected and successfully appended to that active session. A ready guest connection SHALL create no durable session and SHALL use a bounded in-memory live sample path. When a saved-mode session is finally closed or recovered without eligible continuity, the backend SHALL retain it if it contains a committed ride marker, or if at least one persisted sample entered the `riding` state and its accumulated distance is greater than or equal to `minimumSessionDistance`; otherwise it SHALL delete the catalog entry and session files. Guest samples, locations, summaries, and ride metadata SHALL never enter that retention decision.
+A ready saved-mode connection SHALL automatically resume an eligible paused ride or create one provisional durable session, and all saved-mode live display, review data reads, and persistence SHALL derive from one sequenced native sample pipeline. A ready guest connection SHALL create no durable session and SHALL use a bounded in-memory live sample path.
+
+#### Scenario: Final retention decision
+
+- **WHEN** a saved session closes or is recovered without eligible continuity
+- **THEN** the backend keeps it if it has a committed ride marker or if a persisted sample entered `riding` and accumulated session distance reaches `minimumSessionDistance`
+- **AND** otherwise it deletes the catalog entry and session files, ignoring guest samples, locations, summaries and ride metadata in all cases
 
 #### Scenario: Ready saved board
 
@@ -197,7 +230,7 @@ A ready saved-mode connection SHALL automatically resume an eligible paused ride
 #### Scenario: Live sample ordering
 
 - **WHEN** a saved-mode telemetry sample is selected for persistence
-- **THEN** its append completes before the state revision exposes that sample and updated session summary
+- **THEN** only a successful append allows the state revision to expose that same sample as the latest reading and update the session summary
 
 #### Scenario: Guest sample ordering
 
@@ -400,7 +433,13 @@ The contract SHALL define one bounded latest live sample with sequence, elapsed 
 
 ### Requirement: Consistent saved-board identity
 
-Saved-device state SHALL distinguish a nullable custom display-name override, advertised Bluetooth name, optional local platform Bluetooth identifier, stable opaque logical board identity (`deviceHistoryId`), resolved display name, and mutation revision. `savedDeviceId` remains a local record identifier; `deviceHistoryId` SHALL remain stable in session archives and SHALL be used to associate imported sessions with a board. For a meaningful local VESC endpoint firmware identity, native code SHALL derive `deviceHistoryId` with a versioned deterministic one-way digest; when no such identity exists, it SHALL use an opaque random value and SHALL not claim an automatic cross-installation match. The resolved display name SHALL use the first non-empty value from custom name, advertised name, local platform identifier, and stable logical identity in that order. Apple platform identifiers SHALL use the CoreBluetooth peripheral UUID and Android SHALL use the Bluetooth address, matching VESC Tool semantics without frontend platform branching. Imported boards MAY have no local platform identifier and SHALL remain valid saved-board records.
+Saved-device state SHALL distinguish a nullable custom display-name override, advertised Bluetooth name, optional local platform Bluetooth identifier, stable opaque logical board identity (`deviceHistoryId`), resolved display name, and mutation revision. `savedDeviceId` identifies a local record. `deviceHistoryId` SHALL remain stable across archives and associate imported sessions with their board.
+
+#### Scenario: Local and logical identity
+
+- **WHEN** creating a local board identity
+- **THEN** native code derives `deviceHistoryId` from meaningful local VESC endpoint firmware identity using a versioned deterministic one-way digest, otherwise using an opaque random value without claiming automatic cross-installation matching
+- **AND** the platform identifier matches VESC Tool semantics using the CoreBluetooth peripheral UUID on Apple and Bluetooth address on Android without frontend platform branching
 
 #### Scenario: Custom board name
 
@@ -520,12 +559,13 @@ The versioned Board Profile SHALL accept `preferredCanId` as absent or null for 
 
 ### Requirement: Detailed live telemetry contract
 
-`LiveSample` SHALL expose one stable typed nullable shape for the detailed telemetry catalog across the mock, Apple, and Android backends. In addition to existing core values it SHALL represent motion and IMU values, rider inputs, requested and filtered control values, ATR and tilt contributions, package state and mode, stop and setpoint-adjustment state, wheelslip, darkride, charging, alert reason, field-weakening current, accumulated values, battery level, active firmware fault, one nullable ISO-8601 `slowObservedAt`, and a bounded extension map. The existing numeric `boardState` SHALL be superseded by `packageState`, and numeric `footpadState` SHALL become the stable footpad enum; numeric codes MAY remain only in bounded diagnostics. `LiveSample` SHALL NOT expose a derived torque value. Its current-utilisation values SHALL use the authoritative shared live load projection.
+`LiveSample` SHALL expose one stable typed nullable shape for the detailed telemetry catalog across the mock, Apple, and Android backends. `packageState` and the stable `footpadState` enum SHALL replace numeric `boardState` and footpad codes, which may appear only in bounded diagnostics. `LiveSample` SHALL NOT expose a derived torque value. Its current-utilisation values SHALL use the authoritative shared live load projection.
 
 #### Scenario: Complete state snapshot
 
 - **WHEN** detailed telemetry is available for the active connection
 - **THEN** `state.get` and the next `state.changed` contain the same latest committed typed values, nulls for unavailable fields, and bounded extensions
+- **AND** alongside core values the sample represents motion and IMU data, rider inputs, requested and filtered controls, ATR and tilt contributions, package state and mode, stop and setpoint-adjustment state, wheelslip, darkride, charging, alert reason, field-weakening current, accumulated values, battery level, active firmware fault, nullable ISO-8601 `slowObservedAt` and a bounded extension map
 
 #### Scenario: Cross-platform shape
 
@@ -534,7 +574,17 @@ The versioned Board Profile SHALL accept `preferredCanId` as absent or null for 
 
 ### Requirement: Stable detailed telemetry catalog
 
-The typed catalog SHALL contain motion fields `speedKph`, `erpm`, `pitchDeg`, `balancePitchDeg`, and `rollDeg`; electrical fields `motorCurrentA`, `directionalMotorCurrentA`, `filteredMotorCurrentA`, `batteryCurrentA`, `requestedBalanceCurrentA`, `boosterCurrentA`, `fieldWeakeningCurrentA`, `dutyCycle`, `packVoltageV`, `controllerTempC`, and `motorTempC`; rider-input fields `footpadState`, `footpadAdc1V`, `footpadAdc2V`, and `remoteInput`; control fields `setpointDeg`, `atrSetpointDeg`, `brakeTiltSetpointDeg`, `torqueTiltSetpointDeg`, `turnTiltSetpointDeg`, `remoteSetpointDeg`, `atrAccelerationDifferenceErpmPerSecond`, and `atrSpeedBoost`; state fields `packageState`, `packageMode`, `stopCondition`, `setpointAdjustment`, `wheelslip`, `darkride`, `charging`, `alertReason`, and `firmwareFault`; and accumulated/charging fields `distanceM`, `odometerM`, `ampHoursDrawnAh`, `ampHoursChargedAh`, `wattHoursDrawnWh`, `wattHoursChargedWh`, `batteryLevel`, `chargingCurrentA`, and `chargingVoltageV`. `speedKph` SHALL use kilometres/hour; angular fields degrees; current fields amperes; voltage fields volts; temperatures degrees Celsius; distances metres; energy watt-hours; charge amp-hours; duty, battery level, ATR speed boost, and remote input decimal ratios; and ATR acceleration difference electrical RPM/second.
+The typed catalog SHALL use stable names and units for every field. Speed uses km/h, angles degrees, current amperes, voltage volts, temperature degrees Celsius, distance metres, energy watt-hours and charge amp-hours. Duty, battery level, ATR speed boost and remote input use decimal ratios. ATR acceleration difference uses electrical RPM/second.
+
+#### Scenario: Catalog field names
+
+- **WHEN** enumerating the stable typed catalog
+- **THEN** it includes motion fields `speedKph`, `erpm`, `pitchDeg`, `balancePitchDeg`, and `rollDeg`
+- **AND** it includes electrical fields `motorCurrentA`, `directionalMotorCurrentA`, `filteredMotorCurrentA`, `batteryCurrentA`, `requestedBalanceCurrentA`, `boosterCurrentA`, `fieldWeakeningCurrentA`, `dutyCycle`, `packVoltageV`, `controllerTempC`, and `motorTempC`
+- **AND** it includes rider-input fields `footpadState`, `footpadAdc1V`, `footpadAdc2V`, and `remoteInput`
+- **AND** it includes control fields `setpointDeg`, `atrSetpointDeg`, `brakeTiltSetpointDeg`, `torqueTiltSetpointDeg`, `turnTiltSetpointDeg`, `remoteSetpointDeg`, `atrAccelerationDifferenceErpmPerSecond`, and `atrSpeedBoost`
+- **AND** it includes state fields `packageState`, `packageMode`, `stopCondition`, `setpointAdjustment`, `wheelslip`, `darkride`, `charging`, `alertReason`, and `firmwareFault`
+- **AND** it includes accumulated/charging fields `distanceM`, `odometerM`, `ampHoursDrawnAh`, `ampHoursChargedAh`, `wattHoursDrawnWh`, `wattHoursChargedWh`, `batteryLevel`, `chargingCurrentA`, and `chargingVoltageV`.
 
 #### Scenario: Catalog serialization
 
@@ -543,7 +593,16 @@ The typed catalog SHALL contain motion fields `speedKph`, `erpm`, `pitchDeg`, `b
 
 ### Requirement: Stable detailed telemetry enums and units
 
-Public detailed state values SHALL use bounded stable string enums with an `unknown` representation where forward compatibility requires it. `packageState` SHALL cover `disabled`, `startup`, `ready`, and `running`; `packageMode` SHALL cover `normal`, `handTest`, and `flywheel`; `footpadState` SHALL cover `none`, `left`, `right`, and `both`; `stopCondition` SHALL cover `none`, `pitch`, `roll`, `switchHalf`, `switchFull`, `reverseStop`, and `quickStop`; and `setpointAdjustment` SHALL cover `none`, `centering`, `reverseStop`, `speed`, `duty`, `error`, `highVoltage`, `lowVoltage`, and `temperature`. Alert reasons and firmware faults SHALL use the source-fixture allowlists plus `unknown`. Numeric values SHALL use the catalog units consistently in live samples, session series, diagnostics, and exports.
+Public detailed state values SHALL use bounded stable string enums with an `unknown` representation where forward compatibility requires it. Alert reasons and firmware faults SHALL use the source-fixture allowlists plus `unknown`. Numeric values SHALL use the catalog units consistently in live samples, session series, diagnostics, and exports.
+
+#### Scenario: Known discrete states
+
+- **WHEN** serializing a known state
+- **THEN** `packageState` covers `disabled`, `startup`, `ready`, and `running`
+- **AND** `packageMode` covers `normal`, `handTest`, and `flywheel`
+- **AND** `footpadState` covers `none`, `left`, `right`, and `both`
+- **AND** `stopCondition` covers `none`, `pitch`, `roll`, `switchHalf`, `switchFull`, `reverseStop`, and `quickStop`
+- **AND** `setpointAdjustment` covers `none`, `centering`, `reverseStop`, `speed`, `duty`, `error`, `highVoltage`, `lowVoltage`, and `temperature`.
 
 #### Scenario: Unknown future state
 
@@ -557,7 +616,19 @@ Public detailed state values SHALL use bounded stable string enums with an `unkn
 
 ### Requirement: Live and historical telemetry symmetry
 
-Every typed detailed numeric field accepted into a durable session SHALL be retrievable through session-data series and samples under the same stable name and unit used by the live sample. Before pruning, exports SHALL include the same semantic fields and bounded extensions losslessly. After pruning, exports SHALL include every retained real source row plus unchanged events and summaries and SHALL state that removed samples cannot be reconstructed. `session.get` SHALL contain metadata only. Transition events SHALL be available through chronological range pages; each event SHALL contain committed sequence, source sample sequence, elapsed time, a kind from the detailed semantic categories, and a stable string value. Boolean transitions SHALL use `active` and `cleared`, nullable reason or fault clearing SHALL use `none`, and events SHALL be appended only when an observed discrete value changes. Series reduction MUST NOT average values, fabricate device history from before Float View observed the controller, or join across an unavailable or time-gap boundary.
+Every typed detailed numeric field accepted into a durable session SHALL be retrievable through session-data series and samples under the same stable name and unit used by the live sample. `session.get` SHALL contain metadata only. Series reduction MUST NOT average values, fabricate device history from before Float View observed the controller, or join across an unavailable or time-gap boundary.
+
+#### Scenario: Export fidelity
+
+- **WHEN** exporting a durable session
+- **THEN** before pruning the export includes the same semantic fields and bounded extensions losslessly
+- **AND** after pruning it includes every retained real source row, unchanged events and summaries and states that removed samples cannot be reconstructed
+
+#### Scenario: Discrete event encoding
+
+- **WHEN** an observed discrete value changes
+- **THEN** only changes produce events, available in chronological range pages with committed sequence, source sample sequence, elapsed time, detailed semantic kind and stable string value
+- **AND** boolean transitions use `active` and `cleared`, and clearing a reason or fault uses `none`
 
 #### Scenario: Review a simulated warning
 
@@ -595,7 +666,25 @@ Live telemetry, transition events, durable samples, summaries, session-associate
 
 ### Requirement: Bounded telemetry serialization
 
-Detailed live samples, extension keys and counts, metadata, session-list pages/cursors, session-data requests/results, retained sample pages, event pages, prune previews/jobs, and exports SHALL retain explicit bounds. Authenticated WebSocket messages SHALL remain at most 65,536 bytes. A negotiated field name SHALL be at most 64 UTF-8 bytes, an extension map SHALL contain at most 32 finite values, and serialized extension JSON SHALL be at most 16,384 UTF-8 bytes. A session-list page SHALL contain 1 through 100 summaries and an opaque cursor SHALL be at most 1,024 UTF-8 bytes. A session-data request body SHALL be at most 16,384 UTF-8 bytes; a decoded success body SHALL be at most 4,194,304 bytes; series and sample requests SHALL contain 1 through 16 unique fields; series SHALL contain 1 through 1,024 buckets and at most 65,536 total observations; sample pages SHALL contain at most 2,000 rows; and event pages SHALL contain at most 500 rows. Sequences, revisions, counts, and elapsed values SHALL be non-negative JavaScript-safe integers. Prune target resolution SHALL be a whole 1 through 300 seconds, and complete application state SHALL expose at most one bounded prune operation without embedding a ride-identifier collection. Private controller UUIDs, launch tokens, and full unrequested telemetry MUST NOT appear in state, history, extensions, errors, or default logs.
+Live samples, extensions, metadata, list pages and cursors, session-data queries and results, prune previews and jobs, and exports SHALL have explicit bounds. Authenticated WebSocket messages SHALL remain at most 65,536 bytes. Sequences, revisions, counts, and elapsed values SHALL be non-negative JavaScript-safe integers. Private controller UUIDs, launch tokens, and full unrequested telemetry MUST NOT appear in state, history, extensions, errors, or default logs.
+
+#### Scenario: Extension limits
+
+- **WHEN** serializing negotiated fields
+- **THEN** names fit in 64 UTF-8 bytes each, maps contain at most 32 finite values and extension JSON fits in 16,384 UTF-8 bytes
+
+#### Scenario: Session-data limits
+
+- **WHEN** admitting a session-data request or returning a successful response
+- **THEN** request bodies fit in 16,384 UTF-8 bytes and decoded successes fit in 4,194,304 bytes
+- **AND** series and sample requests select 1–16 unique fields and series have 1–1,024 buckets and at most 65,536 observations in total
+- **AND** sample pages contain at most 2,000 rows and event pages at most 500
+
+#### Scenario: Catalog and prune limits
+
+- **WHEN** listing sessions or requesting pruning
+- **THEN** requested page sizes range from 1 to 100 and opaque list cursors fit in 1,024 UTF-8 bytes
+- **AND** prune resolution is a whole 1–300 seconds and complete state exposes at most one bounded prune operation without a collection of ride identifiers
 
 #### Scenario: Oversized extension data
 
@@ -614,7 +703,13 @@ Detailed live samples, extension keys and counts, metadata, session-list pages/c
 
 ### Requirement: Bounded pageable standalone session catalog
 
-The WebSocket control contract SHALL expose `session.list` for board-scoped session summaries outside complete `state.changed` snapshots. The request SHALL require a saved-board identifier, accept a page size from 1 through 100 and an optional opaque cursor, and order by `startedAt` descending and `sessionId` descending as a deterministic tie-break. The result SHALL contain at most the requested number of summaries, the catalog revision observed by the query, and either a bounded continuation cursor or null. Cursors SHALL be versioned and bound to the required board filter, query shape, catalog revision, and last `(startedAt, sessionId)` key; a cursor for another board, query, revision, or malformed context SHALL fail with bounded conflict or invalid-request semantics. The list SHALL contain no grouping metadata or linked-session state. An unfiltered/global session-list query and its backend callers SHALL not remain. Guest connections SHALL never create rows returned by this operation.
+The WebSocket control contract SHALL expose `session.list` for board-scoped session summaries outside complete `state.changed` snapshots. The list SHALL contain no grouping metadata or linked-session state. The backend SHALL NOT provide or call an unfiltered list operation. Guest connections SHALL never create rows returned by this operation.
+
+#### Scenario: List request and response
+
+- **WHEN** listing a saved board's sessions with a page size of 1–100 and an optional opaque cursor
+- **THEN** summaries sort by `startedAt` descending then `sessionId` descending
+- **AND** the result includes at most the requested count, the observed catalog revision and a bounded continuation cursor or null
 
 #### Scenario: First board-filtered page
 
@@ -630,11 +725,13 @@ The WebSocket control contract SHALL expose `session.list` for board-scoped sess
 
 - **WHEN** more sessions exist for the selected board after the first page
 - **THEN** the result supplies a cursor and later pages reach every remaining summary for that board without offset scanning or duplication
+- **AND** the versioned cursor binds the board, query shape, catalog revision and last `(startedAt, sessionId)` key
 
 #### Scenario: Cursor filter conflict
 
 - **WHEN** a board-filtered cursor is reused with another board filter, query shape, or catalog revision
 - **THEN** the backend rejects it with the same bounded conflict or invalid-request semantics and returns no mixed page
+- **AND** malformed cursor context also fails with bounded conflict or invalid-request semantics
 
 #### Scenario: Guest isolation
 
@@ -643,7 +740,14 @@ The WebSocket control contract SHALL expose `session.list` for board-scoped sess
 
 ### Requirement: Bounded compressed session-data protocol
 
-The hand-written contract SHALL define explicit columnar JSON request/result unions for `series`, `samples`, and `events`. Every request SHALL identify one session, one previously published snapshot including history revision, one bounded inclusive elapsed range, and only the fields, gap policy, bucket/page limits, mode, and cursor applicable to its kind. Successful results SHALL echo the session, snapshot, revision, range, and applicable gap policy; SHALL use parallel arrays with validated equal lengths; SHALL advertise standard HTTP gzip content encoding when accepted; and SHALL remain inside the composed observation, collection, and decoded-byte bounds. The frontend SHALL count the decoded response stream before parsing and SHALL reject malformed, mismatched, excessive, unsupported, or unrequested data.
+The hand-written contract SHALL define explicit columnar JSON request/result unions for `series`, `samples`, and `events`. Every request SHALL identify one session, one previously published snapshot including history revision, one bounded inclusive elapsed range, and only the fields, gap policy, bucket/page limits, mode, and cursor applicable to its kind.
+
+#### Scenario: Successful columnar response
+
+- **WHEN** a query succeeds
+- **THEN** the response echoes session, snapshot, revision, range and applicable gap policy, uses equal-length parallel arrays and advertises standard HTTP gzip encoding when accepted
+- **AND** it respects composed observation, collection and decoded-byte limits
+- **AND** the frontend counts the decoded stream before parsing, validates array lengths and rejects malformed, mismatched, excessive, unsupported or unrequested data
 
 #### Scenario: Compressed range query
 
@@ -662,7 +766,13 @@ The hand-written contract SHALL define explicit columnar JSON request/result uni
 
 ### Requirement: Resolution-aware historical series
 
-A `series` query SHALL select one published sample boundary and history revision, inclusive elapsed range, ordered unique field list, target bucket count, and the nullable persisted history-gap threshold captured by the frontend. For each field the backend SHALL read samples in `(elapsedMs, sequence)` order and select first, minimum, maximum, and last non-null observations per non-empty bucket, deduplicating observations that occupy multiple roles and returning them in source order. Bucket arithmetic SHALL assign each endpoint deterministically without overflow. A null or absent raw observation SHALL advance that field's continuity generation. An elapsed delta greater than a configured threshold SHALL advance every field; when unset, the edge threshold SHALL be `max(1 second, 3 × session-captured expected persistence interval for the preceding ride phase, 3 × retained history resolution)`, with zero retained-resolution contribution for unpruned history. The backend SHALL read phase internally without returning it unless requested. Returned segments SHALL join selected observations only within one unchanged generation. The result SHALL preserve finite extrema and endpoints, contain at most four observations per bucket per field, and omit every unrequested telemetry value.
+A `series` query SHALL select one published sample boundary and history revision, inclusive elapsed range, ordered unique field list, target bucket count, and the nullable persisted history-gap threshold captured by the frontend. Bucket arithmetic SHALL assign each endpoint deterministically without overflow. Returned segments SHALL join selected observations only within one unchanged generation.
+
+#### Scenario: Per-field reduction
+
+- **WHEN** scanning samples in `(elapsedMs, sequence)` order
+- **THEN** each non-empty bucket returns the first, minimum, maximum and last non-null observations per field in source order, deduplicated to at most four
+- **AND** a missing or null raw observation advances that field's continuity generation
 
 #### Scenario: Four-hour overview
 
@@ -687,16 +797,23 @@ A `series` query SHALL select one published sample boundary and history revision
 #### Scenario: Derived recording gap
 
 - **WHEN** no threshold is configured and a gap is compared for a lossless or pruned ride phase
-- **THEN** the backend uses the maximum of one second, three expected preceding-phase persistence intervals, and three retained-resolution intervals
+- **THEN** the threshold is `max(1 second, 3 × session-captured expected persistence interval for the preceding ride phase, 3 × retained history resolution)`, with zero retained resolution for unpruned history
+- **AND** exceeding this threshold advances continuity for every field
 
 #### Scenario: Field minimization
 
 - **WHEN** a query requests two fields from a session containing the complete stable catalog and extensions
-- **THEN** storage selection and the response contain only those two fields plus ordering/snapshot columns
+- **THEN** storage reads only those fields, ordering and snapshot columns and the phase needed to derive gaps internally
+- **AND** the response omits phase unless requested and contains no unrequested telemetry
 
 ### Requirement: Exact samples and pageable transition events
 
-A `samples` window query SHALL return chronological exact retained source rows for requested fields in keyset pages of at most 2,000 with explicit continuation state. An `events` query SHALL return chronological committed transitions for an elapsed range in keyset pages of at most 500. Sample and event cursors SHALL be opaque, bounded, versioned, and bound to their session, history revision, snapshot, range, and last `(elapsedMs, sequence)` key so all results remain reachable without duplication or cross-request replay.
+A `samples` window query SHALL return chronological exact retained source rows for requested fields in keyset pages of at most 2,000 with explicit continuation state. An `events` query SHALL return chronological committed transitions for an elapsed range in keyset pages of at most 500.
+
+#### Scenario: Continuation keys
+
+- **WHEN** paging samples or events
+- **THEN** opaque bounded versioned cursors bind session, history revision, snapshot, range and last `(elapsedMs, sequence)` key so all results remain reachable without duplication or cross-request replay
 
 #### Scenario: Dense diagnostic window
 
@@ -749,7 +866,13 @@ The backend SHALL support cancellable preview and execution for one completed ri
 
 ### Requirement: Stable published session snapshots
 
-The per-session database SHALL durably identify the history revision, latest committed sample sequence, event sequence, recorded/stored sample counts, event count, and elapsed boundary. `session.get` SHALL expose only a boundary that has also converged into the catalog and authoritative application state. Every session-data response SHALL echo the requested revision and boundary. Older published active-session boundaries SHALL remain queryable after newer commits within the same revision, later rows SHALL be excluded by sequence, and a future, stale-revision, or impossible boundary SHALL fail without mixing snapshots. Native persistence SHALL remain authoritative while the frontend is absent.
+The per-session database SHALL durably identify the history revision, latest committed sample sequence, event sequence, recorded/stored sample counts, event count, and elapsed boundary. `session.get` SHALL expose only a boundary that has also converged into the catalog and authoritative application state. Every session-data response SHALL echo the requested revision and boundary. Native persistence SHALL remain authoritative while the frontend is absent.
+
+#### Scenario: Boundary validation
+
+- **WHEN** a client supplies a session-data boundary
+- **THEN** older published active boundaries in the same revision remain queryable and exclude later rows by sequence
+- **AND** future, stale-revision or impossible boundaries fail without mixing snapshots
 
 #### Scenario: Query while persistence continues
 
@@ -843,7 +966,12 @@ The session-data contract SHALL add a bounded `locations` kind with cursor, limi
 
 ### Requirement: Irreversible saved-board deletion
 
-The `savedDevice.delete` method SHALL accept a saved-device identifier and return `Accepted` only after the native owner has removed that saved board, its Board Profile, private routing metadata, and all session files and catalog rows owned by its `deviceHistoryId`. The operation SHALL be irreversible, SHALL increment catalog state once after cleanup, and SHALL fail with `invalid_state` when that board has an active connection. It SHALL be idempotently rejected as `not_found` after the board has already been removed.
+The `savedDevice.delete` method SHALL accept a saved-device identifier and return `Accepted` only after the native owner has removed that saved board, its Board Profile, private routing metadata, and all session files and catalog rows owned by its `deviceHistoryId`. The operation SHALL be irreversible, SHALL increment catalog state once after cleanup, and SHALL fail with `invalid_state` when that board has an active connection.
+
+#### Scenario: Repeat deletion
+
+- **WHEN** the board has already been removed
+- **THEN** the method returns `not_found` without further changes
 
 #### Scenario: Delete inactive board
 
@@ -862,7 +990,7 @@ The `savedDevice.delete` method SHALL accept a saved-device identifier and retur
 
 ### Requirement: Portable session archive board ownership
 
-The existing native session archive export/import flow SHALL carry a versioned stable opaque `deviceHistoryId` and the bounded saved-board snapshot needed to reconstruct board ownership. It MUST NOT carry raw VESC firmware identifiers, Apple CoreBluetooth UUIDs, Android Bluetooth addresses, or private controller-route UUIDs. Import SHALL merge into the saved board with the same `deviceHistoryId`, or create that board before inserting sessions when no match exists; the resulting board SHALL have a nullable local platform association.
+The existing native session archive export/import flow SHALL carry a versioned stable opaque `deviceHistoryId` and the bounded saved-board snapshot needed to reconstruct board ownership. It MUST NOT carry raw VESC firmware identifiers, Apple CoreBluetooth UUIDs, Android Bluetooth addresses, or private controller-route UUIDs. Import SHALL associate sessions by `deviceHistoryId`, creating the board first if absent. Local platform association SHALL be nullable.
 
 #### Scenario: Cross-platform archive merge
 
@@ -931,7 +1059,12 @@ Every non-null active connection snapshot SHALL contain required `deviceKind` eq
 
 ### Requirement: Complete live BMS contract state
 
-`ActiveConnection` SHALL contain one mandatory bounded `bms` value with status `discovering`, `not_found`, `attached`, `unavailable`, or `ambiguous`; nullable direct-or-CAN connection; at most 16 display-safe candidates; and nullable complete latest snapshot. The snapshot SHALL contain fixed platform-neutral fields for observation time, voltages, currents, session counters, cell voltages and balancing, temperatures, humidity, state of charge and health, reported CAN ID, lifetime counters, pressure, data version, and status.
+`ActiveConnection` SHALL contain one mandatory bounded `bms` value with status `discovering`, `not_found`, `attached`, `unavailable` or `ambiguous`, nullable direct-or-CAN connection, at most 16 display-safe candidates and a nullable complete latest snapshot.
+
+#### Scenario: BMS snapshot fields
+
+- **WHEN** a snapshot is available
+- **THEN** fixed platform-neutral fields cover observation time, voltages, currents, session counters, cell voltages and balancing, temperatures, humidity, state of charge and health, reported CAN ID, lifetime counters, pressure, data version and status
 
 #### Scenario: Attached BMS
 
@@ -1043,7 +1176,12 @@ Every Board Profile SHALL accept nullable or absent `preferredBmsCanId` for auto
 
 ### Requirement: Bounded controller shutdown contract
 
-`ActiveConnection.controllerActions` SHALL contain boolean `shutdownAvailable` and nullable `pendingAction`, whose only non-null value is `shutdown`. `controller.shutdown` SHALL accept empty parameters and return the existing `Accepted` result after the exact one-way request is accepted for transmission. `shutdownAvailable` SHALL be true only while the current selected route is ready, writable, on an audited stable VESC shutdown profile, authoritatively idle, outside flywheel mode, and free of another pending mutation. The result and state MUST NOT claim that controller power-off was confirmed.
+`ActiveConnection.controllerActions` SHALL contain boolean `shutdownAvailable` and nullable `pendingAction`, whose only non-null value is `shutdown`. `controller.shutdown` SHALL accept empty parameters and return the existing `Accepted` result after the exact one-way request is accepted for transmission. The result and state MUST NOT claim that controller power-off was confirmed.
+
+#### Scenario: Shutdown eligibility
+
+- **WHEN** projecting `shutdownAvailable`
+- **THEN** it is true only for the current ready, writable selected route with an audited VESC shutdown profile, authoritative idle state, no flywheel mode and no pending mutation
 
 #### Scenario: Shutdown accepted for transmission
 
@@ -1067,7 +1205,14 @@ Every Board Profile SHALL accept nullable or absent `preferredBmsCanId` for auto
 
 ### Requirement: Bounded Refloat configuration contract
 
-Every supported backend SHALL implement mandatory `refloat.configuration.open`, `refloat.configuration.schema`, `refloat.configuration.read`, and `refloat.configuration.write` methods plus `refloat.tune.list`, `refloat.tune.get`, `refloat.tune.create`, `refloat.tune.update`, `refloat.tune.delete`, and `refloat.tune.apply`. Open SHALL return the small active identity/status summary; schema SHALL return one cursor-bounded group/subgroup page; read SHALL accept exactly `current` or `default`; write SHALL accept exact package version, schema signature, base current revision, and a complete bounded typed value map. Tune mutation methods SHALL use opaque IDs and revisions. All results, fields, strings, maps, pages, cursors, and errors MUST fit documented bounds and use the stable error vocabulary.
+Every supported backend SHALL implement mandatory `refloat.configuration.open`, `refloat.configuration.schema`, `refloat.configuration.read`, and `refloat.configuration.write` methods plus `refloat.tune.list`, `refloat.tune.get`, `refloat.tune.create`, `refloat.tune.update`, `refloat.tune.delete`, and `refloat.tune.apply`. All results, fields, strings, maps, pages, cursors, and errors MUST fit documented bounds and use the stable error vocabulary.
+
+#### Scenario: Configuration and tune inputs
+
+- **WHEN** a client uses configuration and tune methods
+- **THEN** open returns the small active identity/status summary, schema returns one cursor-bounded group/subgroup page and read accepts exactly `current` or `default`
+- **AND** write requires exact package version, schema signature, base current revision and a complete bounded typed value map
+- **AND** tune mutations use opaque IDs and revisions
 
 #### Scenario: Supported backend
 
@@ -1126,7 +1271,19 @@ Every supported backend SHALL implement mandatory `refloat.configuration.open`, 
 
 ### Requirement: Authoritative battery estimate projection
 
-The authenticated snapshot SHALL expose a bounded cell-profile ID/label catalog and one shared-service battery estimate for the active connection. The estimate SHALL identify its nullable fraction, selected profile, resolved series count, sample sequence, profile revision, catalog version, calculation mode, and closed unavailable reason. Fraction SHALL be null when unavailable and finite in [0,1] otherwise. The estimate SHALL additionally expose `method` as `voltage_smoothed`, `charge_integrated`, or null, and boolean `provisional`. Unavailable results SHALL use null method and false provisional; available initial or uncertain estimates SHALL be provisional. Method SHALL describe the current temporal update, while mode describes the voltage observation. Modes SHALL be `load_compensated`, `load_clamped`, `voltage_only`, or `unavailable`; unavailable reasons SHALL be `not_configured`, `series_mismatch`, `missing_voltage`, or `not_applicable`. Apple, Android, frontend mock, and canonical conformance SHALL share these semantics. Raw `LiveSample.batteryLevel` and existing recorded/exported telemetry SHALL retain their meanings. Estimation SHALL NOT introduce BLE polls or bypass saved-session persistence before publication.
+The authenticated snapshot SHALL expose a bounded cell-profile ID/label catalog and one shared-service battery estimate for the active connection. The estimate SHALL identify its nullable fraction, selected profile, resolved series count, sample sequence, profile revision, catalog version, calculation mode, and closed unavailable reason. Apple, Android, mock and conformance SHALL agree. Estimation SHALL NOT introduce BLE polls or bypass saved-session persistence before publication.
+
+#### Scenario: Estimate availability
+
+- **WHEN** projecting the estimate
+- **THEN** `method` describes the temporal update and is `voltage_smoothed` or `charge_integrated` for finite available fractions in [0,1]
+- **AND** boolean `provisional` is true for initial or uncertain estimates
+- **AND** unavailable estimates have null fraction and method, false `provisional` and reason `not_configured`, `series_mismatch`, `missing_voltage` or `not_applicable`
+
+#### Scenario: Voltage mode
+
+- **WHEN** classifying a voltage observation
+- **THEN** mode is `load_compensated`, `load_clamped`, `voltage_only` or `unavailable`
 
 #### Scenario: Saved sample publication
 
@@ -1142,10 +1299,17 @@ The authenticated snapshot SHALL expose a bounded cell-profile ID/label catalog 
 
 - **WHEN** a controller reports a battery fraction differing from the calculated estimate
 - **THEN** both values remain distinguishable and the recorded controller field is unchanged
+- **AND** `LiveSample.batteryLevel` and all recorded and exported telemetry retain their existing meanings
 
 ### Requirement: Battery estimation profile validation
 
-Saved profile requests and imported profiles SHALL validate optional `batteryCellProfileId` against the bounded catalog and optional `batteryMinimumCellVoltageV` against [2.7,4.2), and optional `batteryCapacityAh` as a finite number in [0.1,200], alongside existing series/parallel validation. Optional nullable `batteryPresetId` SHALL reference the bounded preset catalog. Preset selection and manual overrides SHALL follow the atomic selection requirements; imported records SHALL retain valid overrides and require any non-null identity to match their S/P/profile values. Capacity SHALL mean full pack Ah before display-empty remapping; absent or null capacity SHALL select voltage smoothing without marking configuration incomplete. Updates SHALL retain existing revision conflict behavior and SHALL NOT write controller settings. Absent estimation fields SHALL NOT change existing profile-completeness policy or infer a cell identity.
+Saved profile requests and imported profiles SHALL validate optional `batteryCellProfileId` against the bounded catalog and optional `batteryMinimumCellVoltageV` against [2.7,4.2), and optional `batteryCapacityAh` as a finite number in [0.1,200], alongside existing series/parallel validation. Optional nullable `batteryPresetId` SHALL reference the bounded preset catalog. Updates SHALL retain existing revision conflict behavior and SHALL NOT write controller settings.
+
+#### Scenario: Optional estimation settings
+
+- **WHEN** estimation fields are missing or null
+- **THEN** the existing completeness policy is unchanged and no cell identity is inferred
+- **AND** absent or null capacity selects voltage smoothing, while supplied capacity means full pack Ah before display-empty remapping
 
 #### Scenario: Invalid selection or voltage
 
@@ -1161,6 +1325,7 @@ Saved profile requests and imported profiles SHALL validate optional `batteryCel
 
 - **WHEN** a valid configured board is exported and imported
 - **THEN** its preset identity, selected profile, empty voltage, and optional capacity including manual overrides round trip through the existing profile mechanism, without replaying preset defaults, and invalid or inconsistent values are rejected
+- **AND** imports preserve valid overrides and require non-null identity to match S/P/profile under the [atomic selection rules](#requirement-atomic-battery-preset-selection-and-overrides)
 
 #### Scenario: Invalid capacity
 
@@ -1174,32 +1339,41 @@ Saved profile requests and imported profiles SHALL validate optional `batteryCel
 
 ### Requirement: Bounded battery preset catalog
 
-Authenticated snapshots SHALL expose a versioned catalog of at most 128 uniquely identified battery variants with friendly label, manufacturer, cell label, S/P counts, resolved cell-profile ID, and optional nominal full-pack Ah. IDs and version SHALL be bounded to 64 characters and labels to 128; counts and capacity SHALL obey existing validation limits. A preset without a dedicated cell curve SHALL resolve to the existing generic profile. The catalog SHALL NOT change saved configuration on snapshot reads or infer installed hardware from controller identity, voltage, or a matching electrical tuple. Apple, Android, and the frontend mock SHALL expose equivalent metadata and selection behavior. Out-of-range packs SHALL NOT be offered as selectable presets.
+Authenticated snapshots SHALL expose a versioned catalog of at most 128 uniquely identified battery variants with friendly label, manufacturer, cell label, S/P counts, resolved cell-profile ID, and optional nominal full-pack Ah. IDs and version SHALL fit 64 characters and labels 128. Counts and capacity SHALL satisfy existing limits. Apple, Android, and the frontend mock SHALL expose equivalent metadata and selection behavior.
 
 #### Scenario: Known and generic curve presets
 
 - **WHEN** a client reads the catalog
 - **THEN** ADV2 resolves to 20S2P, Samsung 50S profile, and 10 Ah nominal capacity, while X7S P30B resolves to 20S2P, generic profile, and 6 Ah nominal capacity
 - **AND** manufacturer/product cell variants are distinguishable by name
+- **AND** every preset lacking a dedicated curve resolves to the existing generic profile
 
 #### Scenario: Bounds and unsupported pack size
 
 - **WHEN** the preset catalog is projected
 - **THEN** its IDs are unique, fields and collection remain bounded, every curve reference is valid, and the researched 40S1P pack is excluded from the 36S-limited contract
+- **AND** no out-of-range pack is selectable
 
 #### Scenario: No automatic reconfiguration
 
 - **WHEN** a snapshot is read after a catalog update or reconnect
 - **THEN** persisted identity, counts, curve, capacity, and empty voltage remain unchanged and no preset defaults are reapplied
+- **AND** controller identity, voltage and matching electrical values never imply installed hardware
 
 ### Requirement: Atomic battery preset selection and overrides
 
-A non-null preset identity in a revisioned profile patch SHALL explicitly select that preset and atomically save identity, S/P counts, resolved profile, nominal capacity or null, and the default display-empty voltage of 3.0 V, preserving unrelated profile fields. Such a selection patch SHALL NOT also specify battery-value overrides; conflicting mixed input SHALL be rejected. Re-selecting the same preset SHALL restore defaults. Null identity alone SHALL clear only identity. Without an explicit selection, manual S/P/profile edits SHALL clear identity if the resulting values depart from the preset; capacity/empty-voltage overrides SHALL retain identity. Effective manual S/P changes SHALL clear prior capacity unless the same validated patch supplies an explicit replacement; curve-only edits SHALL retain capacity. Invalid IDs/values, revision conflicts, and persistence failure SHALL leave the entire saved configuration and estimate unchanged. An accepted selection SHALL produce at most one coherent estimator reconfiguration using the accepted revision. Preset identity alone SHALL NOT establish completeness or reset charge when effective estimation values are unchanged.
+A non-null preset identity in a revisioned profile patch SHALL explicitly select that preset and atomically save identity, S/P counts, resolved profile, nominal capacity or null, and the default display-empty voltage of 3.0 V, preserving unrelated profile fields. Invalid IDs/values, revision conflicts, and persistence failure SHALL leave the entire saved configuration and estimate unchanged. Selection SHALL reconfigure at most once using the accepted revision.
+
+#### Scenario: Clear preset name
+
+- **WHEN** a patch supplies only null preset identity
+- **THEN** only identity clears
 
 #### Scenario: Complete selection
 
 - **WHEN** a valid selection request identifies a preset at the current profile revision
 - **THEN** all battery defaults and identity are persisted together, unrelated profile fields remain intact, and no snapshot exposes a partially changed pack
+- **AND** reselecting the same preset restores defaults
 
 #### Scenario: Mixed or unknown selection
 
@@ -1229,15 +1403,17 @@ A non-null preset identity in a revisioned profile patch SHALL explicitly select
 
 - **WHEN** a selection changes only preset identity and all effective estimation values remain the same
 - **THEN** the selected name persists but temporal charge tracking is not restarted
+- **AND** identity alone cannot establish configuration completeness
 
 ### Requirement: Mandatory permission inventory and recovery
 
-Every supported backend SHALL expose a bounded permission inventory in complete state snapshots and implement authenticated `permissions.recover` with a closed permission identifier and expected action. The result SHALL report current permission state, not assert a grant merely because presentation or settings navigation succeeded. Existing Bluetooth and location permission methods SHALL use consistent underlying state and recovery policy. The frontend SHALL render the advertised inventory and actions without platform detection or optional-method negotiation.
+Every supported backend SHALL expose a bounded permission inventory in complete state snapshots and implement authenticated `permissions.recover` with a closed permission identifier and expected action. Existing Bluetooth and location permission methods SHALL use consistent underlying state and recovery policy. The frontend SHALL render the advertised inventory and actions without platform detection or optional-method negotiation.
 
 #### Scenario: Current action
 
 - **WHEN** an authenticated client requests an applicable advertised recovery action
 - **THEN** the backend dispatches native presentation and returns one terminal result or structured error, with subsequent authorization observations published in complete monotonic snapshots
+- **AND** the result reports current permission state and never infers a grant from successful presentation or settings navigation
 
 #### Scenario: Invalid or stale target
 
@@ -1339,7 +1515,7 @@ The contract SHALL expose complete announcement settings and bounded audio readi
 
 ### Requirement: Authenticated announcement test
 
-Every host SHALL implement announcements.test with a closed speed/load/combined test-kind parameter and a terminal outcome of finished, interrupted, or unavailable within ten seconds of admission. The test SHALL use a fixed representative reading through the normal native audio path without requiring a board or changing settings. Manual tests SHALL require a free speech slot but SHALL NOT be blocked by the automatic repeat interval. Each admitted test SHALL advance the automatic cooldown. Arbitrary text, values and voice identifiers SHALL not be accepted. Invalid and busy requests SHALL use existing structured errors.
+Every host SHALL implement announcements.test with a closed speed/load/combined test-kind parameter and a terminal outcome of finished, interrupted, or unavailable within ten seconds of admission. The test SHALL use a fixed representative reading through the normal native audio path without requiring a board or changing settings. Manual tests SHALL require a free speech slot but SHALL NOT be blocked by the automatic repeat interval. Each admitted test SHALL advance the automatic cooldown.
 
 #### Scenario: Test with announcements disabled
 
@@ -1365,6 +1541,7 @@ Every host SHALL implement announcements.test with a closed speed/load/combined 
 
 - **WHEN** a test contains an unknown test kind or extra speech input, or an utterance already occupies admission
 - **THEN** the backend rejects invalid input with invalid_request or occupied admission with invalid_state without creating a waiter or speech queue
+- **AND** arbitrary text, values and voice identifiers are invalid inputs
 
 #### Scenario: Client disconnect
 
@@ -1595,7 +1772,12 @@ Settings SHALL include `rideResumeWindowMinutes` (integer 1–1,440, default 60)
 
 ### Requirement: Confirmed recording break metadata
 
-`session.get` SHALL include `recordingBreaks`, a chronologically ordered array of at most 1,000 nonoverlapping `[startElapsedMs, endElapsedMs, reason]` tuples containing integer elapsed milliseconds and a reason of `pause`, `connectionLoss` or `unknown`. Each interval SHALL identify the last recorded sample before an explicit recording boundary and its first resumed sample, within the published sample and event boundaries. Ordinary sampling delays and missing field values SHALL NOT create entries. Apple and Android SHALL use the same semantics. Unsupported or malformed boundary references or reasons and excessive collections SHALL fail the read without modifying stored data. Historical boundaries without reasons SHALL project `unknown` without inference.
+`session.get` SHALL include `recordingBreaks`, a chronologically ordered array of at most 1,000 nonoverlapping `[startElapsedMs, endElapsedMs, reason]` tuples containing integer elapsed milliseconds and a reason of `pause`, `connectionLoss` or `unknown`. Each interval SHALL identify the last recorded sample before an explicit recording boundary and its first resumed sample, within the published sample and event boundaries. Apple and Android SHALL use the same semantics.
+
+#### Scenario: Unconfirmed breaks
+
+- **WHEN** ordinary sampling delays or missing field values occur
+- **THEN** neither creates a recording break
 
 #### Scenario: Resume and published snapshot
 
@@ -1613,6 +1795,7 @@ Settings SHALL include `rideResumeWindowMinutes` (integer 1–1,440, default 60)
 
 - **WHEN** a boundary references an absent or unpublished sample, has invalid ordering or a malformed reason, or exceeds the collection bound
 - **THEN** the read fails without truncation or data modification
+- **AND** unsupported references and reasons also fail the read without modifying data
 
 ### Requirement: Bounded board dashboard contract
 

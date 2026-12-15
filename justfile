@@ -8,9 +8,9 @@ spec-check change="":
     export OPENSPEC_TELEMETRY=0
     change={{ quote(change) }}
     if [[ -n "$change" ]]; then
-      openspec validate "$change" --type change --no-interactive --json
+      openspec validate "$change" --type change --strict --no-interactive --json
     else
-      openspec validate --specs --no-interactive
+      openspec validate --specs --strict --no-interactive
       openspec validate --archived --strict --no-interactive
     fi
 

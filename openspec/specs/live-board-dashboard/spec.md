@@ -519,12 +519,18 @@ The shared frontend SHALL route an active connection with authoritative `deviceK
 
 ### Requirement: Generated Refloat configuration experience
 
-The live-board action surface SHALL present `Configure Refloat` after configuration discovery begins and `Tunes…` when an exact supported package identity is available. Configure Refloat SHALL open a full-height responsive editor generated from bounded normalized schema pages, with a native selector that presents one logical schema subgroup at a time, search scoped to the selected subgroup, typed controls, on-demand sanitized help, source selection between current and defaults, dirty and validation state, a bounded write diff, explicit persistent-write confirmation, operation progress, and unsaved-change handling. The editor SHALL combine consecutive or non-consecutive transport pages with the same exact group and subgroup identity into one ordered logical subgroup without changing complete-editor draft, validation, or write behavior. Each field SHALL expose a `(?)` help button instead of permanently rendering its description; activation SHALL open a non-urgent modal dialog containing that field's label and help text, with bounded dismissal, focus containment, and focus restoration. Persistent schema fields such as LEDs On and Headlights On SHALL be labelled as startup defaults, while the live boxes SHALL label the dedicated lighting controls as current runtime state. In flywheel mode schema/default inspection may remain available, but reading current, editing or saving from current, persistent write, and Tune apply SHALL be visibly unavailable until normal mode and a fresh current read are established. It SHALL never render raw XML or infer protocol encodings. Every interactive control MUST retain native semantics, primary-pointer cancellation behavior, guarded keyboard/assistive click behavior, and focus restoration without double activation.
+The live-board action surface SHALL present `Configure Refloat` after configuration discovery begins and `Tunes…` when an exact supported package identity is available. The responsive full-height editor SHALL use bounded normalized schema pages, show progress and handle unsaved changes. It SHALL never render raw XML or infer protocol encodings.
+
+#### Scenario: Editor interaction
+
+- **WHEN** operating any interactive control
+- **THEN** native semantics, primary-pointer cancellation, guarded keyboard and assistive clicks and focus restoration prevent double activation
 
 #### Scenario: Open generated editor
 
 - **WHEN** a user opens Configure Refloat on a ready supported connection
 - **THEN** the editor opens in a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) and loads current values, selects the first available logical subgroup, and renders only that subgroup's schema-defined fields with their types, choices, units, bounds, and steps
+- **AND** a native selector navigates one logical subgroup at a time, with current and default values as available sources
 
 #### Scenario: Navigate schema subgroups
 
@@ -535,6 +541,7 @@ The live-board action surface SHALL present `Configure Refloat` after configurat
 
 - **WHEN** one schema group and subgroup is delivered across multiple bounded transport pages
 - **THEN** the selector exposes one option for that exact pair and the selected logical subgroup contains all of its fields in received order
+- **AND** this holds even for non-consecutive pages without changing full-draft validation or writes
 
 #### Scenario: Ambiguous subgroup labels
 
@@ -550,6 +557,7 @@ The live-board action surface SHALL present `Configure Refloat` after configurat
 
 - **WHEN** the user activates a field's `(?)` help button by primary pointer, keyboard, or assistive click
 - **THEN** exactly one modal dialog shows the field's presented label and sanitized help text, contains one explicit dismissal action, supports Escape and backdrop dismissal, contains focus while open, and restores focus to the triggering button when dismissed
+- **AND** each field offers this non-urgent help on demand without permanent descriptions
 
 #### Scenario: Load package defaults
 
@@ -580,11 +588,12 @@ The live-board action surface SHALL present `Configure Refloat` after configurat
 
 - **WHEN** authoritative state enters flywheel while the editor is open
 - **THEN** current values and any current-based draft become stale, all device-write actions except the separate eligible flywheel-disable control are unavailable, and a fresh current read is required after normal mode returns
+- **AND** schema and default inspection may remain available, but reading current, editing or saving from current, persistent writes and Tune apply are visibly unavailable until then
 
 #### Scenario: Runtime and persistent lighting
 
 - **WHEN** runtime lighting differs from `leds.on` or `leds.headlights_on` in the configuration
-- **THEN** the UI presents the values as current runtime override and persistent startup default respectively rather than implying they have diverged accidentally
+- **THEN** live controls label current runtime state and the editor labels LEDs On and Headlights On as persistent startup defaults
 
 ### Requirement: Saved Tune library
 
@@ -751,13 +760,14 @@ When a saved board lacks estimation settings, Live and Detailed SHALL show a war
 
 ### Requirement: Named presets and non-destructive setup modes
 
-An unconfigured battery or saved named preset SHALL open in Basic; an existing partial or custom battery without preset identity SHALL open in Advanced. Changing modes SHALL preserve drafts and saved values without issuing a save or resetting defaults, including preventing a toggle-induced blur from committing a field. Custom selection SHALL open Advanced without changing stored settings. An explicit named preset selection SHALL apply all battery defaults as one revisioned operation, preserve unrelated profile values, and retain its selected name across reopening and view recreation. The system SHALL NOT infer a branded preset from matching electrical settings or controller identity. Advanced S/P/profile changes departing from the preset SHALL clear the preset identity atomically; capacity and display-empty overrides SHALL retain it. Effective manual S/P changes SHALL clear prior capacity unless the same patch explicitly replaces it; curve-only changes SHALL retain capacity. Advanced SHALL offer an explicit reset to a named battery's defaults without relying on selecting an unchanged option. Basic SHALL summarize actual saved/draft values, including blank or overridden capacity, rather than silently restore nominal values. Failed saves SHALL remain visible as unsaved drafts; authoritative percentage changes SHALL use accepted state only.
+Unconfigured batteries and saved named presets SHALL open in Basic, partial or custom configurations without preset identity in Advanced. Saves SHALL follow the [atomic selection and override rules](../backend-contract/spec.md#requirement-atomic-battery-preset-selection-and-overrides). The system SHALL NOT infer a branded preset from matching electrical settings or controller identity. Advanced SHALL offer a separate action to reset named preset defaults.
 
 #### Scenario: One-step named setup
 
 - **WHEN** an unconfigured saved board selects Floatwheel ADV2
 - **THEN** one save applies its identity, 20S2P counts, Samsung 50S profile, 10 Ah nominal capacity, and 3.0 V display-empty default
 - **AND** both editors reopen with that name and the accepted values
+- **AND** the one revisioned operation preserves unrelated profile fields and the name survives view recreation
 
 #### Scenario: Preset without a dedicated curve
 
@@ -770,12 +780,14 @@ An unconfigured battery or saved named preset SHALL open in Basic; an existing p
 
 - **WHEN** a user switches modes after entering a valid or invalid Advanced draft
 - **THEN** the draft remains available, no field or preset is saved because of the switch, and switching back restores the same input
+- **AND** toggle-induced blur cannot commit a field or reset defaults
 
 #### Scenario: Custom battery and overrides
 
 - **WHEN** a user chooses Custom, edits S/P/profile, or overrides capacity or empty voltage
 - **THEN** choosing Custom alone saves nothing, departing S/P/profile clears identity with the edit, effective count changes clear capacity unless explicitly replaced, and capacity/empty overrides retain identity
 - **AND** returning to Basic preserves all values and never automatically selects a brand or restores defaults
+- **AND** Custom opens Advanced, curve-only changes preserve capacity and Basic summarizes actual saved or draft values including blank or overridden capacity
 
 #### Scenario: Equivalent packs and recreation
 

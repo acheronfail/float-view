@@ -13,9 +13,13 @@ acceptance are historical. Original requirements and evidence remain in
 
 ### Requirement: Verification follows change impact
 
-Ongoing changes SHALL run relevant checks for changed behavior and affected consumers, following the root [verification policy](../../../AGENTS.md#verification). Focused tests, type/lint checks, builds and integration scenarios SHALL be selected by dependency and behavioral impact. `just verify` and `just test all` SHALL remain available as comprehensive checks, but SHALL NOT be mandatory for every edit, commit, spec sync or archive. Broader checks SHALL be selected when cross-cutting impact, uncertainty or failures justify them, or when explicitly requested.
+Ongoing changes SHALL run relevant checks for changed behavior and affected consumers, following the root [verification policy](../../../AGENTS.md#verification). Broader checks SHALL be selected when cross-cutting impact, uncertainty or failures justify them, or when explicitly requested. Both `just verify` and `just test all` SHALL remain available as optional comprehensive checks.
 
-This requirement supersedes recurring full-suite, all-platform packaging and physical-gate interpretations elsewhere in the canonical specs. Acceptance gates for completed Rust extractions, refactors, host cutovers and other completed changes describe their original acceptance only; they SHALL NOT be replayed for subsequent maintenance. Archived plans and recorded evidence remain historical. Behavioral requirements and test coverage SHALL remain intact.
+#### Scenario: Historical acceptance gates
+
+- **WHEN** maintaining a completed change, including a Rust extraction, refactor or host cutover
+- **THEN** impact-based verification supersedes recurring full-suite, all-platform packaging and physical gates in other specifications
+- **AND** archived plans and evidence remain historical, with behavioral requirements and test coverage intact
 
 #### Scenario: Frontend-only edit
 
@@ -108,7 +112,12 @@ Each target adapter SHALL only build or locate its application, prepare isolated
 
 ### Requirement: Software and hardware execution
 
-The suite SHALL support deterministic software execution and physical execution through the programmable VESC fixture. Each change SHALL select software checks by affected behavior and consumers. Physical suites SHALL be required only for affected OS adapters, permissions, lifecycle/background behavior, radio timing, or firmware/wire interoperability that software coverage cannot establish. Physical coverage SHALL be scoped to relevant platforms, routes and scenarios; unrelated hardware matrices SHALL NOT be required. Results and missing required coverage SHALL be reported honestly; software/simulator evidence SHALL NOT be presented as physical evidence. Hardware scenarios SHALL exercise the production Bluetooth, protocol, application-service, and storage paths selected by each platform host. Component tests MUST NOT present an unselected candidate as a production path.
+The suite SHALL support deterministic software execution and physical execution through the programmable VESC fixture. Under [impact-based verification](#requirement-verification-follows-change-impact), physical suites SHALL cover only relevant platforms, routes and scenarios for OS adapters, permissions, lifecycle or background behavior, radio timing or firmware interoperability that software cannot establish.
+
+#### Scenario: Reporting evidence
+
+- **WHEN** reporting verification results
+- **THEN** reports distinguish physical evidence from software and simulator results, identify missing required coverage and never present a component candidate as a selected production path
 
 #### Scenario: Optional comprehensive software check
 
@@ -156,7 +165,7 @@ The shared conformance client SHALL wait for bounded predicates over monotonic a
 
 ### Requirement: Conformance-owned VESC simulation
 
-`/conformance` SHALL own the serial fixture client, VESC frame reassembly and classification, typed BLE-transport and one-or-more CAN-controller identity/topology/Refloat configurations, telemetry-layout fields and phases, fragmentation, cadence assertions, disconnect injection, CAN discovery omissions and failures, and bounded failure diagnostics. Exact response encoding SHALL be checked against immutable protocol fixtures. The ESP32 firmware MUST NOT duplicate those behaviors. Software-host VESC simulation SHALL also be owned by conformance and reused through thin test adapters; native hosts MUST NOT retain their own protocol response models. Software selection SHALL require an explicit conformance build and authenticated run configuration, and MUST remain unavailable in ordinary and physical builds.
+`/conformance` SHALL own the serial fixture client, VESC frame reassembly and classification, typed BLE-transport and one-or-more CAN-controller identity/topology/Refloat configurations, telemetry-layout fields and phases, fragmentation, cadence assertions, disconnect injection, CAN discovery omissions and failures, and bounded failure diagnostics. Exact response encoding SHALL be checked against immutable protocol fixtures. The ESP32 firmware MUST NOT duplicate those behaviors.
 
 #### Scenario: Real BLE request and deterministic response
 
@@ -182,11 +191,13 @@ The shared conformance client SHALL wait for bounded predicates over monotonic a
 
 - **WHEN** a software host runs canonical conformance
 - **THEN** it uses the shared independent simulation models while the selected production service and protocol implementation handle application requests
+- **AND** thin adapters reuse conformance-owned VESC simulation without native protocol response models
 
 #### Scenario: Explicit software build
 
 - **WHEN** an emulator or simulator launches an ordinary build without conformance authorization
 - **THEN** its device type alone cannot select a simulated peripheral
+- **AND** selection requires an explicit conformance build and authenticated run configuration and remains unavailable in ordinary and physical builds
 
 ### Requirement: Concurrent fixture orchestration
 
@@ -209,12 +220,13 @@ One bounded fixture runner SHALL own serial setup, the `RESET`/`READY` handshake
 
 ### Requirement: Read-only physical simulation
 
-Canonical physical conformance SHALL permit required VESC identity, discovery, telemetry, only the exact route-correct Refloat product-control requests defined by `refloat-live-controls`, and exact eligible VESC-core shutdown `[156, 0, 0]`. It SHALL reject unknown, forced-shutdown, restart, broadcast-shutdown, motor-control, firmware, arbitrary persistent-configuration, tuning, recording, history, Handtest, remote, and RC-move commands. Product controls SHALL mutate only disposable simulated Refloat runtime/configuration state; shutdown SHALL simulate target disappearance without powering off the ESP32; neither path may issue motor movement on the ESP32 or host.
+Canonical physical conformance SHALL permit required VESC identity, discovery, telemetry, only the exact route-correct Refloat product-control requests defined by `refloat-live-controls`, and exact eligible VESC-core shutdown `[156, 0, 0]`. It SHALL reject unknown, forced-shutdown, restart, broadcast-shutdown, motor-control, firmware, arbitrary persistent-configuration, tuning, recording, history, Handtest, remote, and RC-move commands. Neither host nor ESP32 SHALL issue motor movement.
 
 #### Scenario: Allowlisted Refloat control
 
 - **WHEN** a writable physical scenario receives a version-correct package, flywheel, lighting, or clear-fatal request through the selected route
 - **THEN** conformance applies the bounded simulated state transition and supplies the exact source-defined response or later confirmation
+- **AND** only disposable Refloat runtime or configuration state changes
 
 #### Scenario: Mutating VESC command
 
@@ -246,7 +258,7 @@ Android, iOS, and macOS SHALL NOT be considered supported unless their current b
 
 ### Requirement: Canonical physical scenario matrix
 
-Physical conformance SHALL run identity, ride, and unexpected-disconnect/reconnect scenarios on Android, iOS, and macOS. Android, iOS, and macOS SHALL each run the complete representative topology set: a direct dynamic controller, direct legacy controller, automatically discovered Express controller, explicitly configured Express controller whose ping does not identify it, and Express connection requiring user selection. Android and iOS SHALL also run mobile background continuity. macOS backgrounding SHALL NOT be required because mobile OS suspension is the behavior under test.
+Android, iOS and macOS physical conformance SHALL cover identity, ride and unexpected disconnect/reconnect. Each platform SHALL exercise direct dynamic and legacy controllers and three Express cases covering automatic discovery, explicit configuration when ping omits the controller, and user selection. Android and iOS SHALL also cover mobile background continuity.
 
 #### Scenario: Identity
 
@@ -291,7 +303,7 @@ Physical conformance SHALL run identity, ride, and unexpected-disconnect/reconne
 #### Scenario: iOS physical coverage
 
 - **WHEN** iOS physical conformance runs
-- **THEN** it runs identity, ride, reconnect, direct dynamic, Express discovery, and background continuity without repeating all macOS shared-backend topology cases
+- **THEN** it exercises the complete representative topology set through the shared Apple backend and CoreBluetooth, including explicit CAN and user selection, and verifies mobile background continuity
 
 ### Requirement: Bounded diagnostics
 
@@ -333,7 +345,7 @@ Canonical native target adapters SHALL discover the current process's assigned l
 
 ### Requirement: Exhaustive connection compatibility coverage
 
-Software conformance SHALL cover the Cartesian product of direct and Express topology, audited VESC 6.02/6.05/6.06/7.00, and representative Refloat 1.0.0/1.1.0/1.2.3. It SHALL additionally cover the complete VESC identity baseline, source-applicable CRC suffix, audited nonzero firmware test-version guarded writes, rejected unsupported-version writes, malformed and unknown identities, and configured, absent, invalid, duplicate, zero, one, and multiple CAN candidates without requiring a separate simulator implementation per combination.
+Software conformance SHALL cover the Cartesian product of direct and Express topology, audited VESC 6.02/6.05/6.06/7.00, and representative Refloat 1.0.0/1.1.0/1.2.3. Conformance SHALL cover configured, absent, invalid, duplicate, zero, one and multiple CAN candidates without requiring separate simulator implementations.
 
 #### Scenario: Supported version matrix
 
@@ -354,6 +366,7 @@ Software conformance SHALL cover the Cartesian product of direct and Express top
 
 - **WHEN** conformance supplies VESC 7.01 test identity, an unknown major/minor pair, truncated baseline, unterminated name, or unexpected remainder
 - **THEN** both backends fail closed consistently, do not request Refloat telemetry, and do not create a durable session
+- **AND** unsupported firmware cannot perform writes
 
 #### Scenario: Wrong configured ID
 
@@ -463,7 +476,13 @@ Software conformance SHALL exercise complete detailed telemetry for every retain
 
 ### Requirement: Detailed persistence and contract coverage
 
-Canonical conformance SHALL verify that both backends commit, recover, publish, serialize, range-query, page, diagnose through exact retained samples, prune, and export every typed detailed field, observed discrete transition, and representative bounded extension with stable names, units, nullability, continuity, revision, and privacy. It SHALL cover dedicated stable columns, write-time field presence, authoritative sample/event and recovery-summary markers, recorded/stored counts, source evidence, catalog reconciliation, storage failure, frontend recreation, reconnect, selected-controller change, active snapshot growth, session interruption, decreasing device counters, and unknown future enum values.
+Canonical conformance SHALL verify that both backends commit, recover, publish, serialize, range-query, page, diagnose through exact retained samples, prune, and export every typed detailed field, observed discrete transition, and representative bounded extension with stable names, units, nullability, continuity, revision, and privacy.
+
+#### Scenario: Persistence and recovery matrix
+
+- **WHEN** testing detailed data through persistence, publication and recovery
+- **THEN** coverage includes dedicated stable columns, write-time presence, authoritative sample/event and recovery-summary markers, recorded and stored counts, source evidence, catalog reconciliation and storage failure
+- **AND** cases include frontend recreation, reconnect, selected-controller changes, active snapshot growth, session interruption, decreasing device counters and unknown future enum values
 
 #### Scenario: End-to-end detailed sample
 
@@ -657,12 +676,17 @@ Frontend verification SHALL exercise [chart navigation](../session-telemetry-rev
 
 ### Requirement: Representative long-session performance gate
 
-Verification SHALL include a deterministic 150,000-sample complete-catalog session, a larger pathological resource-bound session, and physical checkpoints on an iPhone 12 and Samsung Galaxy S9. Each checkpoint SHALL record exact OS/WebView versions, cache state, native query/reduction/gzip time, cancellation-release time, response bytes, frontend decode/path/render time, SVG path/observation counts, and interaction long tasks. With an empty session-feature cache, metadata to first useful visible-group SVG SHALL target one second in each of at least three recorded runs. An uncached settled zoom or pan SHALL target 250 milliseconds. Current bounded paths SHALL provide gesture feedback before that settled fetch, active persistence cadence SHALL remain within its existing bound, and every measured operation SHALL remain cancellable. A target miss SHALL produce retained stage diagnostics rather than a correctness timeout.
+Verification SHALL include a deterministic 150,000-sample complete-catalog session, a larger pathological resource-bound session, and physical checkpoints on an iPhone 12 and Samsung Galaxy S9. Current bounded paths SHALL provide gesture feedback before that settled fetch, active persistence cadence SHALL remain within its existing bound, and every measured operation SHALL remain cancellable. A missed target SHALL retain stage diagnostics without timing out correctness checks.
+
+#### Scenario: Checkpoint measurements
+
+- **WHEN** each performance checkpoint runs
+- **THEN** it records exact OS/WebView versions, cache state, native query/reduction/gzip time, cancellation-release time, response bytes, frontend decode/path/render time, SVG path/observation counts and interaction long tasks
 
 #### Scenario: Mobile overview budget
 
 - **WHEN** each reference device opens the deterministic long session with an empty feature cache
-- **THEN** it reports whether a useful first visible SVG met the one-second target plus bounded response, cache, path, observation, and stage measurements
+- **THEN** at least three runs each report whether the first useful visible-group SVG appeared within one second of metadata, alongside bounded response, cache, path, observation and stage measurements
 
 #### Scenario: Mobile zoom budget
 
@@ -917,7 +941,7 @@ Conformance SHALL cover maximum and excessive cell and temperature counts, inval
 
 ### Requirement: Canonical Refloat control coverage
 
-Canonical conformance SHALL cover `refloat.control.set`, `refloat.fatalError.clear`, and every `RefloatControls` field against mock, Apple, and Android. Software scenarios SHALL exercise representative Refloat 1.0.0, 1.1.0, and 1.2.3 profiles across direct and CAN routes; ready and reconnecting lifecycle; saved and guest tracking; normal, flywheel, and read-only modes; idle and riding state; capability absence; idempotence; competing requests; timeouts; malformed responses; stale generations; frontend recreation; and exact state revisions. The flywheel matrix SHALL prove that every device mutation except exact flywheel disable emits no packet and that flywheel disable remains reachable while active flywheel run state is normalized as riding. Physical coverage SHALL include one direct and one CAN-routed writable control sequence per native backend without requiring motor movement.
+Canonical conformance SHALL cover `refloat.control.set`, `refloat.fatalError.clear`, and every `RefloatControls` field against mock, Apple, and Android. Physical coverage SHALL include one direct and one CAN-routed writable control sequence per native backend without requiring motor movement.
 
 #### Scenario: Lighting changes independently of fatal clearing
 
@@ -929,6 +953,7 @@ Canonical conformance SHALL cover `refloat.control.set`, `refloat.fatalError.cle
 
 - **WHEN** the Refloat control matrix runs across representative audited packages and routes
 - **THEN** both native backends emit the exact package, flywheel, legacy-or-stable lighting, and version-applicable fatal command bytes and publish equivalent confirmed state
+- **AND** software cases cover Refloat 1.0.0, 1.1.0 and 1.2.3 over direct and CAN routes, saved and guest tracking, ready and reconnecting states, normal, flywheel and read-only modes, idle and riding states, idempotence and exact revisions
 
 #### Scenario: Safety rejection matrix
 
@@ -952,22 +977,25 @@ Canonical conformance SHALL cover `refloat.control.set`, `refloat.fatalError.cle
 
 ### Requirement: Canonical controller shutdown coverage
 
-Canonical conformance SHALL cover `controller.shutdown` and complete controller-action state against mock, Apple, and Android. It SHALL exercise VESC 6.02 exclusion; stable writable 6.05, 6.06, and 7.00 acceptance; test-build rejection; idle and non-idle state; normal and flywheel mode; direct and CAN routes; exact payload bounds; a competing Refloat mutation; controller or transport loss; continued connectivity after an unsupported-hardware no-op; stale generations; and exact state revisions. Physical validation SHALL separately verify actual shutdown and manual power recovery on supported controller hardware.
+Canonical conformance SHALL cover `controller.shutdown` and complete controller-action state against mock, Apple, and Android. Physical validation SHALL separately verify actual shutdown and manual power recovery on supported controller hardware.
 
 #### Scenario: Versioned shutdown matrix
 
 - **WHEN** the shutdown matrix runs across audited VESC versions and direct or CAN routes
 - **THEN** only eligible 6.05, 6.06, and 7.00 scenarios emit exactly one `[156, 0, 0]` payload through the selected route
+- **AND** the matrix verifies idle, writable release and audited test builds of those versions and checks that 6.02 and unsupported builds cannot issue shutdown
 
 #### Scenario: Shutdown safety matrix
 
 - **WHEN** conformance requests shutdown while non-idle, read-only, reconnecting, in flywheel mode, stale, or competing with another mutation
 - **THEN** mock, Apple, Android, and the fixture reject it equivalently without transmission
+- **AND** competing requests include a Refloat mutation
 
 #### Scenario: Shutdown lifecycle matrix
 
 - **WHEN** an accepted shutdown is followed either by target loss or continued connectivity
 - **THEN** target loss suppresses automatic reconnect while continued connectivity clears pending intent without claiming power-off
+- **AND** cases cover controller and transport loss, unsupported hardware remaining connected, stale generations and exact state revisions
 
 ### Requirement: Canonical Refloat configuration coverage
 
@@ -1197,17 +1225,19 @@ Affected browser/native checks SHALL cover themed startup, real failure visibili
 
 ### Requirement: Dynamic battery estimation conformance
 
-Canonical conformance SHALL cover temporal battery estimation and the preset/optional-capacity contract across the shared server, Apple and Android host integrations, and frontend mock. Deterministic telemetry sequences SHALL exercise known charge consumption, load/recovery steps, regeneration, charging, settled correction, missing current/voltage, profile changes, duplicate samples, persistence rejection, gaps, reconnect, atomic preset selection, generic-profile mappings, and capacity overrides. Oracles SHALL use independently calculated charge and observable temporal bounds rather than reproduce the estimator implementation. Recording/export assertions SHALL establish unchanged raw telemetry semantics. Scenario orchestration SHALL remain in conformance rather than device firmware.
+Canonical conformance SHALL cover temporal battery estimation and the preset/optional-capacity contract across the shared server, Apple and Android host integrations, and frontend mock. Oracles SHALL use independently calculated charge and observable temporal bounds rather than reproduce the estimator implementation. Recording/export assertions SHALL establish unchanged raw telemetry semantics. Scenario orchestration SHALL remain in conformance rather than device firmware.
 
 #### Scenario: Dynamic load sequence
 
 - **WHEN** a fixture applies acceleration, sustained load, release, regeneration, and stable rest at known timestamps
 - **THEN** assertions verify charge accounting, absence of instantaneous percentage jumps, rest qualification, and gradual correction
+- **AND** deterministic cases include known consumption, charging and settled correction
 
 #### Scenario: Failure and lifecycle sequence
 
 - **WHEN** telemetry is duplicated, reordered, rejected, interrupted, or resumed, or the WebView is recreated
 - **THEN** charge is counted only once for accepted observed intervals and provisional/method state matches lifecycle rules
+- **AND** cases include missing current or voltage, profile changes, persistence rejection, gaps and reconnect
 
 #### Scenario: Host and mock parity
 
@@ -1224,6 +1254,7 @@ Canonical conformance SHALL cover temporal battery estimation and the preset/opt
 - **WHEN** known-curve and generic-curve presets are selected through the supported hosts and mock
 - **THEN** catalog fields, complete selection defaults, identity, nominal capacity, invalid mixed requests, and conflict/failure behavior agree
 - **AND** persistence and archive round trips preserve manual overrides without reapplying defaults
+- **AND** cases exercise atomic selection, generic-profile mappings and capacity overrides
 
 #### Scenario: Preset charge and configuration lifecycle
 

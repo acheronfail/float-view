@@ -8,7 +8,12 @@ Define bounded, read-only discovery, routing, decoding, polling, and lifecycle b
 
 ### Requirement: Audited auxiliary-node compatibility discovery
 
-The native backend SHALL classify every structurally valid local and probed CAN firmware identity and retain BMS candidates only when they match the exact audited compatibility catalog: stock `HW_TYPE_VESC_BMS` version 6.00, or hardware name `VBMS32`, `HW_TYPE_CUSTOM_MODULE`, version 6.06. An exact local BMS SHALL become the primary BMS-only device immediately and MUST NOT enter auxiliary controller discovery. Arbitrary custom modules and unaudited versions MUST NOT become BMS candidates. Auxiliary generations SHALL remain bounded to 64 normalized CAN IDs and 16 BMS candidates, and auxiliary BMS discovery or failure MUST NOT delay controller readiness, prevent session creation, interrupt controller polling, or change controller continuity decisions.
+The native backend SHALL classify all structurally valid local and probed CAN firmware identities. Only stock `HW_TYPE_VESC_BMS` 6.00 and hardware name `VBMS32` with `HW_TYPE_CUSTOM_MODULE` 6.06 SHALL qualify as BMS candidates. An exact local BMS SHALL become the primary BMS-only device immediately and MUST NOT enter auxiliary controller discovery.
+
+#### Scenario: Auxiliary discovery isolation
+
+- **WHEN** an auxiliary generation runs or fails
+- **THEN** discovery stays within 64 normalized CAN IDs and 16 BMS candidates without delaying readiness, preventing session creation, interrupting polling or changing controller continuity decisions
 
 #### Scenario: Direct motor controller with CAN BMS
 
@@ -66,7 +71,7 @@ The backend SHALL select a directly connected local VBMS, an exact configured CA
 
 ### Requirement: Hardware-specific firmware identity parsing
 
-The firmware decoder SHALL parse one bounded common identity prefix and apply exact wire-layout tails. A motor-controller or VESC Express custom-module identity SHALL retain its audited flags, firmware-name, and optional-CRC requirements; a supported stock VESC BMS identity SHALL end after its common prefix and custom-configuration count; and a malformed or unexpected remainder MUST NOT be classified as a valid BMS. Auxiliary discovery SHALL apply the exact compatibility catalog after structural decoding.
+The firmware decoder SHALL parse one bounded common identity prefix and apply exact wire-layout tails. Motor-controller and VESC Express custom-module identities SHALL retain audited flags, firmware-name and optional-CRC requirements. Supported stock VESC BMS identities SHALL end after the common prefix and custom-configuration count. Malformed or unexpected remainders MUST NOT qualify as BMS. Auxiliary discovery SHALL apply the exact compatibility catalog after structural decoding.
 
 #### Scenario: Source-faithful VBMS identity
 

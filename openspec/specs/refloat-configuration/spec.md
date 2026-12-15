@@ -59,7 +59,18 @@ The backend and simulator SHALL retrieve and validate bounded Qt-compressed sche
 
 ### Requirement: Exact signed value codec
 
-The native backends and simulator SHALL decode current command 93 and default command 94 responses only against the active normalized schema. A command-93 current read MUST be issued and accepted only while authoritative package mode is normal; entering flywheel SHALL invalidate any loaded current values, and no current response observed during flywheel may advance a revision or become an editable or saved source. Schema reads and command-94 default reads MAY remain available in flywheel because they do not serialize Refloat's temporary in-memory calibration. Each accepted response MUST contain the exact CRC32C configuration signature, one complete value in serialization order using the declared VESC wire encoding, and no remainder. Writes SHALL serialize the same signature followed by a complete validated value set. Numeric values MUST be finite, within declared bounds, and encodable; integers, enums, booleans, bitfields, and strings MUST satisfy their exact type and bounds. Unknown, missing, duplicate, stale, or extra values MUST be rejected before a command is sent.
+The native backends and simulator SHALL decode current command 93 and default command 94 responses only against the active normalized schema. Each accepted response MUST contain the exact CRC32C configuration signature, one complete value in serialization order using the declared VESC wire encoding, and no remainder. Writes SHALL serialize the same signature followed by a complete validated value set.
+
+#### Scenario: Current value authority
+
+- **WHEN** issuing or accepting command 93
+- **THEN** only authoritative normal mode permits the read, and entering flywheel invalidates current values and bars revision advances and editable or saved use of late responses
+
+#### Scenario: Typed write validation
+
+- **WHEN** preparing a write
+- **THEN** numbers must be finite, in bounds and encodable, and integers, enums, booleans, bitfields and strings must meet exact types and bounds
+- **AND** unknown, missing, duplicate, stale or extra values fail before transmission
 
 #### Scenario: Current values
 
@@ -80,6 +91,7 @@ The native backends and simulator SHALL decode current command 93 and default co
 
 - **WHEN** authoritative package mode is flywheel and package defaults are requested
 - **THEN** command 94 may return validated immutable defaults without creating current write authority
+- **AND** schema reads may also continue because neither read serializes temporary in-memory calibration
 
 #### Scenario: Signature mismatch
 
@@ -93,7 +105,17 @@ The native backends and simulator SHALL decode current command 93 and default co
 
 ### Requirement: Safe persistent write with mandatory readback
 
-A Refloat configuration write SHALL require the active ready read/write connection generation, selected route, exact supported package version, matching schema signature, latest normal-mode current-value base revision, authoritatively normal package mode, exactly idle ride state, and no competing Refloat mutation. While flywheel mode is active the centralized mutation authority MUST reject command 95 and Tune apply before scheduler submission; the only permitted device mutation is an eligible semantic command 22 that disables flywheel. The backend SHALL validate and serialize the complete draft, submit command 95 through the connection-wide request scheduler, treat its acknowledgement as non-authoritative, then reread command 93 and compare every canonical value after documented firmware normalization. Success SHALL be returned only after a complete match. Timeout, rejection, disconnect, route or generation replacement, malformed readback, or mismatch MUST NOT return success.
+A Refloat configuration write SHALL require the active ready read/write connection generation, selected route, exact supported package version, matching schema signature, latest normal-mode current-value base revision, authoritatively normal package mode, exactly idle ride state, and no competing Refloat mutation. Success SHALL be returned only after a complete match. Timeout, rejection, disconnect, route or generation replacement, malformed readback, or mismatch MUST NOT return success.
+
+#### Scenario: Verify every write
+
+- **WHEN** the backend submits a validated complete serialized draft through the connection-wide request scheduler using command 95
+- **THEN** the acknowledgement is non-authoritative and the backend rereads command 93 to compare every canonical value after documented firmware normalization
+
+#### Scenario: Flywheel exclusion
+
+- **WHEN** flywheel mode is active
+- **THEN** centralized mutation authority rejects command 95 and Tune apply before scheduling and permits only eligible semantic command 22 to disable flywheel
 
 #### Scenario: Verified direct write
 

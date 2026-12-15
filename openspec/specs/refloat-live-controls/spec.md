@@ -86,11 +86,21 @@ Remote tilt SHALL refresh at a default interval of 50 ms while authorized and he
 
 ### Requirement: Native safety and access gates
 
-The native backend SHALL authorize each Refloat control through one connection-scoped device mutation coordinator against the current connection generation, selected route, exact compatibility profile, firmware access mode, authoritative control state, latest board state, and pending operation immediately before scheduler submission. The coordinator SHALL be the sole authority for Refloat writes and controller shutdown; no control owner may retain a parallel lock or direct write path. All controls require a ready read/write connection. Package disablement and flywheel enablement additionally require an idle board; package disablement requires normal package mode; flywheel enablement requires ready package state and normal package mode. Flywheel disablement requires authoritative flywheel mode but MUST remain available while the package run state is active and normalized as riding because upstream command 22 performs `state_flywheel_off` followed by `flywheel_stop`. While authoritative package mode is flywheel, every device mutation, including controller shutdown, MUST be rejected except that exact command 22 off transition. Fatal clearing requires a latched fatal error with no active firmware fault and non-flywheel package mode. Lighting changes MAY occur while riding when lighting capability is present but MUST NOT occur in flywheel mode. A rejected action MUST send no board command and MUST leave authoritative state unchanged apart from a bounded error or cleared stale pending marker.
+The native backend SHALL authorize each Refloat control through one connection-scoped device mutation coordinator against the current connection generation, selected route, exact compatibility profile, firmware access mode, authoritative control state, latest board state, and pending operation immediately before scheduler submission. It SHALL be the sole authority for Refloat writes and shutdown, with no parallel locks or direct write paths.
+
+#### Scenario: Common authorization
+
+- **WHEN** evaluating any control
+- **THEN** a ready read/write connection is required and rejected actions send no command or change state except for a bounded error or clearing a stale pending marker
+
+#### Scenario: Normal package mode
+
+- **WHEN** disabling the package or enabling flywheel
+- **THEN** both require normal package mode and an idle board, and flywheel enable additionally requires ready package state
 
 #### Scenario: Read-only firmware
 
-- **WHEN** any Refloat control is requested on an audited test-version controller
+- **WHEN** any Refloat control is requested on a read-only connection
 - **THEN** the backend returns `invalid_state`, sends no mutating packet, and preserves the current control state
 
 #### Scenario: Disable while riding
@@ -107,16 +117,19 @@ The native backend SHALL authorize each Refloat control through one connection-s
 
 - **WHEN** exact flywheel disable is requested while authoritative package mode is flywheel and its run state is normalized as riding
 - **THEN** the backend sends only command 22 off and waits for telemetry to confirm normal mode
+- **AND** authoritative flywheel mode is required, with command 22 performing `state_flywheel_off` then `flywheel_stop`
 
 #### Scenario: Flywheel-mode mutation exclusion
 
 - **WHEN** package enablement, lighting, fatal clearing, or any other device mutation is requested while authoritative package mode is flywheel
 - **THEN** the backend returns `invalid_state` and sends no mutating packet, while an eligible request to disable flywheel may send only command 22
+- **AND** this exclusion includes controller shutdown
 
 #### Scenario: Active fatal fault
 
 - **WHEN** fatal clearing is requested while the underlying firmware fault remains active
 - **THEN** the backend returns `invalid_state`, keeps the fatal latch, and sends no command 36
+- **AND** clearing requires a latched fatal error, no active firmware fault and non-flywheel mode
 
 #### Scenario: Riding lighting change
 
@@ -130,7 +143,23 @@ The native backend SHALL authorize each Refloat control through one connection-s
 
 ### Requirement: Serialized route-correct control lifecycle
 
-Every Refloat control write, lighting status request, confirmation probe, and controller shutdown SHALL use the selected controller route exactly once through the connection-wide bounded VESC request scheduler. At most one frontend mutation action MAY be pending. Due riding telemetry SHALL retain priority over control-state refresh work, while an accepted user action SHALL be processed ahead of auxiliary discovery and background control refresh. Lighting status SHALL be queried on ready entry, after reconnect, after a lighting action, and at a bounded low cadence while lighting is available. One-way package, flywheel, and fatal commands SHALL be confirmed through subsequent scheduled telemetry rather than by fabricating an acknowledgement; shutdown SHALL report only scheduler acceptance and then follow its bounded connection-loss lifecycle. Timeout, malformed response, disconnect, route replacement, or generation change SHALL terminate the matching action, clear its pending marker, and MUST NOT allow a stale response to mutate the replacement connection.
+Every Refloat control write, lighting status request, confirmation probe, and controller shutdown SHALL use the selected controller route exactly once through the connection-wide bounded VESC request scheduler. At most one frontend mutation action MAY be pending. Due riding telemetry SHALL retain priority over control-state refresh work, while an accepted user action SHALL be processed ahead of auxiliary discovery and background control refresh.
+
+#### Scenario: Lighting status schedule
+
+- **WHEN** lighting is available
+- **THEN** status is queried on ready entry, after reconnect, after a lighting action and at a bounded low cadence
+
+#### Scenario: One-way confirmation
+
+- **WHEN** a one-way command is scheduled
+- **THEN** subsequent scheduled telemetry confirms package, flywheel and fatal commands without fabricated acknowledgements
+- **AND** shutdown reports only scheduler acceptance and follows the bounded connection-loss lifecycle
+
+#### Scenario: Action invalidation
+
+- **WHEN** an action times out, receives malformed data, disconnects or changes route or generation
+- **THEN** the matching action terminates, its pending marker clears and stale responses cannot mutate a replacement connection
 
 #### Scenario: Direct control
 
@@ -189,7 +218,7 @@ Native services SHALL maintain complete Refloat control state independently of W
 
 ### Requirement: Coordinated semantic and full-configuration controls
 
-Semantic package, flywheel, lighting, and fatal-error controls SHALL retain their dedicated exact-version commands and authoritative confirmation behavior when full Refloat configuration is available. They SHALL use the same native mutation coordinator as configuration write and Tune apply, SHALL invalidate or refresh current configuration values when a confirmed semantic action changes a serialized configuration field, and MUST NOT be reimplemented as frontend edits to the generated form. While flywheel mode is active the coordinator SHALL reject every device mutation except the exact eligible command 22 transition that disables flywheel. Entering flywheel SHALL invalidate loaded current configuration values; they MUST remain unavailable until normal mode is confirmed and a fresh command-93 read succeeds. A configuration write SHALL not optimistically alter semantic control state; immediate scheduled response/telemetry refresh SHALL re-establish any affected package or lighting state.
+Semantic package, flywheel, lighting, and fatal-error controls SHALL retain their dedicated exact-version commands and authoritative confirmation behavior when full Refloat configuration is available. They SHALL use the same native mutation coordinator as configuration write and Tune apply, SHALL invalidate or refresh current configuration values when a confirmed semantic action changes a serialized configuration field, and MUST NOT be reimplemented as frontend edits to the generated form.
 
 #### Scenario: Package state changes outside editor
 
@@ -200,6 +229,7 @@ Semantic package, flywheel, lighting, and fatal-error controls SHALL retain thei
 
 - **WHEN** a verified full configuration changes package or lighting-related values
 - **THEN** the native owner schedules the applicable authoritative telemetry or lighting refresh and updates semantic state only from that source rather than from the submitted draft
+- **AND** no optimistic semantic state changes occur and an immediate scheduled response or telemetry refresh re-establishes affected package or lighting state
 
 #### Scenario: Independent lighting runtime state
 
@@ -209,11 +239,12 @@ Semantic package, flywheel, lighting, and fatal-error controls SHALL retain thei
 #### Scenario: Flywheel protects temporary configuration
 
 - **WHEN** telemetry confirms entry into flywheel mode
-- **THEN** all loaded current configuration values become stale and every mutation except eligible flywheel disable is rejected until normal mode and a fresh current read are confirmed
+- **THEN** while flywheel is active, only eligible command 22 off may mutate the device
+- **AND** loaded current configuration values remain invalid until normal mode is confirmed and a fresh command-93 read succeeds
 
 ### Requirement: Authoritative flywheel transition confirmation ordering
 
-The native application service SHALL apply each current-generation authoritative telemetry sample to the sole mutation coordinator before enforcing exclusions implied by the sample's package mode. A pending flywheel enable SHALL complete successfully when telemetry first reports flywheel mode. A pending flywheel disable SHALL remain pending across repeated flywheel-mode telemetry and SHALL complete only when later authoritative telemetry reports non-flywheel mode. Every other pending mutation SHALL fail when newly authoritative flywheel mode prohibits it, and no late cancellation or timeout callback may replace a completed result.
+The native application service SHALL apply each current-generation authoritative telemetry sample to the sole mutation coordinator before enforcing exclusions implied by the sample's package mode. A pending flywheel enable SHALL complete successfully when telemetry first reports flywheel mode. A pending flywheel disable SHALL remain pending across repeated flywheel-mode telemetry and SHALL complete only when later authoritative telemetry reports non-flywheel mode.
 
 #### Scenario: Confirm flywheel enable
 
@@ -242,7 +273,7 @@ The native application service SHALL apply each current-generation authoritative
 
 ### Requirement: Source-faithful lighting status queries
 
-For every audited Refloat lighting wire family, a route-correct, shape-valid lighting request whose complete mutation mask is zero SHALL be treated as a read-only status query. The current LED and headlight state SHALL be returned without changing either value. Query flags MUST NOT be interpreted as desired state, and query availability MUST remain independent of idle, riding, or flywheel package mode. Any nonzero supported mask SHALL remain a mutation subject to all existing access and flywheel exclusions.
+For every audited Refloat lighting wire family, a route-correct, shape-valid lighting request whose complete mutation mask is zero SHALL be treated as a read-only status query. The current LED and headlight state SHALL be returned without changing either value. Flags SHALL NOT specify desired state. Queries SHALL remain available while idle, riding or in flywheel mode. Supported nonzero masks SHALL remain mutations subject to all access and flywheel exclusions.
 
 #### Scenario: Legacy zero-mask query
 

@@ -8,12 +8,19 @@ Define bounded BLE discovery, direct and CAN controller identification, exact co
 
 ### Requirement: Bounded VESC BLE discovery and stream setup
 
-The shared BLE transport policy selected by every native backend SHALL mirror VESC Tool's saved-device discovery rule: it MAY observe BLE advertisements without a service filter but SHALL publish a device only when the advertisement contains the Nordic UART service UUID or its exact Apple peripheral UUID or Android Bluetooth address already belongs to a saved board. Saved status SHALL bypass only the advertisement check. Every connection SHALL still boundedly discover the required UART service and characteristics, enable notifications, and segment outbound frames to the available BLE write payload. Operation at the default ATT MTU SHALL remain supported; an increased MTU MUST be an optimization rather than a connection prerequisite. Native adapters SHALL supply OS capabilities and execute GATT operations while shared policy owns filtering, write-mode selection, bounded segmentation and ordered write admission. Platform payload restrictions and notification interoperability SHALL be preserved.
+Shared native BLE policy MAY observe advertisements without a service filter. Following VESC Tool, it SHALL publish a device only if it advertises Nordic UART or its exact Apple peripheral UUID or Android Bluetooth address matches a saved board. Saved status SHALL bypass only the advertisement check. Every connection SHALL still boundedly discover the required UART service and characteristics, enable notifications, and segment outbound frames to the available BLE write payload.
+
+#### Scenario: Transport responsibilities
+
+- **WHEN** establishing and using a stream
+- **THEN** native adapters supply OS capabilities and execute GATT operations, while shared policy owns filtering, write-mode selection, bounded segmentation and ordered write admission
+- **AND** platform payload restrictions and notification interoperability are preserved
 
 #### Scenario: Default ATT MTU
 
 - **WHEN** a compatible VESC exposes only the default BLE write payload
 - **THEN** the backend segments complete VESC frames into safe chunks and completes identification and telemetry without requiring a larger MTU
+- **AND** increased MTU is optional
 
 #### Scenario: Setup element unavailable
 
@@ -109,7 +116,13 @@ Every controller-bound firmware, Refloat, layout, telemetry, and adaptive-loggin
 
 ### Requirement: Gateway controller discovery
 
-When a valid local VESC-protocol endpoint is not a motor controller, the backend SHALL treat it as a potential gateway and prove that capability through a configured forwarded firmware probe or CAN discovery plus forwarded firmware probing. When no CAN preference is configured and no private automatic hint matches, it SHALL perform bounded CAN discovery, normalize at most 64 unique IDs in the supported range, sort them by CAN ID, sequentially probe their firmware, and retain devices whose parseable firmware hardware type is VESC.
+A valid local VESC-protocol endpoint other than a motor controller or [direct VBMS](#requirement-exact-direct-vbms-connection-classification) SHALL prove gateway capability via configured or discovered forwarded firmware probes.
+
+#### Scenario: Automatic gateway inventory
+
+- **WHEN** no CAN preference is configured and no private automatic hint matches
+- **THEN** the backend performs bounded CAN discovery, normalizes at most 64 valid unique IDs, sorts them by CAN ID and probes firmware sequentially
+- **AND** only devices with parseable VESC hardware type are retained as motor controllers
 
 #### Scenario: One VESC among mixed CAN devices
 
@@ -157,7 +170,7 @@ When a gateway-connected saved board has `preferredCanId`, the backend SHALL pro
 
 ### Requirement: Multiple-controller selection
 
-When discovery finds more than one VESC motor controller, the backend SHALL pause before Refloat negotiation and publish at most 16 candidates sorted by CAN ID. Each candidate SHALL contain CAN ID, hardware/model name when available, firmware name when available, VESC version, and `vescSupported`. It MUST NOT expose firmware UUIDs, hide unsupported motor controllers, or silently select a candidate. In saved mode, an accepted choice SHALL update the Board Profile; in guest mode, it SHALL update only the active in-memory route.
+When discovery finds more than one VESC motor controller, the backend SHALL pause before Refloat negotiation and publish at most 16 candidates sorted by CAN ID. Each candidate SHALL contain CAN ID, hardware/model name when available, firmware name when available, VESC version, and `vescSupported`. It MUST NOT expose firmware UUIDs, hide unsupported motor controllers, or silently select a candidate. Accepted choices SHALL update the saved Board Profile or only the guest's in-memory route.
 
 #### Scenario: Ambiguous gateway
 
@@ -354,12 +367,13 @@ Only saved connections SHALL persist a meaningful controller UUID for reconnect 
 
 ### Requirement: Bounded initial identification recovery
 
-After a native backend has successfully prepared BLE UART notifications, it SHALL recover from one missing response to the initial direct VESC firmware read by issuing that same idempotent read at most one additional time within the current connection and identification generation. The recovery attempt MUST remain within the bounded overall identification deadline, MUST NOT reconnect the BLE transport, and MUST NOT retry incompatible responses, configured-route failures, CAN inventory probes, or mutating commands. A late response MAY satisfy the identical retry, but an old connection generation MUST NOT mutate the new connection.
+After BLE UART notification setup, the native backend SHALL retry a missing initial direct VESC firmware response once with the identical idempotent read in the same connection and identification generation. The recovery attempt MUST remain within the bounded overall identification deadline, MUST NOT reconnect the BLE transport, and MUST NOT retry incompatible responses, configured-route failures, CAN inventory probes, or mutating commands.
 
 #### Scenario: First direct firmware response is lost
 
 - **WHEN** BLE UART setup succeeds, the first direct firmware request receives no response within its attempt window, and the same identification generation remains active
 - **THEN** the backend sends one additional direct firmware request without reconnecting and can continue to `ready` from its valid response
+- **AND** a late response may satisfy the identical retry, but older generations cannot mutate the new connection
 
 #### Scenario: Both direct firmware responses are lost
 
@@ -387,7 +401,7 @@ Native backends SHALL provide bounded development console diagnostics for BLE se
 
 ### Requirement: Recoverable connection failure
 
-An asynchronous identification failure SHALL retain a failed active connection with a bounded stable `connectionIssue`, tracking mode, saved identity only when established in saved mode, and already verified route and firmware information. Polling and new session creation MUST remain stopped. `device.connect` for the same failed `deviceId` SHALL start a new generation using the latest Board Profile for saved mode or the retained guest intent for guest mode; a different active device SHALL remain invalid.
+An asynchronous identification failure SHALL retain a failed active connection with a bounded stable `connectionIssue`, tracking mode, saved identity only when established in saved mode, and already verified route and firmware information. Polling and new session creation MUST remain stopped. Retrying `device.connect` for the same failed `deviceId` SHALL start a new generation with the latest saved Board Profile or retained guest intent. A different active device remains invalid.
 
 #### Scenario: Preferred CAN ID corrected
 
@@ -411,7 +425,13 @@ An asynchronous identification failure SHALL retain a failed active connection w
 
 ### Requirement: Custom-configuration identity and routing
 
-For audited controller firmware, native identity decoding SHALL retain a bounded non-public custom-configuration count and nullable hardware-configuration CRC when present without exposing either as a compatibility shortcut or public raw identity. The selected supported Refloat controller SHALL require custom configuration index `0` before configuration becomes available. Commands 92–95 SHALL be encoded and decoded by matching Swift/Kotlin VESC protocol owners, routed directly or wrapped exactly once through the selected CAN controller, and submitted only through the connection-wide request scheduler with expected command, route, chunk, operation, and connection-generation context.
+For audited controller firmware, native identity decoding SHALL retain a bounded non-public custom-configuration count and nullable hardware-configuration CRC when present without exposing either as a compatibility shortcut or public raw identity. The selected supported Refloat controller SHALL require custom configuration index `0` before configuration becomes available.
+
+#### Scenario: Shared custom configuration protocol
+
+- **WHEN** processing commands 92–95
+- **THEN** shared Rust protocol code encodes and decodes each command for the direct route or exactly one selected CAN wrapper
+- **AND** only the connection-wide scheduler submits requests, correlating command, route, chunk, operation and connection generation
 
 #### Scenario: Direct custom configuration
 
