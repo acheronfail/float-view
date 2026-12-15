@@ -39,8 +39,10 @@ and archive formats are unchanged.
 Marker **104** records the current prune's original count, in-flight revision and
 measured space savings. Deferred compaction belongs to the original recording
 and survives replacement of the current job. The catalog upgrade preserves
-marker 103 membership and validates the committed schema on retry. Pre-upgrade
-jobs have no size baseline, so their recovered bytes remain unknown.
+marker 103 batch membership and validates the committed schema on retry. A queued
+single-ride prune without recorded membership is cancelled because an import
+can reuse its target ID. Pre-upgrade jobs have no size baseline, so their
+recovered bytes remain unknown.
 Recording files and portable archives keep their existing formats.
 
 ## Owned state and reset boundary

@@ -133,9 +133,16 @@ impl ProductStore {
         if retain {
             Ok(Some(self.session(id)?))
         } else {
-            self.delete_session(id)?;
+            self.discard_unretained_session(id)?;
             Ok(None)
         }
+    }
+    // Automatic retention decisions finish reclaiming provisional files
+    // before close or startup returns. Explicit deletion acknowledges the
+    // catalog change immediately and leaves reclamation to the process owner.
+    fn discard_unretained_session(&mut self, id: &str) -> Result<()> {
+        self.delete_session(id)?;
+        self.cleanup_released_deletes()
     }
     fn should_retain(&self, id: &str) -> Result<bool> {
         let session = self.session(id)?;
@@ -185,7 +192,10 @@ impl ProductStore {
             )?;
             self.catalog_revision = revision;
         }
-        self.cleanup_deletes()
+        // Deletion is final once the row is hidden. File removal can fail
+        // independently and is retried by the same worker as board removal.
+        self.deletes_ready.store(true, Ordering::Release);
+        Ok(())
     }
     /// Returns whether this request committed a new removal.
     pub fn forget_board(&mut self, id: &str) -> Result<bool> {
@@ -310,7 +320,7 @@ impl ProductStore {
                     let retain = self.should_retain(&id)?;
                     self.catalog.execute("UPDATE session_catalog SET state='interrupted',integrity='recovered',close_reason='process_interruption' WHERE session_id=? AND state='active'",[&id])?;
                     if !retain {
-                        self.delete_session(&id)?;
+                        self.discard_unretained_session(&id)?;
                     }
                 }
             }

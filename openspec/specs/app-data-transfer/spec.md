@@ -64,3 +64,4 @@ Settings SHALL offer a separate destructive confirmation for clearing saved boar
 
 - **WHEN** the user confirms clearing and then imports a valid app transfer
 - **THEN** the cleared dataset is restored through the normal merge importer without a replace-from-backup mode
+- **AND** no previous pruning job or failure remains visible or blocks new pruning

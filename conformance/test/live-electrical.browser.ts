@@ -137,8 +137,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         };
         const widgetBms = structuredClone(chargingBms);
         const chargingLabel = page.locator('#power-title').getByText('Charging', { exact: true });
+        const chargingHeader = page.locator('header').getByText('Charging', { exact: true }).filter({ visible: true });
         await chargingLabel.waitFor();
-        assert.equal(await page.getByText('Charging', { exact: true }).count(), 1);
+        await chargingHeader.waitFor();
         await page.locator('#power-title').evaluate((element) => {
           (window as any).chargingDisappeared = false;
           new MutationObserver(() => {
@@ -150,6 +151,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         refreshBmsTime = false;
         // Expire unchanged BMS data even while controller snapshots keep arriving.
         await chargingLabel.waitFor({ state: 'hidden', timeout: 8000 });
+        await chargingHeader.waitFor({ state: 'hidden' });
         chargingBms.latestSnapshot!.observedAt = new Date().toISOString();
         await chargingLabel.waitFor();
         chargingBms.status = 'unavailable';

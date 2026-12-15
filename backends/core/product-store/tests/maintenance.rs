@@ -187,6 +187,26 @@ fn preview_changes_no_session_data_and_new_job_rejects_active_sessions() {
 }
 
 #[test]
+fn clearing_app_data_resets_a_catalog_failure_along_with_the_job() {
+    let (dir, mut store, ids) = setup();
+    store
+        .begin_maintenance(Some(&ids[0]), 10, false, 1)
+        .unwrap();
+    let db = Connection::open(dir.file("catalog.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER fail_start BEFORE INSERT ON session_maintenance_job
+        BEGIN SELECT RAISE(ABORT,'injected'); END",
+    )
+    .unwrap();
+    assert!(store.next_maintenance_work(2).unwrap().is_none());
+    assert_eq!(store.maintenance().unwrap().unwrap().state, "failed");
+    db.execute_batch("DROP TRIGGER fail_start").unwrap();
+    store.clear_app_data().unwrap();
+    assert!(store.maintenance().unwrap().is_none());
+    store.begin_maintenance(None, 10, true, 3).unwrap();
+}
+
+#[test]
 fn recorded_sample_totals_follow_scope_visibility_and_deleted_targets() {
     let (dir, mut store, ids) = setup();
     assert_eq!(store.maintenance_recorded_samples().unwrap(), 0);
@@ -194,7 +214,10 @@ fn recorded_sample_totals_follow_scope_visibility_and_deleted_targets() {
     assert_eq!(store.maintenance_recorded_samples().unwrap(), 100);
     store.delete_session(&ids[0]).unwrap();
     assert_eq!(store.maintenance_recorded_samples().unwrap(), 0);
-    store.cancel_maintenance(&one.operation_id, 2).unwrap();
+    assert!(store.next_maintenance_work(2).unwrap().is_none());
+    let cancelled = store.maintenance().unwrap().unwrap();
+    assert_eq!(cancelled.operation_id, one.operation_id);
+    assert_eq!(cancelled.state, "cancelled");
     store.begin_maintenance(None, 10, true, 3).unwrap();
     assert_eq!(store.maintenance_recorded_samples().unwrap(), 200);
     let db = Connection::open(dir.file("catalog.sqlite")).unwrap();
@@ -588,6 +611,40 @@ fn interrupted_batch_waits_across_restarts_and_stop_is_final() {
     }
 }
 
+fn restore_pre_membership_catalog(dir: &TestDirectory, marker: &str) {
+    Connection::open(dir.file("catalog.sqlite"))
+        .unwrap()
+        .execute_batch(
+            "DROP TABLE prune_cleanup; DROP TABLE prune_progress; DROP TABLE prune_member",
+        )
+        .unwrap();
+    std::fs::write(dir.file(".schema-version"), marker).unwrap();
+}
+
+#[test]
+fn restart_requires_the_original_recording_for_a_queued_single_prune() {
+    for legacy in [false, true] {
+        let (dir, mut store, ids) = setup();
+        store
+            .begin_maintenance(Some(&ids[0]), 10, false, 1)
+            .unwrap();
+        drop(store);
+        if legacy {
+            // Earlier stores recorded only a UUID, which an import can reuse.
+            restore_pre_membership_catalog(&dir, "102");
+        }
+        let mut store = ProductStore::open(dir.path()).unwrap();
+        if legacy {
+            assert!(store.next_maintenance_work(2).unwrap().is_none());
+            assert_eq!(store.maintenance().unwrap().unwrap().state, "cancelled");
+            assert_eq!(store.session(&ids[0]).unwrap().stored_sample_count, 100);
+        } else {
+            finish_job(&mut store);
+            assert!(store.session(&ids[0]).unwrap().stored_sample_count < 100);
+        }
+    }
+}
+
 #[test]
 fn older_batch_without_membership_stops_on_upgrade() {
     for marker in ["101", "102"] {
@@ -595,13 +652,7 @@ fn older_batch_without_membership_stops_on_upgrade() {
         let preview = preview_all(&mut store);
         store.confirm_batch(&preview, 10, 1).unwrap();
         drop(store);
-        Connection::open(dir.file("catalog.sqlite"))
-            .unwrap()
-            .execute_batch(
-                "DROP TABLE prune_cleanup; DROP TABLE prune_progress; DROP TABLE prune_member",
-            )
-            .unwrap();
-        std::fs::write(dir.file(".schema-version"), marker).unwrap();
+        restore_pre_membership_catalog(&dir, marker);
         let mut store = ProductStore::open(dir.path()).unwrap();
         assert_eq!(store.maintenance().unwrap().unwrap().state, "cancelled");
         assert!(store.next_maintenance_work(3).unwrap().is_none());

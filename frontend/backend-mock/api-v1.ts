@@ -701,6 +701,7 @@ export class MockBackend {
   }
 
   private clearSessionDetails(sessionId: string) {
+    if (this.operation?.sessionId === sessionId && this.operation.status === 'queued') this.cancelOperation();
     this.rideMarkers.delete(sessionId);
     this.sessionCadence.delete(sessionId);
     this.ridingIntervals.delete(sessionId);
@@ -1715,6 +1716,9 @@ export class MockBackend {
         if (Object.keys(params).length) return failure(id, 'invalid_request', 'Unexpected parameters');
         if (!this.appIdle()) return failure(id, 'invalid_state', 'Disconnect and end any paused ride first');
         if (this.exportProgress?.phase === 'exporting') return failure(id, 'unavailable', 'An export is running');
+        this.stopPruneTimer();
+        this.operation = undefined;
+        this.pruneMembers.clear();
         this.sessionCatalog = [];
         this.profiles.clear();
         this.tunes.clear();
@@ -1732,6 +1736,7 @@ export class MockBackend {
           {
             ...this.state,
             savedDevices: [],
+            sessionOperation: null,
             settings: {
               ...defaults,
               revision: this.state.settings.revision + 1,
@@ -1814,8 +1819,7 @@ export class MockBackend {
         )
           return failure(id, 'invalid_request', 'Invalid prune request');
         const prior = this.operation;
-        if (prior && !['completed', 'cancelled', 'failed'].includes(prior.status))
-          return failure(id, 'invalid_state', 'Pruning already in progress');
+        if (this.pruneInProgress()) return failure(id, 'invalid_state', 'Pruning already in progress');
         const found = all ? undefined : this.findSession(params);
         if (!all && !found) return failure(id, 'not_found', 'Session was not found');
         if (found?.state === 'active') return failure(id, 'invalid_state', 'Ride still active');
@@ -2902,8 +2906,12 @@ export class MockBackend {
     return success(id, complete);
   }
 
+  private pruneInProgress(): boolean {
+    return !!this.operation && !['completed', 'cancelled', 'failed'].includes(this.operation.status);
+  }
+
   appIdle(): boolean {
-    return !this.state.activeConnection && !this.state.pausedRide && !this.operation;
+    return !this.state.activeConnection && !this.state.pausedRide && !this.pruneInProgress();
   }
   appSessionIds(): string[] {
     return this.sessionCatalog.map((s) => s.sessionId);
@@ -3186,9 +3194,7 @@ export class MockBackend {
       !['queued', 'running', 'reclaiming'].includes(this.operation.status)
     )
       return;
-    if (this.operationTimer) clearTimeout(this.operationTimer);
-    this.operationTimer = undefined;
-    this.heldPrunePhase = undefined;
+    this.stopPruneTimer();
     if (!this.nextPruneMember()) {
       this.finishPrune(this.operation, this.operation.status === 'reclaiming');
       return;
@@ -3291,12 +3297,16 @@ export class MockBackend {
     };
   }
 
-  private cancelOperation(): SessionOperationState {
-    const operation = this.operation!;
-    if (['completed', 'cancelled', 'failed'].includes(operation.status)) return operation;
+  private stopPruneTimer() {
     if (this.operationTimer) clearTimeout(this.operationTimer);
     this.operationTimer = undefined;
     this.heldPrunePhase = undefined;
+  }
+
+  private cancelOperation(): SessionOperationState {
+    const operation = this.operation!;
+    if (!this.pruneInProgress()) return operation;
+    this.stopPruneTimer();
     const cancelled = {
       ...operation,
       status: 'cancelled' as const,

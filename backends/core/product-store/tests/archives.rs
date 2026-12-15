@@ -139,6 +139,47 @@ fn sink(store: &ProductStore, path: &std::path::Path) -> ImportSink {
     sink
 }
 
+#[test]
+fn restoring_a_deleted_ride_never_reauthorizes_its_queued_prune() {
+    for forget_board in [false, true] {
+        let (dir, mut store, id) = setup();
+        let cancel = FileCancellation::default();
+        let export = store
+            .prepare_export(&id, ExportFormat::Archive)
+            .unwrap()
+            .run(&cancel)
+            .unwrap();
+        let archive = sink(&store, export.path()).validate(&cancel).unwrap();
+        drop(export);
+        let reader = store.lease_session(&id).unwrap();
+        store.begin_maintenance(Some(&id), 10, false, 1).unwrap();
+        assert!(matches!(store.next_maintenance_work(2), Err(Error::Busy)));
+        if forget_board {
+            let board = store.boards().unwrap().remove(0);
+            assert!(store.forget_board(&board.saved_device_id).unwrap());
+            // A hidden recording cannot be admitted even while a reader keeps its file.
+            assert!(store.next_maintenance_work(3).unwrap().is_none());
+            assert_eq!(store.maintenance().unwrap().unwrap().state, "cancelled");
+        } else {
+            store.delete_session(&id).unwrap();
+        }
+        drop(reader);
+        store.cleanup_released_deletes().unwrap();
+        let restored = store.attach_import(archive).unwrap();
+        assert_eq!(restored.session_id, id);
+        drop(store);
+
+        let mut store = ProductStore::open(dir.path()).unwrap();
+        assert!(store.next_maintenance_work(4).unwrap().is_none());
+        assert_eq!(store.maintenance().unwrap().unwrap().state, "cancelled");
+        assert_eq!(
+            store.session(&id).unwrap().history_revision,
+            restored.history_revision
+        );
+        store.begin_maintenance(Some(&id), 10, true, 5).unwrap();
+    }
+}
+
 fn location_altitudes(store: &ProductStore, id: &str) -> Vec<Option<f64>> {
     let mut reader = SessionReader::open(store.session_path(id).unwrap()).unwrap();
     let boundary = reader.marker().unwrap();

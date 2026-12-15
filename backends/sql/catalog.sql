@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS ride_checkpoint (
   resume_until_ms INTEGER
 );
 
--- The single current batch owns these members. Reimporting a deleted recording
+-- The current preview or prune owns these members. Reimporting a deleted recording
 -- with its original UUID must never restore authority to prune it.
 CREATE TABLE IF NOT EXISTS prune_member (
   session_id TEXT PRIMARY KEY NOT NULL REFERENCES session_catalog(session_id) ON DELETE CASCADE,

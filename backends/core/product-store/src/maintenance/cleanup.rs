@@ -186,7 +186,7 @@ impl ProductStore {
                     "UPDATE prune_cleanup SET attempts=3 WHERE session_id=?",
                     [&work.session_id],
                 )?;
-                if job.operation_id == work.operation_id || !job.terminal() {
+                if job.operation_id == work.operation_id {
                     job.state = "failed".into();
                     job.error = Some(error.to_string());
                     self.save_maintenance(&job, now)?;

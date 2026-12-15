@@ -400,6 +400,26 @@ describe('deterministic mock backend', () => {
     }
   });
 
+  it('cancels a queued prune on deletion and drops its outcome on clear', () => {
+    vi.useFakeTimers();
+    try {
+      const states: AppState[] = [];
+      const backend = new MockBackend((event) => states.push(event.data));
+      const backup = backend.appManifest();
+      const params = { scope: 'one', sessionId: 'session-1', targetResolutionSeconds: 5 };
+      backend.handle({ id: 1, method: 'session.prune.start', params });
+      backend.handle({ id: 2, method: 'session.delete', params: { sessionId: params.sessionId } });
+      backend.importAppManifest(backup, false);
+      vi.runAllTimers();
+      expect(states.at(-1)?.sessionOperation).toMatchObject({ status: 'cancelled', completedSessions: 0 });
+      expect(backend.historyRevision(params.sessionId)).toBe(0);
+      backend.handle({ id: 3, method: 'app.clear', params: {} });
+      expect(states.at(-1)?.sessionOperation).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('publishes prune and reclamation phases and allows cancellation during cleanup', () => {
     vi.useFakeTimers();
     try {

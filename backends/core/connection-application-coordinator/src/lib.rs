@@ -997,8 +997,7 @@ impl ConnectionApplicationCoordinator {
                 return self.unexpected_reply(&payload, now_ms, Diagnostic::UnexpectedResponse);
             }
         }
-        let warning_changed = in_flight
-            .is_none_or(|request| request.expected_response != expected)
+        let warning_changed = in_flight.is_none_or(|request| request.expected_response != expected)
             && self.reply_health.unexpected(&payload, now_ms);
         let (_, scheduler_effects) = self.scheduler.receive(
             payload,

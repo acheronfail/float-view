@@ -300,6 +300,39 @@ fn deletion_hides_the_session_once_and_waits_for_all_readers() {
     assert_eq!(store.catalog_revision(), revision);
 }
 #[test]
+fn failed_file_cleanup_does_not_reverse_a_committed_session_deletion() {
+    let (dir, mut store, board) = setup();
+    let session = store.create_session(&board, 1, u64::MAX).unwrap();
+    let id = &session.session_id;
+    record(&store, id);
+    store.close_session(id, 2, "done").unwrap();
+    let path = store.session_path(id).unwrap();
+    let db = Connection::open(dir.file("catalog.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER fail_cleanup BEFORE DELETE ON session_catalog
+        BEGIN SELECT RAISE(ABORT,'injected'); END",
+    )
+    .unwrap();
+
+    store.delete_session(id).unwrap();
+    let revision = store.catalog_revision();
+    assert!(matches!(store.session(id), Err(Error::NotFound)));
+    assert_eq!(store.cleanup_released_deletes(), Err(Error::Database));
+    assert!(!path.exists());
+    db.execute_batch("DROP TRIGGER fail_cleanup").unwrap();
+    store.cleanup_released_deletes().unwrap();
+    let remaining: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM session_catalog WHERE session_id=?)",
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(!remaining);
+    assert_eq!(store.catalog_revision(), revision);
+}
+
+#[test]
 fn restart_finishes_deletion_when_the_owner_stopped_before_last_release() {
     let (dir, mut store, board) = setup();
     let s = store.create_session(&board, 1, u64::MAX).unwrap();

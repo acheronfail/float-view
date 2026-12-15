@@ -243,19 +243,12 @@ impl ProductStore {
         let Some(job) = self.maintenance()? else {
             return Ok(0);
         };
-        let (sql, key) = match job.scope.as_str() {
-            "one" => (
-                "SELECT COALESCE(SUM(sample_count),0) FROM session_catalog WHERE pending_delete=0 AND state<>'active' AND session_id=?",
-                job.session_id.as_deref(),
-            ),
-            "all" => (
-                "SELECT COALESCE(SUM(sample_count),0) FROM prune_member JOIN session_catalog USING(session_id)
-                 WHERE pending_delete=0 AND state<>'active' AND session_id<=?",
-                job.upper_session_id.as_deref(),
-            ),
-            _ => return Err(Error::Corrupt),
-        };
-        Ok(self.catalog.query_row(sql, [key], |row| row.get(0))?)
+        Ok(self.catalog.query_row(
+            "SELECT COALESCE(SUM(sample_count),0) FROM prune_member JOIN session_catalog USING(session_id)
+             WHERE pending_delete=0 AND state<>'active' AND session_id<=?",
+            [job.upper_session_id],
+            |row| row.get(0),
+        )?)
     }
     pub fn maintenance(&self) -> Result<Option<Maintenance>> {
         if let Some(failure) = &self.maintenance_failure {
@@ -340,7 +333,15 @@ impl ProductStore {
         if session_id.is_some() || preview {
             tx.execute("DELETE FROM prune_member", [])?;
         }
-        if session_id.is_none() && preview {
+        if let Some(id) = session_id {
+            // The foreign key ties the request to this recording. An archive
+            // can later restore the same UUID and even the same revision.
+            tx.execute(
+                "INSERT INTO prune_member(session_id,history_revision)
+                SELECT session_id, history_revision FROM session_catalog WHERE session_id=?",
+                [id],
+            )?;
+        } else if preview {
             let count = tx.execute(
                 "INSERT INTO prune_member(session_id,history_revision)
                 SELECT session_id, history_revision FROM session_catalog
@@ -350,7 +351,7 @@ impl ProductStore {
             if count > crate::limits::MAX_DIRECTORY_ENTRIES {
                 return Err(Error::Capacity);
             }
-        } else if session_id.is_none() {
+        } else {
             tx.execute(
                 "DELETE FROM prune_member WHERE reviewed=0 OR session_id IN
                 (SELECT session_id FROM session_catalog WHERE pending_delete=1)",
@@ -362,13 +363,7 @@ impl ProductStore {
         let total_sessions = if preview {
             None
         } else {
-            let total = if session_id.is_some() {
-                1
-            } else {
-                tx.query_row("SELECT COUNT(*) FROM prune_member", [], |row| {
-                    row.get::<_, u64>(0)
-                })?
-            };
+            let total = tx.query_row("SELECT COUNT(*) FROM prune_member", [], |row| row.get(0))?;
             tx.execute(
                 "INSERT INTO prune_progress(singleton,total,recovered_bytes) VALUES (1,?,0)",
                 [total],
@@ -469,22 +464,28 @@ impl ProductStore {
         mut job: Maintenance,
         at_ms: i64,
     ) -> Result<Option<MaintenanceWork>> {
-        let id = if job.scope == "one" {
-            if job.last_session_id.is_none() {
-                job.session_id.clone()
-            } else {
-                None
-            }
-        } else {
-            self.catalog.query_row("SELECT m.session_id FROM prune_member m CROSS JOIN session_catalog c USING(session_id)
-                WHERE c.pending_delete=0 AND c.state<>'active' AND m.session_id>? AND m.session_id<=?
-                ORDER BY m.session_id LIMIT 1",params![job.last_session_id.as_deref().unwrap_or(""), job.upper_session_id],|r|r.get::<_,String>(0)).optional()?
-        };
+        let id: Option<String> = self.catalog.query_row(
+            "SELECT m.session_id FROM prune_member m CROSS JOIN session_catalog c USING(session_id)
+             WHERE c.pending_delete=0 AND c.state<>'active' AND m.session_id>? AND m.session_id<=?
+             ORDER BY m.session_id LIMIT 1",
+            params![job.last_session_id.as_deref().unwrap_or(""), job.upper_session_id],
+            |row| row.get(0),
+        ).optional()?;
         let Some(id) = id else {
-            job.state = "completed".into();
+            // A queued single with no member was deleted or predates tracked
+            // membership. Persist cancellation so a restart cannot replay it.
+            job.state = if job.scope == "one" && job.last_session_id.is_none() {
+                "cancelled"
+            } else {
+                "completed"
+            }
+            .into();
             self.save_maintenance(&job, at_ms)?;
             return Ok(None);
         };
+        if job.scope == "one" && job.session_id.as_ref() != Some(&id) {
+            return Err(Error::Corrupt);
+        }
         let lease = self.acquire_session_lease(&id, true)?;
         let tx = self.catalog.unchecked_transaction()?;
         if job.kind == "prune" {
@@ -644,6 +645,41 @@ mod tests {
         }
         ids.sort();
         (dir, store, ids)
+    }
+
+    #[test]
+    fn failed_cleanup_retry_cannot_fail_a_new_preview() {
+        let (_dir, mut store, ids) = two_rides();
+        store
+            .begin_maintenance(Some(&ids[0]), 10, false, 1)
+            .unwrap();
+        let work = store.next_maintenance_work(2).unwrap().unwrap();
+        let cancel = work.cancellation();
+        let completion = work.run_with_reclaiming(3, || cancel.cancel());
+        assert!(
+            store
+                .complete_maintenance_work(completion, 4)
+                .unwrap()
+                .cleanup_pending
+        );
+        let retry = store.next_cleanup_work(5005).unwrap().unwrap();
+        let preview = store
+            .begin_maintenance(Some(&ids[1]), 10, true, 5006)
+            .unwrap();
+        let mut completion = retry.run(5007);
+        completion.result.as_mut().unwrap().cleanup = Err(Error::Corrupt);
+        assert!(completion.cleanup_failure().is_some());
+        assert_eq!(
+            store.complete_maintenance_work(completion, 5008).unwrap(),
+            preview
+        );
+        while let Some(work) = store.next_maintenance_work(5009).unwrap() {
+            store
+                .complete_maintenance_work(work.run(5010), 5011)
+                .unwrap();
+        }
+        assert_eq!(store.maintenance().unwrap().unwrap().state, "completed");
+        assert!(store.next_cleanup_work(600_000).unwrap().is_none());
     }
 
     #[test]

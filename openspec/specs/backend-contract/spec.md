@@ -311,6 +311,11 @@ The contract SHALL support revision-checked saved-device custom-name updates, pe
 - **THEN** deletion is final. The next session list, board summary and session storage total exclude it immediately, and new reads and exports cannot open it
 - **AND** repeated deletion is harmless. Existing readers and exports may finish. Physical space can be released later, without exposing a cancellation operation
 
+#### Scenario: Cleanup after committed deletion
+
+- **WHEN** file or catalog cleanup fails after a session or its board has been removed
+- **THEN** deletion remains successful, the backend records a diagnostic and retries pending cleanup with bounded frequency, including recovery after restart
+
 #### Scenario: Cancel pending deletion
 
 - **WHEN** a client attempts to cancel an accepted deletion while an export finishes
@@ -843,6 +848,11 @@ The backend SHALL support cancellable preview and execution for one completed ri
 - **WHEN** pruning removes samples from a completed ride
 - **THEN** only deterministically retained source rows remain, protected evidence and original summaries/events remain reachable, stored count decreases, and all older snapshots conflict with the newer history revision
 
+#### Scenario: A queued recording is removed
+
+- **WHEN** a queued single-ride preview or prune loses its target through session deletion or board removal
+- **THEN** the operation is cancelled and later jobs can proceed. Restoring the same recording ID cannot authorize that operation, even after restart
+
 #### Scenario: Batch cancellation
 
 - **WHEN** the user cancels an all-rides prune after some rides commit and while another ride is being processed
@@ -980,12 +990,10 @@ The session-data contract SHALL add a bounded `locations` kind with cursor, limi
 - **WHEN** the frontend requests `savedDevice.delete` for an inactive saved board
 - **THEN** the backend commits removal atomically and returns `{ accepted: true }` without waiting for existing readers or exports
 
-#### Scenario: Failed removal or cleanup
+#### Scenario: Failed board removal
 
 - **WHEN** the removal transaction fails
 - **THEN** the request fails and the board, sessions and auto-connect selection remain unchanged
-- **WHEN** file cleanup fails after commit
-- **THEN** deletion remains successful, the backend records a diagnostic and retries pending cleanup with bounded frequency, including recovery after restart
 
 #### Scenario: Active board deletion is rejected
 
@@ -2151,7 +2159,7 @@ Pruning SHALL count a committed ride exactly once even if cleanup is cancelled o
 #### Scenario: Unsafe persistence problem
 
 - **WHEN** storage is exhausted, corrupt or cannot reliably be read or written
-- **THEN** the batch stops and returns an actionable error with the counts already committed. Retry work cannot advance pruning or repeat a logical prune
+- **THEN** the affected batch stops and returns an actionable error with the counts already committed. Retry work cannot advance pruning, repeat a logical prune or change the outcome of a different operation
 
 #### Scenario: Restart or deletion
 

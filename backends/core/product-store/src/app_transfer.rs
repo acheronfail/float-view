@@ -388,6 +388,8 @@ impl ProductStore {
         )?;
         tx.commit()?;
         self.catalog_revision = revision;
+        self.maintenance_failure = None;
+        self.awaiting_prune_resume = false;
         self.cleanup_deletes()
     }
 }
