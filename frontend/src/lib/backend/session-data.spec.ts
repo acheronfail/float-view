@@ -78,23 +78,25 @@ describe('session-data protocol', () => {
       mode: 'window',
       limit: 2,
     });
-    expect(() =>
-      validateSessionDataResult(
-        {
-          kind: 'samples',
-          sessionId: 'other',
-          snapshot,
-          range,
-          mode: 'window',
-          fields: [{ name: 'packVoltageV', source: 'stable' }],
-          elapsedMs: [0, 1],
-          sequence: [1],
-          values: { packVoltageV: [60, 59] },
-          nextCursor: null,
-        },
-        request
-      )
-    ).toThrow(SessionDataProtocolError);
+    const page = {
+      ...request,
+      fields: [{ name: 'packVoltageV', source: 'stable' }],
+      elapsedMs: [0, 1],
+      sequence: [1, 2],
+      automaticGapAfter: [true, false],
+      values: { packVoltageV: [60, 59] },
+      nextCursor: null,
+    };
+    expect(validateSessionDataResult(page, request)).toEqual(page);
+    for (const invalid of [
+      { sessionId: 'other' },
+      { sequence: [1] },
+      { automaticGapAfter: undefined },
+      { automaticGapAfter: [false] },
+      { automaticGapAfter: [1, false] },
+      { automaticGapAfter: [false, true] },
+    ])
+      expect(() => validateSessionDataResult({ ...page, ...invalid }, request)).toThrow(SessionDataProtocolError);
   });
 
   it('accepts a validated columnar series result', () => {

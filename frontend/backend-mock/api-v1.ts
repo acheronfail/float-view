@@ -273,6 +273,8 @@ const savedBoard = {
   } satisfies BoardHistorySummary,
 };
 
+const defaultCadence = { expectedPersistenceMs: 1_000, ridingPersistenceMs: 100 };
+
 const session: SessionSummary = {
   sessionId: 'session-1',
   deviceHistoryId: 'history-board',
@@ -431,6 +433,7 @@ export class MockBackend {
   private uiCheckpoint: UiCheckpoint | null = null;
   private connectionContexts = new Map<string, ConnectionContextEvent[]>();
   private recordingBreaks = new Map<string, SessionRecordingBreak[]>();
+  private sessionCadence = new Map<string, typeof defaultCadence>();
   private ridingIntervals = new Map<string, [number, number][]>();
   private interruptionReasons = new Map<string, SessionInterruptionReason>();
   contextRows(sessionId: string) {
@@ -568,8 +571,8 @@ export class MockBackend {
       announcements: { ...defaultAnnouncements },
       revision: 0,
       idleProbeIntervalMs: 500,
-      idlePersistIntervalMs: 1_000,
-      ridingPersistIntervalMs: 100,
+      idlePersistIntervalMs: defaultCadence.expectedPersistenceMs,
+      ridingPersistIntervalMs: defaultCadence.ridingPersistenceMs,
       postRideTailMs: 5_000,
       reconnectDurationMs: 300_000,
       rideResumeWindowMinutes: 60,
@@ -699,6 +702,7 @@ export class MockBackend {
 
   private clearSessionDetails(sessionId: string) {
     this.rideMarkers.delete(sessionId);
+    this.sessionCadence.delete(sessionId);
     this.ridingIntervals.delete(sessionId);
     this.connectionContexts.delete(sessionId);
     this.recordingBreaks.delete(sessionId);
@@ -926,6 +930,10 @@ export class MockBackend {
         if (activeSession && !resumable) {
           this.observedRiding = false;
           this.recordedFault = false;
+          this.sessionCadence.set(activeSession.sessionId, {
+            expectedPersistenceMs: this.state.settings.idlePersistIntervalMs,
+            ridingPersistenceMs: this.state.settings.ridingPersistIntervalMs,
+          });
           this.sessionCatalog = [activeSession, ...this.sessionCatalog];
         }
         this.change(
@@ -1712,6 +1720,7 @@ export class MockBackend {
         this.tunes.clear();
         this.refloatDrafts.clear();
         this.rideMarkers.clear();
+        this.sessionCadence.clear();
         this.ridingIntervals.clear();
         this.connectionContexts.clear();
         this.recordingBreaks.clear();
@@ -3027,6 +3036,14 @@ export class MockBackend {
     return this.sessionCatalog
       .filter((session) => session.deviceHistoryId === board.deviceHistoryId && session.state !== 'active')
       .map((session) => session.sessionId);
+  }
+
+  historyTiming(sessionId: string) {
+    const session = this.findSession({ sessionId });
+    return {
+      ...(this.sessionCadence.get(sessionId) ?? defaultCadence),
+      retainedResolutionSeconds: session ? this.pruned.get(session)?.resolution : undefined,
+    };
   }
 
   historyRevision(sessionId: string): number | null {

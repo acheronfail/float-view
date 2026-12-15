@@ -54,6 +54,7 @@ test('session-data conformance preserves cursor identity and rejects bounded/aut
       limit: 1,
     });
     assert.equal(first.kind, 'samples');
+    assert.deepEqual(first.automaticGapAfter, [true]);
     assert.ok(first.nextCursor);
     const second = await client.sessionData({
       kind: 'samples',
@@ -68,6 +69,8 @@ test('session-data conformance preserves cursor identity and rejects bounded/aut
     assert.equal(second.kind, 'samples');
     if (second.kind !== 'samples') throw new Error('Expected sample page');
     assert.deepEqual(second.sequence, [1]);
+    assert.deepEqual(second.automaticGapAfter, [false]);
+    assert.equal(second.nextCursor, null);
 
     const locationPage = await client.sessionData({
       kind: 'locations',

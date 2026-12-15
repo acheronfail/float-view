@@ -26,11 +26,27 @@ describe('reference historical kernels', () => {
     expect(result.voltage.sequence).toEqual([1, 2, 3, 4]);
   });
 
+  it('uses the preceding ride phase and retained resolution in series and across exact pages', () => {
+    const samples = rows.map((row, index) => ({
+      ...row,
+      elapsedMs: index * 2000,
+      rideState: index === 1 ? 'riding' : 'idle',
+    }));
+    for (const retainedResolutionSeconds of [0, 2]) {
+      const timing = { ridingPersistenceMs: 100, expectedPersistenceMs: 1000, retainedResolutionSeconds };
+      const series = (thresholdSeconds: number | null) =>
+        reduceSeries(samples, ['voltage'], range, 8, { thresholdSeconds }, timing).voltage.generations;
+      expect(series(null)).toEqual(retainedResolutionSeconds ? [0, 0, 0, 0] : [0, 0, 1, 1]);
+      expect(series(1)).toEqual([0, 1, 2, 3]);
+      expect(paginateSamples(samples, 2, null, timing).automaticGapAfter).toEqual([false, !retainedResolutionSeconds]);
+    }
+  });
+
   it('round-trips bounded revision-bound cursors and pages without duplication', () => {
     const cursor = decodeCursor(encodeCursor({ sessionId: 'session-1', snapshot, range, elapsedMs: 0, sequence: 0 }));
     const page = paginateSamples(rows, 2, cursor);
     expect(page.rows.map((row) => row.sequence)).toEqual([1, 2]);
-    expect(page.nextCursor?.sequence).toBe(2);
+    expect(page.nextKey?.sequence).toBe(2);
     expect(() => decodeCursor('not-a-cursor')).toThrow();
   });
 

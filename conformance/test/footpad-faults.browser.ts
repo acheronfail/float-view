@@ -34,6 +34,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         if (value.kind === 'samples' && value.fields.length === 1 && value.fields[0].name === 'speedKph') {
           value.elapsedMs = [0, 100, 200, 500, 800, 1000, 2000, 2100, 2200, 3500, 4000, 5000, 12000];
           value.sequence = value.elapsedMs.map((_: number, i: number) => i);
+          value.automaticGapAfter = value.elapsedMs.map((ms: number) => ms === 5000);
           value.values = { speedKph: [0, 0, 0, 10, 0, 10, 0, 0, 10, 0, 10, 0, 10] };
           value.nextCursor = null;
         }

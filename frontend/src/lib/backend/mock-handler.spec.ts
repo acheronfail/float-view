@@ -194,6 +194,26 @@ describe('deterministic mock backend', () => {
     });
   });
 
+  it('keeps the recording cadence captured when a saved ride starts', () => {
+    const backend = new MockBackend();
+    const request = (method: string, params: object) => backend.handle({ id: 1, method, params });
+    const update = (expectedRevision: number, ridingPersistIntervalMs: number) => {
+      expect(
+        request('settings.update', {
+          expectedRevision,
+          patch: { ridingPersistIntervalMs, idlePersistIntervalMs: ridingPersistIntervalMs * 10 },
+        })
+      ).toHaveProperty('result');
+    };
+    update(0, 200);
+    request('bluetooth.scan', {});
+    request('device.connect', { deviceId: 'mock-board', trackingMode: 'saved' });
+    const state = (request('state.get', {}) as { result: AppState }).result;
+    const id = state.activeConnection!.activeSession!.sessionId;
+    update(1, 100);
+    expect(backend.historyTiming(id)).toMatchObject({ ridingPersistenceMs: 200, expectedPersistenceMs: 2000 });
+  });
+
   it('accumulates ride time independently of idle time for saved and guest boards', () => {
     for (const trackingMode of ['saved', 'guest']) {
       const backend = new MockBackend();
@@ -373,6 +393,7 @@ describe('deterministic mock backend', () => {
       expect(state().sessionCatalogRevision).toBe(committed.sessionCatalogRevision);
       expect(backend.historyRevision('session-1')).toBe(1);
       expect(backend.historyRevision('session-2')).toBe(1);
+      expect(backend.historyTiming('session-1').retainedResolutionSeconds).toBe(params.targetResolutionSeconds);
       expect(request('session.prune.start', { ...params, previewOperationId })).toHaveProperty('error');
     } finally {
       vi.useRealTimers();

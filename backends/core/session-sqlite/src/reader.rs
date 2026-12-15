@@ -9,8 +9,8 @@ use std::sync::{
 use std::time::Duration;
 
 use float_view_session_history_kernel::{
-    GapPolicy, PersistenceCadence, RidePhase, SeriesAccumulator, SeriesColumn, SeriesConfig,
-    SeriesObservation,
+    AutomaticGaps, GapPolicy, PersistenceCadence, RidePhase, SeriesAccumulator, SeriesColumn,
+    SeriesConfig, SeriesObservation,
 };
 use rusqlite::ffi::ErrorCode;
 use rusqlite::types::Value;
@@ -84,6 +84,17 @@ pub struct ReaderMetadata {
     pub prune_policy: Option<String>,
 }
 
+impl ReaderMetadata {
+    fn cadence(&self) -> PersistenceCadence {
+        PersistenceCadence {
+            default_ms: self.expected_idle_persistence_ms,
+            riding_ms: Some(self.expected_riding_persistence_ms),
+            idle_ms: Some(self.expected_idle_persistence_ms),
+            retained_resolution_seconds: self.retained_resolution_seconds,
+        }
+    }
+}
+
 impl Debug for ReaderMetadata {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter.write_str("ReaderMetadata([redacted])")
@@ -141,6 +152,7 @@ pub struct SampleKey {
 pub struct SampleRecord {
     pub key: SampleKey,
     pub ride_state: String,
+    pub automatic_gap_after: bool,
     pub values: Vec<Option<f64>>,
 }
 
@@ -491,7 +503,9 @@ impl SessionReader {
         let transaction = self.deferred()?;
         validate_boundary(&transaction, boundary)?;
         let resolved = resolve_fields(&transaction, fields)?;
-        let rows = query_samples(
+        let gaps = AutomaticGaps::new(read_metadata(&transaction)?.cadence())
+            .map_err(|_| ReaderError::Incompatible)?;
+        let mut rows = query_samples(
             &transaction,
             &resolved,
             start_elapsed_ms,
@@ -500,8 +514,15 @@ impl SessionReader {
             after,
             boundary.sample_sequence,
         )?;
+        // Compare against the lookahead before truncation so page cuts never hide a gap.
+        for index in 1..rows.len() {
+            let next_ms = rows[index].key.elapsed_ms;
+            let row = &mut rows[index - 1];
+            row.automatic_gap_after =
+                gaps.exceeded(ride_phase(&row.ride_state)?, next_ms - row.key.elapsed_ms);
+        }
         let has_more = rows.len() > limit;
-        let rows = rows.into_iter().take(limit).collect::<Vec<_>>();
+        rows.truncate(limit);
         let next = has_more.then(|| rows.last().expect("nonempty bounded page").key);
         transaction.commit().map_err(map_sqlite)?;
         Ok(SamplePage { rows, next })
@@ -531,12 +552,7 @@ impl SessionReader {
             end_elapsed_ms,
             buckets,
             gap_policy,
-            cadence: PersistenceCadence {
-                default_ms: metadata.expected_idle_persistence_ms,
-                riding_ms: Some(metadata.expected_riding_persistence_ms),
-                idle_ms: Some(metadata.expected_idle_persistence_ms),
-                retained_resolution_seconds: metadata.retained_resolution_seconds,
-            },
+            cadence: metadata.cadence(),
         };
         let mut accumulator =
             SeriesAccumulator::new(config).map_err(|_| ReaderError::InvalidInput)?;
@@ -850,11 +866,7 @@ fn stream_series(
         let sequence = from_i64(row.get::<_, i64>(0).map_err(map_sqlite)?)?;
         let elapsed_ms = from_i64(row.get::<_, i64>(1).map_err(map_sqlite)?)?;
         let ride_state = row.get::<_, String>(2).map_err(map_sqlite)?;
-        let ride_phase = match ride_state.as_str() {
-            "riding" => RidePhase::Riding,
-            "idle" | "unknown" => RidePhase::Other,
-            _ => return Err(ReaderError::Incompatible),
-        };
+        let ride_phase = ride_phase(&ride_state)?;
         let mut row_values = Vec::with_capacity(fields.len());
         for index in 0..fields.len() {
             let value = row.get::<_, Option<f64>>(index + 3).map_err(map_sqlite)?;
@@ -922,6 +934,14 @@ fn resolve_fields(
         .collect()
 }
 
+fn ride_phase(state: &str) -> Result<RidePhase, ReaderError> {
+    match state {
+        "riding" => Ok(RidePhase::Riding),
+        "idle" | "unknown" => Ok(RidePhase::Other),
+        _ => Err(ReaderError::Incompatible),
+    }
+}
+
 fn query_samples(
     transaction: &Transaction<'_>,
     fields: &[ResolvedField],
@@ -977,9 +997,8 @@ fn query_samples(
     let mut result = Vec::new();
     for row in mapped {
         let (sequence, elapsed, ride_state, values) = row.map_err(map_sqlite)?;
-        if !matches!(ride_state.as_str(), "idle" | "riding" | "unknown")
-            || values.iter().flatten().any(|value| !value.is_finite())
-        {
+        ride_phase(&ride_state)?;
+        if values.iter().flatten().any(|value| !value.is_finite()) {
             return Err(ReaderError::Incompatible);
         }
         result.push(SampleRecord {
@@ -988,6 +1007,7 @@ fn query_samples(
                 sequence: from_i64(sequence)?,
             },
             ride_state,
+            automatic_gap_after: false,
             values,
         });
     }

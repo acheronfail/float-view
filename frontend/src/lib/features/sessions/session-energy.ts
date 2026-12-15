@@ -30,10 +30,8 @@ export async function loadSessionEnergy(
   const baseline = new Map<string, number>();
   const previous = new Map<string, number>();
   const invalid = new Set<string>();
-  const thresholdMs =
-    thresholdSeconds === null
-      ? Math.max(3_000, (metadata.prune.targetResolutionSeconds ?? 0) * 3_000)
-      : thresholdSeconds * 1_000;
+  const thresholdMs = thresholdSeconds === null ? null : Math.round(thresholdSeconds * 1_000);
+  let automaticGap = false;
   const endElapsedMs = intervals.at(-1)!.endElapsedMs;
   let lastElapsed: number | null = null;
   let lastSequence = -1;
@@ -61,7 +59,8 @@ export async function loadSessionEnergy(
       const interval = intervals.findIndex(
         (range) => elapsedMs >= range.startElapsedMs && elapsedMs <= range.endElapsedMs
       );
-      const gap = lastElapsed !== null && elapsedMs - lastElapsed > thresholdMs;
+      const gap = thresholdMs === null ? automaticGap : lastElapsed !== null && elapsedMs - lastElapsed > thresholdMs;
+      automaticGap = page.automaticGapAfter[i]!;
       if (gap || interval !== lastInterval) names.forEach((name) => generations.set(name, generations.get(name)! + 1));
       lastElapsed = elapsedMs;
       lastSequence = sequence;

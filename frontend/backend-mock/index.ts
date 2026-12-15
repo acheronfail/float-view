@@ -366,16 +366,12 @@ function createWebSocketServer(
 }
 
 function mockSessionDataResult(request: SessionDataRequest): Record<string, unknown> {
-  if (request.snapshot.historyRevision !== activeMockBackend?.historyRevision(request.sessionId)) {
+  if (!activeMockBackend || request.snapshot.historyRevision !== activeMockBackend.historyRevision(request.sessionId)) {
     throw new Error('Session history is missing or stale');
   }
   if (request.kind === 'rideTime') {
     return { ...request, intervals: activeMockBackend?.rideTimeIntervals(request.sessionId, request.snapshot) ?? [] };
   }
-  const source: ReferenceSample[] = [
-    { elapsedMs: 0, sequence: 0, values: detailedSeriesValues({ packVoltageV: 60, speedKph: 0 }) },
-    { elapsedMs: 60_000, sequence: 1, values: detailedSeriesValues({ packVoltageV: 55, speedKph: 20 }) },
-  ].filter((row) => row.elapsedMs >= request.range.startElapsedMs && row.elapsedMs <= request.range.endElapsedMs);
   if (request.kind === 'markers' || request.kind === 'connectionContexts') {
     const key = JSON.stringify([request.kind, request.sessionId, request.snapshot, request.range]);
     const cursor = request.cursor ? JSON.parse(Buffer.from(request.cursor, 'base64url').toString()) : null;
@@ -404,6 +400,18 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
           : null,
     };
   }
+  const source: ReferenceSample[] = [
+    { elapsedMs: 0, sequence: 0, values: detailedSeriesValues({ packVoltageV: 60, speedKph: 0 }) },
+    { elapsedMs: 60_000, sequence: 1, values: detailedSeriesValues({ packVoltageV: 55, speedKph: 20 }) },
+  ].filter((row) => row.elapsedMs >= request.range.startElapsedMs && row.elapsedMs <= request.range.endElapsedMs);
+  const timing = activeMockBackend.historyTiming(request.sessionId);
+  if (request.kind === 'series' || request.kind === 'samples') {
+    const intervals = activeMockBackend.rideTimeIntervals(request.sessionId, request.snapshot);
+    for (const row of source)
+      row.rideState = intervals.some(([start, end]) => start <= row.elapsedMs && row.elapsedMs < end)
+        ? 'riding'
+        : 'idle';
+  }
   if (request.kind === 'series') {
     return {
       kind: 'series',
@@ -416,7 +424,7 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
         source:
           name === 'motorLoad' || name === 'batteryLoad' || name === 'estimatedBatteryLevel' ? 'extension' : 'stable',
       })),
-      columns: reduceSeries(source, request.fields, request.range, request.buckets, request.gapPolicy),
+      columns: reduceSeries(source, request.fields, request.range, request.buckets, request.gapPolicy, timing),
     };
   }
   if (request.kind === 'samples') {
@@ -430,16 +438,14 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
     ) {
       throw new Error('Cursor does not match the requested snapshot');
     }
-    const page = paginateSamples(source, request.limit, cursor);
+    const page = paginateSamples(source, request.limit, cursor, timing);
     const rows = page.rows;
-    if (rows.length && rows.length < source.length) {
-      const last = rows.at(-1)!;
+    if (page.nextKey) {
       nextCursor = encodeCursor({
         sessionId: request.sessionId,
         snapshot: request.snapshot,
         range: request.range,
-        elapsedMs: last.elapsedMs,
-        sequence: last.sequence,
+        ...page.nextKey,
       });
     }
     return {
@@ -453,6 +459,7 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
         source:
           name === 'motorLoad' || name === 'batteryLoad' || name === 'estimatedBatteryLevel' ? 'extension' : 'stable',
       })),
+      automaticGapAfter: page.automaticGapAfter,
       elapsedMs: rows.map((row) => row.elapsedMs),
       sequence: rows.map((row) => row.sequence),
       values: Object.fromEntries(

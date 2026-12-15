@@ -148,6 +148,7 @@ pub async fn read(
                         .map(|row| HistoryPoint {
                             elapsed_ms: row.key.elapsed_ms,
                             sequence: row.key.sequence,
+                            automatic_gap_after: row.automatic_gap_after,
                             values: query.fields.iter().cloned().zip(row.values).collect(),
                         })
                         .collect(),

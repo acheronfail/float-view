@@ -134,6 +134,8 @@ export interface SessionSamplesResult {
   fields: SessionFieldDescriptor[];
   elapsedMs: number[];
   sequence: number[];
+  /** Automatic elapsed gap to the next row in this window, including across pages. */
+  automaticGapAfter: boolean[];
   values: Record<string, (number | null)[]>;
   nextCursor: string | null;
 }
@@ -568,6 +570,10 @@ function validateSamplesResult(
   if (
     !Array.isArray(value.elapsedMs) ||
     !Array.isArray(value.sequence) ||
+    !Array.isArray(value.automaticGapAfter) ||
+    value.automaticGapAfter.length !== value.elapsedMs.length ||
+    value.automaticGapAfter.some((gap) => typeof gap !== 'boolean') ||
+    (!value.nextCursor && value.automaticGapAfter.at(-1)) ||
     !value.values ||
     value.elapsedMs.length !== value.sequence.length ||
     value.elapsedMs.length > MAX_SESSION_SAMPLE_ROWS

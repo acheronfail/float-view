@@ -31,6 +31,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             energyRequests.push(value.fields.map((field: { name: string }) => field.name));
             // Keep the mock's two samples inside the ordinary continuity threshold.
             value.elapsedMs = value.elapsedMs.map((ms: number) => ms / 60);
+            value.automaticGapAfter.fill(false);
             value.values.wattHoursDrawnWh = value.elapsedMs.map((ms: number) => 800 + ms / 20);
             value.values.wattHoursChargedWh = value.elapsedMs.map((ms: number) => 100 + ms / 50);
           }

@@ -290,6 +290,68 @@ fn fixture(directory: &TestDirectory, name: &str) -> (std::path::PathBuf, Publis
 }
 
 #[test]
+fn exact_pages_and_series_share_phase_and_resolution_gaps() {
+    let directory = TestDirectory::new();
+    let path = directory.file("gaps.sqlite3");
+    let mut writer = SessionWriter::create(&path, metadata()).unwrap();
+    let mut rows = [
+        sample(1, 0),
+        sample(2, 2_000),
+        sample(3, 4_000),
+        sample(4, 5_000),
+    ];
+    for row in &mut rows {
+        row.speed_kph = Some(10.0);
+    }
+    rows[1].ride_state = RideState::Riding;
+    rows[3].ride_state = RideState::Riding;
+    writer.append_samples(&rows).unwrap();
+    // The phase boundaries above are protected. Give pruning removable rows outside the window.
+    let tail: Vec<_> = (5..40)
+        .map(|i| {
+            let mut row = sample(i, 6000 + i * 10);
+            row.ride_state = RideState::Riding;
+            row
+        })
+        .collect();
+    writer.append_samples(&tail).unwrap();
+    writer.close().unwrap();
+    let fields = ["speedKph".to_owned()];
+    for pruned in [false, true] {
+        if pruned {
+            let mut pruner = float_view_session_sqlite::SessionPruner::open(&path).unwrap();
+            let plan = pruner.preview(2).unwrap();
+            pruner.commit(plan, 1_010_000).unwrap();
+            pruner.close().unwrap();
+        }
+        let mut reader = SessionReader::open(&path).unwrap();
+        let boundary = PublishedBoundary::from(&reader.marker().unwrap());
+        assert_eq!(
+            reader.metadata().unwrap().retained_resolution_seconds,
+            if pruned { 2 } else { 0 }
+        );
+        let page = reader
+            .sample_page(&fields, 0, 5000, 2, None, boundary)
+            .unwrap();
+        assert!(!page.rows[0].automatic_gap_after);
+        assert_eq!(page.rows[1].automatic_gap_after, !pruned);
+        let end = reader
+            .sample_page(&fields, 0, 5000, 2, page.next, boundary)
+            .unwrap();
+        assert!(end.rows.iter().all(|r| !r.automatic_gap_after));
+        let clipped = reader
+            .sample_page(&fields, 0, 2000, 2, None, boundary)
+            .unwrap();
+        assert!(!clipped.rows[1].automatic_gap_after);
+        let series = reader
+            .reduce_series(&fields, 0, 5000, 8, GapPolicy::Automatic, boundary)
+            .unwrap();
+        let after = u32::from(!pruned);
+        assert_eq!(series.columns[0].generations, [0, 0, after, after]);
+    }
+}
+
+#[test]
 fn literal_requests_project_metadata_fields_pages_and_reduction() {
     assert_eq!(data_lines(REQUESTS).len(), 8);
     assert_eq!(data_lines(EXPECTED).len(), 8);

@@ -25,7 +25,17 @@ export interface ReferenceEvent {
 
 export interface ReferenceReducerOptions {
   expectedPersistenceMs?: number;
+  ridingPersistenceMs?: number;
   retainedResolutionSeconds?: number;
+}
+
+function automaticGap(previous: ReferenceSample, next: ReferenceSample, options: ReferenceReducerOptions): boolean {
+  const idle = options.expectedPersistenceMs ?? 1_000;
+  const interval = previous.rideState === 'riding' ? (options.ridingPersistenceMs ?? idle) : idle;
+  return (
+    next.elapsedMs - previous.elapsedMs >
+    Math.max(1_000, 3 * interval, (options.retainedResolutionSeconds ?? 0) * 3_000)
+  );
 }
 
 export function reduceSeries(
@@ -50,14 +60,7 @@ export function reduceSeries(
     .slice()
     .sort((left, right) => left.elapsedMs - right.elapsedMs || left.sequence - right.sequence);
   const span = BigInt(range.endElapsedMs - range.startElapsedMs) + 1n;
-  const thresholdMs =
-    gapPolicy.thresholdSeconds === null
-      ? Math.max(
-          1_000,
-          3 * (options.expectedPersistenceMs ?? 1_000),
-          3 * ((options.retainedResolutionSeconds ?? 0) * 1_000)
-        )
-      : Math.round(gapPolicy.thresholdSeconds * 1_000);
+  const thresholdMs = gapPolicy.thresholdSeconds === null ? null : Math.round(gapPolicy.thresholdSeconds * 1_000);
   const generations = new Map<string, number>();
   const selected = new Map<string, Map<number, { row: ReferenceSample; value: number; generation: number }>>();
   const byBucket = new Map<
@@ -68,11 +71,13 @@ export function reduceSeries(
     selected.set(field, new Map());
     byBucket.set(field, new Map());
   }
-  let lastElapsed: number | undefined;
+  let previous: ReferenceSample | undefined;
   for (const row of rows) {
-    const hasTimeGap = lastElapsed !== undefined && row.elapsedMs - lastElapsed > thresholdMs;
+    const hasTimeGap =
+      previous &&
+      (thresholdMs === null ? automaticGap(previous, row, options) : row.elapsedMs - previous.elapsedMs > thresholdMs);
     if (hasTimeGap) fields.forEach((field) => generations.set(field, (generations.get(field) ?? 0) + 1));
-    lastElapsed = row.elapsedMs;
+    previous = row;
     for (const field of fields) {
       const value = row.values[field] ?? null;
       if (value === null) {
@@ -154,8 +159,9 @@ export function decodeCursor(value: string): CursorState {
 export function paginateSamples(
   rows: readonly ReferenceSample[],
   limit: number,
-  cursor: CursorState | null
-): { rows: ReferenceSample[]; nextCursor: CursorState | null } {
+  cursor: CursorState | null,
+  options: ReferenceReducerOptions = {}
+) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SESSION_SAMPLE_ROWS)
     throw new RangeError('Invalid sample page size');
   const sorted = rows.slice().sort(compareKey);
@@ -165,12 +171,12 @@ export function paginateSamples(
   const last = page.at(-1);
   return {
     rows: page,
-    nextCursor:
-      last && offset + page.length < sorted.length && cursor
-        ? { ...cursor, elapsedMs: last.elapsedMs, sequence: last.sequence }
-        : last && offset + page.length < sorted.length
-          ? null
-          : null,
+    automaticGapAfter: page.map((row, i) => {
+      const next = sorted[offset + i + 1];
+      return next ? automaticGap(row, next, options) : false;
+    }),
+    nextKey:
+      last && offset + page.length < sorted.length ? { elapsedMs: last.elapsedMs, sequence: last.sequence } : null,
   };
 }
 

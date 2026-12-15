@@ -246,7 +246,7 @@ record!(Snapshot {
     permissions: Vec<crate::permissions::Row>,
     location: Location, maintenance: Option<Maintenance>,
 });
-record!(HistoryPoint { elapsed_ms: u64, sequence: u64, values: BTreeMap<String, Option<f64>> });
+record!(HistoryPoint { elapsed_ms: u64, sequence: u64, automatic_gap_after: bool, values: BTreeMap<String, Option<f64>> });
 record!(HistoryEvent { event_id: String, elapsed_ms: u64, source_sample_sequence: Option<u64>, kind: String, details_json: String });
 record!(SeriesColumn { elapsed_ms: Vec<u64>, sequence: Vec<u64>, values: Vec<Option<f64>>, generations: Vec<u32> });
 record!(LocationPoint { location_sequence: u64, elapsed_ms: u64, latitude: f64, longitude: f64, accuracy_m: Option<f64>, altitude_m: Option<f64>, observed_at: String });

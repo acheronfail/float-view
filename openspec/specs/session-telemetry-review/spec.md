@@ -127,6 +127,11 @@ The energy chart SHALL load the recorded drawn and recovered watt-hour counters 
 - **WHEN** a counter decreases
 - **THEN** its line and any net line stop for the rest of the session while the unaffected counter remains available
 
+#### Scenario: Energy continuity across pages
+
+- **WHEN** drawing energy lines from one or more pages
+- **THEN** the chart SHALL follow the [historical continuity setting](#requirement-configurable-historical-continuity-threshold), using exact sample gap flags in automatic mode and elapsed differences for an explicit threshold
+
 ### Requirement: Shared bounded historical viewport
 
 All loaded charts SHALL share one inclusive elapsed viewport bounded by the published session range with a minimum one-millisecond span. During pan or pinch the chart SHALL transform and clip existing paths on animation frames without fetching series on each pointer move.

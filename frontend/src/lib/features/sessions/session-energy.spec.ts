@@ -5,7 +5,7 @@ import type { SessionSamplesRequest } from '$lib/backend/session-data';
 import { ENERGY_COUNTERS, loadSessionEnergy } from './session-energy';
 
 type Row = [number, number | null, number | null];
-function fixture(rows: Row[], pageSize = 2) {
+function fixture(rows: Row[], pageSize = 2, gapsAfter: number[] = []) {
   const metadata = {
     summary: { sessionId: 'session', totalElapsedMs: rows.at(-1)?.[0] ?? 0 },
     fields: ENERGY_COUNTERS.map((name) => ({ name, source: 'stable' })),
@@ -20,6 +20,7 @@ function fixture(rows: Row[], pageSize = 2) {
     const start = Number(request.cursor ?? 0);
     const page = filtered.slice(start, start + pageSize);
     return {
+      automaticGapAfter: page.map(({ sequence }) => gapsAfter.includes(sequence)),
       sequence: page.map(({ sequence }) => sequence),
       elapsedMs: page.map(({ row }) => row[0]),
       values: Object.fromEntries(ENERGY_COUNTERS.map((name, i) => [name, page.map(({ row }) => row[i + 1])])),
@@ -50,6 +51,29 @@ describe('session energy', () => {
     expect(result.columns.netEnergyWh!.values).toEqual([0, 15, 40, 30]);
     expect(loadSamples.mock.calls[1]![0].cursor).toBe('2');
     expect(rows[0]).toEqual([0, 800, 100]);
+  });
+
+  it('uses the preceding page for automatic gaps and overrides them in explicit mode', async () => {
+    const { controller, metadata } = fixture(
+      [
+        [0, 100, 10],
+        [2000, 110, 12],
+        [4000, 120, 14],
+        [8000, 130, 16],
+      ],
+      2,
+      [1]
+    );
+    const range = [{ startElapsedMs: 0, endElapsedMs: 8000 }];
+    for (const [threshold, breaks] of [
+      [null, [false, true, false]],
+      [2, [false, false, true]],
+    ] as const) {
+      const result = await loadSessionEnergy(controller, metadata, range, 100, threshold);
+      for (const { generations } of Object.values(result.columns)) {
+        expect(generations.slice(1).map((g, i) => g !== generations[i])).toEqual(breaks);
+      }
+    }
   });
 
   it('retains net extrema before reduction and allows net recovery', async () => {
@@ -86,13 +110,17 @@ describe('session energy', () => {
   });
 
   it('waits for matching available counters and breaks traces at missing readings and time gaps', async () => {
-    const { controller, metadata } = fixture([
-      [0, 100, null],
-      [1000, 110, 20],
-      [2000, null, 21],
-      [3000, 130, 22],
-      [10000, 140, 22],
-    ]);
+    const { controller, metadata } = fixture(
+      [
+        [0, 100, null],
+        [1000, 110, 20],
+        [2000, null, 21],
+        [3000, 130, 22],
+        [10000, 140, 22],
+      ],
+      2,
+      [3]
+    );
     const result = await loadSessionEnergy(
       controller,
       metadata,
@@ -156,7 +184,13 @@ describe('session energy', () => {
         null
       )
     ).rejects.toThrow('too large');
-    loadSamples.mockResolvedValue({ sequence: [], elapsedMs: [], values: {}, nextCursor: 'again' });
+    loadSamples.mockResolvedValue({
+      automaticGapAfter: [],
+      sequence: [],
+      elapsedMs: [],
+      values: {},
+      nextCursor: 'again',
+    });
     await expect(
       loadSessionEnergy(controller, metadata, [{ startElapsedMs: 0, endElapsedMs: 1000 }], 10, null)
     ).rejects.toThrow('display limits');

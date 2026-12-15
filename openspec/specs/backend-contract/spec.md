@@ -817,6 +817,12 @@ A `samples` window query SHALL return chronological exact retained source rows f
 - **WHEN** a sample or event cursor is reused with another session, snapshot, or elapsed range
 - **THEN** the backend rejects it with bounded `invalid_request` semantics before returning data
 
+#### Scenario: Automatic gaps in exact samples
+
+- **WHEN** a client reads a window of exact samples
+- **THEN** each row's `automaticGapAfter` flag SHALL indicate whether the next retained row in that window exceeds the [derived recording gap](#scenario-derived-recording-gap), even across a page boundary
+- **AND** the final row of the window SHALL report false, independently of the configured threshold
+
 ### Requirement: Irreversible bounded ride pruning
 
 The backend SHALL support cancellable preview and execution for one completed ride or a [frozen batch](#requirement-batch-pruning-eligibility-and-savings). Only one maintenance job SHALL run at once. Both phases SHALL process rides sequentially. Preview SHALL respect the historical reader limit and return bounded aggregate counts. Execution SHALL commit each ride atomically. Cancellation after commit SHALL reconcile and count that ride before stopping.

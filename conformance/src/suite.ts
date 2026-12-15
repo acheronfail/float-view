@@ -1018,6 +1018,22 @@ async function exerciseProductMethods(
     limit: 100,
   });
   assert.equal(samples.kind, 'samples');
+  assert.equal(samples.automaticGapAfter.length, samples.sequence.length);
+  if (!samples.nextCursor) assert.equal(samples.automaticGapAfter.at(-1), false);
+  if (samples.sequence.length > 1) {
+    const head = await client.sessionData({
+      kind: 'samples',
+      sessionId: session.sessionId,
+      snapshot: detail.snapshot,
+      range: historyRange,
+      fields: [field],
+      mode: 'window',
+      limit: 1,
+    });
+    assert.equal(head.kind, 'samples');
+    assert.ok(head.nextCursor);
+    assert.deepEqual(head.automaticGapAfter, samples.automaticGapAfter.slice(0, 1));
+  }
   if (samples.nextCursor) {
     const continuation = await client.sessionData({
       kind: 'samples',

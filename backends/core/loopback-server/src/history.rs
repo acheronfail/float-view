@@ -237,6 +237,12 @@ impl Backend {
                 response["fields"] = projection::descriptors(&fields, &metadata.extension_fields);
                 response["elapsedMs"] =
                     json!(points.iter().map(|p| p.elapsed_ms).collect::<Vec<_>>());
+                response["automaticGapAfter"] = json!(
+                    points
+                        .iter()
+                        .map(|p| p.automatic_gap_after)
+                        .collect::<Vec<_>>()
+                );
                 response["sequence"] = json!(points.iter().map(|p| p.sequence).collect::<Vec<_>>());
                 response["values"] = json!(
                     fields
