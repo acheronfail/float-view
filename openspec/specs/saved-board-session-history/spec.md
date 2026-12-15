@@ -70,22 +70,22 @@ Selecting a saved board from Sessions SHALL open a subordinate board-history rou
 
 ### Requirement: Board history configuration menu
 
-The board-history route SHALL provide one accessible menu item that opens the existing Board Profile configuration sheet for that saved board. The sheet SHALL reuse the same editor and revision-checked save behavior as the LiveView configuration sheet. Board configuration SHALL remain a subordinate action and SHALL NOT reintroduce a Boards primary tab.
+The board-history menu SHALL provide one accessible Configure board action that opens the shared [Board Profile editor](../app-navigation/spec.md#requirement-routed-saved-board-configuration) for that saved board. Board configuration SHALL remain a subordinate action without a Boards primary tab.
 
 #### Scenario: Configure Board A from history
 
 - **WHEN** the user opens the board menu and selects configuration
-- **THEN** the Board Profile sheet opens for `Board A` with its current authoritative values
+- **THEN** the Board Profile editor opens for `Board A` with its current authoritative values
 
 #### Scenario: Configuration dismissal
 
-- **WHEN** the user saves or dismisses the configuration sheet
+- **WHEN** the user closes the editor
 - **THEN** the user returns to the same board-history route and any changed name or profile value is reflected in the board header and subsequent connection flow
 
 #### Scenario: Missing board during configuration
 
-- **WHEN** the board is deleted or becomes unavailable before the sheet loads
-- **THEN** the sheet closes, the route reports the bounded not-found state, and the user returns to Sessions without reconnecting the backend
+- **WHEN** the board is deleted or becomes unavailable before the editor loads
+- **THEN** the editor closes, the route reports the bounded not-found state, and the user returns to Sessions without reconnecting the backend
 
 ### Requirement: Forget board removes owned history
 

@@ -116,14 +116,39 @@ Sessions SHALL list saved boards. Session lists SHALL be scoped to one board. Ea
 - **WHEN** a saved board is absent from the current Home scan
 - **THEN** its history and configuration remain available, but its board-history route does not start or offer a connection
 
+### Requirement: Full-screen overlays
+
+Full-screen overlays SHALL cover the viewport on phones and desktops, respect safe areas and expose a labelled modal dialog. Dismissible overlays SHALL focus the close button, labelled Done unless the feature specifies another action. Keyboard focus SHALL stay in the topmost dialog. The close button, Escape and platform Back SHALL use the same save and confirmation guards and preserve the underlying route.
+
+#### Scenario: Operate the overlay
+
+- **WHEN** a user scrolls the content or cycles through controls with Tab or Shift+Tab
+- **THEN** the close button remains accessible and focus stays inside the overlay
+- **AND** primary pointer, keyboard and assistive activation of the close button each request dismissal once. Cancelled and non-primary gestures leave the overlay open
+
+#### Scenario: Dismiss a nested confirmation
+
+- **WHEN** the user presses Escape or platform Back while a confirmation is above the overlay
+- **THEN** only the confirmation handles the request and the underlying editor remains open
+
+#### Scenario: Return focus after dismissal
+
+- **WHEN** an overlay closes and its opening control is still available
+- **THEN** focus returns to that control
+
+#### Scenario: Return to a menu
+
+- **WHEN** a menu item opened the overlay and the user dismisses it by keyboard, assistive activation or platform Back
+- **THEN** focus returns to the menu button or inside the reopened menu
+
 ### Requirement: Routed saved-board configuration
 
-Saved-board history and Live SHALL open the same Board Profile editor for a saved board. It SHALL support the custom name and versioned profile, including an optional read-only local Bluetooth identifier, battery series and parallel cell counts, motor and an optional preferred CAN ID from `0` through `253`. Imported boards SHALL remain editable without a local identifier.
+Saved-board history and Live SHALL open the same Board Profile editor in a [full-screen overlay](#requirement-full-screen-overlays) for a saved board. It SHALL support the custom name and versioned profile, including an optional read-only local Bluetooth identifier, battery series and parallel cell counts, motor and an optional preferred CAN ID from `0` through `253`. Imported boards SHALL remain editable without a local identifier.
 
 #### Scenario: Open saved-board configuration
 
 - **WHEN** the user selects Configure board from a saved board's history-route menu
-- **THEN** the frontend opens the configuration sheet for that board and requests its Board Profile by opaque saved-board identifier
+- **THEN** the frontend opens the editor for that board and requests its Board Profile by opaque saved-board identifier
 
 #### Scenario: Live configuration remains available
 
@@ -154,6 +179,18 @@ Saved-board history and Live SHALL open the same Board Profile editor for a save
 
 - **WHEN** multiple configuration fields commit before earlier writes finish
 - **THEN** the frontend applies them in order against backend-returned revisions without losing a valid change to a self-created conflict
+
+#### Scenario: Close with pending edits
+
+- **WHEN** the user requests dismissal with a valid edit still focused or earlier saves in progress
+- **THEN** the editor commits the focused edit and waits for all pending saves before closing
+- **AND** the saved values remain visible when the user reopens the editor
+
+#### Scenario: A save fails during dismissal
+
+- **WHEN** a name or profile update fails
+- **THEN** the editor shows the error and retains the edit until the user successfully saves it or explicitly discards the failed changes
+- **AND** repeated dismissal requests do not resubmit the failed update
 
 #### Scenario: Invalid CAN preference
 

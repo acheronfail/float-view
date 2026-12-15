@@ -1435,7 +1435,7 @@ Canonical conformance SHALL verify direct BMS configuration on both native hosts
 #### Scenario: Attached BMS configuration guidance
 
 - **WHEN** the user opens BMS details on a board connection
-- **THEN** browser conformance verifies the sheet ends with guidance to connect directly and offers no configuration control
+- **THEN** browser conformance verifies the [auxiliary BMS overlay](../live-board-dashboard/spec.md#requirement-auxiliary-bms-overlay) ends with guidance to connect directly and offers no configuration control
 
 #### Scenario: Board, malformed response, or unconfirmed write
 

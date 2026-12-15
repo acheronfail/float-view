@@ -227,23 +227,18 @@ The live header SHALL open one accessible Board actions overlay. Actions SHALL u
 - **AND** Disconnect and Shut down share one split row, and ride finalization remains available through the paused ride or session surfaces
 - **AND** Back to app opens Sessions without changing the connection
 
-### Requirement: Live board-configuration sheet
+### Requirement: Live board configuration
 
-Board profile SHALL open a modal bottom sheet that covers almost the entire viewport and renders the same board configuration editor as the routed Boards flow, including the optional preferred CAN ID. The sheet SHALL respect safe areas, contain focus, provide a close control, dismiss from Escape or backdrop activation, and restore focus to its trigger.
+Board profile SHALL open the shared [Board Profile editor](../app-navigation/spec.md#requirement-routed-saved-board-configuration) over Live for the identified active board.
 
 #### Scenario: Open live configuration
 
-- **WHEN** the user selects Board profile for an identified active board
-- **THEN** the sheet opens over the live dashboard and displays the board's resolved name, editable custom name, read-only platform Bluetooth identifier, optional preferred CAN ID, and remaining Board Profile fields
-
-#### Scenario: Backdrop dismissal after text edit
-
-- **WHEN** backdrop activation blurs a valid edited text field
-- **THEN** the resulting save completes before the sheet dismisses and the updated authoritative value is visible after dismissal
+- **WHEN** the user selects Board profile
+- **THEN** the editor shows the board's resolved name, editable custom name, read-only platform Bluetooth identifier when available, optional preferred CAN ID and remaining Board Profile fields
 
 #### Scenario: Reconnecting while configuring
 
-- **WHEN** the active connection begins reconnecting while its configuration sheet is open
+- **WHEN** the active connection begins reconnecting while its editor is open
 - **THEN** local board configuration remains usable and the underlying live status reflects reconnecting
 
 ### Requirement: Conditional disconnect confirmation
@@ -572,13 +567,13 @@ The shared live-board menu SHALL contain one `BMS` action after at least one VBM
 - **WHEN** detected BMS state is `ambiguous` or `unavailable`
 - **THEN** the BMS action remains available so the user can inspect status and corrective guidance
 
-### Requirement: Responsive BMS sheet presentation
+### Requirement: Auxiliary BMS overlay
 
-Activating the BMS menu action SHALL open the shared responsive sheet/popover and render only authoritative BMS state. The presentation SHALL show route, status, observation freshness, summary voltage/current/state-of-charge/state-of-health values, cell voltages and balancing, sensor and device temperatures, humidity and pressure, session and lifetime counters, and optional data-version and status values, using explicit unavailable placeholders and the configured unit system where conversion applies.
+The BMS action SHALL open a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) showing authoritative route, status, freshness, voltage, current, state of charge and health, cell voltages and balancing, sensor and device temperatures, humidity, pressure, session and lifetime counters, and optional data version and status. Values SHALL use configured units where applicable and explicit placeholders for unavailable readings.
 
 #### Scenario: Attached BMS values
 
-- **WHEN** the BMS sheet opens with an attached complete snapshot
+- **WHEN** the BMS overlay opens with an attached complete snapshot
 - **THEN** readings have stable labels and bounded cell voltage rows follow the reported cell order
 
 #### Scenario: Version 1 BMS temperatures
@@ -596,40 +591,40 @@ Activating the BMS menu action SHALL open the shared responsive sheet/popover an
 #### Scenario: Stale retained values
 
 - **WHEN** status is unavailable and a prior snapshot remains
-- **THEN** the sheet visibly marks the values stale and shows their age rather than presenting them as current
+- **THEN** the overlay visibly marks the values stale and shows their age rather than presenting them as current
 
 #### Scenario: Multiple BMS candidates
 
 - **WHEN** status is ambiguous
-- **THEN** the sheet lists bounded CAN-ID-sorted display-safe candidates, polls none, and directs the user to set `preferredBmsCanId` in Board Profile
+- **THEN** the overlay lists bounded CAN-ID-sorted display-safe candidates, polls none, and directs the user to set `preferredBmsCanId` in Board Profile
 
 #### Scenario: Frontend recreation with open route
 
 - **WHEN** the WebView is recreated and navigates back to the live board while detected BMS state remains authoritative
-- **THEN** the menu and newly opened sheet reconstruct without requesting historical or platform-specific BMS data
+- **THEN** the menu and newly opened overlay reconstruct without requesting historical or platform-specific BMS data
 
 ### Requirement: Accessible BMS interactions
 
-The BMS menu action and sheet SHALL retain native button and dialog semantics, use primary Pointer Events with cancellation and a guarded keyboard or assistive-technology click path, prevent double activation, apply an appropriate `touch-action`, contain and restore focus, and keep dismissal usable on desktop and touch clients.
+The BMS menu action SHALL use native button semantics, primary Pointer Events with cancellation, appropriate `touch-action` and guarded keyboard and assistive activation to open the [auxiliary BMS overlay](#requirement-auxiliary-bms-overlay) once per activation.
 
 #### Scenario: Primary pointer activation
 
 - **WHEN** a primary pointer activates the enabled BMS action in a frequently updating live view
-- **THEN** exactly one sheet opens and the synthesized click does not activate it again
+- **THEN** exactly one overlay opens and the synthesized click does not activate it again
 
 #### Scenario: Non-primary pointer activation
 
 - **WHEN** a non-primary pointer activates the BMS action
-- **THEN** no sheet opens
+- **THEN** no overlay opens
 
 #### Scenario: Keyboard activation and dismissal
 
-- **WHEN** a focused BMS action is activated by keyboard and the sheet is later dismissed
-- **THEN** it opens exactly once, exposes meaningful dialog labeling, and restores focus to the invoking action
+- **WHEN** the focused BMS menu item is activated by keyboard and the overlay is later dismissed
+- **THEN** it opens exactly once and dismissal returns focus to the Board actions button
 
 ### Requirement: Dedicated standalone BMS page
 
-The shared frontend SHALL route an active connection with authoritative `deviceKind: bms` to a dedicated full-page BMS experience that reuses the same BMS content component as the live-board sheet. The page SHALL present authoritative status, freshness, values, unavailable state, and units, expose disconnect, and omit board views, Refloat controls, controller shutdown, Board configuration, ride state, and session controls.
+The shared frontend SHALL route an active connection with authoritative `deviceKind: bms` to a dedicated full-page BMS experience that reuses the same BMS content component as the live-board overlay. The page SHALL present authoritative status, freshness, values, unavailable state, and units, expose disconnect, and omit board views, Refloat controls, controller shutdown, Board configuration, ride state, and session controls.
 
 #### Scenario: Standalone BMS becomes classified
 
@@ -639,7 +634,7 @@ The shared frontend SHALL route an active connection with authoritative `deviceK
 #### Scenario: Board connection remains live
 
 - **WHEN** the active connection publishes `deviceKind: board`
-- **THEN** the frontend uses the existing live-board page and retains the BMS sheet for any auxiliary BMS
+- **THEN** the frontend uses the existing live-board page and retains the BMS overlay for any auxiliary BMS
 
 #### Scenario: Frontend recreation
 
@@ -663,7 +658,7 @@ The live-board action surface SHALL present `Configure Refloat` after configurat
 #### Scenario: Open generated editor
 
 - **WHEN** a user opens Configure Refloat on a ready supported connection
-- **THEN** the editor loads current values, selects the first available logical subgroup, and renders only that subgroup's schema-defined fields with their types, choices, units, bounds, and steps
+- **THEN** the editor opens in a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) and loads current values, selects the first available logical subgroup, and renders only that subgroup's schema-defined fields with their types, choices, units, bounds, and steps
 
 #### Scenario: Navigate schema subgroups
 
@@ -731,8 +726,8 @@ Tunes SHALL present bounded named full Refloat configurations applicable to the 
 
 #### Scenario: Matching Tunes
 
-- **WHEN** Tunes opens for a supported active package
-- **THEN** it lists only applicable exact-version/signature records with bounded metadata
+- **WHEN** the user opens Tunes for a supported active package
+- **THEN** a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) lists only applicable exact-version/signature records with bounded metadata
 
 #### Scenario: Apply Tune
 
@@ -1018,7 +1013,7 @@ Firmware-fault and Refloat-disabled warnings SHALL appear above Live, Detailed a
 
 ### Requirement: Live charts overlay
 
-The Live action menu SHALL offer `Live charts…` on saved and guest board connections. It SHALL open a full-screen overlay on Live using the [shared live trend history](#requirement-shared-bounded-live-trend-history). Opening and closing it SHALL preserve the active connection and recording state.
+The Live action menu SHALL offer `Live charts…` on saved and guest board connections. It SHALL open a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) on Live using the [shared live trend history](#requirement-shared-bounded-live-trend-history). Opening and closing it SHALL preserve the active connection and recording state.
 
 #### Scenario: Saved recording
 
