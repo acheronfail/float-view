@@ -81,7 +81,7 @@ The dashboard SHALL display the active connection's resolved board name, actual 
 
 ### Requirement: Active-session live summary
 
-The live view SHALL present the active saved session's sample count, riding elapsed time, total elapsed time, distance, maximum speed, maximum duty cycle, state, and integrity from the same authoritative snapshot as the latest persisted sample. When the connection is in guest mode and no active session exists, the live view SHALL present live telemetry and a clear temporary/no-history notice instead of session aggregates.
+For saved connections, Detailed view SHALL show an Active session section with sample count, ride time, total time, distance, maximum speed and maximum duty cycle. The values SHALL come from the same authoritative snapshot as the latest persisted sample. For guest connections, Detailed view SHALL omit the entire Active session section and keep live telemetry available.
 
 #### Scenario: Persisted sample updates summary
 
@@ -91,12 +91,13 @@ The live view SHALL present the active saved session's sample count, riding elap
 #### Scenario: Guest sample updates live view
 
 - **WHEN** a guest sample is published for live display
-- **THEN** the dashboard updates its telemetry, may show the current-ride `distanceM` value when Refloat supplies it, shows that the connection is not being saved or tracked, and renders no fabricated session aggregate or lifetime odometer value
+- **THEN** the dashboard updates its telemetry and may show current-ride `distanceM` when Refloat supplies it, without fabricating session aggregates or a lifetime odometer value
+- **AND** Board actions and [Live charts](#requirement-live-charts-overlay) explain that guest rides are not saved. Detailed view shows no session rows or placeholders
 
 #### Scenario: Unavailable aggregate
 
 - **WHEN** an optional saved-session aggregate has not been established
-- **THEN** its assigned cell displays a placeholder rather than a fabricated zero
+- **THEN** its assigned cell displays a placeholder. A measured zero remains visible as zero
 
 ### Requirement: Momentary Remote tilt surface
 

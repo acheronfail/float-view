@@ -332,6 +332,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await menu.click();
         await page.getByText('Guest connection — live data will not be saved or tracked.').waitFor();
         assert.equal(await current.count(), 0);
+        await page.getByRole('button', { name: 'Detailed View', exact: true }).click();
+        const detail = page.getByRole('region', { name: 'Detailed board telemetry', exact: true });
+        await detail.getByRole('region', { name: 'Board state', exact: true }).waitFor();
+        assert.equal(await detail.getByRole('region', { name: 'Active session', exact: true }).count(), 0);
         assert.deepEqual(errors, []);
       } finally {
         await browser.close();

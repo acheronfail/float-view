@@ -219,17 +219,19 @@
         ...extensionTelemetry(sample),
       ] as [string, string][]}
     />
-    <TelemetrySection
-      title="Active session"
-      items={[
-        ['Samples', session?.sampleCount.toLocaleString() ?? '—'],
-        ['Ride time', duration(session?.ridingElapsedMs)],
-        ['Total time', duration(session?.totalElapsedMs)],
-        ['Distance', distance(session?.distanceM)],
-        ['Max speed', session?.maxSpeedMps == null ? '—' : speed(session.maxSpeedMps * 3.6)],
-        ['Max duty', session?.maxDutyCycle == null ? '—' : `${number(session.maxDutyCycle * 100)}%`],
-      ] as [string, string][]}
-    />
+    {#if connection.trackingMode === 'saved'}
+      <TelemetrySection
+        title="Active session"
+        items={[
+          ['Samples', session?.sampleCount.toLocaleString() ?? '—'],
+          ['Ride time', duration(session?.ridingElapsedMs)],
+          ['Total time', duration(session?.totalElapsedMs)],
+          ['Distance', distance(session?.distanceM)],
+          ['Max speed', session?.maxSpeedMps == null ? '—' : speed(session.maxSpeedMps * 3.6)],
+          ['Max duty', session?.maxDutyCycle == null ? '—' : `${number(session.maxDutyCycle * 100)}%`],
+        ] as [string, string][]}
+      />
+    {/if}
     <TelemetrySection
       title={connection.controllerConnection?.kind === 'can' ? 'Motor controller firmware' : 'Firmware'}
       items={[

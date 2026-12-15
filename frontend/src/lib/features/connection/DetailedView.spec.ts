@@ -12,13 +12,37 @@ const { state } = vi.hoisted(() => ({
 }));
 vi.mock('$lib/backend/state.svelte', () => ({ backendState: state }));
 
-function connected(can: boolean) {
+function connected(can: boolean, trackingMode: 'guest' | 'saved' = 'guest') {
   const backend = new MockBackend();
   backend.handle({ id: 1, method: 'bluetooth.scan', params: {} });
-  backend.handle({ id: 2, method: 'device.connect', params: { deviceId: 'mock-board', trackingMode: 'guest' } });
+  backend.handle({ id: 2, method: 'device.connect', params: { deviceId: 'mock-board', trackingMode } });
   if (can) backend.simulateCanReady(1);
   state.snapshot = (backend.handle({ id: 3, method: 'state.get', params: {} }) as { result: AppState }).result;
 }
+
+describe('active session summary', () => {
+  it('keeps guest telemetry visible without an empty session section', () => {
+    connected(false);
+    const body = render(DetailedView).body;
+    expect(body).toContain('aria-label="Board state"');
+    expect(body).not.toContain('aria-label="Active session"');
+  });
+
+  it('shows six saved ride metrics and keeps unavailable readings distinct from zero', () => {
+    connected(false, 'saved');
+    const session = state.snapshot!.activeConnection!.activeSession!;
+    session.maxSpeedMps = null;
+    session.maxDutyCycle = 0;
+    const summary = render(DetailedView).body.split('aria-label="Active session"')[1]?.split('</section>')[0];
+    expect(summary).toBeDefined();
+    expect(summary?.match(/<dt /g)).toHaveLength(6);
+    for (const label of ['Samples', 'Ride time', 'Total time', 'Distance', 'Max speed', 'Max duty']) {
+      expect(summary).toContain(`${label}:`);
+    }
+    expect(summary).toContain('—');
+    expect(summary).toContain('0.0%');
+  });
+});
 
 describe('detailed firmware information', () => {
   it('shows a separate Bluetooth gateway for CAN connections', () => {
