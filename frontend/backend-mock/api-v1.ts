@@ -1010,6 +1010,9 @@ export class MockBackend {
         if (this.state.activeConnection?.savedDeviceId === savedDeviceId) {
           return failure(id, 'invalid_state', 'Disconnect the board before forgetting it');
         }
+        if (this.state.pausedRide?.savedDeviceId === savedDeviceId) {
+          return failure(id, 'invalid_state', 'End the paused ride before forgetting this board');
+        }
         this.sessionCatalog = this.sessionCatalog.filter((item) => item.deviceHistoryId !== current.deviceHistoryId);
         this.profiles.delete(current.savedDeviceId);
         this.change(

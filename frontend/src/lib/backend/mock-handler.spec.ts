@@ -299,27 +299,34 @@ describe('deterministic mock backend', () => {
     expect(() => backend.importSession(new Uint8Array([1, 2, 3]))).toThrow('valid board identity');
   });
 
-  it('forgets a board only after disconnect and removes its history', () => {
+  it('protects only the connected or paused board until its ride ends', () => {
     const backend = new MockBackend();
-    backend.handle({ id: 1, method: 'bluetooth.scan', params: {} });
-    backend.handle({ id: 2, method: 'device.connect', params: { deviceId: 'mock-board', trackingMode: 'saved' } });
-    expect(
-      backend.handle({ id: 3, method: 'savedDevice.delete', params: { savedDeviceId: 'saved-board' } })
-    ).toMatchObject({
-      error: { code: 'invalid_state' },
+    const request = (method: string, params: object) => backend.handle({ id: 1, method, params });
+    const state = () => (request('state.get', {}) as { result: AppState }).result;
+    const forget = (savedDeviceId: string) => request('savedDevice.delete', { savedDeviceId });
+    backend.importSession(
+      new TextEncoder().encode(
+        JSON.stringify({ sessionId: 'other-ride', deviceHistoryId: 'other', displayName: 'Other board' })
+      )
+    );
+    const other = state().savedDevices.find((device) => device.deviceHistoryId === 'other')!;
+    request('bluetooth.scan', {});
+    request('device.connect', { deviceId: 'mock-board', trackingMode: 'saved' });
+    expect(forget('saved-board')).toMatchObject({ error: { code: 'invalid_state' } });
+    request('device.disconnect', {});
+    const paused = state().pausedRide!;
+    expect(paused.savedDeviceId).toBe('saved-board');
+    expect(forget('saved-board')).toMatchObject({ error: { code: 'invalid_state' } });
+    expect(forget(other.savedDeviceId)).toMatchObject({ result: { accepted: true } });
+    expect(state().pausedRide).toEqual(paused);
+    expect(backend.hasSession('other-ride')).toBe(false);
+    request('session.end', { sessionId: paused.sessionId });
+    expect(state().savedDevices).toHaveLength(1);
+    expect(forget('saved-board')).toMatchObject({ result: { accepted: true } });
+    expect(state().savedDevices).toEqual([]);
+    expect(request('session.list', { savedDeviceId: 'saved-board', limit: 100 })).toMatchObject({
+      error: { code: 'not_found' },
     });
-    backend.handle({ id: 4, method: 'device.disconnect', params: {} });
-    expect(
-      backend.handle({ id: 5, method: 'savedDevice.delete', params: { savedDeviceId: 'saved-board' } })
-    ).toMatchObject({
-      result: { accepted: true },
-    });
-    expect(
-      (backend.handle({ id: 6, method: 'state.get', params: {} }) as { result: AppState }).result.savedDevices
-    ).toEqual([]);
-    expect(
-      backend.handle({ id: 7, method: 'session.list', params: { savedDeviceId: 'saved-board', limit: 100 } })
-    ).toMatchObject({ error: { code: 'not_found' } });
   });
 
   it('requires a fresh preview and asks to resume only while rides remain uncommitted', () => {

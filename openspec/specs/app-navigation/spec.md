@@ -168,13 +168,8 @@ Saved-board history and Live SHALL open the same Board Profile editor in a [full
 
 #### Scenario: Forget board from history
 
-- **WHEN** the user opens a board-history menu for an inactive saved board
-- **THEN** the menu includes `Forget board`, whose destructive confirmation states that all saved sessions for the board will also be removed and the action cannot be undone
-
-#### Scenario: Forget board during active connection
-
-- **WHEN** the selected board is actively connected
-- **THEN** `Forget board` is unavailable and any raced backend request is rejected without deleting the board or its sessions
+- **WHEN** the user opens a saved board's history menu
+- **THEN** `Forget board` follows the [board-history availability and confirmation rules](../saved-board-session-history/spec.md#requirement-forget-board-removes-owned-history)
 
 #### Scenario: Board profile field change
 

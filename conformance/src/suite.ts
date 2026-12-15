@@ -2630,6 +2630,12 @@ export async function runRideContinuityConformance(target: Target) {
     assert.equal(paused.activeConnection, null);
     assert.equal(paused.pausedRide?.sessionId, sessionId);
     assert.ok(Date.parse(paused.pausedRide!.resumeUntil) > Date.now() + 59 * 60_000);
+    const savedDeviceId = paused.pausedRide!.savedDeviceId;
+    await expectError(client.request('savedDevice.delete', { savedDeviceId }), 'invalid_state');
+    const preserved = await client.request('state.get', {});
+    assert.deepEqual(preserved.pausedRide, paused.pausedRide);
+    assert.deepEqual(preserved.savedDevices, paused.savedDevices);
+    assert.equal(preserved.sessionCatalogRevision, paused.sessionCatalogRevision);
     await expectError(client.request('session.extendPause', { sessionId: 'stale' }), 'invalid_state');
     await expectError(client.request('session.extendPause', { sessionId, extra: true } as never), 'invalid_request');
     const settings = paused.settings;

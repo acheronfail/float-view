@@ -89,7 +89,7 @@ The board-history menu SHALL provide one accessible Configure board action that 
 
 ### Requirement: Forget board removes owned history
 
-The board-history header menu SHALL provide a `Forget board` item for an inactive saved board. Selecting it SHALL show a destructive confirmation that says the board and all saved sessions for that board will be removed and the action cannot be undone. The backend SHALL remove the saved board, its Board Profile and private routing metadata, and every session owned by that board's history identity as one irreversible operation. The frontend SHALL return to Sessions after accepted deletion.
+The board-history header menu SHALL offer `Forget board` subject to the [board deletion rules](../backend-contract/spec.md#requirement-irreversible-saved-board-deletion). Deletion SHALL require a destructive confirmation that the board and all its saved sessions will be removed and the action cannot be undone. The frontend SHALL return to Sessions after accepted deletion.
 
 #### Scenario: Confirm Forget board
 
@@ -104,7 +104,14 @@ The board-history header menu SHALL provide a `Forget board` item for an inactiv
 #### Scenario: Active board cannot be forgotten
 
 - **WHEN** `Board A` has an active connection
-- **THEN** the Forget board menu item is unavailable and a direct or raced delete request fails with `invalid_state` without removing data
+- **THEN** the `Forget board` menu item is unavailable
+
+#### Scenario: Forget board with a paused ride
+
+- **WHEN** the user selects `Forget board` for the board with a paused ride
+- **THEN** the frontend explains that the ride must end first and offers `End ride` or Cancel
+- **AND** cancelling preserves the pause, and ending the ride leaves the board intact until the user selects `Forget board` again and confirms deletion
+- **AND** the pause does not prevent forgetting a different inactive board
 
 ### Requirement: Session archive import preserves board ownership
 

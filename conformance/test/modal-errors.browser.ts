@@ -188,6 +188,29 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await dialog.getByRole('button', { name: 'Disconnect', exact: true }).focus();
       await page.keyboard.press('Enter');
       await dialog.waitFor({ state: 'hidden' });
+
+      const { pausedRide } = await client.waitForState((s) => s.pausedRide !== null);
+      assert.ok(pausedRide);
+      await page.goto(`${endpoint.origin}/#/sessions/boards/${pausedRide.savedDeviceId}`);
+      await openAction('Board actions', 'Forget board');
+      dialog = await expectFailure('End paused ride?', 'End ride', 'session.end');
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
+      await dialog.waitFor({ state: 'hidden' });
+      assert.deepEqual((await client.request('state.get', {})).pausedRide, pausedRide);
+      failMethod = null;
+      await openAction('Board actions', 'Forget board');
+      await dialog.getByRole('button', { name: 'End ride', exact: true }).press('Enter');
+      await dialog.waitFor({ state: 'hidden' });
+      const ended = await client.request('state.get', {});
+      assert.equal(ended.pausedRide, null);
+      assert.ok(ended.savedDevices.some((board) => board.savedDeviceId === pausedRide.savedDeviceId));
+      await openAction('Board actions', 'Forget board');
+      dialog = page.getByRole('alertdialog', { name: 'Forget board?', exact: true });
+      await dialog.getByRole('button', { name: 'Forget board', exact: true }).tap();
+      await page.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+      assert.ok(
+        !(await client.request('state.get', {})).savedDevices.some((b) => b.savedDeviceId === pausedRide.savedDeviceId)
+      );
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

@@ -845,7 +845,7 @@ The canonical suite SHALL verify stable opaque board identity, archive import as
 
 #### Scenario: Active board cannot be forgotten
 
-- **WHEN** conformance requests Forget board while the board is actively connected
+- **WHEN** conformance requests Forget board while that board is connected or has a paused ride
 - **THEN** every target returns `invalid_state` and preserves the board and all sessions
 
 ### Requirement: Canonical VBMS simulation ownership

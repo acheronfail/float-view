@@ -433,6 +433,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await switchView('Custom View');
       await editCustom();
       await client.request('device.disconnect', {});
+      const paused = await client.waitForState((s) => s.pausedRide?.savedDeviceId === id);
+      await client.request('session.end', { sessionId: paused.pausedRide!.sessionId });
       await custom.getByRole('button', { name: 'Remove Battery', exact: true }).tap();
       await custom.getByRole('button', { name: 'Save dashboard', exact: true }).tap();
       await custom

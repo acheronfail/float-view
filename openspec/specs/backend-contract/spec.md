@@ -966,7 +966,7 @@ The session-data contract SHALL add a bounded `locations` kind with cursor, limi
 
 ### Requirement: Irreversible saved-board deletion
 
-The `savedDevice.delete` method SHALL accept a saved-device identifier and return `Accepted` only after the native owner has removed that saved board, its Board Profile, private routing metadata, and all session files and catalog rows owned by its `deviceHistoryId`. The operation SHALL be irreversible, SHALL increment catalog state once after cleanup, and SHALL fail with `invalid_state` when that board has an active connection.
+The `savedDevice.delete` method SHALL accept a saved-device identifier and return `Accepted` only after the native owner has removed that saved board, its Board Profile, private routing metadata, and all session files and catalog rows owned by its `deviceHistoryId`. The operation SHALL be irreversible, SHALL increment catalog state once after cleanup, and SHALL fail with `invalid_state` when that board is connected or has a paused ride.
 
 #### Scenario: Repeat deletion
 
@@ -980,7 +980,7 @@ The `savedDevice.delete` method SHALL accept a saved-device identifier and retur
 
 #### Scenario: Active board deletion is rejected
 
-- **WHEN** `savedDevice.delete` races with or follows an active connection for the same board
+- **WHEN** `savedDevice.delete` targets a board that is connected or has a paused ride
 - **THEN** the backend returns `invalid_state` and leaves the board, profile, routing metadata, and sessions unchanged
 
 #### Scenario: Delete updates authoritative state
