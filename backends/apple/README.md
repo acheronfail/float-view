@@ -61,7 +61,7 @@ navigation, other schemes and subframes.
 ## iOS App Store preparation
 
 Local store preparation uses Release for the app and Live Activity extension.
-It is separate from the unsigned AltStore IPA and does not upload or tag.
+It is separate from the [unsigned IPA](#unsigned-ios-ipa) and does not upload or tag.
 See [release commands and numbering](../../docs/releases.md) and the
 [iOS privacy/review audit](../../docs/ios-distribution-audit.md).
 
@@ -198,7 +198,7 @@ The store app uses `fail.acheron.floatview.macos`; the direct-download Mac app
 retains its separate identity. See [Mac distribution](../../docs/macos-distribution.md)
 for profiles, installer signing, sandbox checks and data-transfer limits.
 Current outcomes and remaining gates belong in the
-[release verification summary](../../openspec/changes/prepare-public-distribution/verification.md).
+[release verification summary](../../openspec/changes/archive/2026-11-25-prepare-public-distribution/verification.md).
 
 ## macOS release app
 
@@ -228,7 +228,7 @@ FLOAT_VIEW_VERSION=YOUR_VERSION FLOAT_VIEW_BUILD_NUMBER=YOUR_BUILD_NUMBER \
 Output goes under
 `${FLOAT_VIEW_MACOS_BUILD_ROOT:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/float-view-macos-build}`.
 
-## AltStore installation
+## Unsigned iOS IPA
 
 `just ipa` builds an unsigned device IPA without a connected device or signing
 account. It writes `FloatView-YYYYMMDD-HHMMSS.ipa` in the invocation directory.
@@ -237,9 +237,8 @@ set `FLOAT_VIEW_BUILD_CONFIGURATION=Release` for a Release package.
 GitHub package channels and artifact retention are documented in
 [releases](../../docs/releases.md).
 
-Transfer the IPA to Files and select it with + in AltStore's My Apps tab. AltStore
-signs installation and refreshes. Before removing an incompatible development
-installation, export recordings you need to preserve; uninstalling can erase data.
+To sign and install a local build, follow the [iOS installation instructions](../../README.md#ios)
+using your generated IPA.
 
 ## iOS Live Activity
 

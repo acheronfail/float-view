@@ -1,7 +1,7 @@
 # iOS distribution audit
 
 This is the reusable implementation inventory and submission checklist. Brief
-build-linked outcomes are in [the release verification summary](../openspec/changes/prepare-public-distribution/verification.md).
+build-linked outcomes are in [the release verification summary](../openspec/changes/archive/2026-11-25-prepare-public-distribution/verification.md).
 Detailed execution history and device results belong in ignored local records;
 successful packaging is not Apple processing or physical beta acceptance.
 
@@ -350,11 +350,11 @@ accepted slots against [Apple's screenshot specifications](https://developer.app
 Record the tested build and results locally, following the recording policy in
 the verification summary.
 
-Install over the existing app using the same AltStore signing identity; do not
-uninstall first. A different identity/container cannot establish an old-data
-upgrade. If old data is already at baseline 100, preservation is expected and
-must not be mistaken for a failed reset. Export any recordings you want to keep
-before updating, since recognised pre-baseline development data is disposable.
+Before updating, export any recordings you want to keep. The app may discard
+recognised pre-baseline development data and must preserve baseline 100 data.
+
+Install over the existing app with the same signing identity. Uninstalling first
+or changing the identity or data container invalidates the upgrade check.
 
 In the local result record, include iPhone model, iOS version, installed display
 version/native build and supported board/controller/Refloat/transport versions.

@@ -91,8 +91,9 @@ reachable non-merge commits except `repo:` entries. Ranges with no included chan
 Nightly descriptions begin with a UTC date and time refreshed on each successful publication.
 Hidden source/version comments support nightly skip and asset verification.
 Stable and candidate tags select Release configuration, while nightlies use Debug for mobile.
-Current downloads remain AltStore IPAs, signed APKs and notarized Developer ID
-Mac ZIPs. Local iOS Release archive/export preparation is documented in the
+GitHub releases provide unsigned iOS IPAs, signed APKs and notarized Developer ID
+Mac ZIPs. See the [installation instructions](../README.md#how-to-install).
+Local iOS Release archive/export preparation is documented in the
 [Apple host guide](../backends/apple/README.md#ios-app-store-preparation); it neither
 uploads to a store nor changes the GitHub packages. Android App Bundles have an independent protected signing job and
 [Google Play internal delivery path](../docs/android-distribution.md#protected-google-play-delivery).

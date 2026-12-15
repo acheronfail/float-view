@@ -160,7 +160,7 @@ mac-store-sandbox-check output:
 mac-store-package-check output:
     python3 backends/apple/mac-store.py package-check {{ quote(output) }}
 
-# Build a device IPA for AltStore to sign and install; no connected device required.
+# Build an unsigned iOS IPA for sideloading without a connected device.
 ipa: build
     #!/usr/bin/env bash
     set -euo pipefail
@@ -189,7 +189,7 @@ ipa: build
     (cd "$staging" && ditto -c -k --norsrc --noqtn --keepParent Payload FloatView.ipa)
     unzip -tq "$staging/FloatView.ipa"
     mv -f "$staging/FloatView.ipa" "$output"
-    printf 'AltStore IPA: %s\n' "$output"
+    printf 'Unsigned IPA: %s\n' "$output"
 
 # Build and launch with logs, or return after launch with --detach.
 [positional-arguments]

@@ -115,7 +115,7 @@ The first supported stable launch SHALL be v1.0.0. Its stable tag SHALL NOT be c
 
 ### Requirement: Sideload distribution remains available
 
-Stable and nightly GitHub releases SHALL retain an AltStore-installable IPA, a signed Android APK and a universal macOS ZIP. Contributors SHALL retain documented local source-build commands without store-upload credentials. Store packages SHALL use the same application owners and shared frontend as corresponding sideload packages.
+Stable and nightly GitHub releases SHALL retain an unsigned iOS IPA for sideloading, a signed Android APK and a universal macOS ZIP. Contributors SHALL retain documented local source-build commands without store-upload credentials. Store packages SHALL use the same application owners and shared frontend as corresponding sideload packages.
 
 #### Scenario: Download without a store account
 
@@ -124,7 +124,7 @@ Stable and nightly GitHub releases SHALL retain an AltStore-installable IPA, a s
 
 ### Requirement: Installation guidance explains every distribution route
 
-The README SHALL link to verified live iOS App Store, Google Play and Mac App Store listings while retaining AltStore IPA, Android APK, direct macOS and source-build instructions. It SHALL identify Float View as open source under AGPL-3.0-or-later and explain that paid app purchases support development and distribution fees. Store links SHALL appear only when their listings are available.
+The README SHALL link to verified live iOS App Store, Google Play and Mac App Store listings and retain instructions for iOS sideloading, Android APK installation, direct macOS installation and source builds. It SHALL identify Float View as open source under AGPL-3.0-or-later and explain that paid app purchases support development and distribution fees. Store links SHALL appear only when their listings are available.
 
 #### Scenario: User chooses how to install
 

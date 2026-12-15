@@ -67,9 +67,10 @@ the project; you can also export it in your shell. See the
 `just run android` can omit the serial when only one device or emulator is connected.
 Start simulators/emulators through Xcode or Android Studio before selecting them.
 
-For an AltStore IPA, run `just ipa` on a Mac; it writes the IPA to the current
-directory. `just build` builds only the shared frontend and copies it into the
-Apple resources.
+On a Mac, run `just ipa` to create an [unsigned IPA](backends/apple/README.md#unsigned-ios-ipa)
+in the current directory. Follow the [iOS installation instructions](README.md#ios)
+to install it. `just build` builds only the shared frontend and copies it into
+the Apple resources.
 
 ## Develop with live reload
 
