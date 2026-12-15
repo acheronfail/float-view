@@ -194,6 +194,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.goto(`${endpoint.origin}/#/sessions/boards/${pausedRide.savedDeviceId}`);
       await openAction('Board actions', 'Forget board');
       dialog = await expectFailure('End paused ride?', 'End ride', 'session.end');
+      assert.match(await dialog.innerText(), /Reconnecting will start a new ride/);
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
       await dialog.waitFor({ state: 'hidden' });
       assert.deepEqual((await client.request('state.get', {})).pausedRide, pausedRide);

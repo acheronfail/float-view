@@ -215,7 +215,7 @@
   titleId="forget-board-confirmation-title"
   title={forgetPrompt?.pausedSessionId ? 'End paused ride?' : 'Forget board?'}
   description={forgetPrompt?.pausedSessionId
-    ? 'End this board’s paused ride before forgetting it. You won’t be able to resume the ride. To remove the board afterwards, choose Forget board again.'
+    ? 'End this board’s paused ride before forgetting it. Reconnecting will start a new ride. To remove the board afterwards, choose Forget board again.'
     : 'This will also remove all saved sessions from this board. This cannot be undone.'}
   confirmLabel={forgetPrompt?.pausedSessionId ? 'End ride' : 'Forget board'}
   appearance="destructive"
