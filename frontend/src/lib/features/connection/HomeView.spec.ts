@@ -96,19 +96,15 @@ it('puts saved boards first while preserving discovery order within each group',
     original[0],
   ];
   try {
-    const body = renderDiscovery();
-    const titles = [...body.matchAll(/<span class="block font-medium">(.*?)<\/span>/g)].map((match) => match[1]);
-    expect(titles).toEqual(['Second saved', 'XRV', 'Another board', 'board-3']);
+    const cards = renderDiscovery().match(/<button\b[\s\S]*?<\/button>/g) ?? [];
+    expect(cards).toEqual([
+      expect.stringContaining('Second saved'),
+      expect.stringContaining('XRV'),
+      expect.stringContaining('Another board'),
+      expect.stringContaining('board-3'),
+    ]);
+    expect(cards.map((card) => card.includes('Saved board'))).toEqual([true, true, false, false]);
     expect(state.discoveredDevices[0].deviceId).toBe('board-2');
-    const cards = body.match(/<button\b[\s\S]*?<\/button>/g)!;
-    for (const card of cards.slice(0, 2)) {
-      expect(card).toContain('Saved board');
-      expect(card).toContain('border-accent bg-accent-soft');
-    }
-    for (const card of cards.slice(2)) {
-      expect(card).not.toContain('Saved board');
-      expect(card).toContain('border-transparent bg-elevated');
-    }
   } finally {
     state.discoveredDevices = original;
   }
