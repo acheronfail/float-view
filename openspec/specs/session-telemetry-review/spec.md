@@ -77,10 +77,12 @@ Chart controls, legends and session annotations SHALL follow the [shared telemet
 
 One route-scoped controller SHALL own metadata, history revision, gap policy, elapsed viewport, request generations and independent loading and error states for series groups and events. It SHALL bound cache entries and decoded bytes, and abort or ignore obsolete work on resize, snapshot or revision replacement, gap policy change, navigation or frontend recreation.
 
-#### Scenario: Bound group size
+#### Scenario: Load complete charts together
 
-- **WHEN** the controller groups fields for loading
-- **THEN** stable groups contain at most nine fields each and negotiated extensions are divided into groups of at most eight
+- **WHEN** the controller groups fields for series requests
+- **THEN** each chart's inputs belong to one loading group, even when the chart combines stable fields and negotiated extensions
+- **AND** each requested field belongs to exactly one group and each group respects the [backend request limits](../backend-contract/spec.md#requirement-bounded-telemetry-serialization)
+- **AND** if adding the next chart would exceed the field limit, that chart starts a new group
 
 #### Scenario: Initial visible group
 
@@ -90,17 +92,40 @@ One route-scoped controller SHALL own metadata, history revision, gap policy, el
 #### Scenario: Scroll to a later group
 
 - **WHEN** a later group approaches the viewport after zoom or pan changed the shared range
-- **THEN** one reusable intersection boundary triggers prefetch of nearby stable or extension groups for the newest snapshot, range and measured resolution
+- **THEN** one reusable intersection boundary triggers prefetch of nearby chart groups for the newest snapshot, range and measured resolution
 
 #### Scenario: Responsive resize
 
 - **WHEN** the chart width changes repeatedly during layout or orientation changes
-- **THEN** integer CSS-pixel bucket targets are coalesced and geometry converges on the latest width without fetching lossless history or duplicating equivalent requests
+- **THEN** integer CSS-pixel bucket targets are coalesced and geometry converges on the latest width without duplicating equivalent requests
+- **AND** ordinary series use reduced range queries while [energy](#requirement-session-energy-chart) uses retained counter samples
 
 #### Scenario: Frontend recreation
 
 - **WHEN** the WebView or route controller is replaced
 - **THEN** native logging continues, obsolete requests/cache are released, and a new controller reconstructs metadata and visible history from the backend
+
+### Requirement: Session energy chart
+
+The energy chart SHALL load the recorded drawn and recovered watt-hour counters separately from ordinary series, using [exact retained sample pages](../backend-contract/spec.md#requirement-exact-samples-and-pageable-transition-events) from session start through the requested end. It SHALL measure each counter's change from the first sample with valid readings for all recorded energy counters. Zooming and map filtering SHALL preserve this baseline.
+
+#### Scenario: Derive net energy before chart reduction
+
+- **WHEN** both counters are recorded
+- **THEN** review computes `netEnergyWh` as energy drawn minus energy recovered at each valid sample before reducing the lines for display, preserving net peaks and negative values
+- **AND** only recorded counters are requested from the backend
+
+#### Scenario: Only one counter recorded
+
+- **WHEN** the session contains only one energy counter
+- **THEN** the chart shows its change without a net energy line
+
+#### Scenario: Missing readings and counter resets
+
+- **WHEN** a counter reading is missing
+- **THEN** the affected line and any net line break at that sample
+- **WHEN** a counter decreases
+- **THEN** its line and any net line stop for the rest of the session while the unaffected counter remains available
 
 ### Requirement: Shared bounded historical viewport
 
