@@ -818,7 +818,7 @@
         class="min-h-0 flex-1 overflow-y-auto overscroll-y-auto pe-2"
         style="--section-header-top: 0px"
       >
-        <DetailedView {charging} onconfigure={openBatteryConfigure} />
+        <DetailedView {charging} {nowMs} onconfigure={openBatteryConfigure} />
       </div>
     {/if}
   {:else}

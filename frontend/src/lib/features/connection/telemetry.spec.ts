@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   extensionTelemetry,
   currentTelemetryFields,
+  realtimeSampleTime,
   slowTelemetryAge,
   telemetryFlag,
   telemetryState,
@@ -16,14 +17,24 @@ describe('telemetry presentation', () => {
     expect(telemetryFlag(false)).toBe('Inactive');
   });
 
-  it('reports the age of compact telemetry without using wall-clock time', () => {
-    expect(
-      slowTelemetryAge({
-        observedAt: '2026-07-30T10:00:02.500Z',
-        slowObservedAt: '2026-07-30T10:00:00.000Z',
-      })
-    ).toBe('2.5 s old');
-    expect(slowTelemetryAge({ observedAt: 'invalid', slowObservedAt: null })).toBe('Unavailable');
+  it('shows realtime observations in local 24-hour time with milliseconds', () => {
+    const local = new Date(2026, 6, 30, 0, 3, 4, 5);
+    expect(realtimeSampleTime(local.toISOString())).toBe('00:03:04.005');
+    local.setHours(18, 43, 59, 123);
+    expect(realtimeSampleTime(local.toISOString())).toBe('18:43:59.123');
+    expect(realtimeSampleTime('invalid')).toBe('Unavailable');
+    expect(realtimeSampleTime(undefined)).toBe('Unavailable');
+  });
+
+  it('ages the same slow observation against the current clock', () => {
+    const slow = '2026-07-30T10:00:00.000Z';
+    const observed = Date.parse(slow);
+    expect(slowTelemetryAge(slow, observed)).toBe('0 ms old');
+    expect(slowTelemetryAge(slow, observed + 250)).toBe('250 ms old');
+    expect(slowTelemetryAge(slow, observed + 2_500)).toBe('2.5 s old');
+    expect(slowTelemetryAge(slow, observed - 1)).toBe('Unavailable');
+    expect(slowTelemetryAge(null, observed)).toBe('Unavailable');
+    expect(slowTelemetryAge('invalid', observed)).toBe('Unavailable');
   });
 
   it('sorts bounded negotiated extensions and retains raw numeric values', () => {

@@ -59,6 +59,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         pendingAction: null,
       };
       const requests: { control: string; enabled: boolean }[] = [];
+      let retainedSampleTime: number | undefined;
+      let pauseSnapshots = false;
       let complete: ((fail?: boolean) => void) | undefined;
       await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
       await page.route(`${endpoint.origin}/api/bootstrap`, (route) =>
@@ -96,6 +98,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           const state =
             message.event === 'state.changed' ? message.data : message.result?.activeConnection ? message.result : null;
           if (state?.activeConnection) {
+            if (pauseSnapshots && message.event === 'state.changed') return;
+            if (retainedSampleTime !== undefined && message.event === 'state.changed') {
+              state.activeConnection.state = 'reconnecting';
+              state.activeConnection.latestSample.observedAt = new Date(retainedSampleTime).toISOString();
+              state.activeConnection.latestSample.slowObservedAt = new Date(retainedSampleTime - 250).toISOString();
+              pauseSnapshots = true;
+            }
             state.activeConnection.refloatControls = { ...controls };
             Object.assign(state.activeConnection.latestSample, {
               rideState: 'idle',
@@ -628,6 +637,21 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await menu.tap();
       await actionOverlay.waitFor();
       await page.keyboard.press('Escape');
+
+      // Hold the last snapshot while the dashboard clock advances through a reconnect.
+      await menu.tap();
+      await detailed.tap();
+      const sources = page.getByRole('region', { name: 'Source availability' });
+      await sources.waitFor();
+      const now = await page.evaluate(() => new Date(2035, 0, 2, 14, 3, 4, 123).getTime());
+      await page.clock.setFixedTime(now);
+      retainedSampleTime = now;
+      const realtime = sources.getByText('14:03:04.123', { exact: true });
+      await realtime.waitFor();
+      await sources.getByText('250 ms old', { exact: true }).waitFor();
+      await page.clock.setFixedTime(now + 5_000);
+      await sources.getByText('5.3 s old', { exact: true }).waitFor();
+      assert.equal(await realtime.isVisible(), true);
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

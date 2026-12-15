@@ -23,9 +23,17 @@ export function telemetryFlag(value: boolean | null | undefined): string {
   return value ? 'Active' : 'Inactive';
 }
 
-export function slowTelemetryAge(sample: Pick<LiveSample, 'observedAt' | 'slowObservedAt'> | null | undefined): string {
-  if (!sample?.slowObservedAt) return 'Unavailable';
-  const ageMs = Date.parse(sample.observedAt) - Date.parse(sample.slowObservedAt);
+export function realtimeSampleTime(observedAt: string | null | undefined): string {
+  if (!observedAt) return 'Unavailable';
+  const date = new Date(observedAt);
+  if (!Number.isFinite(date.getTime())) return 'Unavailable';
+  const clock = [date.getHours(), date.getMinutes(), date.getSeconds()].map((part) => String(part).padStart(2, '0'));
+  return `${clock.join(':')}.${String(date.getMilliseconds()).padStart(3, '0')}`;
+}
+
+export function slowTelemetryAge(slowObservedAt: string | null | undefined, nowMs: number): string {
+  if (!slowObservedAt) return 'Unavailable';
+  const ageMs = nowMs - Date.parse(slowObservedAt);
   if (!Number.isFinite(ageMs) || ageMs < 0) return 'Unavailable';
   return ageMs < 1_000 ? `${Math.round(ageMs)} ms old` : `${(ageMs / 1_000).toFixed(1)} s old`;
 }

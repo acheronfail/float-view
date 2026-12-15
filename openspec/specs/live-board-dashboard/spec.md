@@ -32,7 +32,7 @@ The live-board screen SHALL remain subordinate without primary tabs. Live SHALL 
 
 ### Requirement: Live connection-state presentation
 
-The dashboard SHALL display the active connection's resolved board name, actual connection state, detected controller route, VESC version, Refloat package version, and VESC access mode when known. It SHALL label a direct route as direct and a CAN route with its CAN ID. A recognised test-version controller SHALL show read/write access beside the VESC and Refloat versions; read-only access SHALL retain a generic read-only label. Values SHALL render normally only while the connection is `ready`; every other active connection state SHALL retain and dim the latest sample. The view SHALL NOT display per-sample age or private controller identifiers.
+The dashboard SHALL show the resolved board name, connection state, controller route, VESC and Refloat versions and VESC access mode when known. It SHALL label direct routes as direct and CAN routes with their CAN ID. Only `ready` connections SHALL show readings at normal brightness. Other states SHALL retain and dim the latest sample. The dashboard SHALL hide private controller identifiers and limit sample age to [Detailed view](#requirement-detailed-sample-timing).
 
 #### Scenario: Direct connection
 
@@ -48,6 +48,11 @@ The dashboard SHALL display the active connection's resolved board name, actual 
 
 - **WHEN** authoritative firmware information reports an audited nonzero test-version marker
 - **THEN** the live firmware information shows `Read/write` beside the VESC and Refloat versions
+
+#### Scenario: Read-only firmware access
+
+- **WHEN** the controller provides read-only access
+- **THEN** the live firmware information shows a generic read-only label
 
 #### Scenario: Transient reconnect
 
@@ -278,6 +283,21 @@ The shared live view SHALL present an accessible modal controller-selection prom
 
 - **WHEN** the user activates one candidate with a primary pointer or keyboard
 - **THEN** the frontend sends one selection request, prevents duplicate activation while pending, and follows subsequent authoritative state
+
+### Requirement: Detailed sample timing
+
+In Source availability, Detailed view SHALL show Realtime sample as the local observation time (`HH:mm:ss.SSS`) and Slow sample as the age of the latest slow reading relative to the device clock. Age SHALL update while the sample is retained, even without new telemetry. The same rules apply to [compact and selectable readings](../refloat-telemetry-pipeline/spec.md#requirement-durable-detailed-telemetry-lifecycle).
+
+#### Scenario: Retained sample during reconnect
+
+- **WHEN** the device reconnects with no new readings for five seconds
+- **THEN** the realtime timestamp stays fixed and a slow reading that was 250 ms old is now 5.25 seconds old, rounded for display
+
+#### Scenario: Missing or invalid timestamps
+
+- **WHEN** either timestamp is missing or invalid
+- **THEN** its row shows `Unavailable` independently of the other row
+- **AND** a slow observation in the future shows `Unavailable` until the device clock catches up
 
 ### Requirement: Detailed live board telemetry
 

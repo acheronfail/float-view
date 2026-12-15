@@ -6,13 +6,21 @@
   import { beepReasonLabel, stopReasonLabel } from './live-status';
   import BatteryConfigurationDetails from './BatteryConfigurationDetails.svelte';
   import BatterySetupWarning from './BatterySetupWarning.svelte';
-  let { onconfigure, charging = false }: { onconfigure?: (trigger: HTMLButtonElement) => void; charging?: boolean } =
-    $props();
+  let {
+    onconfigure,
+    charging = false,
+    nowMs = Date.now(),
+  }: {
+    onconfigure?: (trigger: HTMLButtonElement) => void;
+    charging?: boolean;
+    nowMs?: number;
+  } = $props();
   import TelemetrySection from './TelemetrySection.svelte';
   import { controllerRouteDescription, firmwareAccessDescription, readingsAreDimmed } from './live';
   import {
     currentTelemetryFields,
     extensionTelemetry,
+    realtimeSampleTime,
     slowTelemetryAge,
     telemetryFlag,
     telemetryState,
@@ -213,8 +221,8 @@
     <TelemetrySection
       title="Source availability"
       items={[
-        ['Realtime sample', sample?.observedAt ?? 'Unavailable'],
-        ['Compact values', slowTelemetryAge(sample)],
+        ['Realtime sample', realtimeSampleTime(sample?.observedAt)],
+        ['Slow sample', slowTelemetryAge(sample?.slowObservedAt, Math.max(nowMs, Date.now()))],
         ['Negotiated extensions', sample ? Object.keys(sample.extensions).length.toString() : 'Unavailable'],
         ...extensionTelemetry(sample),
       ] as [string, string][]}
