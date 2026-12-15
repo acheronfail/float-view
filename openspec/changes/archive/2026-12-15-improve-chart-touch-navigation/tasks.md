@@ -7,7 +7,7 @@
 ## 2. Verification
 
 - [x] 2.1 Check frontend types, formatting, lint, focused units, build and browser interactions, including map filtering and Current ride.
-- [ ] 2.2 Verify mobile host integration with Apple and Android build and test tools.
+- [x] 2.2 Verify mobile host integration with Apple and Android build and test tools.
 - [x] 2.3 Validate the change and review the diff.
 
 ## Verification notes
@@ -15,4 +15,4 @@
 - Focused session and feedback unit tests passed (172 tests). Svelte checks, production build, affected Prettier and ESLint checks and conformance TypeScript passed.
 - All 30 browser cases passed across Chromium and WebKit. These included pinch and pan, double taps, timeline controls, pinned inspection, scrolling, map filtering, Current ride, input cancellation and single feedback delivery. The browser checks cannot establish whether a phone produces a pulse.
 - Strict OpenSpec checks passed for this change, the canonical specifications and the archive. The diff passed whitespace checks.
-- Pending host checks require the iOS SDK and Xcode, plus Android SDK 36 and a configured JDK. This Linux workspace has no Xcode or Android SDK. The Android test recipe stopped before Gradle started because Java was unavailable on PATH. Verify the native builds and selection feedback on supported phones.
+- [Build apps for `fae12a9d`](https://github.com/acheronfail/float-view/actions/runs/49501867961) built the unsigned iOS IPA and built, signed and verified the Android APK. The project owner confirmed the feature worked after testing on 2026-12-15.

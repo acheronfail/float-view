@@ -10,7 +10,7 @@ Mouse gestures, direct touch gestures and focused keyboard shortcuts SHALL contr
 - **THEN** the plot inspects the hovered time
 - **AND** a left-button drag selects a range to zoom into, a right-button drag pans, and a click or middle-button drag leaves the range unchanged
 
-#### Scenario: Touch modes
+#### Scenario: Direct touch gestures
 
 - **WHEN** the rider taps or drags horizontally on a plot
 - **THEN** the selected time remains visible across plots after release and vertical scrolling until moved or cleared

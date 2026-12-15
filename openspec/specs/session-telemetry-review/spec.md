@@ -160,7 +160,7 @@ All loaded charts SHALL share one inclusive elapsed viewport bounded by the publ
 
 ### Requirement: Chart navigation
 
-Mouse gestures, touch modes and focused keyboard shortcuts SHALL control the shared viewport, subject to [map filtering](../session-location-review/spec.md#requirement-map-owns-filtered-chart-navigation). A native Reset button SHALL appear while zoomed. Changing the range SHALL pause [Current ride following](../app-navigation/spec.md#requirement-ongoing-ride-review).
+Mouse gestures, direct touch gestures and focused keyboard shortcuts SHALL control the shared viewport, subject to [map filtering](../session-location-review/spec.md#requirement-map-owns-filtered-chart-navigation). A native Reset button SHALL appear while zoomed. Changing the range SHALL pause [Current ride following](../app-navigation/spec.md#requirement-ongoing-ride-review).
 
 #### Scenario: Mouse gestures
 
@@ -168,11 +168,26 @@ Mouse gestures, touch modes and focused keyboard shortcuts SHALL control the sha
 - **THEN** the plot inspects the hovered time
 - **AND** a left-button drag selects a range to zoom into, a right-button drag pans, and a click or middle-button drag leaves the range unchanged
 
-#### Scenario: Touch modes
+#### Scenario: Direct touch gestures
 
-- **WHEN** the rider uses the touch mode button
-- **THEN** it cycles from Info to Zoom to Pan and back to Info
-- **AND** Info supports tap and horizontal inspection while allowing vertical page scrolling, Zoom supports range selection and pinch, and Pan moves the range horizontally
+- **WHEN** the rider taps or drags horizontally on a plot
+- **THEN** the selected time remains visible across plots after release and vertical scrolling until moved or cleared
+- **AND** a vertical swipe alone neither selects a point nor pauses following
+- **WHEN** the rider double-taps a plot or moves two fingers together or apart
+- **THEN** the range zooms around the tapped position or tracks both finger separation and midpoint translation without a mode switch
+- **AND** cancellation discards navigation previews
+
+#### Scenario: Navigate the whole ride with one hand
+
+- **WHEN** zoomed without map filtering
+- **THEN** a shared timeline shows the window within the ride with available speed, marker and fault context
+- **AND** adjusting either end resizes the window, dragging the window pans and tapping outside recenters it
+- **AND** ordinary range limits, recording breaks, keyboard access and settled range requests apply
+
+#### Scenario: Select an annotation
+
+- **WHEN** a touch selects a ride marker or timed fault
+- **THEN** supporting mobile hosts give brief selection feedback once and unavailable feedback never blocks selection
 
 #### Scenario: Focused keyboard navigation
 
@@ -183,7 +198,7 @@ Mouse gestures, touch modes and focused keyboard shortcuts SHALL control the sha
 
 ### Requirement: Synchronous crosshair tooltip presentation
 
-One crosshair SHALL synchronize elapsed time across charts. Each loaded group SHALL derive tooltip values synchronously from its series without an exact-value request. Tooltips SHALL show field labels, formatted values and units, stay inside the viewport, keep markers visible and let pointer events reach the plot. Pointer leave SHALL dismiss inspection. Updated geometry SHALL keep the crosshair and tooltip aligned.
+One crosshair SHALL synchronize elapsed time across charts. Each loaded group SHALL derive tooltip values synchronously from its series without an exact-value request. Tooltips SHALL show field labels, formatted values and units, stay inside the viewport, keep markers visible and let pointer events reach the plot. Pointer leave SHALL dismiss hover inspection only. Updated geometry SHALL keep the crosshair and tooltip aligned.
 
 #### Scenario: Shared chart inspection
 
