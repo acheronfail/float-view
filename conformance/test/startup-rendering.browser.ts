@@ -3,16 +3,32 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
 import { chromium, webkit, type Page } from 'playwright';
-import ts from 'typescript';
+import { fileURLToPath } from 'node:url';
+import { build } from 'vite';
+import { accentPresets, defaultAccent } from '../../frontend/src/lib/backend/contract.ts';
 
-const template = await readFile(new URL('../../frontend/src/app.html', import.meta.url), 'utf8');
+const source = await readFile(new URL('../../frontend/src/app.html', import.meta.url), 'utf8');
 const builtHTML = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 const stylesheet = [...builtHTML.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map((match) => match[1]).join('\n');
 assert.ok(stylesheet.includes('--app-canvas'), 'Build the frontend before running startup rendering checks');
-const theme = ts.transpileModule(
-  await readFile(new URL('../../frontend/src/lib/app/theme.ts', import.meta.url), 'utf8'),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }
-).outputText;
+// Keep the early paint probe separate from app initialization, using the actual
+// prerendered startup script and resolving the controller's imports as Vite does.
+const startup = builtHTML.match(/<script>[\s\S]*?<\/script>/)?.[0];
+assert.ok(startup && startup.includes('float-view-accent'));
+const template = source.replace(/<script>[\s\S]*?<\/script>/, () => startup);
+const lib = fileURLToPath(new URL('../../frontend/src/lib/', import.meta.url));
+const bundle = await build({
+  configFile: false,
+  logLevel: 'error',
+  resolve: { alias: { $lib: lib } },
+  build: {
+    write: false,
+    lib: { entry: lib + 'app/theme.ts', formats: ['es'], fileName: 'theme' },
+  },
+});
+const output = Array.isArray(bundle) ? bundle[0] : bundle;
+assert.ok(output && 'output' in output);
+const theme = output.output[0].code;
 const colors = { light: 'rgb(248, 250, 252)', dark: 'rgb(2, 6, 23)' };
 const symbolColors = { light: 'rgb(20, 184, 166)', dark: 'rgb(45, 212, 191)' };
 
@@ -54,17 +70,23 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           await t.test(`${system} system, ${hint ?? 'missing'} hint`, async () => {
             const context = await browser.newContext({ colorScheme: system });
             try {
-              await context.addInitScript((hint) => {
-                if (hint === 'throw') {
-                  Object.defineProperty(window, 'localStorage', {
-                    get() {
-                      throw new Error('Storage unavailable');
-                    },
-                  });
-                } else if (hint !== null) {
-                  localStorage.setItem('float-view-theme', hint);
-                }
-              }, hint);
+              const accent =
+                hint === 'invalid' ? 'constructor' : accentPresets.find((p) => p.value !== defaultAccent)!.value;
+              await context.addInitScript(
+                ({ hint, accent }) => {
+                  if (hint === 'throw') {
+                    Object.defineProperty(window, 'localStorage', {
+                      get() {
+                        throw new Error('Storage unavailable');
+                      },
+                    });
+                  } else if (hint !== null) {
+                    localStorage.setItem('float-view-theme', hint);
+                    localStorage.setItem('float-view-accent', accent);
+                  }
+                },
+                { hint, accent }
+              );
               const page = await context.newPage();
               const errors: string[] = [];
               page.on('pageerror', (error) => errors.push(error.message));
@@ -76,6 +98,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                 theme: initial,
                 meta: initial === 'dark' ? '#020617' : '#f8fafc',
               });
+              assert.equal(
+                await page.evaluate(() => document.documentElement.dataset.accent),
+                !hint || hint === 'invalid' || hint === 'throw' ? defaultAccent : accent
+              );
               const loading = page.getByRole('status', { name: 'Loading Float View' });
               assert.equal(await loading.isVisible(), true);
               assert.equal(await loading.innerText(), 'Loading…');
