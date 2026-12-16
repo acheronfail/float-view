@@ -507,12 +507,12 @@ pub(crate) fn sample(
         darkride: v.darkride,
         charging: v.charging,
         alert_reason: v.alert_reason.map(camel),
-        firmware_fault: v.firmware_fault.map(camel),
+        firmware_fault: v.firmware_fault.map(|fault| fault.name().into()),
         imu_timeout_active: v.imu_timeout_active,
         fatal_error_latched: v.fatal_error_latched,
         last_firmware_fault: v.last_firmware_fault.map(|fault| f::ReportedFirmwareFault {
             code: fault.code,
-            reason: camel(fault.reason),
+            reason: fault.reason.name().into(),
         }),
         imu_timeout_history: v
             .imu_timeout_history
@@ -528,7 +528,7 @@ pub(crate) fn sample(
             .iter()
             .map(|fault| f::RecoveredFirmwareFault {
                 code: fault.code,
-                reason: camel(fault.reason),
+                reason: fault.reason.name().into(),
                 elapsed_ms: fault.elapsed_ms,
                 observed_elapsed_ms: fault.observed_elapsed_ms,
             })

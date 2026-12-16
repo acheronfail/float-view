@@ -356,7 +356,7 @@ impl SessionWriter {
                         ":darkride": sample.darkride,
                         ":charging": sample.charging,
                         ":alert_reason": sample.alert_reason.map(alert_reason),
-                        ":firmware_fault": sample.firmware_fault.map(firmware_fault),
+                        ":firmware_fault": sample.firmware_fault.map(FirmwareFault::name),
                         ":pack_voltage": sample.pack_voltage_v,
                         ":duty": sample.duty_cycle,
                         ":controller_temp": sample.controller_temp_c,
@@ -1115,7 +1115,7 @@ fn transition_values(sample: &NormalizedSample) -> Vec<(&'static str, String)> {
         "firmwareFault",
         sample
             .firmware_fault
-            .map(firmware_fault)
+            .map(FirmwareFault::name)
             .unwrap_or("none")
             .to_owned(),
     ));
@@ -1218,39 +1218,6 @@ fn alert_reason(value: AlertReason) -> &'static str {
         AlertReason::BmsOverTemperature => "bmsOverTemperature",
         AlertReason::FirmwareFault => "firmwareFault",
         AlertReason::Unknown => "unknown",
-    }
-}
-
-fn firmware_fault(value: FirmwareFault) -> &'static str {
-    match value {
-        FirmwareFault::OverVoltage => "overVoltage",
-        FirmwareFault::UnderVoltage => "underVoltage",
-        FirmwareFault::Driver => "driver",
-        FirmwareFault::AbsoluteOverCurrent => "absoluteOverCurrent",
-        FirmwareFault::ControllerOverTemperature => "controllerOverTemperature",
-        FirmwareFault::MotorOverTemperature => "motorOverTemperature",
-        FirmwareFault::GateDriverOverVoltage => "gateDriverOverVoltage",
-        FirmwareFault::GateDriverUnderVoltage => "gateDriverUnderVoltage",
-        FirmwareFault::McuUnderVoltage => "mcuUnderVoltage",
-        FirmwareFault::WatchdogReset => "watchdogReset",
-        FirmwareFault::EncoderSpi => "encoderSpi",
-        FirmwareFault::EncoderSinCosBelowMinimum => "encoderSinCosBelowMinimum",
-        FirmwareFault::EncoderSinCosAboveMaximum => "encoderSinCosAboveMaximum",
-        FirmwareFault::FlashCorruption => "flashCorruption",
-        FirmwareFault::CurrentSensorOffset1 => "currentSensorOffset1",
-        FirmwareFault::CurrentSensorOffset2 => "currentSensorOffset2",
-        FirmwareFault::CurrentSensorOffset3 => "currentSensorOffset3",
-        FirmwareFault::UnbalancedCurrents => "unbalancedCurrents",
-        FirmwareFault::Brake => "brake",
-        FirmwareFault::ResolverLossOfTracking => "resolverLossOfTracking",
-        FirmwareFault::ResolverDegradationOfSignal => "resolverDegradationOfSignal",
-        FirmwareFault::ResolverLossOfSignal => "resolverLossOfSignal",
-        FirmwareFault::AppConfigFlashCorruption => "appConfigFlashCorruption",
-        FirmwareFault::MotorConfigFlashCorruption => "motorConfigFlashCorruption",
-        FirmwareFault::EncoderNoMagnet => "encoderNoMagnet",
-        FirmwareFault::EncoderMagnetTooStrong => "encoderMagnetTooStrong",
-        FirmwareFault::PhaseFilter => "phaseFilter",
-        FirmwareFault::Unknown => "unknown",
     }
 }
 

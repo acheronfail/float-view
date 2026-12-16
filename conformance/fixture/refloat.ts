@@ -1,3 +1,4 @@
+import { firmwareFaultCodes } from './telemetry.ts';
 import type {
   AlertReason,
   FirmwareFault,
@@ -544,40 +545,7 @@ function alertReasonCode(value: AlertReason): number {
 }
 
 export function firmwareFaultCode(value: FirmwareFault): number {
-  if (value === 'unknown') return 255;
-  return Math.max(
-    1,
-    [
-      'unknown',
-      'overVoltage',
-      'underVoltage',
-      'driver',
-      'absoluteOverCurrent',
-      'controllerOverTemperature',
-      'motorOverTemperature',
-      'gateDriverOverVoltage',
-      'gateDriverUnderVoltage',
-      'mcuUnderVoltage',
-      'watchdogReset',
-      'encoderSpi',
-      'encoderSinCosBelowMinimum',
-      'encoderSinCosAboveMaximum',
-      'flashCorruption',
-      'currentSensorOffset1',
-      'currentSensorOffset2',
-      'currentSensorOffset3',
-      'unbalancedCurrents',
-      'brake',
-      'resolverLossOfTracking',
-      'resolverDegradationOfSignal',
-      'resolverLossOfSignal',
-      'appConfigFlashCorruption',
-      'motorConfigFlashCorruption',
-      'encoderNoMagnet',
-      'encoderMagnetTooStrong',
-      'phaseFilter',
-    ].indexOf(value)
-  );
+  return firmwareFaultCodes[value];
 }
 
 function legacyState(sample: TelemetrySample): number {

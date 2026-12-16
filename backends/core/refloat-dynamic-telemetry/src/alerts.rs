@@ -1,5 +1,5 @@
 //! Refloat 1.2+ command 35, including faults that ended between telemetry polls.
-use super::{DynamicTelemetryError, FirmwareFault, firmware_fault};
+use super::{DynamicTelemetryError, FirmwareFault};
 
 pub const ALERTS_COMMAND: u8 = 35;
 pub const MAX_FAULT_RECORDS: usize = 20;
@@ -29,7 +29,7 @@ impl FaultRecord {
 
     pub fn fault(self) -> Option<FirmwareFault> {
         (self.kind == AlertKind::FirmwareFault && self.raw_code != 0)
-            .then(|| firmware_fault(self.raw_code))
+            .then(|| FirmwareFault::from_raw(self.raw_code))
     }
 }
 

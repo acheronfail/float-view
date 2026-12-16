@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub use float_view_vesc_controller_data::FirmwareFault;
 use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 
@@ -123,38 +124,6 @@ pub enum AlertReason {
     CellOverTemperature,
     CellLowVoltage,
     CellHighVoltage,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FirmwareFault {
-    OverVoltage,
-    UnderVoltage,
-    Driver,
-    AbsoluteOverCurrent,
-    ControllerOverTemperature,
-    MotorOverTemperature,
-    GateDriverOverVoltage,
-    GateDriverUnderVoltage,
-    McuUnderVoltage,
-    WatchdogReset,
-    EncoderSpi,
-    EncoderSinCosBelowMinimum,
-    EncoderSinCosAboveMaximum,
-    FlashCorruption,
-    CurrentSensorOffset1,
-    CurrentSensorOffset2,
-    CurrentSensorOffset3,
-    UnbalancedCurrents,
-    Brake,
-    ResolverLossOfTracking,
-    ResolverDegradationOfSignal,
-    ResolverLossOfSignal,
-    AppConfigFlashCorruption,
-    MotorConfigFlashCorruption,
-    EncoderNoMagnet,
-    EncoderMagnetTooStrong,
-    PhaseFilter,
     Unknown,
 }
 
@@ -461,7 +430,7 @@ fn encode_record(telemetry: LegacyTelemetry) -> LegacyTelemetryRecordOutcome {
                 return LegacyTelemetryRecordOutcome::InternalFailure;
             }
             bytes[1] = RESULT_ACTIVE_FIRMWARE_FAULT;
-            bytes[10] = firmware_fault_record_code(value.fault);
+            bytes[10] = value.fault.record_code();
             bytes[11] = value.raw_code;
             LegacyTelemetryRecordOutcome::Record(LegacyTelemetryRecord {
                 bytes,
@@ -632,39 +601,6 @@ const fn alert_reason_code(value: AlertReason) -> u8 {
     }
 }
 
-const fn firmware_fault_record_code(value: FirmwareFault) -> u8 {
-    match value {
-        FirmwareFault::OverVoltage => 1,
-        FirmwareFault::UnderVoltage => 2,
-        FirmwareFault::Driver => 3,
-        FirmwareFault::AbsoluteOverCurrent => 4,
-        FirmwareFault::ControllerOverTemperature => 5,
-        FirmwareFault::MotorOverTemperature => 6,
-        FirmwareFault::GateDriverOverVoltage => 7,
-        FirmwareFault::GateDriverUnderVoltage => 8,
-        FirmwareFault::McuUnderVoltage => 9,
-        FirmwareFault::WatchdogReset => 10,
-        FirmwareFault::EncoderSpi => 11,
-        FirmwareFault::EncoderSinCosBelowMinimum => 12,
-        FirmwareFault::EncoderSinCosAboveMaximum => 13,
-        FirmwareFault::FlashCorruption => 14,
-        FirmwareFault::CurrentSensorOffset1 => 15,
-        FirmwareFault::CurrentSensorOffset2 => 16,
-        FirmwareFault::CurrentSensorOffset3 => 17,
-        FirmwareFault::UnbalancedCurrents => 18,
-        FirmwareFault::Brake => 19,
-        FirmwareFault::ResolverLossOfTracking => 20,
-        FirmwareFault::ResolverDegradationOfSignal => 21,
-        FirmwareFault::ResolverLossOfSignal => 22,
-        FirmwareFault::AppConfigFlashCorruption => 23,
-        FirmwareFault::MotorConfigFlashCorruption => 24,
-        FirmwareFault::EncoderNoMagnet => 25,
-        FirmwareFault::EncoderMagnetTooStrong => 26,
-        FirmwareFault::PhaseFilter => 27,
-        FirmwareFault::Unknown => 28,
-    }
-}
-
 fn decode_active_fault(payload: &[u8]) -> Result<LegacyTelemetry, LegacyTelemetryError> {
     if payload.len() < 5 {
         return Err(LegacyTelemetryError::TruncatedPayload);
@@ -674,7 +610,7 @@ fn decode_active_fault(payload: &[u8]) -> Result<LegacyTelemetry, LegacyTelemetr
     }
     Ok(LegacyTelemetry::ActiveFirmwareFault(ActiveFirmwareFault {
         raw_code: payload[4],
-        fault: firmware_fault(payload[4]),
+        fault: FirmwareFault::from_raw(payload[4]),
     }))
 }
 
@@ -739,39 +675,6 @@ const fn alert_reason(value: u8) -> AlertReason {
         14 => AlertReason::CellLowVoltage,
         15 => AlertReason::CellHighVoltage,
         _ => AlertReason::Unknown,
-    }
-}
-
-const fn firmware_fault(value: u8) -> FirmwareFault {
-    match value {
-        1 => FirmwareFault::OverVoltage,
-        2 => FirmwareFault::UnderVoltage,
-        3 => FirmwareFault::Driver,
-        4 => FirmwareFault::AbsoluteOverCurrent,
-        5 => FirmwareFault::ControllerOverTemperature,
-        6 => FirmwareFault::MotorOverTemperature,
-        7 => FirmwareFault::GateDriverOverVoltage,
-        8 => FirmwareFault::GateDriverUnderVoltage,
-        9 => FirmwareFault::McuUnderVoltage,
-        10 => FirmwareFault::WatchdogReset,
-        11 => FirmwareFault::EncoderSpi,
-        12 => FirmwareFault::EncoderSinCosBelowMinimum,
-        13 => FirmwareFault::EncoderSinCosAboveMaximum,
-        14 => FirmwareFault::FlashCorruption,
-        15 => FirmwareFault::CurrentSensorOffset1,
-        16 => FirmwareFault::CurrentSensorOffset2,
-        17 => FirmwareFault::CurrentSensorOffset3,
-        18 => FirmwareFault::UnbalancedCurrents,
-        19 => FirmwareFault::Brake,
-        20 => FirmwareFault::ResolverLossOfTracking,
-        21 => FirmwareFault::ResolverDegradationOfSignal,
-        22 => FirmwareFault::ResolverLossOfSignal,
-        23 => FirmwareFault::AppConfigFlashCorruption,
-        24 => FirmwareFault::MotorConfigFlashCorruption,
-        25 => FirmwareFault::EncoderNoMagnet,
-        26 => FirmwareFault::EncoderMagnetTooStrong,
-        27 => FirmwareFault::PhaseFilter,
-        _ => FirmwareFault::Unknown,
     }
 }
 
@@ -1072,9 +975,9 @@ mod tests {
         ];
         for (index, expected) in expected_faults.into_iter().enumerate() {
             let code = index as u8 + 1;
-            assert_eq!(firmware_fault(code), expected, "fault {code}");
+            assert_eq!(FirmwareFault::from_raw(code), expected, "fault {code}");
         }
-        assert_eq!(firmware_fault(255), FirmwareFault::Unknown);
+        assert_eq!(FirmwareFault::from_raw(255), FirmwareFault::Unknown);
         assert_eq!(alert_reason(255), AlertReason::Unknown);
     }
 
@@ -1262,9 +1165,9 @@ mod tests {
             ],
             [1, 2, 3]
         );
-        assert_eq!(firmware_fault_record_code(FirmwareFault::OverVoltage), 1);
-        assert_eq!(firmware_fault_record_code(FirmwareFault::PhaseFilter), 27);
-        assert_eq!(firmware_fault_record_code(FirmwareFault::Unknown), 28);
+        assert_eq!(FirmwareFault::OverVoltage.record_code(), 1);
+        assert_eq!(FirmwareFault::PhaseFilter.record_code(), 27);
+        assert_eq!(FirmwareFault::Unknown.record_code(), 28);
         assert_eq!(alert_reason_code(AlertReason::None), 1);
         assert_eq!(alert_reason_code(AlertReason::Unknown), 17);
         assert_eq!(setpoint_adjustment_code(SetpointAdjustment::Unknown), 8);

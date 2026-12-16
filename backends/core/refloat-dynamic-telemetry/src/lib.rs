@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+pub use float_view_vesc_controller_data::FirmwareFault;
 use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 
@@ -261,38 +262,6 @@ pub enum AlertReason {
     BmsConnection,
     BmsOverTemperature,
     FirmwareFault,
-    Unknown,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FirmwareFault {
-    OverVoltage,
-    UnderVoltage,
-    Driver,
-    AbsoluteOverCurrent,
-    ControllerOverTemperature,
-    MotorOverTemperature,
-    GateDriverOverVoltage,
-    GateDriverUnderVoltage,
-    McuUnderVoltage,
-    WatchdogReset,
-    EncoderSpi,
-    EncoderSinCosBelowMinimum,
-    EncoderSinCosAboveMaximum,
-    FlashCorruption,
-    CurrentSensorOffset1,
-    CurrentSensorOffset2,
-    CurrentSensorOffset3,
-    UnbalancedCurrents,
-    Brake,
-    ResolverLossOfTracking,
-    ResolverDegradationOfSignal,
-    ResolverLossOfSignal,
-    AppConfigFlashCorruption,
-    MotorConfigFlashCorruption,
-    EncoderNoMagnet,
-    EncoderMagnetTooStrong,
-    PhaseFilter,
     Unknown,
 }
 
@@ -658,7 +627,7 @@ pub fn decode_realtime(
                 Some(words),
                 Some(extra_flags & FATAL_ERROR_FLAG != 0),
                 fault_active.then_some(raw_code),
-                fault_active.then(|| firmware_fault(raw_code)),
+                fault_active.then(|| FirmwareFault::from_raw(raw_code)),
             )
         } else {
             (None, None, None, None)
@@ -1253,19 +1222,13 @@ pub fn parse_sample_record(record: &[u8]) -> Result<DynamicSample, DynamicTeleme
     }
     let words = [read_u32(record, 24), read_u32(record, 28)];
     let raw_fault = record[10];
-    let fault_code = record[9];
+    let firmware_fault = (raw_fault != 0).then(|| FirmwareFault::from_raw(raw_fault));
     if !has_alerts && words != [0, 0]
-        || (raw_fault == 0) != (fault_code == 0)
-        || (raw_fault != 0) != (words[0] & FIRMWARE_FAULT_ALERT != 0)
-        || raw_fault != 0 && fault_code != if raw_fault <= 27 { raw_fault } else { 28 }
+        || firmware_fault.is_some() != (words[0] & FIRMWARE_FAULT_ALERT != 0)
+        || record[9] != firmware_fault.map_or(0, FirmwareFault::record_code)
     {
         return Err(DynamicTelemetryError::InvalidTelemetry);
     }
-    let firmware_fault = if fault_code == 0 {
-        None
-    } else {
-        Some(record_firmware_fault(fault_code)?)
-    };
 
     let presence = read_u32(record, 20);
     if presence >> SAMPLE_FIXED_VALUE_COUNT != 0 {
@@ -1419,7 +1382,7 @@ fn serialize_sample(sample: &DynamicSample) -> SampleRecord {
         | u8::from(sample.charging) << 2;
     record[8] = alert_reason_record_code(sample.alert_reason);
     if let (Some(raw), Some(fault)) = (sample.firmware_fault_raw_code, sample.firmware_fault) {
-        record[9] = firmware_fault_record_code(fault);
+        record[9] = fault.record_code();
         record[10] = raw;
     }
     if let Some(fatal) = sample.fatal_error_latched {
@@ -1871,39 +1834,6 @@ const fn alert_reason(code: u8) -> AlertReason {
     }
 }
 
-const fn firmware_fault(code: u8) -> FirmwareFault {
-    match code {
-        1 => FirmwareFault::OverVoltage,
-        2 => FirmwareFault::UnderVoltage,
-        3 => FirmwareFault::Driver,
-        4 => FirmwareFault::AbsoluteOverCurrent,
-        5 => FirmwareFault::ControllerOverTemperature,
-        6 => FirmwareFault::MotorOverTemperature,
-        7 => FirmwareFault::GateDriverOverVoltage,
-        8 => FirmwareFault::GateDriverUnderVoltage,
-        9 => FirmwareFault::McuUnderVoltage,
-        10 => FirmwareFault::WatchdogReset,
-        11 => FirmwareFault::EncoderSpi,
-        12 => FirmwareFault::EncoderSinCosBelowMinimum,
-        13 => FirmwareFault::EncoderSinCosAboveMaximum,
-        14 => FirmwareFault::FlashCorruption,
-        15 => FirmwareFault::CurrentSensorOffset1,
-        16 => FirmwareFault::CurrentSensorOffset2,
-        17 => FirmwareFault::CurrentSensorOffset3,
-        18 => FirmwareFault::UnbalancedCurrents,
-        19 => FirmwareFault::Brake,
-        20 => FirmwareFault::ResolverLossOfTracking,
-        21 => FirmwareFault::ResolverDegradationOfSignal,
-        22 => FirmwareFault::ResolverLossOfSignal,
-        23 => FirmwareFault::AppConfigFlashCorruption,
-        24 => FirmwareFault::MotorConfigFlashCorruption,
-        25 => FirmwareFault::EncoderNoMagnet,
-        26 => FirmwareFault::EncoderMagnetTooStrong,
-        27 => FirmwareFault::PhaseFilter,
-        _ => FirmwareFault::Unknown,
-    }
-}
-
 const fn package_state_record_code(value: PackageState) -> u8 {
     match value {
         PackageState::Disabled => 1,
@@ -2071,49 +2001,6 @@ const fn record_alert_reason(code: u8) -> Result<AlertReason, DynamicTelemetryEr
         20 => Ok(AlertReason::FirmwareFault),
         21 => Ok(AlertReason::Unknown),
         _ => Err(DynamicTelemetryError::InvalidTelemetry),
-    }
-}
-
-const fn firmware_fault_record_code(value: FirmwareFault) -> u8 {
-    match value {
-        FirmwareFault::OverVoltage => 1,
-        FirmwareFault::UnderVoltage => 2,
-        FirmwareFault::Driver => 3,
-        FirmwareFault::AbsoluteOverCurrent => 4,
-        FirmwareFault::ControllerOverTemperature => 5,
-        FirmwareFault::MotorOverTemperature => 6,
-        FirmwareFault::GateDriverOverVoltage => 7,
-        FirmwareFault::GateDriverUnderVoltage => 8,
-        FirmwareFault::McuUnderVoltage => 9,
-        FirmwareFault::WatchdogReset => 10,
-        FirmwareFault::EncoderSpi => 11,
-        FirmwareFault::EncoderSinCosBelowMinimum => 12,
-        FirmwareFault::EncoderSinCosAboveMaximum => 13,
-        FirmwareFault::FlashCorruption => 14,
-        FirmwareFault::CurrentSensorOffset1 => 15,
-        FirmwareFault::CurrentSensorOffset2 => 16,
-        FirmwareFault::CurrentSensorOffset3 => 17,
-        FirmwareFault::UnbalancedCurrents => 18,
-        FirmwareFault::Brake => 19,
-        FirmwareFault::ResolverLossOfTracking => 20,
-        FirmwareFault::ResolverDegradationOfSignal => 21,
-        FirmwareFault::ResolverLossOfSignal => 22,
-        FirmwareFault::AppConfigFlashCorruption => 23,
-        FirmwareFault::MotorConfigFlashCorruption => 24,
-        FirmwareFault::EncoderNoMagnet => 25,
-        FirmwareFault::EncoderMagnetTooStrong => 26,
-        FirmwareFault::PhaseFilter => 27,
-        FirmwareFault::Unknown => 28,
-    }
-}
-
-const fn record_firmware_fault(code: u8) -> Result<FirmwareFault, DynamicTelemetryError> {
-    if code == 0 || code > 28 {
-        Err(DynamicTelemetryError::InvalidTelemetry)
-    } else if code == 28 {
-        Ok(FirmwareFault::Unknown)
-    } else {
-        Ok(firmware_fault(code))
     }
 }
 
@@ -2436,8 +2323,8 @@ mod tests {
         }
         assert_eq!(alert_reason(19), AlertReason::FirmwareFault);
         assert_eq!(alert_reason(255), AlertReason::Unknown);
-        assert_eq!(firmware_fault(27), FirmwareFault::PhaseFilter);
-        assert_eq!(firmware_fault(255), FirmwareFault::Unknown);
+        assert_eq!(FirmwareFault::from_raw(27), FirmwareFault::PhaseFilter);
+        assert_eq!(FirmwareFault::from_raw(255), FirmwareFault::Unknown);
 
         let layout = committed_layout();
         let mut latched = fixture_payload("1.2.3-command-31-running-alert-tail");
@@ -2480,6 +2367,24 @@ mod tests {
             };
             assert_eq!(record.as_bytes()[..2], [1, 2]);
             assert_eq!(parse_sample_record(record.as_bytes()).unwrap(), expected);
+        }
+
+        let mut payload = fixture_payload("1.2.3-command-31-active-firmware-fault");
+        for raw in 1..=u8::MAX {
+            *payload.last_mut().unwrap() = raw;
+            let SampleRecordOutcome::Record(record) =
+                decode_realtime_to_record(layout_record.as_bytes(), &payload)
+            else {
+                panic!("fault byte {raw}");
+            };
+            let mut bytes = record.as_bytes().to_vec();
+            let sample = parse_sample_record(&bytes).unwrap();
+            assert_eq!(sample.firmware_fault_raw_code, Some(raw));
+            assert_eq!(sample.firmware_fault, Some(FirmwareFault::from_raw(raw)));
+            for invalid in [0, 29, u8::MAX] {
+                bytes[9] = invalid;
+                assert!(parse_sample_record(&bytes).is_err());
+            }
         }
 
         let single_layout = decode_layout_to_record(&layout_payload(&["motor.speed"], &[]));
@@ -2574,11 +2479,6 @@ mod tests {
         assert!((1..=8).all(|code| record_stop_condition(code).is_ok()));
         assert!((1..=10).all(|code| record_setpoint_adjustment(code).is_ok()));
         assert!((1..=21).all(|code| record_alert_reason(code).is_ok()));
-        assert!((1..=28).all(|code| record_firmware_fault(code).is_ok()));
-        for invalid in [0, 29, u8::MAX] {
-            assert!(record_firmware_fault(invalid).is_err());
-        }
-
         let names: Vec<String> = (0..MAX_EXTENSIONS)
             .map(|index| format!("{index:02}{}", "x".repeat(62)))
             .collect();

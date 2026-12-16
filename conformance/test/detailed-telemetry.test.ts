@@ -1,3 +1,4 @@
+import type { FirmwareFault } from '../../frontend/src/lib/backend/contract.ts';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -24,7 +25,7 @@ import {
   validateMessage,
   validateScenarioDocument,
 } from '../fixture/telemetry-contract.ts';
-import { InteractiveTelemetrySource, telemetryScenes } from '../fixture/telemetry.ts';
+import { firmwareFaultCodes, InteractiveTelemetrySource, telemetryScenes } from '../fixture/telemetry.ts';
 
 const sourceFixture = JSON.parse(
   readFileSync(new URL('../../backends/fixtures/refloat/detailed-source-provenance.json', import.meta.url), 'utf8')
@@ -69,6 +70,23 @@ test('dynamic source fixtures retain all 16 always-present and 10 running-only f
   const sample = source.next();
   assert.equal(hex(encodeDynamicTelemetry(sample, false)), expected('1.1.0-command-31-running'));
   assert.equal(hex(encodeDynamicTelemetry(sample, true)), expected('1.2.3-command-31-running-alert-tail'));
+});
+
+test('firmware faults have unique bytes and both telemetry families transmit them unchanged', () => {
+  const source = new InteractiveTelemetrySource();
+  source.setScene('firmwareFault');
+  const sample = source.next();
+  const codes: Record<FirmwareFault, number> = firmwareFaultCodes;
+  const bytes = new Set<number>();
+  for (const [name, byte] of Object.entries(codes)) {
+    assert.ok(byte > 0 && byte <= 255 && !bytes.has(byte));
+    bytes.add(byte);
+    const fault = { ...sample, firmwareFault: name as FirmwareFault };
+    assert.equal(encodeLegacyCompact(fault, 4).at(-1), byte);
+    assert.equal(encodeDynamicTelemetry(fault, true).at(-1), byte);
+  }
+  assert.equal(codes.phaseFilter, 27);
+  assert.equal(codes.unknown, 255);
 });
 
 test('charging and active firmware fault tails are source-faithful and distinct', () => {

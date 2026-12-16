@@ -10,3 +10,4 @@ publish = false
 path = "src/lib.rs"
 
 [dependencies]
+float-view-vesc-controller-data = { path = "../vesc-controller-data" }

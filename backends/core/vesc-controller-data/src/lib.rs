@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+mod fault;
+pub use fault::FirmwareFault;
 pub mod wheel_diameter;
 
 use std::error::Error;
@@ -46,7 +48,9 @@ impl FaultKind {
     const fn from_code(code: u8) -> Self {
         match code {
             0 => Self::None,
-            1 => Self::OverVoltage,
+            _ if matches!(FirmwareFault::from_raw(code), FirmwareFault::OverVoltage) => {
+                Self::OverVoltage
+            }
             _ => Self::Unknown,
         }
     }
