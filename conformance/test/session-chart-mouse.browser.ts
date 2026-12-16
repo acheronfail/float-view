@@ -43,6 +43,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await chart.scrollIntoViewIfNeeded();
       await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
       assert.equal(await page.getByRole('button', { name: /^Chart mode:/ }).count(), 0);
+      // The route can finish loading after the first plotted series.
+      // Center the loaded chart clear of the sticky header before hit testing.
+      await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
       const box = (await chart.boundingBox())!;
       const move = (ratio: number) => page.mouse.move(box.x + box.width * ratio, box.y + box.height / 2);
       await move(0.3);

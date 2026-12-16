@@ -46,6 +46,7 @@ export function chartExtrema(
   viewport: Viewport,
   intervals?: readonly Viewport[]
 ): { min: number; max: number } | null {
+  const { startElapsedMs, endElapsedMs } = viewport;
   let min = Infinity;
   let max = -Infinity;
   for (const field of group.fields) {
@@ -54,7 +55,7 @@ export function chartExtrema(
     column?.values.forEach((value, index) => {
       const elapsed = column.elapsedMs[index];
       if (value == null || !Number.isFinite(value) || elapsed == null) return;
-      if (elapsed < viewport.startElapsedMs || elapsed > viewport.endElapsedMs) return;
+      if (elapsed < startElapsedMs || elapsed > endElapsedMs) return;
       if (intervals && !intervals.some((range) => elapsed >= range.startElapsedMs && elapsed <= range.endElapsedMs))
         return;
       min = Math.min(min, value);

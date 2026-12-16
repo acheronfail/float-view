@@ -105,6 +105,12 @@ One route-scoped controller SHALL own metadata, history revision, gap policy, el
 - **WHEN** the WebView or route controller is replaced
 - **THEN** native logging continues, obsolete requests/cache are released, and a new controller reconstructs metadata and visible history from the backend
 
+#### Scenario: Navigate from a later group
+
+- **WHEN** a pan or zoom settles while a later group is visible
+- **THEN** review SHALL prioritize the visible charts for the new range without waiting for distant charts
+- **AND** scrolling back SHALL restore the current range at the requested resolution, preserving gaps, extrema and annotations
+
 ### Requirement: Session energy chart
 
 The energy chart SHALL use at most one [reduced series query](../backend-contract/spec.md#requirement-resolution-aware-historical-series) per selected view and derive the lines from exact retained watt-hour readings. It SHALL accumulate increases independently from the first sample with all recorded counters valid. Zooming and map filtering SHALL preserve the session totals at each timestamp.

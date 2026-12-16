@@ -28,9 +28,14 @@ pub struct SessionLease {
     bulk: bool,
     path: PathBuf,
     leases: Leases,
+    read_cache: float_view_session_sqlite::ReadCache,
     _root_lock: crate::root::RootLock,
 }
 impl SessionLease {
+    pub fn read_cache(&self) -> &float_view_session_sqlite::ReadCache {
+        &self.read_cache
+    }
+
     pub fn path(&self) -> &std::path::Path {
         &self.path
     }
@@ -104,6 +109,7 @@ impl ProductStore {
             id: id.into(),
             path,
             leases: self.leases.clone(),
+            read_cache: self.read_cache.clone(),
             _root_lock: self.root_lock.clone(),
         })
     }
@@ -315,7 +321,15 @@ impl ProductStore {
             }
             for (id, state) in rows {
                 after = id.clone();
-                self.reconcile_session(&id)?;
+                // The store starts with an empty cache. Keep the successful
+                // integrity stamps for subsequent read-only history leases.
+                let mut reader = float_view_session_sqlite::SessionReader::open_for_review(
+                    self.session_path(&id)?,
+                    Default::default(),
+                    &self.read_cache,
+                )?;
+                self.apply_session_marker(&id, &reader.marker()?)?;
+                drop(reader);
                 if state == "active" && !self.recover_ride(&id)? {
                     let retain = self.should_retain(&id)?;
                     self.catalog.execute("UPDATE session_catalog SET state='interrupted',integrity='recovered',close_reason='process_interruption' WHERE session_id=? AND state='active'",[&id])?;

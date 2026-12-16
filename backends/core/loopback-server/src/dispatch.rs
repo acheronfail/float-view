@@ -906,7 +906,6 @@ impl Backend {
                         f.clone(),
                         self.service_lease(&f.summary.session_id)?,
                         std::sync::Arc::new(permit),
-                        self.read_cache.clone(),
                     )
                     .await?,
                 ))

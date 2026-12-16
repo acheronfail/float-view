@@ -1,5 +1,6 @@
 mod cache;
 mod energy;
+mod series;
 pub use cache::ReadCache;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
@@ -279,7 +280,7 @@ impl SessionReader {
         path: impl AsRef<Path>,
         cancelled: Arc<AtomicBool>,
     ) -> Result<Self, ReaderError> {
-        Self::open_for_review(path, cancelled, &ReadCache::default())
+        Self::open_reader(path.as_ref(), cancelled, None)
     }
 
     pub fn open_for_review(
@@ -287,14 +288,21 @@ impl SessionReader {
         cancelled: Arc<AtomicBool>,
         cache: &ReadCache,
     ) -> Result<Self, ReaderError> {
+        Self::open_reader(path.as_ref(), cancelled, Some(cache))
+    }
+
+    fn open_reader(
+        path: &Path,
+        cancelled: Arc<AtomicBool>,
+        cache: Option<&ReadCache>,
+    ) -> Result<Self, ReaderError> {
         if cancelled.load(Ordering::Acquire) {
             return Err(ReaderError::Cancelled);
         }
-        let path = path.as_ref();
         if !path.is_file() {
             return Err(ReaderError::NotFound);
         }
-        let before = cache::Files::read(path);
+        let before = cache.and_then(|_| cache::Files::read(path));
         let connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -308,7 +316,7 @@ impl SessionReader {
         // Pin the SQLite snapshot before accepting a cache hit. Opening a WAL
         // database can create sidecars, in which case the next open rechecks it.
         let transaction = connection.unchecked_transaction().map_err(map_sqlite)?;
-        let candidate = before.as_ref().and_then(|files| cache.find(files));
+        let candidate = before.as_ref().and_then(|files| cache?.find(files));
         let validated = if let Some(entry) = candidate {
             super::validate_schema(&transaction).map_err(map_writer)?;
             if entry.unchanged() {
@@ -321,7 +329,7 @@ impl SessionReader {
             validate_database(&transaction).map_err(map_writer)?;
             before
                 .filter(|files| cache::Files::read(path).as_ref() == Some(files))
-                .and_then(|files| cache.publish(files))
+                .and_then(|files| cache?.publish(files))
         };
         validate_reader_state(&transaction)?;
         transaction.commit().map_err(map_sqlite)?;
@@ -577,32 +585,66 @@ impl SessionReader {
         if !(1..=MAX_SERIES_BUCKETS).contains(&buckets) {
             return Err(ReaderError::InvalidInput);
         }
+        let validated = self.validated.clone();
+        let cancelled = self.cancelled.clone();
         let transaction = self.deferred()?;
         validate_boundary(&transaction, boundary)?;
-        let metadata = read_metadata(&transaction)?;
-        let resolved = resolve_fields(&transaction, fields)?;
         let config = SeriesConfig {
             fields: fields.to_vec(),
             start_elapsed_ms,
             end_elapsed_ms,
             buckets,
             gap_policy,
-            cadence: metadata.cadence(),
+            cadence: read_metadata(&transaction)?.cadence(),
         };
         let mut accumulator =
             SeriesAccumulator::new(config).map_err(|_| ReaderError::InvalidInput)?;
-        let source_rows = stream_series(
-            &transaction,
-            &resolved,
-            start_elapsed_ms,
-            end_elapsed_ms,
-            boundary.sample_sequence,
-            &mut accumulator,
-        )?;
+        let validated = validated.filter(|entry| entry.unchanged());
+        let cached = validated.as_ref().and_then(|entry| {
+            entry
+                .series
+                .lock()
+                .ok()?
+                .find(boundary, fields, start_elapsed_ms, end_elapsed_ms)
+        });
+        let mut window = None;
+        let source_rows = if let Some(cached) = cached {
+            cached.reduce(
+                start_elapsed_ms,
+                end_elapsed_ms,
+                &cancelled,
+                &mut accumulator,
+            )?
+        } else {
+            let resolved = resolve_fields(&transaction, fields)?;
+            if validated.is_some() {
+                window = Some(series::Window::new(
+                    boundary,
+                    fields,
+                    start_elapsed_ms,
+                    end_elapsed_ms,
+                ));
+            }
+            stream_series(
+                &transaction,
+                &resolved,
+                start_elapsed_ms,
+                end_elapsed_ms,
+                boundary.sample_sequence,
+                &mut accumulator,
+                &mut window,
+            )?
+        };
         let columns = accumulator
             .finish()
             .map_err(|_| ReaderError::Incompatible)?;
         transaction.commit().map_err(map_sqlite)?;
+        if let (Some(entry), Some(window)) = (validated, window)
+            && entry.unchanged()
+            && let Ok(mut windows) = entry.series.lock()
+        {
+            windows.insert(window);
+        }
         Ok(SeriesReduction {
             columns,
             source_rows,
@@ -875,6 +917,7 @@ fn stream_series(
     end_elapsed_ms: u64,
     published_sequence: u64,
     accumulator: &mut SeriesAccumulator,
+    window: &mut Option<series::Window>,
 ) -> Result<usize, ReaderError> {
     let mut values = Vec::new();
     let expressions = field_expressions(fields, &mut values)?;
@@ -885,7 +928,7 @@ fn stream_series(
         Value::Integer(to_i64((MAX_SERIES_SOURCE_ROWS + 1) as u64)?),
     ]);
     let sql = format!(
-        "SELECT sequence, monotonic_elapsed_ms, ride_state, {}, EXISTS(SELECT 1 FROM session_event e WHERE e.kind='recordingBoundary' AND e.source_sample_sequence=sample.sequence) FROM sample WHERE monotonic_elapsed_ms BETWEEN ? AND ? AND sequence <= ? ORDER BY monotonic_elapsed_ms, sequence LIMIT ?",
+        "SELECT sequence, monotonic_elapsed_ms, ride_state, {}, sequence IN (SELECT source_sample_sequence FROM session_event WHERE kind='recordingBoundary' AND source_sample_sequence IS NOT NULL) FROM sample WHERE monotonic_elapsed_ms BETWEEN ? AND ? AND sequence <= ? ORDER BY monotonic_elapsed_ms, sequence LIMIT ?",
         expressions.join(", ")
     );
     let mut statement = transaction.prepare(&sql).map_err(map_sqlite)?;
@@ -900,32 +943,33 @@ fn stream_series(
         }
         let sequence = from_i64(row.get::<_, i64>(0).map_err(map_sqlite)?)?;
         let elapsed_ms = from_i64(row.get::<_, i64>(1).map_err(map_sqlite)?)?;
-        let ride_state = row.get::<_, String>(2).map_err(map_sqlite)?;
-        let ride_phase = ride_phase(&ride_state)?;
-        let mut row_values = Vec::with_capacity(fields.len());
-        for index in 0..fields.len() {
+        let phase = ride_phase(
+            row.get_ref(2)
+                .map_err(map_sqlite)?
+                .as_str()
+                .map_err(|_| ReaderError::Corrupt)?,
+        )?;
+        let mut values = [None; MAX_QUERY_FIELDS];
+        let row_values = &mut values[..fields.len()];
+        for (index, slot) in row_values.iter_mut().enumerate() {
             let value = row.get::<_, Option<f64>>(index + 3).map_err(map_sqlite)?;
             if value.is_some_and(|number| !number.is_finite()) {
                 return Err(ReaderError::Incompatible);
             }
-            row_values.push(value);
+            *slot = value;
         }
-        if row
-            .get::<_, bool>(expressions.len() + 3)
-            .map_err(map_sqlite)?
+        let sample = series::Row {
+            elapsed_ms,
+            sequence,
+            phase,
+            boundary: row.get(expressions.len() + 3).map_err(map_sqlite)?,
+        };
+        sample.append(row_values, accumulator)?;
+        if let Some(active) = window
+            && !active.push(sample, row_values)
         {
-            accumulator
-                .break_segment()
-                .map_err(|_| ReaderError::Incompatible)?;
+            *window = None;
         }
-        accumulator
-            .append(SeriesObservation {
-                elapsed_ms,
-                sequence,
-                ride_phase,
-                values: &row_values,
-            })
-            .map_err(|_| ReaderError::Incompatible)?;
     }
     Ok(source_rows)
 }

@@ -105,6 +105,7 @@ pub struct ProductStore {
     maintenance_failure: Option<Maintenance>,
     cursor_epoch: String,
     leases: lifecycle::Leases,
+    read_cache: float_view_session_sqlite::ReadCache,
     deletes_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     file_budget: files::FileBudgets,
 }
@@ -130,6 +131,7 @@ impl ProductStore {
             maintenance_failure: None,
             cursor_epoch: identifier()?,
             leases: std::sync::Arc::default(),
+            read_cache: Default::default(),
             deletes_ready: std::sync::Arc::default(),
             file_budget: std::sync::Arc::default(),
         };

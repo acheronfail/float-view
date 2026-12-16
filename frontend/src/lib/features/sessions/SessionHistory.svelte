@@ -16,6 +16,7 @@
     selectedPoint = null,
     onmarkerselect = () => {},
     metadata,
+    onfirstchart,
     onselectionchange,
     onviewportchange,
     filterByMap = false,
@@ -36,6 +37,7 @@
     selectedPoint?: { elapsedMs: number } | null;
     onmarkerselect?: (marker: SessionRideMarker) => void;
     metadata: SessionMetadata;
+    onfirstchart?: () => void;
     onselectionchange?: (elapsedMs: number) => void;
     onviewportchange?: (viewport: Viewport) => void;
     filterByMap?: boolean;
@@ -60,6 +62,7 @@
     {selectedPoint}
     {onmarkerselect}
     {metadata}
+    {onfirstchart}
     {onselectionchange}
     {onviewportchange}
     {filterByMap}

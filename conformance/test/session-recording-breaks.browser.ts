@@ -14,11 +14,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         async () => {
           const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
           const browser = await engine.launch();
+          const page = await browser.newPage({
+            viewport: { width: input === 'touch' ? 390 : 1100, height: input === 'touch' ? 844 : 760 },
+            hasTouch: input === 'touch',
+          });
           try {
-            const page = await browser.newPage({
-              viewport: { width: input === 'touch' ? 390 : 1100, height: input === 'touch' ? 844 : 760 },
-              hasTouch: input === 'touch',
-            });
             page.setDefaultTimeout(7000);
             const errors: string[] = [];
             page.on('pageerror', (error) => errors.push(error.message));
@@ -65,6 +65,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             if (input === 'touch') await toggleMap.tap();
             else await toggleMap.click();
             await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+            await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
             const separator = chart.locator('[data-recording-break]');
             if (reason !== 'pause') {
               assert.equal(await separator.count(), 0, 'only deliberate pauses have markers');
@@ -221,6 +222,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             assert.equal(await separator.count(), 1, 'map selection composes with the recording break');
             assert.deepEqual(errors, []);
           } finally {
+            await page.unrouteAll({ behavior: 'wait' });
             await browser.close();
             await stopMockServer();
           }

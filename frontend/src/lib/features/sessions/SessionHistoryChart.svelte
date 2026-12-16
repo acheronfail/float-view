@@ -55,6 +55,7 @@
     selectedPoint = null,
     onmarkerselect = () => {},
     metadata,
+    onfirstchart = () => {},
     onselectionchange = () => {},
     onviewportchange = () => {},
     filterByMap = false,
@@ -75,6 +76,7 @@
     selectedPoint?: { elapsedMs: number } | null;
     onmarkerselect?: (marker: SessionRideMarker) => void;
     metadata: SessionMetadata;
+    onfirstchart?: () => void;
     onselectionchange?: (elapsedMs: number) => void;
     onviewportchange?: (viewport: Viewport) => void;
     filterByMap?: boolean;
@@ -86,10 +88,10 @@
   } = $props();
   let plot = $state<HTMLElement | null>(null);
   let width = $state(0);
-  let viewport = $state<Viewport>(
+  let viewport = $state.raw<Viewport>(
     initialViewport ?? { startElapsedMs: 0, endElapsedMs: metadata.summary.totalElapsedMs }
   );
-  let previewViewport = $state<Viewport | null>(null);
+  let previewViewport = $state.raw<Viewport | null>(null);
   let pendingPreview: Viewport | null = null;
   let previewFrame: number | null = null;
   // Only groupResults is authoritative for range totals. Keep the last painted
@@ -108,8 +110,12 @@
   // Keep the in-flight guard outside Svelte's reactive graph. The initial
   // loading effect must not rerun just because it updates the loading map.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  const inFlightGroups = new Set<number>();
+  const inFlightGroups = new Map<number, Promise<void>>();
   let groupNodes = new SvelteMap<number, HTMLElement>();
+  const PREFETCH_MARGIN = 160;
+  const nearbyGroups = new SvelteSet<number>();
+  let firstPaint = true;
+  let interactionGroup: number | undefined;
   let groupObserver: IntersectionObserver | null = null;
   let resizeFrame: number | null = null;
   let reviewController: SessionReviewController | null = null;
@@ -161,10 +167,32 @@
     visibleViewport.startElapsedMs === 0 && visibleViewport.endElapsedMs === fullRange.endElapsedMs
   );
   const fullViewBox = $derived(traceViewBox(fullRange));
+  let inspectionVisible = $derived(exactStatus !== 'idle');
+  const inspectionTimeLabel = $derived.by(() => {
+    if (!showRideTime) return `${formatChartElapsedTime(inspectionMs, axis.duration)} session time`;
+    if (rideClock === 'loading') return 'Loading ride time…';
+    if (rideClock === 'unavailable') return 'Ride time unavailable';
+    const time = formatChartElapsedTime(rideClock(inspectionMs), axis.duration);
+    return metadata.prune.targetResolutionSeconds === null ? `${time} ride time` : `≈${time} ride time`;
+  });
+  const inspection = $derived.by(() => {
+    if (!inspectionVisible) return null;
+    const ratio = axis.ratioAt(inspectionMs);
+    if (ratio === null || ratio < 0 || ratio > 1) return null;
+    return { ratio, elapsedMs: inspectionMs };
+  });
   const hasElevation = $derived(
     locationTrack?.some((segment) => segment.some((point) => point.altitudeM !== null)) ?? false
   );
-  const elevation = $derived(hasElevation ? visibleElevation(locationTrack ?? [], axis) : null);
+  // Follow the gesture immediately for plots on screen. Updating the SVG
+  // separators and route geometry of distant plots can wait for the first
+  // visible frame. Scrolling into the margin always uses the current axis.
+  let settledAxis = $state.raw<ReturnType<typeof recordingTimeline> | null>(null);
+  const speedGroup = $derived(fieldGroups.findIndex((group) => group.some((field) => field.name === 'speedKph')));
+  const elevationAxis = $derived(
+    speedGroup < 0 || nearbyGroups.has(speedGroup) || filterByMap || inspection ? axis : (settledAxis ?? axis)
+  );
+  const elevation = $derived(hasElevation ? visibleElevation(locationTrack ?? [], elevationAxis) : null);
   const elevationTicks = $derived(
     elevation ? [...new Set([elevation.max, elevation.min / 2 + elevation.max / 2, elevation.min])] : []
   );
@@ -192,6 +220,12 @@
   const isZoomed = $derived(viewport.endElapsedMs - viewport.startElapsedMs < duration);
   const timedFaults = $derived(
     firmwareFaults.flatMap((fault) => (fault.elapsedMs === null ? [] : [{ ...fault, elapsedMs: fault.elapsedMs }]))
+  );
+  const visibleMarkers = $derived(
+    chartMarkerGroups(markers, visibleViewport, width, chartIntervals, metadata.recordingBreaks)
+  );
+  const visibleFaults = $derived(
+    chartMarkerGroups(timedFaults, visibleViewport, width, chartIntervals, metadata.recordingBreaks)
   );
   const overview = $derived.by(() => {
     const positions = (items: { sequence: number; elapsedMs: number }[]) =>
@@ -231,20 +265,6 @@
       rightX: Math.max(startX, endX),
     };
   });
-  let inspectionVisible = $derived(exactStatus !== 'idle');
-  const inspectionTimeLabel = $derived.by(() => {
-    if (!showRideTime) return `${formatChartElapsedTime(inspectionMs, axis.duration)} session time`;
-    if (rideClock === 'loading') return 'Loading ride time…';
-    if (rideClock === 'unavailable') return 'Ride time unavailable';
-    const time = formatChartElapsedTime(rideClock(inspectionMs), axis.duration);
-    return metadata.prune.targetResolutionSeconds === null ? `${time} ride time` : `≈${time} ride time`;
-  });
-  const inspection = $derived.by(() => {
-    if (!inspectionVisible) return null;
-    const ratio = axis.ratioAt(inspectionMs);
-    if (ratio === null || ratio < 0 || ratio > 1) return null;
-    return { ratio, elapsedMs: inspectionMs };
-  });
   const plotEvents = {
     onpointerdown: beginGesture,
     onpointermove: moveGesture,
@@ -259,7 +279,6 @@
     },
   };
   const plotOptions = $derived({
-    axis,
     selection: selectionRange,
     panEdge,
     inspection,
@@ -338,6 +357,7 @@
         reviewController = null;
         mapLoader = null;
         overviewGroups.clear();
+        settledAxis = null;
         if (!growingSnapshot) paintedGroups.clear();
       }
       lastPlotKey = filterByMap ? '' : plotKey;
@@ -355,25 +375,46 @@
       if (!activeField && fields.length)
         activeField = fields.find((field) => !hiddenFields.has(field.name))?.name ?? '';
       if (!width || !fieldGroups.length || (filterByMap && (!intervals?.length || filterError))) return;
-      // On a settled zoom, give a visible Energy chart a request slot before
-      // the eager overview and the observer's adjacent-group prefetch.
-      const energyIndex = fieldGroups.findIndex((group) =>
-        group.some((field) => ENERGY_COUNTERS.some((name) => name === field.name))
-      );
-      const energyBox = groupNodes.get(energyIndex)?.getBoundingClientRect();
-      if (energyBox && energyBox.top < window.innerHeight && energyBox.bottom > 0) {
-        void loadSeriesGroup(energyIndex, width);
-      } else {
-        void loadSeriesGroup(0, width);
-      }
-      // Existing nodes stay mounted across refreshes; re-observe them so nearby
-      // lazy groups are requested against the new snapshot too.
-      groupNodes.forEach((node) => {
-        groupObserver?.unobserve(node);
-        groupObserver?.observe(node);
-      });
+      loadNearbyGroups(true);
     });
   });
+
+  function loadNearbyGroups(refresh: boolean) {
+    if (!width) return;
+    // A pointer or key event identifies the exact plot. Don't force a
+    // synchronous layout of every SVG to rediscover it on each update.
+    let first = refresh ? interactionGroup : undefined;
+    if (refresh) interactionGroup = undefined;
+    // IntersectionObserver can still describe the previous screen when
+    // someone scrolls to a plot and immediately starts a pinch.
+    if (first === undefined || !groupNodes.has(first)) {
+      first = refresh ? 0 : undefined;
+      let best = refresh ? 0 : -Infinity;
+      for (const index of nearbyGroups) {
+        const box = groupNodes.get(index)?.getBoundingClientRect();
+        if (!box) continue;
+        const overlap = Math.min(window.innerHeight, box.bottom) - Math.max(0, box.top);
+        if (overlap > best) {
+          best = overlap;
+          first = index;
+        }
+      }
+    }
+    if (first === undefined) return;
+    // A cache hit still builds SVG paths. Let the plot under the gesture
+    // paint before nearby plots compete for the same frame and read slots.
+    const generation = loadGeneration;
+    void loadSeriesGroup(first, width).then(() => {
+      if (generation !== loadGeneration) return;
+      requestAnimationFrame(() => {
+        if (generation !== loadGeneration) return;
+        if (refresh && !previewViewport) settledAxis = axis;
+        for (const index of nearbyGroups) {
+          if (index !== first) void loadSeriesGroup(index, width);
+        }
+      });
+    });
+  }
 
   function chartGroupRequestIndex(chartGroup: SessionChartGroup): number {
     const index = fieldGroups.findIndex((group) =>
@@ -492,48 +533,63 @@
     }
   }
 
-  async function loadSeriesGroup(index: number, buckets: number) {
+  function loadSeriesGroup(index: number, buckets: number) {
+    // The observer may enter the first group while its initial read is
+    // pending. Both callers must wait for that same read before prefetching.
+    const pending = inFlightGroups.get(index);
+    if (pending) return pending;
+    const generation = loadGeneration;
+    const read = fetchSeriesGroup(index, buckets).finally(() => {
+      if (generation === loadGeneration) inFlightGroups.delete(index);
+    });
+    inFlightGroups.set(index, read);
+    return read;
+  }
+
+  async function fetchSeriesGroup(index: number, buckets: number) {
     const group = fieldGroups[index];
-    if (
-      !group?.length ||
-      inFlightGroups.has(index) ||
-      groupResults.has(index) ||
-      (filterByMap && (!intervals?.length || filterError))
-    )
-      return;
+    if (!group?.length || groupResults.has(index) || (filterByMap && (!intervals?.length || filterError))) return;
     const generation = loadGeneration;
     const started = globalThis.performance?.now() ?? Date.now();
-    inFlightGroups.add(index);
     groupLoading.set(index, true);
     groupErrors.delete(index);
     loading = true;
     try {
       reviewController ??= backendState.createSessionReviewController(metadata);
       mapLoader ??= new MapSeriesLoader(reviewController);
-      const groupResult = group.some((field) => ENERGY_COUNTERS.some((name) => name === field.name))
-        ? await loadSessionEnergy(
-            reviewController,
-            metadata,
-            chartIntervals ?? [viewport],
-            buckets,
-            backendState.settings?.historyGapThresholdSeconds ?? null
-          )
-        : filterByMap
-          ? await mapLoader.load(
-              group.map((field) => field.name),
-              intervals!,
+      // Reset can restore the exact overview already retained for gesture
+      // previews, even after intermediate windows evicted it from the LRU.
+      // The plot key invalidates it on snapshot, policy or size changes.
+      const overviewResult =
+        !filterByMap && viewport.startElapsedMs === 0 && viewport.endElapsedMs === duration
+          ? overviewGroups.get(index)
+          : undefined;
+      const groupResult =
+        overviewResult ??
+        (group.some((field) => ENERGY_COUNTERS.some((name) => name === field.name))
+          ? await loadSessionEnergy(
+              reviewController,
+              metadata,
+              chartIntervals ?? [viewport],
               buckets,
               backendState.settings?.historyGapThresholdSeconds ?? null
             )
-          : await reviewController.loadSeries(
-              group.map((field) => field.name),
-              Math.max(0, Math.round(viewport.startElapsedMs)),
-              Math.max(0, Math.round(viewport.endElapsedMs)),
-              Math.max(1, Math.min(1_024, Math.round(buckets))),
-              backendState.settings?.historyGapThresholdSeconds ?? null
-            );
+          : filterByMap
+            ? await mapLoader.load(
+                group.map((field) => field.name),
+                intervals!,
+                buckets,
+                backendState.settings?.historyGapThresholdSeconds ?? null
+              )
+            : await reviewController.loadSeries(
+                group.map((field) => field.name),
+                Math.max(0, Math.round(viewport.startElapsedMs)),
+                Math.max(0, Math.round(viewport.endElapsedMs)),
+                Math.max(1, Math.min(1_024, Math.round(buckets))),
+                backendState.settings?.historyGapThresholdSeconds ?? null
+              ));
       if (generation !== loadGeneration) return;
-      const duty = groupResult.columns.dutyCycle;
+      const duty = overviewResult ? undefined : groupResult.columns.dutyCycle;
       const result = duty
         ? {
             ...groupResult,
@@ -552,6 +608,11 @@
         overviewGroups.set(index, result);
       const paintStarted = globalThis.performance?.now() ?? Date.now();
       requestAnimationFrame(() => {
+        if (generation !== loadGeneration) return;
+        if (firstPaint) {
+          firstPaint = false;
+          onfirstchart();
+        }
         const groupNode = plot?.querySelector<HTMLElement>(`[data-history-group="${index}"]`);
         reportFrontendPerformance('session-history-group', {
           group: index,
@@ -580,7 +641,6 @@
       }
     } finally {
       if (generation === loadGeneration) {
-        inFlightGroups.delete(index);
         groupLoading.delete(index);
         loading = [...groupLoading.values()].some(Boolean);
       }
@@ -594,14 +654,9 @@
       destroy() {
         groupObserver?.unobserve(node);
         groupNodes.delete(index);
+        nearbyGroups.delete(index);
       },
     };
-  }
-
-  async function prefetchGroup(index: number) {
-    if (index < 0 || index >= fieldGroups.length) return;
-    await loadSeriesGroup(index, Math.max(1, Math.floor(width)));
-    if (groupResults.has(index)) await loadSeriesGroup(index + 1, Math.max(1, Math.floor(width)));
   }
 
   $effect(() => {
@@ -679,6 +734,9 @@
     if (range.startElapsedMs === viewport.startElapsedMs && range.endElapsedMs === viewport.endElapsedMs) return;
     oninspect();
     dismissInspection();
+    interactionGroup = Number(
+      (event.currentTarget as HTMLElement).closest<HTMLElement>('[data-history-group]')?.dataset.historyGroup
+    );
     viewport = range;
   }
 
@@ -848,6 +906,7 @@
   function endGesture(event: PointerEvent) {
     if (!gesture || !pointers.has(event.pointerId)) return;
     const { kind, x, y, bounds, plot } = gesture;
+    const previous = viewport;
     const preview = pendingPreview ?? previewViewport;
     if (kind === 'pending' && touchDirection(event.clientX - x, event.clientY - y) === 'pending') {
       const doubleTap =
@@ -877,6 +936,9 @@
       } else {
         queueInspection(selectionEndElapsedMs);
       }
+    }
+    if (viewport !== previous) {
+      interactionGroup = Number(plot.closest<HTMLElement>('[data-history-group]')?.dataset.historyGroup);
     }
     // End a pinch on first release. The remaining finger cannot become a tap.
     resetGesture();
@@ -930,6 +992,9 @@
       });
       longTaskObserver.observe({ type: 'longtask', buffered: true });
     }
+    // Start the first load without waiting for a resize notification and
+    // another animation frame.
+    width = Math.floor(plot.getBoundingClientRect().width);
     const observer = new ResizeObserver((entries) => {
       const next = Math.max(0, Math.floor(entries[0]?.contentRect.width ?? 0));
       if (next <= 0 || next === width) return;
@@ -944,18 +1009,23 @@
     observer.observe(plot);
     groupObserver = new IntersectionObserver(
       (entries) => {
-        entries.forEach((entry) => {
-          if (!entry.isIntersecting) return;
+        let entered = false;
+        for (const entry of entries) {
           const index = Number((entry.target as HTMLElement).dataset.historyGroup);
-          if (Number.isInteger(index)) prefetchGroup(index);
-        });
+          if (groupNodes.get(index) !== entry.target) continue;
+          if (entry.isIntersecting) {
+            nearbyGroups.add(index);
+            entered = true;
+          } else nearbyGroups.delete(index);
+        }
+        if (entered) loadNearbyGroups(false);
       },
       // `plot` grows with the chart groups and is not a scroll container. If
       // used as the root, every group is intersecting as soon as the page is
       // rendered and the whole session is fetched immediately. The viewport
       // root keeps the first group eager while limiting prefetch to nearby
       // groups.
-      { rootMargin: '160px' }
+      { rootMargin: `${PREFETCH_MARGIN}px` }
     );
     groupNodes.forEach((node) => groupObserver?.observe(node));
     return () => {
@@ -1047,6 +1117,7 @@
       <SectionTitle title="Elevation" detail={elevationUnit} />
       <SessionHistoryPlot
         {...plotOptions}
+        axis={elevationAxis}
         title="Elevation"
         gridLines={domain ? elevationTicks.map((tick) => elevationY(tick, domain.min, domain.max, CHART_HEIGHT)) : []}
         tickLabels={elevationTicks.map(formatElevation)}
@@ -1078,6 +1149,7 @@
   {#if fields.length}
     <div class="mt-3 space-y-3">
       {#each fieldGroups as group, groupIndex (groupIndex)}
+        {@const nearby = nearbyGroups.has(groupIndex)}
         {@const result = groupResults.get(groupIndex)}
         {@const painted = paintedGroups.get(groupIndex)}
         <!-- A pinned point belongs to a time, not a range. During refinement
@@ -1104,9 +1176,9 @@
           {/if}
 
           {#each chartGroupsForRequestGroup(groupIndex) as chartGroup (chartGroup.id)}
-            {@const current = chartModelFor(chartGroup, painted)}
             {@const source = overviewGroups.get(groupIndex)}
-            {@const full = source && source !== painted ? chartModelFor(chartGroup, source) : undefined}
+            {@const full = source ? chartModelFor(chartGroup, source) : undefined}
+            {@const current = full && painted === source ? full : chartModelFor(chartGroup, painted)}
             {@const extendsRange =
               current.range &&
               (visibleViewport.startElapsedMs < current.range.startElapsedMs ||
@@ -1145,6 +1217,7 @@
 
               <SessionHistoryPlot
                 {...plotOptions}
+                axis={nearby || filterByMap ? axis : (settledAxis ?? axis)}
                 traceRange={range}
                 traceViewBox={range && traceViewBox(range)}
                 contextViewBox={backdrop?.domain && chartModel.domain ? fullViewBox : undefined}
@@ -1164,7 +1237,7 @@
                       >
                     {/each}
                   {/if}
-                  {#each chartMarkerGroups(markers, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
+                  {#each visibleMarkers as group (group.marker.sequence)}
                     {@const marker = group.marker}
                     <button
                       type="button"
@@ -1182,7 +1255,7 @@
                       <span class="mx-auto block h-full w-0.5 bg-orange-500 shadow-[0_0_0_1px_#0008]"></span>
                     </button>
                   {/each}
-                  {#each chartMarkerGroups(timedFaults, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
+                  {#each visibleFaults as group (group.marker.sequence)}
                     {@const fault = group.marker}
                     <button
                       type="button"

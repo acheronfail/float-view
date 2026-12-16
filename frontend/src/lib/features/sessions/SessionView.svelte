@@ -134,6 +134,18 @@
     }
   }
   let locationMapHeight = $state(0);
+  let chartReady = $state(false);
+  // Avoid competing with the initial series scan and paint. Release the
+  // map independently on rides with no chart data, slow reads or errors.
+  $effect(() => {
+    if (!backendState.sessionMetadata) {
+      chartReady = false;
+      return;
+    }
+    if (chartReady) return;
+    const timer = setTimeout(() => (chartReady = true), 300);
+    return () => clearTimeout(timer);
+  });
   let selectedElapsedMs = $state(0);
   let markers = $state<SessionRideMarker[]>([]);
   let selectedMarker = $state<SessionRideMarker | null>(null);
@@ -467,6 +479,7 @@
       {#if markerError}<p role="alert" class="text-warning">{markerError}</p>{/if}
       {#if backendState.sessionMetadata.location.available || markers.some((m) => m.location)}
         <SessionLocationMap
+          deferTrack={!chartReady && !filterByMap && !isActive}
           metadata={backendState.sessionMetadata}
           following={following && wasActive}
           live={following && isActive}
@@ -498,6 +511,7 @@
 
       <div class="mt-3">
         <SessionHistory
+          onfirstchart={() => (chartReady = true)}
           {smoothCharts}
           {showRideTime}
           locationTrack={track}

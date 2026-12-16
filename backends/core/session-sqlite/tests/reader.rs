@@ -1032,3 +1032,71 @@ fn review_energy_preserves_resets_and_gaps_across_cached_ranges_and_replacements
     assert!(SessionReader::open_for_review(&path, Default::default(), &cache).is_err());
     assert_eq!(fs::read(&path).unwrap(), b"invalid");
 }
+
+#[test]
+fn cached_windows_match_fresh_reads_across_ranges_policies_and_file_changes() {
+    use float_view_session_sqlite::{InterruptionReason, ReadCache};
+    let directory = TestDirectory::new();
+    let path = directory.file("windows.sqlite3");
+    let mut writer = recording_break_fixture(&path);
+    let mut samples = [
+        sample(1, 0),
+        sample(2, 500),
+        sample(3, 500),
+        sample(4, 700),
+        sample(5, 8000),
+        sample(6, 8001),
+    ];
+    for (i, row) in samples.iter_mut().enumerate() {
+        row.speed_kph = (i != 2).then_some([1., 100., 0., -2., 3., 4.][i]);
+        row.extensions.push(extension("fixtureValue", i as f64));
+    }
+    writer.append_samples(&samples[..3]).unwrap();
+    let prefix = PublishedBoundary::from(&writer.marker().unwrap());
+    writer
+        .interrupt_recording(InterruptionReason::Pause, 1_001_000)
+        .unwrap();
+    writer.append_samples(&samples[3..]).unwrap();
+    let boundary = PublishedBoundary::from(&writer.marker().unwrap());
+    let cache = ReadCache::default();
+    let open = || SessionReader::open_for_review(&path, Default::default(), &cache).unwrap();
+    let fields = ["speedKph".to_owned(), "fixtureValue".to_owned()];
+    let all = open()
+        .reduce_series(&fields, 0, 9000, 1, GapPolicy::Automatic, boundary)
+        .unwrap();
+    assert!(all.columns[0].values.contains(&100.));
+    for (start, end, buckets) in [
+        (0, 9000, 32),
+        (500, 500, 3),
+        (501, 699, 2),
+        (500, 8000, 1),
+        (700, 8001, 4),
+    ] {
+        for policy in [GapPolicy::Automatic, GapPolicy::ExplicitMilliseconds(9000)] {
+            let result = open()
+                .reduce_series(&fields, start, end, buckets, policy, boundary)
+                .unwrap();
+            let fresh = SessionReader::open(&path)
+                .unwrap()
+                .reduce_series(&fields, start, end, buckets, policy, boundary)
+                .unwrap();
+            assert_eq!(result, fresh);
+        }
+    }
+    let old = open()
+        .reduce_series(&fields, 0, 9000, 8, GapPolicy::Automatic, prefix)
+        .unwrap();
+    assert_eq!(old.source_rows, 3);
+    let full = open()
+        .reduce_series(&fields, 0, 9000, 8, GapPolicy::Automatic, boundary)
+        .unwrap();
+    assert_eq!(full.source_rows, 6);
+    Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE sample SET speed_kph=42 WHERE sequence=2", [])
+        .unwrap();
+    let changed = open()
+        .reduce_series(&fields, 500, 500, 1, GapPolicy::Automatic, boundary)
+        .unwrap();
+    assert_eq!(changed.columns[0].values, [42.]);
+}

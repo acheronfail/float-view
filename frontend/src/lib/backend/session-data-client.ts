@@ -48,9 +48,9 @@ function retryDelay(milliseconds: number, signal?: AbortSignal): Promise<void> {
 export class SessionDataClient {
   private readonly endpoint: URL;
   private activeRequests = 0;
-  private readonly pending: (() => void)[] = [];
+  private readonly pending: { series: boolean; start: () => void }[] = [];
 
-  private acquire(signal?: AbortSignal): Promise<void> | undefined {
+  private acquire(series: boolean, signal?: AbortSignal): Promise<void> | undefined {
     signal?.throwIfAborted();
     if (this.activeRequests < MAX_ACTIVE_REQUESTS) {
       this.activeRequests += 1;
@@ -65,19 +65,22 @@ export class SessionDataClient {
         resolve();
       };
       const cancel = () => {
-        const index = this.pending.indexOf(start);
+        const index = this.pending.findIndex((entry) => entry.start === start);
         if (index !== -1) this.pending.splice(index, 1);
         signal?.removeEventListener('abort', cancel);
         reject(signal?.reason);
       };
-      this.pending.push(start);
+      this.pending.push({ series, start });
       signal?.addEventListener('abort', cancel, { once: true });
     });
   }
 
   private release() {
-    const next = this.pending.shift();
-    if (next) next();
+    // A visible plot should not queue behind marker, route and event pages.
+    // Keep the same two slots and FIFO order within each class.
+    const index = this.pending.findIndex((entry) => entry.series);
+    const next = index < 0 ? this.pending.shift() : this.pending.splice(index, 1)[0];
+    if (next) next.start();
     else this.activeRequests -= 1;
   }
 
@@ -102,7 +105,7 @@ export class SessionDataClient {
         throw new Error('Session-data request exceeds the body limit');
       }
       // Start an admitted read before the chart updates the DOM for the new range.
-      const pending = this.acquire(signal);
+      const pending = this.acquire(validated.kind === 'series', signal);
       if (pending) await pending;
       try {
         return await this.performRequest(validated, body, started, signal);

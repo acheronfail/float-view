@@ -1,19 +1,30 @@
-//! One validated file state per server. Never retain a database handle or a lease.
+//! Keep integrity stamps from startup and observations for one file only.
+//! Never retain a database handle or lease.
 use super::energy::EnergyIndex;
 use std::{
+    collections::VecDeque,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
 #[derive(Default, Clone)]
-pub struct ReadCache(Arc<Mutex<Option<Arc<Validated>>>>);
+pub struct ReadCache(Arc<Mutex<Entries>>);
+
+#[derive(Default)]
+struct Entries {
+    previous: VecDeque<Files>,
+    current: Option<Arc<Validated>>,
+}
+
+const MAX_STAMPS: usize = 256;
 
 pub(super) struct Validated {
     files: Files,
+    pub(super) series: Mutex<super::series::Windows>,
     pub(super) energy: Mutex<Option<Arc<EnergyIndex>>>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Stamp {
     device: u64,
     inode: u64,
@@ -22,7 +33,7 @@ struct Stamp {
     changed: (i64, i64),
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Files {
     path: PathBuf,
     database: Stamp,
@@ -68,24 +79,38 @@ impl Validated {
 
 impl ReadCache {
     pub(super) fn find(&self, files: &Files) -> Option<Arc<Validated>> {
-        self.0
-            .lock()
-            .ok()?
-            .as_ref()
-            .filter(|v| v.files == *files)
-            .cloned()
+        let mut entries = self.0.lock().ok()?;
+        if let Some(entry) = entries.current.as_ref().filter(|v| v.files == *files) {
+            return Some(entry.clone());
+        }
+        let index = entries.previous.iter().position(|f| f == files)?;
+        let files = entries.previous.remove(index)?;
+        Some(entries.activate(files))
     }
 
     pub(super) fn publish(&self, files: Files) -> Option<Arc<Validated>> {
-        let mut slot = self.0.lock().ok()?;
-        if let Some(entry) = slot.as_ref().filter(|v| v.files == files) {
-            return Some(entry.clone());
+        Some(self.0.lock().ok()?.activate(files))
+    }
+}
+
+impl Entries {
+    fn activate(&mut self, files: Files) -> Arc<Validated> {
+        if let Some(entry) = self.current.as_ref().filter(|v| v.files == files) {
+            return entry.clone();
         }
+        if let Some(old) = self.current.take()
+            && old.files.path != files.path
+        {
+            self.previous.push_front(old.files.clone());
+        }
+        self.previous.retain(|f| f.path != files.path);
+        self.previous.truncate(MAX_STAMPS - 1);
         let entry = Arc::new(Validated {
             files,
             energy: Mutex::default(),
+            series: Mutex::default(),
         });
-        *slot = Some(entry.clone());
-        Some(entry)
+        self.current = Some(entry.clone());
+        entry
     }
 }

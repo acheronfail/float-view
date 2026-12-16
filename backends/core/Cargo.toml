@@ -49,3 +49,10 @@ opt-level = 2
 
 [profile.dev.package.miniz_oxide]
 opt-level = 2
+
+[profile.dev.package.float-view-session-sqlite]
+opt-level = 2
+
+# Column projection and bounded JSON encoding run on every chart refresh.
+[profile.dev.package.float-view-loopback-server]
+opt-level = 1

@@ -45,6 +45,9 @@ export function recordingTimeline(
   breaks = breaks.filter(([, , reason]) => reason === 'pause');
   // Build the index once per viewport, rather than scanning every break for
   // every retained point in every lazily loaded chart.
+  // Copy primitive bounds out of reactive metadata once. The projection
+  // functions below run for every sample, fix and SVG vertex.
+  const starts = breaks.map(([start]) => start);
   const ends = breaks.map(([, end]) => end);
   const removed = [0];
   const seams = breaks.map(([start, end], index) => {
@@ -64,8 +67,8 @@ export function recordingTimeline(
   };
   const compactAt = (elapsed: number) => {
     const index = after(ends, elapsed);
-    const next = breaks[index];
-    return elapsed - removed[index]! - (next ? Math.max(0, elapsed - next[0]) : 0);
+    const next = starts[index];
+    return elapsed - removed[index]! - (next !== undefined ? Math.max(0, elapsed - next) : 0);
   };
   const ranges = intervals ?? [viewport];
   const retained = ranges.flatMap((range) => {
@@ -87,8 +90,8 @@ export function recordingTimeline(
   const duration = intervals ? filtered.duration : compact.endElapsedMs - compact.startElapsedMs;
   const indexAt = (elapsed: number) => {
     const index = after(ends, elapsed);
-    const next = breaks[index];
-    if (next && elapsed > next[0]) return -1;
+    const next = starts[index];
+    if (next !== undefined && elapsed > next) return -1;
     return intervals ? filtered.indexAt(elapsed) : index;
   };
   const ratioAt = (elapsed: number): number | null => {

@@ -19,7 +19,6 @@ async fn run<T: Send + 'static>(
     source: SessionSource,
     lease: Option<float_view_backend_service::SessionLease>,
     permit: Arc<tokio::sync::OwnedSemaphorePermit>,
-    cache: session::ReadCache,
     operation: impl FnOnce(&mut SessionReader, SessionMetadata) -> Result<T, Failure> + Send + 'static,
 ) -> Result<T, Failure> {
     if source.path.len() > 4096 || !std::path::Path::new(&source.path).is_absolute() {
@@ -29,9 +28,13 @@ async fn run<T: Send + 'static>(
     let _guard = Cancel(cancelled.clone());
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let _lease = lease;
-        let mut reader = SessionReader::open_for_review(&source.path, cancelled, &cache)
-            .map_err(|_| Failure::Unavailable)?;
+        let mut reader = match lease.as_ref() {
+            Some(lease) => {
+                SessionReader::open_for_review(&source.path, cancelled, lease.read_cache())
+            }
+            None => SessionReader::open_cancellable(&source.path, cancelled),
+        }
+        .map_err(|_| Failure::Unavailable)?;
         let metadata = reader.metadata().map_err(|_| Failure::Unavailable)?;
         let recorded_fields: Vec<_> = reader
             .fields()
@@ -99,18 +102,16 @@ pub async fn metadata(
     source: SessionSource,
     lease: Option<float_view_backend_service::SessionLease>,
     permit: Arc<tokio::sync::OwnedSemaphorePermit>,
-    cache: session::ReadCache,
 ) -> Result<SessionMetadata, Failure> {
-    run(source, lease, permit, cache, |_, metadata| Ok(metadata)).await
+    run(source, lease, permit, |_, metadata| Ok(metadata)).await
 }
 pub async fn read(
     source: SessionSource,
     lease: Option<float_view_backend_service::SessionLease>,
     query: HistoryQuery,
     permit: Arc<tokio::sync::OwnedSemaphorePermit>,
-    cache: session::ReadCache,
 ) -> Result<(SessionMetadata, HistoryResult, bool), Failure> {
-    run(source, lease, permit, cache, move |reader, metadata| {
+    run(source, lease, permit, move |reader, metadata| {
         if query.fields.iter().any(|field| {
             !projection::NUMERIC_FIELDS.contains(&field.as_str())
                 && !metadata.extension_fields.contains(field)
@@ -452,15 +453,9 @@ mod tests {
             let semaphore = Arc::new(tokio::sync::Semaphore::new(1));
             for kind in ["series", "samples"] {
                 let permit = Arc::new(semaphore.clone().acquire_owned().await.unwrap());
-                let (metadata, result, _) = read(
-                    source.clone(),
-                    None,
-                    query(kind),
-                    permit,
-                    Default::default(),
-                )
-                .await
-                .unwrap();
+                let (metadata, result, _) = read(source.clone(), None, query(kind), permit)
+                    .await
+                    .unwrap();
                 for field in ["bmsCircuitryTempC", "bmsHighestCellTempC"] {
                     assert!(metadata.recorded_fields.iter().any(|name| name == field));
                     assert!(!metadata.extension_fields.iter().any(|name| name == field));
@@ -483,7 +478,7 @@ mod tests {
             unknown.fields.push("unrecordedExtension".into());
             let permit = Arc::new(semaphore.acquire_owned().await.unwrap());
             assert!(matches!(
-                read(source, None, unknown, permit, Default::default()).await,
+                read(source, None, unknown, permit).await,
                 Err(Failure::InvalidRequest)
             ));
         });

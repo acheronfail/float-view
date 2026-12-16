@@ -1300,7 +1300,8 @@ fn validate_database(connection: &Connection) -> Result<(), WriterError> {
     if quick_check != "ok" {
         return Err(WriterError::Corrupt);
     }
-    validate_schema(connection)
+    validate_schema(connection)?;
+    diagnostics::validate_diagnostics(connection)
 }
 
 fn validate_schema(connection: &Connection) -> Result<(), WriterError> {
@@ -1349,7 +1350,6 @@ fn validate_schema(connection: &Connection) -> Result<(), WriterError> {
     if objects != expected {
         return Err(WriterError::Incompatible);
     }
-    diagnostics::validate_diagnostics(connection)?;
 
     let metadata = connection
         .query_row(

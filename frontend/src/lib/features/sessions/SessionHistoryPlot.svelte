@@ -113,6 +113,7 @@
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div
       use:chartTouchInspection={allowPinch}
+      style:content-visibility="auto"
       class="relative h-full w-full touch-pan-y overflow-clip rounded bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       role="img"
       tabindex={onkeydown ? 0 : undefined}
