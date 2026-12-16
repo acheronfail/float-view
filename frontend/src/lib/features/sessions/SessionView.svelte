@@ -214,7 +214,14 @@
     selectedTune = tune?.sequence ?? null;
     if (!tune) return;
     selectPoint(tune.elapsedMs);
-    if (fromChart) void tick().then(() => document.getElementById('session-tune-' + tune.sequence)?.focus());
+    if (fromChart) {
+      void tick().then(() => {
+        const entry = document.getElementById('session-tune-' + tune.sequence);
+        // iOS can focus the expanded entry without scrolling it into view.
+        entry?.focus({ preventScroll: true });
+        entry?.scrollIntoView({ block: 'start' });
+      });
+    }
   }
   let markers = $state<SessionRideMarker[]>([]);
   let selectedMarker = $state<SessionRideMarker | null>(null);

@@ -1314,6 +1314,7 @@
                   {#each visibleTunes as group (group.marker.sequence)}
                     <PressButton
                       aria-label={'Inspect tune at ' + formatChartElapsedTime(group.marker.elapsedMs, 0)}
+                      preventPointerDownDefault
                       class="absolute bottom-0 z-40 flex h-7 w-7 -translate-x-1/2 touch-manipulation items-end justify-center text-violet-500"
                       style={'left:' + group.percent + '%'}
                       onactivate={() => ontuneselect(group.marker)}><span aria-hidden="true">◆</span></PressButton

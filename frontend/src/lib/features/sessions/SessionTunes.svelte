@@ -42,6 +42,7 @@
           <PressButton
             id={'session-tune-' + tune.sequence}
             aria-expanded={open}
+            style="scroll-margin-top: calc(var(--section-header-top) + 0.75rem)"
             class="flex min-h-11 w-full touch-manipulation items-center gap-3 text-left text-sm"
             onactivate={() => onselect(open ? null : tune)}
           >

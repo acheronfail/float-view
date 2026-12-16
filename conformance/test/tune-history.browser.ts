@@ -62,11 +62,24 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       else await change.click();
       await section.getByRole('columnheader', { name: 'Before' }).waitFor();
       assert.deepEqual(await section.getByRole('cell').allTextContents(), ['On', 'Off']);
-      await page
-        .getByRole('button', { name: /Inspect tune at/ })
-        .first()
-        .click();
+      const marker = page.getByRole('button', { name: /Inspect tune at/ }).first();
+      // On iPhone, focusing the entry alone can leave it below the viewport.
+      await first.evaluate((entry) => {
+        entry.focus = () => HTMLElement.prototype.focus.call(entry, { preventScroll: true });
+      });
+      if (name === 'webkit') await marker.tap();
+      else await marker.click();
       await section.getByRole('columnheader', { name: 'Value' }).waitFor();
+      assert.ok(await first.evaluate((entry) => document.activeElement === entry), 'the selected tune has focus');
+      for (const target of [first, section.getByRole('cell').first()]) {
+        assert.ok(
+          await target.evaluate((element) => {
+            const { top, left, width, height } = element.getBoundingClientRect();
+            return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+          }),
+          'the selected tune and its first value are visible'
+        );
+      }
       await page.goto(endpoint.origin + '/#/sessions/session-1');
       await section.getByText('Not recorded', { exact: true }).waitFor();
       assert.deepEqual(errors, []);
