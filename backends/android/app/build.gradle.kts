@@ -13,7 +13,7 @@ val rustRuntimeInputs = files(
     rustCoreDirectory.resolve("Cargo.lock"),
     rootProject.file("../../rust-toolchain.toml"),
     fileTree(rustCoreDirectory) {
-        include("**/Cargo.toml", "**/*.rs")
+        include("**/Cargo.toml", "**/*.rs", "**/src/**/*.json")
         exclude("target/**")
     },
     rustRuntimeHelper,
@@ -77,6 +77,11 @@ val auditAndroidRustRuntimeTasks by tasks.registering {
             "buildAndroidRustRuntimeRelease",
             "buildAndroidRustRuntimeHost",
         )
+        val catalogs = rustCoreDirectory.resolve("product-store/src").listFiles().orEmpty()
+            .filter { it.extension == "json" }
+        require(catalogs.isNotEmpty() && rustRuntimeInputs.files.containsAll(catalogs)) {
+            "Android Rust inputs must track the embedded product catalogs"
+        }
         val actual = tasks.names.filter { it.startsWith("buildAndroidRust") }.toSet()
         require(actual == expected) { "Android Rust task surface drifted: expected=$expected actual=$actual" }
     }
