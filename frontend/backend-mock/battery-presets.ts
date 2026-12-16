@@ -1,10 +1,11 @@
 // Development backend reads the service-owned catalog; no browser-owned pack policy.
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { BatteryPreset, BoardProfileValues } from '../src/lib/backend/contract.ts';
-export const batteryPresetCatalogVersion = 'packs-2026-11-30-v1';
-export const batteryPresets: BatteryPreset[] = JSON.parse(
-  readFileSync(new URL('../../backends/core/product-store/src/battery-presets.json', import.meta.url), 'utf8')
-);
+const catalog = readFileSync(new URL('../../backends/core/product-store/src/battery-presets.json', import.meta.url));
+export const batteryPresetCatalogVersion = `packs-${createHash('sha256').update(catalog).digest('base64url')}`;
+export const batteryPresets: BatteryPreset[] = JSON.parse(catalog.toString('utf8'));
+
 export function applyBatteryPatch(current: BoardProfileValues, patch: BoardProfileValues): BoardProfileValues {
   const fields = [
     'seriesCount',

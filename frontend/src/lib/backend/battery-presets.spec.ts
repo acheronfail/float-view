@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { applyBatteryPatch, batteryPresets } from '../../../backend-mock/battery-presets';
 describe('shared battery preset mock contract', () => {
+  it.each(batteryPresets)('applies all defaults for $id', (preset) => {
+    expect(applyBatteryPatch({ batteryMinimumCellVoltageV: 3 }, { batteryPresetId: preset.id })).toEqual({
+      batteryPresetId: preset.id,
+      seriesCount: preset.seriesCount,
+      parallelCount: preset.parallelCount,
+      batteryCapacityAh: preset.nominalCapacityAh,
+      batteryCellProfileId: preset.batteryCellProfileId,
+      batteryMinimumCellVoltageV: null,
+    });
+  });
+
   it('selects atomically, preserves overrides, clears counts and rejects mixed input', () => {
-    expect(batteryPresets).toHaveLength(55);
     const p = applyBatteryPatch({ motor: 'keep' }, { batteryPresetId: 'floatwheel-adv2-samsung-50s' });
     expect(p).toMatchObject({
       motor: 'keep',

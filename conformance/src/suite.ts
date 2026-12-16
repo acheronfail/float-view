@@ -1,4 +1,5 @@
 import { validatePermissions } from '../../frontend/src/lib/backend/permissions.ts';
+import { batteryPresetCatalogVersion, batteryPresets } from '../../frontend/backend-mock/battery-presets.ts';
 import { tunePackageVersion, tuneCompatibilityVersion } from '../../frontend/src/lib/backend/refloat-tune-version.ts';
 import assert from 'node:assert/strict';
 import {
@@ -2054,9 +2055,10 @@ export function assertState(state: AppState) {
   assert.equal(state.batteryCellProfiles.length, 8);
   assert.equal(new Set(state.batteryCellProfiles.map((p) => p.id)).size, 8);
   assert.ok(state.batteryCellProfiles.every((p) => p.id.length > 0 && p.label.length > 0));
-  assert.equal(state.batteryPresetCatalogVersion, 'packs-2026-11-30-v1');
-  assert.equal(state.batteryPresets.length, 55);
-  assert.equal(new Set(state.batteryPresets.map((p) => p.id)).size, 55);
+  assert.equal(state.batteryPresetCatalogVersion, batteryPresetCatalogVersion);
+  assert.deepEqual(state.batteryPresets, batteryPresets);
+  assert.ok(state.batteryPresets.length > 0 && state.batteryPresets.length <= 128);
+  assert.equal(new Set(state.batteryPresets.map((p) => p.id)).size, state.batteryPresets.length);
   for (const p of state.batteryPresets) {
     assert.ok(p.id.length > 0 && p.id.length <= 64);
     assert.ok([p.label, p.manufacturer, p.cellLabel].every((v) => v.length > 0 && v.length <= 128));

@@ -3,6 +3,9 @@
 Run commands from the repository root. [just](https://just.systems/) is the command
 runner: `just` (or `just --list`) lists the recipes in [justfile](justfile).
 
+Adding a battery pack? Follow the [preset guide](backends/core/product-store/BATTERY_PRESETS.md#add-a-pack).
+You can contribute a pack without setting up a native build.
+
 ## Setup
 
 Install Node.js 24 (with npm), `just`, and Rust via `rustup`. Native builds use

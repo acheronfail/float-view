@@ -326,7 +326,7 @@ impl BackendService {
             }),
             announcement_audio: self.policy.announcements.audio.clone(),
             battery_presets: store::battery_presets::PRESETS.clone(),
-            battery_preset_catalog_version: store::battery_presets::CATALOG_VERSION.into(),
+            battery_preset_catalog_version: store::battery_presets::CATALOG_VERSION.clone(),
             battery_cell_profiles: store::battery_catalog::PROFILES
                 .iter()
                 .map(|p| f::BatteryCellProfile {
