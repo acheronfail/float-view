@@ -1161,9 +1161,10 @@
     >{/if}
 
   {#snippet traces(chartGroup: SessionChartGroup, model: ChartModel)}
+    <!-- Separate runs can have identical SVG geometry after pause compression or rounding. -->
     {#each chartGroup.fields as field (field.name)}
       {#if isFieldVisible(field.name)}
-        {#each model.bands.get(field.name) ?? [] as band (band)}
+        {#each model.bands.get(field.name) ?? [] as band, index (index)}
           <path data-history-band d={band} fill={field.color} fill-opacity={inspectionVisible ? 0.2 : 0.1} />
         {/each}
       {/if}
@@ -1171,7 +1172,7 @@
     {#each chartGroup.fields as field (field.name)}
       {@const paths = model.paths.get(field.name) ?? []}
       {#if isFieldVisible(field.name)}
-        {#each paths as segment (segment)}
+        {#each paths as segment, index (index)}
           <path
             class="telemetry-chart-trace"
             d={segment}

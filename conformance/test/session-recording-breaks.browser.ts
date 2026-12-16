@@ -55,12 +55,25 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                     generations: source.map(([, generation]) => generation),
                     values: source.map((_, i) => i * 5),
                   });
+                // Isolated, equal readings on either side of a pause draw identical dots.
+                if (reason === 'pause' && value.columns.estimatedBatteryLevel)
+                  value.columns.estimatedBatteryLevel.values = source.map(([time]) =>
+                    time === 20000 || time === 40000 ? 0.5 : null
+                  );
               }
               await route.fulfill({ response, json: value });
             });
             await page.goto(`${endpoint.origin}/#/sessions/session-1`);
             const chart = page.getByRole('img', { name: 'Speed over elapsed time', exact: true });
             await chart.waitFor();
+            if (reason === 'pause') {
+              const battery = page.getByRole('img', { name: 'Estimated battery level over elapsed time' });
+              const dots = battery.locator('.telemetry-chart-trace');
+              await dots.first().waitFor({ state: 'attached' });
+              assert.equal(await dots.count(), 2);
+              assert.equal(await dots.first().getAttribute('d'), await dots.last().getAttribute('d'));
+              await page.getByText('Loading track…', { exact: true }).waitFor({ state: 'hidden' });
+            }
             const toggleMap = page.getByRole('button', { name: 'Show/hide the map', exact: true });
             if (input === 'touch') await toggleMap.tap();
             else await toggleMap.click();
