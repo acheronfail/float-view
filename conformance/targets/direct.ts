@@ -386,14 +386,18 @@ export function makeDirectTarget(options?: {
       fixture.close();
       for (const t of timers.values()) clearTimeout(t.timer);
       timers.clear();
-      child?.stdin.end();
-      if (child)
+      const stopping = child;
+      if (stopping && stopping.exitCode === null && stopping.signalCode === null)
         await new Promise<void>((resolve) => {
-          child!.once('exit', () => resolve());
-          setTimeout(() => {
-            child?.kill();
+          const timeout = setTimeout(() => {
+            stopping.kill();
             resolve();
           }, 5_000).unref();
+          stopping.once('exit', () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+          stopping.stdin.end();
         });
       child = undefined;
       endpoint = undefined;

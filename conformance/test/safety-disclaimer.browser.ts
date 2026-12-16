@@ -62,7 +62,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await agree.dispatchEvent('pointercancel', { pointerId: 1 });
       await page.mouse.up();
       assert.equal(requests.filter((m) => m === 'settings.update').length, 0);
-      await page.keyboard.press('Enter');
+      await agree.press('Enter');
       await modal.getByRole('alert').waitFor();
       assert.equal((await client.request('state.get', {})).settings.safetyDisclaimerAccepted, false);
       assert.equal(await modal.isVisible(), true);

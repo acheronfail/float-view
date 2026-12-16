@@ -11,3 +11,8 @@
 .custom-widget-content .live-widget-title {
   line-height: 12px;
 }
+
+/* Keep short labels such as Odometer together on narrow phones. */
+.live-value-button .live-widget-title {
+  font-size: min(10px, 15cqi);
+}

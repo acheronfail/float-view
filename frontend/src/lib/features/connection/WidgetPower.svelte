@@ -98,7 +98,7 @@
   <section
     class:battery-warning={!!warning}
     class:over-voltage={warning === 'overVoltage'}
-    class:p-1.5={!!onbms}
+    class:with-bms={!!onbms}
     class="relative flex h-full min-h-0 flex-col overflow-hidden"
     aria-labelledby={`${idPrefix}-title`}
   >
@@ -179,6 +179,10 @@
 {/if}
 
 <style>
+  .with-bms {
+    padding: 0.375rem;
+  }
+
   .battery-alert-label {
     display: inline-flex;
     align-items: center;
@@ -312,6 +316,10 @@
   }
 
   @media (max-height: 40rem) {
+    .with-bms {
+      padding-block: 0;
+    }
+
     .power-heading {
       margin-bottom: 0.25rem;
     }

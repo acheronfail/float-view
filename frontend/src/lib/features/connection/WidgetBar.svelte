@@ -99,15 +99,21 @@
   {/if}
 
   {#if showLabels}
-    <div class={`mt-1 min-w-0 ${label ? 'col-start-2' : 'col-start-1'}`}>
+    <div class={`[container-type:inline-size] mt-1 min-w-0 ${label ? 'col-start-2' : 'col-start-1'}`}>
       <svg
         class="block h-4 w-full overflow-visible text-[0.625rem] text-muted/70"
         width="100%"
         height="16"
         aria-hidden="true"
       >
-        {#each tickValues as tickValue (tickValue)}
-          <text x={`${position(tickValue)}%`} y="11" fill="currentColor" text-anchor={anchor(tickValue)}>
+        {#each tickValues as tickValue, index (tickValue)}
+          <text
+            class:near-end={tickValues.length > 4 && (index === 1 || index === tickValues.length - 2)}
+            x={`${position(tickValue)}%`}
+            y="11"
+            fill="currentColor"
+            text-anchor={anchor(tickValue)}
+          >
             {format(tickValue)}
           </text>
         {/each}
@@ -115,3 +121,11 @@
     </div>
   {/if}
 </div>
+
+<style>
+  @container (max-width: 13rem) {
+    .near-end {
+      display: none;
+    }
+  }
+</style>

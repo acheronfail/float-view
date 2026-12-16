@@ -279,6 +279,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await current.click();
       await page.waitForURL(`**/#/sessions/${sessionId}`);
       await page.goto(`${endpoint.origin}/#/sessions`);
+      await current.waitFor();
 
       showOtherBoard = true;
       await page.reload();

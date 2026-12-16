@@ -177,10 +177,23 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
                 header: rect('main header'),
                 numbers: rect('[aria-label="Live number widgets"]'),
                 gauge: rect('[aria-labelledby="gauge-title gauge-description"]'),
-                centre: rect('[aria-label^="Choose value for box 5"]'),
+                centre: rect('button[aria-describedby~="live-number-4"]'),
                 batteryBar: rect('[aria-labelledby="power-title"] [role="progressbar"]'),
                 battery: rect('[aria-labelledby="power-title"]'),
                 temperatures: rect('[aria-labelledby="temperatures-title"]'),
+                crowdedScales: [
+                  ...live.querySelectorAll(
+                    '[aria-labelledby="power-title"] svg, [aria-labelledby="temperatures-title"] svg'
+                  ),
+                ].filter((svg) => {
+                  const labels = [...svg.querySelectorAll('text')]
+                    .map((text) => text.getBoundingClientRect())
+                    .filter((rect) => rect.width);
+                  return labels.some((label, index) => index > 0 && label.left < labels[index - 1]!.right + 1);
+                }).length,
+                wrappedTitles: [...live.querySelectorAll('.live-widget-title')]
+                  .filter((el) => el.clientHeight > parseFloat(getComputedStyle(el).lineHeight) + 1)
+                  .map((el) => el.textContent?.trim()),
                 controls: [...document.querySelectorAll('main header button')]
                   .filter((el) => !el.closest('dialog'))
                   .map((el) => {
@@ -193,6 +206,8 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
             await page.screenshot({ path: path.join(output, engineName, `${key}.png`) });
             const issues: string[] = [];
             if (metrics.horizontalOverflow) issues.push('horizontal overflow');
+            if (metrics.crowdedScales) issues.push('scale labels overlap');
+            if (metrics.wrappedTitles.length) issues.push(`wrapped titles: ${metrics.wrappedTitles.join(', ')}`);
             const shortFallback = viewport.viewport.height <= 320;
             if (!shortFallback && metrics.live.scrollHeight > metrics.live.clientHeight + 1)
               issues.push(`unexpected live scrolling (${metrics.live.scrollHeight}/${metrics.live.clientHeight}px)`);
@@ -223,7 +238,7 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
             if (!batteryVisible) issues.push('battery cannot be scrolled fully into view');
             if (metrics.live.scrollHeight > metrics.live.clientHeight + 1)
               await page.screenshot({ path: path.join(output, engineName, `${key}-scrolled.png`) });
-            const centre = page.getByRole('button', { name: /^Choose value for box 5:/ });
+            const centre = live.locator('button[aria-describedby~="live-number-4"]');
             await centre.scrollIntoViewIfNeeded();
             const centreReachable = await centre.evaluate((el) => {
               const rect = el.getBoundingClientRect();

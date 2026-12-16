@@ -138,6 +138,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.waitForURL(/#\/sessions$/);
 
       const boardLink = page.locator(`a[href="${boardHref}"]`);
+      await boardLink.waitFor({ state: 'visible' });
       await boardLink.focus();
       await page.keyboard.press('Enter');
       const rideLink = page.locator(
@@ -198,21 +199,24 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await panel.getByRole('button', { name: 'Close without saving failed changes' }).tap();
       await panel.waitFor({ state: 'hidden' });
       failUpdates = false;
-      // The return link renders before the ride loads. Reloading then can cancel the initial reads in WebKit.
-      const firstSeries = page.waitForResponse(
-        (response) =>
-          response.url().endsWith('/api/session-data') && response.request().postDataJSON().kind === 'series'
-      );
+      // Live refreshes can supersede a read after headers arrive. Wait for a completed series before reloading.
       await menu.tap();
-      await page
-        .getByRole('dialog', { name: 'Board actions', exact: true })
-        .getByRole('button', { name: 'Current ride', exact: true })
-        .tap();
+      const [series] = await Promise.all([
+        page.waitForEvent(
+          'requestfinished',
+          (request) =>
+            request.url().endsWith('/api/session-data') &&
+            request.method() === 'POST' &&
+            request.postDataJSON().kind === 'series'
+        ),
+        page
+          .getByRole('dialog', { name: 'Board actions', exact: true })
+          .getByRole('button', { name: 'Current ride', exact: true })
+          .tap(),
+      ]);
+      assert.equal((await series.response())?.status(), 200);
       const backToBoard = page.getByRole('link', { name: 'Back to board', exact: true });
       await backToBoard.waitFor();
-      const response = await firstSeries;
-      assert.equal(response.status(), 200);
-      assert.equal(await response.finished(), null);
       await page.reload();
       await backToBoard.waitFor();
       await client.request('device.disconnect', {});
