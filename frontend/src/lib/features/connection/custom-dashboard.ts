@@ -1,5 +1,12 @@
-import type { CustomDashboard, DashboardWidget, DashboardSize, LiveWidgetSlots } from '$lib/backend/contract';
+import {
+  dashboardCatalog,
+  type CustomDashboard,
+  type DashboardWidget,
+  type DashboardSize,
+  type LiveWidgetSlots,
+} from '$lib/backend/contract';
 import { dashboardDimensions } from '$lib/backend/custom-dashboard';
+import { isLighting } from './lighting';
 import { liveValueCatalog } from './live-values';
 
 export type DashboardGridGeometry = { columns: number; cellSize: number; rowSize: number; gap: number };
@@ -28,12 +35,10 @@ export function readingBarGeometry(value: number | null, range: { min: number; m
 }
 
 export function widgetTitle(widget: DashboardWidget): string {
-  if (widget.kind === 'action') return widget.action === 'themeToggle' ? 'Light / dark mode' : 'Save ride marker';
+  if (widget.kind === 'action') return dashboardCatalog.actions[widget.action].name;
   if (widget.kind === 'reading') return liveValueCatalog[widget.field].name;
   if (widget.kind === 'control') return liveValueCatalog[widget.control].name;
-  return { speedGauge: 'Speed and load', battery: 'Battery', temperatures: 'Temperatures', footpads: 'Footpads' }[
-    widget.visual
-  ];
+  return dashboardCatalog.visuals[widget.visual].name;
 }
 export function defaultDashboard(slots: LiveWidgetSlots): CustomDashboard {
   const widgets: DashboardWidget[] = slots.flatMap((field, i): DashboardWidget[] =>
@@ -42,7 +47,7 @@ export function defaultDashboard(slots: LiveWidgetSlots): CustomDashboard {
       : [
           field === 'themeToggle'
             ? { id: `slot-${i}`, size: 'compact', kind: 'action', action: 'themeToggle' }
-            : field === 'headlights' || field === 'leds'
+            : isLighting(field)
               ? { id: `slot-${i}`, size: 'compact', kind: 'control', control: field }
               : { id: `slot-${i}`, size: 'compact', kind: 'reading', field, presentation: 'number' },
         ]

@@ -1052,8 +1052,14 @@ export interface DashboardDimensions {
   rows: number;
 }
 /** Existing named footprints remain supported; new selections use explicit dimensions. */
-export type DashboardSize = 'compact' | 'medium' | 'large' | DashboardDimensions;
-export type DashboardPresentation = 'number' | 'bar' | 'gauge' | 'trend';
+export type DashboardSize = keyof typeof dashboardCatalog.sizes | DashboardDimensions;
+export type DashboardPresentation = keyof typeof dashboardCatalog.presentations;
+export type DashboardVisual = keyof typeof dashboardCatalog.visuals;
+export type DashboardAction = keyof typeof dashboardCatalog.actions;
+export type DashboardControl = Extract<RefloatControl, keyof typeof dashboardCatalog.slots>;
+export const dashboardControls = Object.entries(dashboardCatalog.slots)
+  .filter(([, slot]) => 'control' in slot && slot.control)
+  .map(([key]) => key as DashboardControl);
 /** Ranges use metric display units: km/h, km, °C, percent, ms, or the catalogue unit. */
 export interface DashboardRange {
   min: number;
@@ -1061,9 +1067,9 @@ export interface DashboardRange {
 }
 export type DashboardWidget = { id: string; size: DashboardSize } & (
   | { kind: 'reading'; field: DashboardReading; presentation: DashboardPresentation; range?: DashboardRange }
-  | { kind: 'visual'; visual: 'speedGauge' | 'battery' | 'temperatures' | 'footpads' }
-  | { kind: 'control'; control: 'headlights' | 'leds' }
-  | { kind: 'action'; action: 'rideMarker' | 'themeToggle' }
+  | { kind: 'visual'; visual: DashboardVisual }
+  | { kind: 'control'; control: DashboardControl }
+  | { kind: 'action'; action: DashboardAction }
 );
 /** Closed version-1 shape: <=24 widgets, unique 1–64 ASCII identifier IDs, <=8,192 UTF-8 bytes.
  * The complete Board Profile remains bounded to 16,384 bytes. */
@@ -1071,8 +1077,8 @@ export interface CustomDashboard {
   version: 1;
   widgets: DashboardWidget[];
 }
-export const MAX_DASHBOARD_WIDGETS = 24;
-export const MAX_DASHBOARD_BYTES = 8192;
+export const MAX_DASHBOARD_WIDGETS = dashboardCatalog.maxWidgets;
+export const MAX_DASHBOARD_BYTES = dashboardCatalog.maxBytes;
 export type LiveWidgetSlots = [LiveWidgetField, LiveWidgetField, LiveWidgetField, LiveWidgetField, LiveWidgetField];
 export const defaultLiveWidgetSlots = dashboardCatalog.defaultSlots as LiveWidgetSlots;
 

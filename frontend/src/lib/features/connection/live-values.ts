@@ -72,7 +72,7 @@ export function liveValue(
                     : sample.packVoltageV * sample.batteryCurrentA
                   : field === 'estimatedBatteryLevel'
                     ? estimatedLevel
-                    : field === 'empty' || field === 'headlights' || field === 'leds' || field === 'themeToggle'
+                    : Object.hasOwn(dashboardCatalog.slots, field)
                       ? null
                       : (sample?.[field as keyof LiveSample] as number | null | undefined);
   const unit = displayUnit(definition.unit, units);

@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { liveWidgetFields } from '$lib/backend/contract';
+import { dashboardReadings, dashboardCatalog } from '$lib/backend/contract';
 import { dashboardDomain, validCustomDashboard } from '$lib/backend/custom-dashboard';
 import { pickerGroups, readingCategories, widgetCatalog } from './widget-catalog';
 describe('widget discovery', () => {
   it('makes every reading discoverable exactly once with a valid Number/1×1 default', () => {
-    const expected = liveWidgetFields.filter(
-      (field) => !['empty', 'headlights', 'leds', 'themeToggle'].includes(field)
-    );
+    const expected = dashboardReadings;
+    expect(new Set(Object.values(dashboardCatalog.readings).map(({ order }) => order)).size).toBe(expected.length);
     const actual = readingCategories.flatMap((category) => category.fields);
     expect([...actual].sort()).toEqual([...expected].sort());
     for (const entry of widgetCatalog) {

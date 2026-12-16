@@ -1,16 +1,22 @@
-import type { ActiveConnection, LiveWidgetField } from '$lib/backend/contract';
-export type LightingControl = 'headlights' | 'leds';
+import {
+  dashboardCatalog,
+  dashboardControls,
+  type DashboardControl,
+  type ActiveConnection,
+  type LiveWidgetField,
+} from '$lib/backend/contract';
+export type LightingControl = DashboardControl;
 export function isLighting(field: LiveWidgetField): field is LightingControl {
-  return field === 'headlights' || field === 'leds';
+  return dashboardControls.some((control) => control === field);
 }
 export function exampleLightingBox(checked: boolean) {
   return { checked, pending: false, disabled: false, status: checked ? 'On' : 'Off' };
 }
 export function lightingMenuActions(connection: ActiveConnection) {
   if (!connection.refloatControls?.lightingAvailable || connection.refloatControls.status === 'unavailable') return [];
-  return (['leds', 'headlights'] as const).map((control) => ({
+  return dashboardControls.toReversed().map((control) => ({
     control,
-    label: control === 'leds' ? 'LEDs' : 'Headlights',
+    label: dashboardCatalog.slots[control].name,
     ...lightingBox(connection, control),
   }));
 }

@@ -1,5 +1,7 @@
 import {
   dashboardCatalog,
+  dashboardControls,
+  type DashboardPresentation,
   MAX_DASHBOARD_BYTES,
   MAX_DASHBOARD_WIDGETS,
   type CustomDashboard,
@@ -38,11 +40,7 @@ export function dashboardRangeValue(
 
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const keys = (v: Record<string, unknown>, allowed: string[]) => Object.keys(v).every((k) => allowed.includes(k));
-const namedDimensions = {
-  compact: { columns: 1, rows: 1 },
-  medium: { columns: 2, rows: 2 },
-  large: { columns: 4, rows: 2 },
-} as const;
+const namedDimensions = dashboardCatalog.sizes;
 export function dashboardDimensions(size: DashboardSize): DashboardDimensions {
   return typeof size === 'string' ? namedDimensions[size] : size;
 }
@@ -81,19 +79,19 @@ export function validCustomDashboard(value: unknown): value is CustomDashboard {
       return (
         keys(w, ['id', 'size', 'kind', 'visual']) &&
         typeof w.visual === 'string' &&
-        ['speedGauge', 'battery', 'temperatures', 'footpads'].includes(w.visual)
+        Object.hasOwn(dashboardCatalog.visuals, w.visual)
       );
     if (w.kind === 'action')
       return (
         keys(w, ['id', 'size', 'kind', 'action']) &&
         typeof w.action === 'string' &&
-        ['rideMarker', 'themeToggle'].includes(w.action)
+        Object.hasOwn(dashboardCatalog.actions, w.action)
       );
     if (w.kind === 'control')
       return (
         keys(w, ['id', 'size', 'kind', 'control']) &&
         typeof w.control === 'string' &&
-        ['headlights', 'leds'].includes(w.control)
+        dashboardControls.some((control) => control === w.control)
       );
     if (
       w.kind !== 'reading' ||
@@ -101,11 +99,11 @@ export function validCustomDashboard(value: unknown): value is CustomDashboard {
       typeof w.field !== 'string' ||
       !Object.hasOwn(dashboardCatalog.readings, w.field) ||
       typeof w.presentation !== 'string' ||
-      !['number', 'bar', 'gauge', 'trend'].includes(w.presentation)
+      !Object.hasOwn(dashboardCatalog.presentations, w.presentation)
     )
       return false;
     const domain = dashboardDomain(w.field as DashboardReading);
-    if (['bar', 'gauge'].includes(w.presentation) && !domain) return false;
+    if (dashboardCatalog.presentations[w.presentation as DashboardPresentation].requiresRange && !domain) return false;
     if ('range' in w) {
       const r = w.range;
       if (

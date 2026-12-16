@@ -16,9 +16,27 @@ struct Reading {
 }
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct Presentation {
+    requires_range: bool,
+}
+#[derive(serde::Deserialize)]
+struct Slot {
+    #[serde(default)]
+    control: bool,
+}
+type Choices = BTreeMap<String, serde::de::IgnoredAny>;
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Catalog {
+    max_widgets: usize,
+    max_bytes: usize,
+    sizes: Choices,
+    visuals: Choices,
+    actions: Choices,
+    presentations: BTreeMap<String, Presentation>,
     default_slots: [String; 5],
-    slots: BTreeMap<String, serde::de::IgnoredAny>,
+    slots: BTreeMap<String, Slot>,
     readings: BTreeMap<String, Reading>,
     domains: BTreeMap<String, Domain>,
 }
@@ -37,11 +55,11 @@ fn keys(v: &Value, allowed: &[&str]) -> bool {
     v.as_object()
         .is_some_and(|o| o.keys().all(|k| allowed.contains(&k.as_str())))
 }
-fn one(v: &Value, allowed: &[&str]) -> bool {
-    v.as_str().is_some_and(|s| allowed.contains(&s))
+fn one(v: &Value, allowed: &Choices) -> bool {
+    v.as_str().is_some_and(|s| allowed.contains_key(s))
 }
 fn valid_size(size: &Value) -> bool {
-    one(size, &["compact", "medium", "large"])
+    one(size, &CATALOG.sizes)
         || (size.is_object()
             && keys(size, &["columns", "rows"])
             && ["columns", "rows"].iter().all(|key| {
@@ -57,12 +75,12 @@ pub(crate) fn validate(value: &Value) -> Result<()> {
     let valid = || -> Option<()> {
         if !keys(value, &["version", "widgets"])
             || value["version"].as_u64()? != 1
-            || serde_json::to_vec(value).ok()?.len() > 8192
+            || serde_json::to_vec(value).ok()?.len() > CATALOG.max_bytes
         {
             return None;
         }
         let widgets = value["widgets"].as_array()?;
-        if widgets.len() > 24 {
+        if widgets.len() > CATALOG.max_widgets {
             return None;
         }
         let mut ids = HashSet::new();
@@ -81,30 +99,26 @@ pub(crate) fn validate(value: &Value) -> Result<()> {
             match w["kind"].as_str()? {
                 "visual"
                     if keys(w, &["id", "size", "kind", "visual"])
-                        && one(
-                            &w["visual"],
-                            &["speedGauge", "battery", "temperatures", "footpads"],
-                        ) => {}
+                        && one(&w["visual"], &CATALOG.visuals) => {}
                 "action"
                     if keys(w, &["id", "size", "kind", "action"])
-                        && one(&w["action"], &["rideMarker", "themeToggle"]) => {}
+                        && one(&w["action"], &CATALOG.actions) => {}
                 "control"
                     if keys(w, &["id", "size", "kind", "control"])
-                        && one(&w["control"], &["headlights", "leds"]) => {}
+                        && CATALOG.slots.get(w["control"].as_str()?)?.control => {}
                 "reading" => {
                     let field = w["field"].as_str()?;
-                    if !keys(w, &["id", "size", "kind", "field", "presentation", "range"])
-                        || !one(&w["presentation"], &["number", "bar", "gauge", "trend"])
-                    {
+                    if !keys(w, &["id", "size", "kind", "field", "presentation", "range"]) {
                         return None;
                     }
+                    let presentation = CATALOG.presentations.get(w["presentation"].as_str()?)?;
                     let bounds = CATALOG
                         .readings
                         .get(field)?
                         .domain
                         .as_ref()
                         .map(|key| CATALOG.domains[key].bounds);
-                    if one(&w["presentation"], &["bar", "gauge"]) && bounds.is_none() {
+                    if presentation.requires_range && bounds.is_none() {
                         return None;
                     }
                     if let Some(r) = w.get("range") {

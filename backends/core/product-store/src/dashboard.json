@@ -1,5 +1,28 @@
 {
   "defaultSlots": ["empty", "powerW", "elapsedMs", "odometerM", "distanceM"],
+  "maxWidgets": 24,
+  "maxBytes": 8192,
+  "sizes": {
+    "compact": {"columns": 1, "rows": 1},
+    "medium": {"columns": 2, "rows": 2},
+    "large": {"columns": 4, "rows": 2}
+  },
+  "presentations": {
+    "number": {"label": "Number", "requiresRange": false},
+    "bar": {"label": "Bar", "requiresRange": true},
+    "gauge": {"label": "Gauge", "requiresRange": true},
+    "trend": {"label": "Chart", "requiresRange": false}
+  },
+  "visuals": {
+    "speedGauge": {"name": "Speed and load", "size": {"columns": 3, "rows": 3}},
+    "battery": {"name": "Battery", "pickerName": "Battery panel", "size": {"columns": 2, "rows": 1}},
+    "temperatures": {"name": "Temperatures", "size": {"columns": 2, "rows": 2}},
+    "footpads": {"name": "Footpads", "size": {"columns": 2, "rows": 1}}
+  },
+  "actions": {
+    "themeToggle": {"name": "Light / dark mode", "description": "Toggle appearance theme"},
+    "rideMarker": {"name": "Save ride marker", "description": "Mark a moment in your ride"}
+  },
   "domains": {
     "temperature": {"bounds": [-100, 300], "initial": [0, 100]},
     "current": {"bounds": [-2000, 2000], "initial": [-100, 100]},
@@ -12,8 +35,8 @@
   },
   "slots": {
     "empty": {"name": "Empty", "label": "Hold to set", "unit": "", "digits": 0},
-    "headlights": {"name": "Headlights", "label": "Headlights", "unit": "", "digits": 0},
-    "leds": {"name": "LEDs", "label": "LEDs", "unit": "", "digits": 0},
+    "headlights": {"control": true, "name": "Headlights", "label": "Headlights", "unit": "", "digits": 0},
+    "leds": {"control": true, "name": "LEDs", "label": "LEDs", "unit": "", "digits": 0},
     "themeToggle": {"name": "Light / dark mode", "label": "Appearance", "unit": "", "digits": 0}
   },
   "readings": {

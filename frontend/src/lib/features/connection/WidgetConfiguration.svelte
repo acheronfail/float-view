@@ -1,7 +1,13 @@
 <script lang="ts">
+  import { actions, visuals } from './widget-catalog';
   import { untrack } from 'svelte';
   import {
+    dashboardCatalog,
+    dashboardControls,
     dashboardReadings,
+    type DashboardVisual,
+    type DashboardControl,
+    type DashboardAction,
     type DashboardWidget,
     type DashboardPresentation,
     type DashboardReading,
@@ -54,7 +60,7 @@
   );
   const domain = $derived(working.kind === 'reading' ? dashboardDomain(working.field) : null);
   const canRange = $derived(
-    working.kind === 'reading' && (working.presentation === 'bar' || working.presentation === 'gauge')
+    working.kind === 'reading' && dashboardCatalog.presentations[working.presentation].requiresRange
   );
   const rangeUnit = $derived(working.kind === 'reading' ? liveValue(working.field, null, units).unit : '');
   let useRange = $state(untrack(() => working.kind === 'reading' && !!working.range));
@@ -73,11 +79,11 @@
     const [kind, selected] = value.split(':');
     const base = { id: working.id, size: working.size };
     if (kind === 'reading') working = { ...base, kind, field: selected as DashboardReading, presentation: 'number' };
-    else if (kind === 'action') working = { ...base, kind, action: selected as 'rideMarker' | 'themeToggle' };
-    else if (kind === 'control') working = { ...base, kind, control: selected as 'headlights' | 'leds' };
-    else
-      working = { ...base, kind: 'visual', visual: selected as 'battery' | 'speedGauge' | 'temperatures' | 'footpads' };
-    if (adding && working.kind === 'visual' && working.visual === 'speedGauge') working.size = { columns: 3, rows: 3 };
+    else if (kind === 'action') working = { ...base, kind, action: selected as DashboardAction };
+    else if (kind === 'control') working = { ...base, kind, control: selected as DashboardControl };
+    else working = { ...base, kind: 'visual', visual: selected as DashboardVisual };
+    if (adding && working.kind === 'visual' && working.visual === 'speedGauge')
+      working.size = { ...dashboardCatalog.visuals[working.visual].size };
     useRange = false;
     resetRange();
   }
@@ -95,14 +101,9 @@
   });
   const dimensions = $derived(dashboardDimensions(working.size));
   const presentations = $derived(
-    (
-      [
-        { value: 'number', label: 'Number' },
-        { value: 'bar', label: 'Bar' },
-        { value: 'gauge', label: 'Gauge' },
-        { value: 'trend', label: 'Chart' },
-      ] as const
-    ).filter((option) => domain || option.value === 'number' || option.value === 'trend')
+    Object.entries(dashboardCatalog.presentations)
+      .filter(([, option]) => domain || !option.requiresRange)
+      .map(([value, option]) => ({ value: value as DashboardPresentation, label: option.label }))
   );
   const hasLargePresets = $derived(
     (working.kind === 'reading' && (working.presentation === 'gauge' || working.presentation === 'trend')) ||
@@ -171,17 +172,19 @@
               >{liveValueCatalog[field].name}</option
             >{/each}</optgroup
         >
-        <optgroup label="Visualisations"
-          ><option value="visual:speedGauge">Speed and load</option><option value="visual:battery">Battery</option
-          ><option value="visual:temperatures">Temperatures</option><option value="visual:footpads">Footpads</option
-          ></optgroup
-        >
-        <optgroup label="Controls"
-          ><option value="control:headlights">Headlights</option><option value="control:leds">LEDs</option><option
-            value="action:rideMarker">Save ride marker</option
-          >
-          <option value="action:themeToggle">Light / dark mode</option></optgroup
-        >
+        <optgroup label="Visualisations">
+          {#each visuals as visual (visual)}
+            <option value={`visual:${visual}`}>{dashboardCatalog.visuals[visual].name}</option>
+          {/each}
+        </optgroup>
+        <optgroup label="Controls">
+          {#each dashboardControls as control (control)}
+            <option value={`control:${control}`}>{liveValueCatalog[control].name}</option>
+          {/each}
+          {#each actions.toReversed() as action (action)}
+            <option value={`action:${action}`}>{dashboardCatalog.actions[action].name}</option>
+          {/each}
+        </optgroup>
       </select>
     </label>
     {#if working.kind === 'reading'}
