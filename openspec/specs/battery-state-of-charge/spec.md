@@ -33,7 +33,7 @@ Estimation SHALL require a selected profile and valid saved series and parallel 
 
 ### Requirement: Versioned battery cell catalog
 
-The system SHALL offer the profiles and voltage knots recorded in `backends/core/product-store/tests/battery-profile-data.json`, retaining source provenance and catalog version. Generic linear SHALL require an explicit manual selection or an explicitly selected named preset that resolves to that profile; it SHALL NOT be inferred from controller identity or matching electrical settings.
+The system SHALL offer the profiles and voltage knots recorded in `backends/core/product-store/src/battery-profile-data.json`, retaining source provenance and catalog version. Generic linear SHALL require an explicit manual selection or an explicitly selected named preset that resolves to that profile; it SHALL NOT be inferred from controller identity or matching electrical settings.
 
 #### Scenario: Select Reliance RS50
 
