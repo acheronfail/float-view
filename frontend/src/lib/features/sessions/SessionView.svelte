@@ -261,6 +261,7 @@
     };
     appHeader.set(headerOwner, {
       title: isActive ? 'Current ride' : (sessionStartDateLabel(session?.startedAt) ?? 'Session'),
+      titleClass: isActive ? undefined : 'text-lg leading-tight font-semibold',
       backHref: returnHref,
       backLabel: fromLive ? 'Back to board' : boardSavedDeviceId ? 'Board sessions' : 'Sessions',
       ...(session
