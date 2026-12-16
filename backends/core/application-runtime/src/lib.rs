@@ -263,6 +263,21 @@ impl ApplicationRuntime {
         }
     }
 
+    pub fn save_tune(
+        &mut self,
+        elapsed_ms: u64,
+        at_ms: i64,
+        settings: Vec<session::RecordedSetting>,
+    ) -> Result<CommitMarker, RuntimeError> {
+        let boundary = self
+            .session
+            .as_mut()
+            .ok_or(RuntimeError::SessionNotAttached)?
+            .append_tune(elapsed_ms, at_ms, settings)?;
+        self.session_marker = Some(boundary.clone());
+        Ok(boundary)
+    }
+
     pub fn save_connection_context(
         &mut self,
         operation_id: &str,

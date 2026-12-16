@@ -1174,6 +1174,7 @@ impl BackendService {
     }
     pub(crate) fn complete_configuration(&mut self) {
         let app = self.runtime.snapshot().application;
+        self.record_current_tune(&app);
         if app.configuration.pending.is_some() {
             return;
         }

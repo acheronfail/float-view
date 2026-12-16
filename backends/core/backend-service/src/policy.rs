@@ -32,6 +32,7 @@ pub(crate) struct Connection {
     pub session_elapsed_offset: u64,
     pub continuity: c::discovery::Continuity,
     pub package_version: Option<String>,
+    last_tune_read: Option<(u64, u64)>,
     pub context_activation: Option<(u64, String)>,
     pub latest: Option<telemetry::NormalizedSample>,
     pub latest_load: float_view_application_runtime::load::Load,
@@ -916,6 +917,7 @@ impl BackendService {
             continuity: c::discovery::Continuity::default(),
             refloat_draft_key: None,
             package_version: None,
+            last_tune_read: None,
             context_activation: None,
             latest: None,
             latest_load: Default::default(),
@@ -1697,6 +1699,100 @@ impl BackendService {
         }
         self.complete_configuration();
         Ok(())
+    }
+
+    pub(crate) fn record_current_tune(&mut self, app: &c::Snapshot) {
+        use c::configuration_codec::{ConfigurationValue as V, FieldType};
+        use session::{RecordedSetting, RecordedValue};
+        let Some(active) = self.policy.active.as_mut() else {
+            return;
+        };
+        let (Some(ride), Some(start), Some(current)) = (
+            &mut active.session,
+            active.session_start,
+            app.configuration.current.as_ref(),
+        ) else {
+            return;
+        };
+        let key = (app.generation.0, current.revision);
+        if app.standalone_bms
+            || active.last_tune_read == Some(key)
+            || active.context_activation.as_ref().map(|a| a.0) != Some(app.generation.0)
+        {
+            return;
+        }
+        let Some(schema) = self.runtime.configuration_schema() else {
+            return;
+        };
+        active.last_tune_read = Some(key);
+        let settings = schema
+            .fields
+            .iter()
+            .filter(|f| float_view_product_store::is_tune_field(&f.name, schema))
+            .map(|f| {
+                let (_, value) = current.values.iter().find(|(name, _)| name == &f.name)?;
+                let choice = match value {
+                    V::Integer(n) if f.field_type == FieldType::Enumeration => {
+                        f.choices.get(*n as usize).cloned()
+                    }
+                    _ => None,
+                };
+                let (scale, precision, suffix) = if f.edit_as_percentage {
+                    let bound = f
+                        .minimum
+                        .unwrap_or_default()
+                        .abs()
+                        .max(f.maximum.unwrap_or_default().abs());
+                    (100.0 / bound, Some(0), "%".into())
+                } else {
+                    (
+                        f.editor_scale,
+                        f.precision.and_then(|p| p.try_into().ok()),
+                        f.suffix.trim().to_owned(),
+                    )
+                };
+                Some(RecordedSetting {
+                    name: f.name.clone(),
+                    label: f.long_name.clone(),
+                    choice,
+                    scale,
+                    precision,
+                    suffix,
+                    value: match value {
+                        V::Integer(v) => RecordedValue::Number(*v as f64),
+                        V::Decimal(v) => RecordedValue::Number(*v),
+                        V::Boolean(v) => RecordedValue::Boolean(*v),
+                        V::String(v) => RecordedValue::Text(v.clone()),
+                    },
+                })
+            })
+            .collect::<Option<Vec<_>>>();
+        let Some(settings) = settings.filter(|s| !s.is_empty()) else {
+            return;
+        };
+        // Optional history must never turn an accepted board read into a failed write.
+        let elapsed = active
+            .session_elapsed_offset
+            .saturating_add(self.policy.exchange.now.saturating_sub(start));
+        let marker = match self
+            .runtime
+            .save_tune(elapsed, self.policy.exchange.epoch, settings)
+        {
+            Ok(marker) => marker,
+            Err(error) => {
+                self.runtime_failure(&error, None);
+                return;
+            }
+        };
+        if marker.committed_event_sequence > ride.committed_event_sequence
+            && self
+                .store
+                .apply_session_marker(&ride.session_id, &marker)
+                .is_ok()
+            && let Ok(updated) = self.store.session(&ride.session_id)
+        {
+            *ride = updated;
+        }
     }
 
     fn activate_standalone_bms(

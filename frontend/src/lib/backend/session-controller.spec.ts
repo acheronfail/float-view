@@ -4,6 +4,7 @@ import { SessionDataClient } from './session-data-client';
 import type { SessionMetadata } from './contract';
 
 const metadata: SessionMetadata = {
+  tuneCount: 0,
   connectionContextCount: 0,
   markerCount: 0,
   recordingBreaks: [],

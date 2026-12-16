@@ -1,5 +1,7 @@
 import {
   type ConnectionContextEvent,
+  type RecordedTune,
+  MAX_TUNE_PAGE,
   MAX_SESSION_CURSOR_BYTES,
   MAX_SESSION_MARKER_ROWS,
   type SessionRideMarker,
@@ -26,6 +28,7 @@ export type SessionDataKind =
   | 'events'
   | 'locations'
   | 'markers'
+  | 'tuneHistory'
   | 'connectionContexts'
   | 'rideTime';
 export type SessionDataRange = { startElapsedMs: number; endElapsedMs: number };
@@ -59,6 +62,17 @@ export interface SessionEventsRequest extends SessionDataRequestBase {
   kind: 'events';
   limit: number;
   cursor?: string | null;
+}
+
+export interface SessionTuneHistoryRequest extends SessionDataRequestBase {
+  kind: 'tuneHistory';
+  limit: number;
+  cursor?: string | null;
+}
+export interface SessionTuneHistoryResult extends SessionDataRequestBase {
+  kind: 'tuneHistory';
+  tunes: RecordedTune[];
+  nextCursor: string | null;
 }
 
 export interface SessionConnectionContextsRequest extends SessionDataRequestBase {
@@ -109,6 +123,7 @@ export type SessionDataRequest =
   | SessionEventsRequest
   | SessionLocationsRequest
   | SessionMarkersRequest
+  | SessionTuneHistoryRequest
   | SessionConnectionContextsRequest
   | SessionRideTimeRequest;
 
@@ -198,6 +213,7 @@ export type SessionDataResult =
   | SessionEventsResult
   | SessionLocationsResult
   | SessionMarkersResult
+  | SessionTuneHistoryResult
   | SessionConnectionContextsResult
   | SessionRideTimeResult;
 
@@ -256,6 +272,7 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
     request.kind !== 'events' &&
     request.kind !== 'locations' &&
     request.kind !== 'markers' &&
+    request.kind !== 'tuneHistory' &&
     request.kind !== 'connectionContexts' &&
     request.kind !== 'rideTime'
   ) {
@@ -329,6 +346,16 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
     if (request.cursor !== undefined && request.cursor !== null) validateCursor(request.cursor);
     return { ...request, fields, limit } as SessionSamplesRequest;
   }
+  if (request.kind === 'tuneHistory') {
+    if (
+      Object.keys(request).some((key) => !['kind', 'sessionId', 'snapshot', 'range', 'limit', 'cursor'].includes(key))
+    )
+      throw new SessionDataProtocolError('Unexpected tune history parameters');
+    if (!finiteInteger(request.limit) || request.limit < 1 || request.limit > MAX_TUNE_PAGE)
+      throw new SessionDataProtocolError('Tune page size is out of bounds');
+    if (request.cursor != null) validateCursor(request.cursor);
+    return request as SessionTuneHistoryRequest;
+  }
   if (request.kind === 'connectionContexts') {
     if (!finiteInteger(request.limit) || request.limit < 1 || request.limit > 64)
       throw new SessionDataProtocolError('Connection context page size is out of bounds');
@@ -394,6 +421,65 @@ export function validateSessionDataResult(value: unknown, request: SessionDataRe
       previousEnd = interval[1];
     }
     return result as SessionRideTimeResult;
+  }
+  if (result.kind === 'tuneHistory') {
+    if (
+      request.kind !== 'tuneHistory' ||
+      !Array.isArray(result.tunes) ||
+      result.tunes.length > request.limit ||
+      new TextEncoder().encode(JSON.stringify(value)).length > 262_144
+    )
+      throw new SessionDataProtocolError('Invalid tune page');
+    let sequence = 0;
+    let elapsed = request.range.startElapsedMs;
+    for (const tune of result.tunes) {
+      if (
+        !tune ||
+        Object.keys(tune).length !== 3 ||
+        !finiteInteger(tune.sequence) ||
+        tune.sequence <= sequence ||
+        tune.sequence > request.snapshot.committedEventSequence ||
+        !finiteInteger(tune.elapsedMs) ||
+        tune.elapsedMs < elapsed ||
+        tune.elapsedMs > request.range.endElapsedMs ||
+        tune.elapsedMs > request.snapshot.committedElapsedMs ||
+        !Array.isArray(tune.settings) ||
+        !tune.settings.length ||
+        tune.settings.length > 512
+      )
+        throw new SessionDataProtocolError('Invalid tune observation');
+      sequence = tune.sequence;
+      elapsed = tune.elapsedMs;
+      const names = new Set<string>();
+      for (const field of tune.settings) {
+        if (
+          !field ||
+          Object.keys(field).length !== 7 ||
+          typeof field.name !== 'string' ||
+          !field.name ||
+          names.has(field.name) ||
+          typeof field.label !== 'string' ||
+          typeof field.suffix !== 'string' ||
+          !(field.choice === null || typeof field.choice === 'string') ||
+          !(
+            field.precision === null ||
+            (finiteInteger(field.precision) && field.precision >= 0 && field.precision <= 20)
+          ) ||
+          !Number.isFinite(field.scale) ||
+          field.scale <= 0 ||
+          !(
+            typeof field.value === 'boolean' ||
+            typeof field.value === 'string' ||
+            (typeof field.value === 'number' && Number.isFinite(field.value * field.scale))
+          )
+        )
+          throw new SessionDataProtocolError('Invalid recorded setting');
+        names.add(field.name);
+      }
+    }
+    if (result.nextCursor !== null) validateCursor(result.nextCursor);
+    if (result.nextCursor && !result.tunes.length) throw new SessionDataProtocolError('Empty continuing tune page');
+    return result as SessionTuneHistoryResult;
   }
   if (result.kind === 'connectionContexts') {
     if (

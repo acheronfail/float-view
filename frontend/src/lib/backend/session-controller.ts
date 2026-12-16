@@ -1,5 +1,7 @@
 import type { SessionMetadata } from './contract.ts';
 import type {
+  SessionTuneHistoryRequest,
+  SessionTuneHistoryResult,
   SessionConnectionContextsRequest,
   SessionConnectionContextsResult,
   SessionDataRequest,
@@ -116,6 +118,16 @@ export class SessionReviewController {
       'events',
       { ...request, sessionId: this.metadata.summary.sessionId, snapshot: this.metadata.snapshot },
       (result): result is SessionEventsResult => result.kind === 'events'
+    );
+  }
+
+  async loadTuneHistory(
+    request: Omit<SessionTuneHistoryRequest, 'sessionId' | 'snapshot'>
+  ): Promise<SessionTuneHistoryResult> {
+    return this.load(
+      'tuneHistory',
+      { ...request, sessionId: this.metadata.summary.sessionId, snapshot: this.metadata.snapshot },
+      (result): result is SessionTuneHistoryResult => result.kind === 'tuneHistory'
     );
   }
 

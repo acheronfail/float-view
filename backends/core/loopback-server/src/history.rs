@@ -35,12 +35,16 @@ impl Backend {
             "events",
             "locations",
             "markers",
+            "tuneHistory",
             "connectionContexts",
             "rideTime",
         ]
         .contains(&kind.as_str())
         {
             return Err(Failure::InvalidRequest);
+        }
+        if kind == "tuneHistory" {
+            p.only(&["kind", "sessionId", "snapshot", "range", "limit", "cursor"])?;
         }
         let id = p.text("sessionId")?;
         let snapshot: PublishedBoundary = serde_json::from_value(request["snapshot"].clone())
@@ -109,7 +113,9 @@ impl Backend {
             }
         } else if kind != "rideTime" {
             limit = p.number("limit")? as usize;
-            let maximum = if kind == "connectionContexts" {
+            let maximum = if kind == "tuneHistory" {
+                float_view_application_runtime::session::MAX_TUNE_PAGE
+            } else if kind == "connectionContexts" {
                 float_view_application_runtime::session::MAX_CONTEXT_PAGE
             } else if kind == "markers" {
                 256
@@ -171,7 +177,9 @@ impl Backend {
             && let Some(raw) = &raw_cursor
         {
             let c = decode_cursor(raw, 512)?;
-            if (["markers", "connectionContexts"].contains(&kind.as_str()) && c["k"] != kind)
+            if ((["markers", "connectionContexts", "tuneHistory"].contains(&kind.as_str())
+                || c["k"] == "tuneHistory")
+                && c["k"] != kind)
                 || c["v"] != 1
                 || c["s"] != id
                 || c["b"] != request["snapshot"]
@@ -307,6 +315,15 @@ impl Backend {
                 } else {
                     Value::Null
                 };
+            }
+            ("tuneHistory", HistoryResult::TuneHistory(rows)) => {
+                response["nextCursor"] = if more {
+                    let last = rows.last().ok_or(Failure::Internal)?;
+                    json!(make_cursor(last.elapsed_ms, last.sequence)?)
+                } else {
+                    Value::Null
+                };
+                response["tunes"] = json!(rows);
             }
             ("connectionContexts", HistoryResult::ConnectionContexts(rows)) => {
                 response["contexts"] = json!(

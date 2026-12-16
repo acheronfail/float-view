@@ -961,6 +961,16 @@ async function exerciseProductMethods(
     limit: 256,
   });
   assert.equal(detail.markerCount, 2);
+  assert.ok(Number.isSafeInteger(detail.tuneCount));
+  const originalTunes = await client.sessionData({
+    kind: 'tuneHistory',
+    sessionId: session.sessionId,
+    snapshot: detail.snapshot,
+    range: historyRange,
+    limit: 3,
+  });
+  assert.equal(originalTunes.kind, 'tuneHistory');
+  if (originalTunes.kind === 'tuneHistory') assert.equal(originalTunes.tunes.length, Math.min(detail.tuneCount, 3));
   assert.ok(Number.isSafeInteger(detail.connectionContextCount));
   assert.ok(Array.isArray(detail.recordingBreaks) && detail.recordingBreaks.length <= 1000);
   const originalContexts = await client.sessionData({
@@ -1158,6 +1168,16 @@ async function exerciseProductMethods(
   };
   const prunedMarkers = await client.sessionData(prunedMarkerRequest);
   assert.equal(afterPrune.markerCount, detail.markerCount);
+  assert.equal(afterPrune.tuneCount, detail.tuneCount);
+  const prunedTunes = await client.sessionData({
+    kind: 'tuneHistory',
+    sessionId: session.sessionId,
+    snapshot: afterPrune.snapshot,
+    range: historyRange,
+    limit: 3,
+  });
+  if (originalTunes.kind === 'tuneHistory' && prunedTunes.kind === 'tuneHistory')
+    assert.deepEqual(prunedTunes.tunes, originalTunes.tunes);
   assert.equal(afterPrune.connectionContextCount, detail.connectionContextCount);
   assert.deepEqual(afterPrune.recordingBreaks, detail.recordingBreaks);
   const prunedContexts = await client.sessionData({
@@ -1271,6 +1291,7 @@ function historyRequests(prefix: Omit<SessionDataRequestBase, 'kind'>): SessionD
     { ...prefix, kind: 'samples', fields: ['speedKph'], mode: 'window', limit: 100 },
     { ...prefix, kind: 'events', limit: 100 },
     { ...prefix, kind: 'markers', limit: 256 },
+    { ...prefix, kind: 'tuneHistory', limit: 3 },
     { ...prefix, kind: 'connectionContexts', limit: 64 },
     { ...prefix, kind: 'locations', limit: 100 },
     {
@@ -1852,6 +1873,36 @@ export async function exerciseRefloatConfiguration(
     'conflict'
   );
 
+  const ride = connected.activeConnection?.activeSession;
+  async function recordedTunes() {
+    const metadata = await client.request('session.get', { sessionId: ride!.sessionId });
+    const request = {
+      kind: 'tuneHistory' as const,
+      sessionId: ride!.sessionId,
+      snapshot: metadata.snapshot,
+      range: { startElapsedMs: 0, endElapsedMs: metadata.snapshot.committedElapsedMs },
+      limit: 1,
+    };
+    const rows = [];
+    let cursor: string | null = null;
+    do {
+      const page = await client.sessionData({ ...request, cursor });
+      if (page.kind !== 'tuneHistory') throw new Error('Wrong tune history kind');
+      rows.push(...page.tunes);
+      assert.ok(rows.length <= metadata.tuneCount);
+      cursor = page.nextCursor;
+    } while (cursor);
+    assert.equal(rows.length, metadata.tuneCount);
+    return rows;
+  }
+  if (ride) {
+    const rows = await recordedTunes();
+    assert.ok(rows.length > 0, 'Missing initial Tune');
+    assert.deepEqual(
+      Object.fromEntries(rows.at(-1)!.settings.map((s) => [s.name, s.value])),
+      Object.fromEntries(Object.entries(tuneValues).map(([k, v]) => [k, v.value]))
+    );
+  }
   const idle = client.currentState()?.activeConnection?.latestSample?.rideState === 'idle';
   if (idle && ready.writable) {
     try {
@@ -1873,6 +1924,13 @@ export async function exerciseRefloatConfiguration(
       assert.deepEqual(applied.values, expectedApplied, 'Tune application must replace only portable Tune fields');
       const readback = await client.request('refloat.configuration.read', { source: 'current' });
       assert.deepEqual(readback.values, expectedApplied, 'Applied Tune must persist on the controller');
+      if (ride && currentKp && tuneValues.kp && written.values.kp?.value !== currentKp.value) {
+        const rows = await recordedTunes();
+        assert.deepEqual(
+          rows.slice(-3).map((t) => t.settings.find((s) => s.name === 'kp')?.value),
+          [currentKp.value, written.values.kp!.value, currentKp.value]
+        );
+      }
     } finally {
       if (requireAvailable) {
         // Physical writes must leave the fixture's complete original configuration restored,

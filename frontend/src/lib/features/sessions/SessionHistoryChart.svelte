@@ -13,7 +13,7 @@
   import { chartMarkerGroups } from './marker-groups';
   import { onDestroy, onMount, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-  import type { SessionLocationPoint, SessionMetadata, SessionRideMarker } from '$lib/backend/contract';
+  import type { SessionLocationPoint, SessionMetadata, RecordedTune, SessionRideMarker } from '$lib/backend/contract';
   import type { SessionReviewController } from '$lib/backend/session-controller';
   import type { SessionSeriesResult } from '$lib/backend/session-data';
   import { backendState } from '$lib/backend/state.svelte';
@@ -49,6 +49,8 @@
     following = false,
     oninspect = () => {},
     liveVersion = 0,
+    tunes = [],
+    ontuneselect = () => {},
     markers = [],
     firmwareFaults = [],
     onfaultselect = () => {},
@@ -70,6 +72,8 @@
     following?: boolean;
     oninspect?: () => void;
     liveVersion?: number;
+    tunes?: RecordedTune[];
+    ontuneselect?: (tune: RecordedTune) => void;
     markers?: SessionRideMarker[];
     firmwareFaults?: RideFault[];
     onfaultselect?: (elapsedMs: number) => void;
@@ -221,6 +225,9 @@
   const timedFaults = $derived(
     firmwareFaults.flatMap((fault) => (fault.elapsedMs === null ? [] : [{ ...fault, elapsedMs: fault.elapsedMs }]))
   );
+  const visibleTunes = $derived(
+    chartMarkerGroups(tunes, visibleViewport, width, chartIntervals, metadata.recordingBreaks)
+  );
   const visibleMarkers = $derived(
     chartMarkerGroups(markers, visibleViewport, width, chartIntervals, metadata.recordingBreaks)
   );
@@ -233,6 +240,7 @@
     return {
       midpointMs: originalElapsed(compactDuration / 2, metadata.recordingBreaks),
       endMs: duration,
+      tunes: positions(tunes),
       markers: positions(markers),
       faults: positions(timedFaults),
     };
@@ -1237,6 +1245,14 @@
                       >
                     {/each}
                   {/if}
+                  {#each visibleTunes as group (group.marker.sequence)}
+                    <PressButton
+                      aria-label={'Inspect tune at ' + formatChartElapsedTime(group.marker.elapsedMs, 0)}
+                      class="absolute bottom-0 z-40 flex h-7 w-7 -translate-x-1/2 touch-manipulation items-end justify-center text-violet-500"
+                      style={'left:' + group.percent + '%'}
+                      onactivate={() => ontuneselect(group.marker)}><span aria-hidden="true">◆</span></PressButton
+                    >
+                  {/each}
                   {#each visibleMarkers as group (group.marker.sequence)}
                     {@const marker = group.marker}
                     <button

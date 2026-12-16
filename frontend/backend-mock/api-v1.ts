@@ -1,6 +1,6 @@
 import { defaultUnitPreferences, emptySpeedCalibration, measurementKinds } from '../src/lib/backend/contract.ts';
 import type { SessionExportProgress } from '../src/lib/backend/contract.ts';
-import type { ConnectionContextEvent } from '../src/lib/backend/contract.ts';
+import { type ConnectionContextEvent, type RecordedTune, MAX_RECORDED_TUNES } from '../src/lib/backend/contract.ts';
 import { MockDiagnostics } from './diagnostics.ts';
 import { supportsRidingTuneApply, sameRefloatTuneIdentity } from './refloat-tune-policy.ts';
 import { tunePackageVersion } from '../src/lib/backend/refloat-tune-version.ts';
@@ -320,6 +320,7 @@ function sessionMetadata(summary: SessionSummary, pruned?: MockPrune): SessionMe
   const hasLocation = summary.sessionId === 'session-1';
   return {
     summary,
+    tuneCount: 0,
     connectionContextCount: 0,
     markerCount: 0,
     recordingBreaks: [],
@@ -431,6 +432,35 @@ export class MockBackend {
   private readonly diagnostics = new MockDiagnostics();
   private refloatDrafts = new Map<string, RefloatEditorDraft>();
   private uiCheckpoint: UiCheckpoint | null = null;
+  private tuneHistory = new Map<string, RecordedTune[]>();
+  tuneRows(sessionId: string) {
+    return structuredClone(this.tuneHistory.get(sessionId) ?? []);
+  }
+  private captureTune(active: ActiveConnection) {
+    const session = active.activeSession;
+    if (!session || active.trackingMode !== 'saved' || !active.refloatConfiguration?.currentLoaded) return;
+    const rows = this.tuneHistory.get(session.sessionId) ?? [];
+    if (rows.length >= MAX_RECORDED_TUNES) return;
+    const settings = this.configurationFields
+      .filter((f) => f.tunable)
+      .map((f) => {
+        const value = this.refloatCurrentValues[f.name]!.value;
+        return {
+          name: f.name,
+          label: f.label,
+          value,
+          choice: f.type === 'enum' && typeof value === 'number' ? (f.choices[value] ?? null) : null,
+          scale: f.editAsPercentage
+            ? 100 / Math.max(Math.abs(f.minimum ?? 0), Math.abs(f.maximum ?? 0))
+            : f.editorScale,
+          precision: f.editAsPercentage ? 0 : f.precision,
+          suffix: f.editAsPercentage ? '%' : f.suffix.trim(),
+        };
+      });
+    if (!settings.length || JSON.stringify(settings) === JSON.stringify(rows.at(-1)?.settings)) return;
+    rows.push({ sequence: session.eventCount++, elapsedMs: session.totalElapsedMs, settings });
+    this.tuneHistory.set(session.sessionId, rows);
+  }
   private connectionContexts = new Map<string, ConnectionContextEvent[]>();
   private recordingBreaks = new Map<string, SessionRecordingBreak[]>();
   private sessionCadence = new Map<string, typeof defaultCadence>();
@@ -705,6 +735,7 @@ export class MockBackend {
     this.rideMarkers.delete(sessionId);
     this.sessionCadence.delete(sessionId);
     this.ridingIntervals.delete(sessionId);
+    this.tuneHistory.delete(sessionId);
     this.connectionContexts.delete(sessionId);
     this.recordingBreaks.delete(sessionId);
     this.interruptionReasons.delete(sessionId);
@@ -1679,6 +1710,7 @@ export class MockBackend {
           ? success(id, {
               ...sessionMetadata(found, this.pruned.get(found)),
               recordingBreaks: structuredClone(this.recordingBreaks.get(found.sessionId) ?? []),
+              tuneCount: this.tuneHistory.get(found.sessionId)?.length ?? 0,
               connectionContextCount: this.connectionContexts.get(found.sessionId)?.length ?? 0,
               markerCount: this.rideMarkers.get(found.sessionId)?.length ?? 0,
             })
@@ -1726,6 +1758,7 @@ export class MockBackend {
         this.rideMarkers.clear();
         this.sessionCadence.clear();
         this.ridingIntervals.clear();
+        this.tuneHistory.clear();
         this.connectionContexts.clear();
         this.recordingBreaks.clear();
         this.interruptionReasons.clear();
@@ -2616,6 +2649,7 @@ export class MockBackend {
       ...(values as Record<string, RefloatConfigurationValue>),
       'meta.is_default': { type: 'boolean', value: false },
     };
+    this.captureTune(active);
     const tiltLimit = this.refloatCurrentValues.inputtilt_angle_limit;
     if (
       this.remoteTiltBlocked === 'configurationRequired' &&
@@ -3464,6 +3498,14 @@ export class MockBackend {
         JSON.stringify(previous.controllerConnection) !== JSON.stringify(active.controllerConnection))
     )
       this.captureConnectionContext(active, previous?.state !== 'ready');
+    if (
+      active?.state === 'ready' &&
+      active.refloatConfiguration?.currentLoaded &&
+      (!previous?.refloatConfiguration?.currentLoaded ||
+        previous.state !== 'ready' ||
+        previous.activeSession?.sessionId !== active.activeSession?.sessionId)
+    )
+      this.captureTune(active);
     const estimate = this.battery.update(
       next.activeConnection,
       this.profiles.get(next.activeConnection?.savedDeviceId ?? '')

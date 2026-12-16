@@ -17,7 +17,7 @@
     range: Viewport;
     duration: number;
     labels: Viewport;
-    overview: { midpointMs: number; endMs: number; markers: number[]; faults: number[] };
+    overview: { midpointMs: number; endMs: number; markers: number[]; tunes: number[]; faults: number[] };
     onchange: (range: Viewport | null, commit: boolean) => void;
     onreset: () => void;
     onclear?: () => void;
@@ -160,6 +160,13 @@
         {/each}
         {#each overview.markers as percent (percent)}
           <rect x={percent * 3.2 - 1.5} width="3" height="20" rx="1" fill="var(--color-orange-500)" />
+        {/each}
+        {#each overview.tunes as percent (percent)}
+          <path
+            transform={'translate(' + percent * 3.2 + ' 26)'}
+            d="M0 -4 L4 0 0 4 -4 0Z"
+            fill="var(--color-violet-500)"
+          />
         {/each}
         {#each overview.faults as percent (percent)}
           <rect x={percent * 3.2 - 1.5} y="12" width="3" height="20" rx="1" fill="var(--app-danger)" />

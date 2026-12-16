@@ -840,6 +840,58 @@ fn archive_roundtrip_preserves_recording_boundaries_and_gap_safe_summary() {
 }
 
 #[test]
+fn tune_snapshots_survive_pruning_and_archive_import() {
+    use float_view_session_sqlite::{RecordedSetting, RecordedValue, SessionPruner};
+    let (_dir, mut store, id) = setup();
+    let path = store.session_path(&id).unwrap();
+    let mut writer = SessionWriter::open(&path).unwrap();
+    for (ms, value) in [(100, 3.5), (200, 4.25)] {
+        writer
+            .append_tune(
+                ms,
+                1_000_000 + ms as i64,
+                vec![RecordedSetting {
+                    name: "kp".into(),
+                    label: "Gain".into(),
+                    value: RecordedValue::Number(value),
+                    scale: 1.,
+                    precision: Some(2),
+                    suffix: String::new(),
+                    choice: None,
+                }],
+            )
+            .unwrap();
+    }
+    writer.close().unwrap();
+    let mut pruner = SessionPruner::open(&path).unwrap();
+    let plan = pruner.preview(5).unwrap();
+    pruner.commit(plan, 1_040_000).unwrap();
+    pruner.close().unwrap();
+    store.reconcile_session(&id).unwrap();
+    let cancel = FileCancellation::default();
+    let file = store
+        .prepare_export(&id, ExportFormat::Archive)
+        .unwrap()
+        .run(&cancel)
+        .unwrap();
+    let target = TestDirectory::new();
+    let mut target_store = ProductStore::open(target.path()).unwrap();
+    let imported = target_store
+        .attach_import(sink(&target_store, file.path()).validate(&cancel).unwrap())
+        .unwrap();
+    let mut reader =
+        SessionReader::open(target_store.session_path(&imported.session_id).unwrap()).unwrap();
+    let boundary = reader.marker().unwrap();
+    let (rows, more) = reader
+        .tune_page((&boundary).into(), 0, 30000, None, 3)
+        .unwrap();
+    assert!(!more);
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].settings[0].value == RecordedValue::Number(3.5));
+    assert!(rows[1].settings[0].value == RecordedValue::Number(4.25));
+}
+
+#[test]
 fn connection_contexts_survive_archive_and_corrupt_context_does_not_publish() {
     use float_view_session_sqlite::{ConnectionContext, ContextFirmware, ContextRoute};
     let (_dir, store, id) = setup();

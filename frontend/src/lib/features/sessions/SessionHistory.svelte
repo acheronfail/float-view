@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { RideFault } from '$lib/features/faults/faults';
-  import type { SessionLocationPoint, SessionMetadata, SessionRideMarker } from '$lib/backend/contract';
+  import type { SessionLocationPoint, SessionMetadata, RecordedTune, SessionRideMarker } from '$lib/backend/contract';
   import type { Viewport } from './viewport';
   import SessionHistoryChart from './SessionHistoryChart.svelte';
 
@@ -10,6 +10,8 @@
     following = false,
     oninspect = () => {},
     liveVersion = 0,
+    tunes = [],
+    ontuneselect = () => {},
     markers = [],
     firmwareFaults = [],
     onfaultselect = () => {},
@@ -31,6 +33,8 @@
     following?: boolean;
     oninspect?: () => void;
     liveVersion?: number;
+    tunes?: RecordedTune[];
+    ontuneselect?: (tune: RecordedTune) => void;
     markers?: SessionRideMarker[];
     firmwareFaults?: RideFault[];
     onfaultselect?: (elapsedMs: number) => void;
@@ -56,6 +60,8 @@
     {following}
     {oninspect}
     {liveVersion}
+    {tunes}
+    {ontuneselect}
     {markers}
     {firmwareFaults}
     {onfaultselect}

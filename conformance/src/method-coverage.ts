@@ -78,6 +78,7 @@ const scenarios = {
   events: 'productMethods',
   locations: 'productMethods',
   markers: 'productMethods',
+  tuneHistory: 'productMethods',
   connectionContexts: 'productMethods',
   rideTime: 'productMethods',
 } as const satisfies Record<Operation, string>;

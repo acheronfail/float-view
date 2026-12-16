@@ -952,6 +952,23 @@ export interface ConnectionContext {
   transport: ContextFirmware;
   connection: ControllerConnection;
 }
+export interface RecordedSetting {
+  name: string;
+  label: string;
+  value: number | boolean | string;
+  scale: number;
+  precision: number | null;
+  suffix: string;
+  choice: string | null;
+}
+export interface RecordedTune {
+  sequence: number;
+  elapsedMs: number;
+  settings: RecordedSetting[];
+}
+export const MAX_RECORDED_TUNES = 128;
+export const MAX_TUNE_PAGE = 3;
+
 export interface ConnectionContextEvent {
   sequence: number;
   elapsedMs: number;
@@ -967,6 +984,7 @@ export interface SessionMetadata {
   /** Exact last-before/first-after timestamps from explicit recording boundaries only. */
   recordingBreaks: SessionRecordingBreak[];
   connectionContextCount: number;
+  tuneCount: number;
   markerCount: number;
   summary: SessionSummary;
   /** Fields with at least one recorded value at or before snapshot; zero counts as a value.

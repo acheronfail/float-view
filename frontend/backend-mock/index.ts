@@ -373,7 +373,7 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
   if (request.kind === 'rideTime') {
     return { ...request, intervals: activeMockBackend?.rideTimeIntervals(request.sessionId, request.snapshot) ?? [] };
   }
-  if (request.kind === 'markers' || request.kind === 'connectionContexts') {
+  if (request.kind === 'markers' || request.kind === 'connectionContexts' || request.kind === 'tuneHistory') {
     const key = JSON.stringify([request.kind, request.sessionId, request.snapshot, request.range]);
     const cursor = request.cursor ? JSON.parse(Buffer.from(request.cursor, 'base64url').toString()) : null;
     if (
@@ -384,7 +384,9 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
     const rows = (
       request.kind === 'markers'
         ? (activeMockBackend?.markerRows(request.sessionId) ?? [])
-        : (activeMockBackend?.contextRows(request.sessionId) ?? [])
+        : request.kind === 'tuneHistory'
+          ? activeMockBackend.tuneRows(request.sessionId)
+          : (activeMockBackend?.contextRows(request.sessionId) ?? [])
     ).filter(
       (m) =>
         m.sequence <= request.snapshot.committedEventSequence &&
@@ -394,7 +396,10 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
     const offset = cursor?.offset ?? 0;
     return {
       ...request,
-      [request.kind === 'markers' ? 'markers' : 'contexts']: rows.slice(offset, offset + request.limit),
+      [request.kind === 'markers' ? 'markers' : request.kind === 'tuneHistory' ? 'tunes' : 'contexts']: rows.slice(
+        offset,
+        offset + request.limit
+      ),
       nextCursor:
         offset + request.limit < rows.length
           ? Buffer.from(JSON.stringify({ key, offset: offset + request.limit })).toString('base64url')

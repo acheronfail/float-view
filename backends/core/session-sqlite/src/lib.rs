@@ -30,6 +30,8 @@ pub use interruptions::InterruptionReason;
 mod faults;
 pub use diagnostics::{DiagnosticWriter, MAX_DIAGNOSTIC_BYTES, MAX_DIAGNOSTIC_ROWS};
 pub use faults::MAX_FIRMWARE_FAULT_EVENTS;
+mod tunes;
+pub use tunes::{MAX_TUNE_PAGE, RecordedSetting, RecordedTune, RecordedValue};
 mod markers;
 pub use markers::{MAX_MARKER_PAGE, MAX_RIDE_MARKERS, MarkerLocation, RideMarker};
 mod pruner;
@@ -1301,6 +1303,9 @@ fn validate_database(connection: &Connection) -> Result<(), WriterError> {
         return Err(WriterError::Corrupt);
     }
     validate_schema(connection)?;
+    // Validate the full Tune history once per database version, outside the
+    // cheap schema check used by unchanged, cached chart reads.
+    tunes::validate(connection, &read_marker(connection)?)?;
     diagnostics::validate_diagnostics(connection)
 }
 

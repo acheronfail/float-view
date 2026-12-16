@@ -74,7 +74,7 @@ record!(SessionSource {
     boundary: Boundary,
     path: String
 });
-record!(SessionMetadata { recording_breaks: Vec<float_view_application_runtime::session::RecordingBreak>, connection_context_count: usize, marker_count: usize, summary: Session, recorded_fields: Vec<String>, extension_fields: Vec<String>, boundary: Boundary, prune: PruneMetadata });
+record!(SessionMetadata { recording_breaks: Vec<float_view_application_runtime::session::RecordingBreak>, connection_context_count: usize, tune_count: usize, marker_count: usize, summary: Session, recorded_fields: Vec<String>, extension_fields: Vec<String>, boundary: Boundary, prune: PruneMetadata });
 record!(SessionPage { items: Vec<Session>, next_cursor: Option<String> });
 record!(Maintenance {
     operation_id: String, kind: String, scope: String, state: String, session_id: Option<String>,
@@ -315,6 +315,7 @@ pub enum Completion {
 /// Shared reader results never cross the native host exchange.
 pub enum HistoryResult {
     RideTime(Vec<[u64; 2]>),
+    TuneHistory(Vec<float_view_application_runtime::session::RecordedTune>),
     ConnectionContexts(Vec<float_view_application_runtime::session::ConnectionContextEvent>),
     RideMarkers(Vec<float_view_application_runtime::session::RideMarker>),
     HistoryPoints(Vec<HistoryPoint>),

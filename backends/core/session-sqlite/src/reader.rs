@@ -437,6 +437,44 @@ impl SessionReader {
         Ok(breaks)
     }
 
+    pub fn tune_count(&mut self, boundary: PublishedBoundary) -> Result<usize, ReaderError> {
+        let tx = self.deferred()?;
+        validate_boundary(&tx, boundary)?;
+        super::tunes::count(&tx, boundary.event_sequence).map_err(map_writer)
+    }
+
+    pub fn tune_page(
+        &mut self,
+        boundary: PublishedBoundary,
+        start: u64,
+        end: u64,
+        after: Option<SampleKey>,
+        limit: usize,
+    ) -> Result<(Vec<super::RecordedTune>, bool), ReaderError> {
+        if !(1..=super::MAX_TUNE_PAGE).contains(&limit)
+            || start > end
+            || after.is_some_and(|key| {
+                !(start..=end).contains(&key.elapsed_ms) || key.sequence > boundary.event_sequence
+            })
+        {
+            return Err(ReaderError::InvalidInput);
+        }
+        let tx = self.deferred()?;
+        validate_boundary(&tx, boundary)?;
+        let mut rows = super::tunes::read_tunes(
+            &tx,
+            boundary.event_sequence,
+            start,
+            end,
+            after.map_or(0, |key| key.sequence),
+            limit + 1,
+        )
+        .map_err(map_writer)?;
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        Ok((rows, more))
+    }
+
     pub fn connection_contexts(
         &mut self,
         boundary: PublishedBoundary,
