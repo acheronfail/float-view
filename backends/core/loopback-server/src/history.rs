@@ -22,6 +22,7 @@ impl Backend {
             "range",
             "fields",
             "buckets",
+            "energyIntervals",
             "gapPolicy",
             "mode",
             "limit",
@@ -124,6 +125,42 @@ impl Backend {
                 return Err(Failure::InvalidRequest);
             }
         }
+        let energy_intervals = if let Some(raw) = request.get("energyIntervals") {
+            p.only(&[
+                "kind",
+                "sessionId",
+                "snapshot",
+                "range",
+                "fields",
+                "gapPolicy",
+                "buckets",
+                "energyIntervals",
+            ])?;
+            let intervals: Vec<[u64; 3]> =
+                serde_json::from_value(raw.clone()).map_err(|_| Failure::InvalidRequest)?;
+            let valid_fields = match fields.as_slice() {
+                [a] => matches!(a.as_str(), "wattHoursDrawnWh" | "wattHoursChargedWh"),
+                [a, b] => a == "wattHoursDrawnWh" && b == "wattHoursChargedWh",
+                _ => false,
+            };
+            if kind != "series"
+                || !valid_fields
+                || intervals.is_empty()
+                || intervals.len() > 128
+                || intervals[0][0] != range.start_elapsed_ms
+                || intervals.last().unwrap()[1] != range.end_elapsed_ms
+                || intervals
+                    .iter()
+                    .any(|[a, b, n]| a > b || !(1..=1024).contains(n))
+                || intervals.windows(2).any(|pair| pair[0][1] >= pair[1][0])
+                || intervals.iter().map(|w| w[2]).sum::<u64>() != buckets as u64
+            {
+                return Err(Failure::InvalidRequest);
+            }
+            Some(intervals)
+        } else {
+            None
+        };
         let raw_cursor = p.nullable("cursor")?;
         if raw_cursor.as_ref().is_some_and(|c| c.len() > 512) {
             return Err(Failure::InvalidRequest);
@@ -187,6 +224,7 @@ impl Backend {
             limit,
             buckets,
             gap_seconds,
+            energy_intervals,
             after_elapsed_ms,
             after_sequence,
             location_cursor: if kind == "locations" {
@@ -195,8 +233,14 @@ impl Backend {
                 None
             },
         };
-        let (metadata, result, more) =
-            crate::reading::read(source, self.service_lease(&id)?, query, permit).await?;
+        let (metadata, result, more) = crate::reading::read(
+            source,
+            self.service_lease(&id)?,
+            query,
+            permit,
+            self.read_cache.clone(),
+        )
+        .await?;
         let mut response = json!({"kind":kind,"sessionId":id,"snapshot":request["snapshot"],"range":request["range"]});
         let make_cursor = |elapsed: u64, sequence: u64| -> Result<String, Failure> {
             let encoded = cursor(
@@ -211,7 +255,14 @@ impl Backend {
             ("rideTime", HistoryResult::RideTime(intervals)) => {
                 response["intervals"] = json!(intervals);
             }
-            ("series", HistoryResult::SeriesColumns(columns)) => {
+            ("series", HistoryResult::SeriesColumns(columns, resets)) => {
+                let mut fields = fields;
+                if let Some(resets) = resets {
+                    if fields.len() == 2 {
+                        fields.push("netEnergyWh".into());
+                    }
+                    response["energyResets"]=json!(resets.into_iter().map(|[elapsed,sequence]|json!({"elapsedMs":elapsed,"sequence":sequence})).collect::<Vec<_>>());
+                }
                 let mut count = 0;
                 for field in &fields {
                     let column = columns.get(field).ok_or(Failure::Internal)?;

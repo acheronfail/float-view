@@ -1,6 +1,5 @@
-import { MAX_SESSION_DATA_FIELDS, type SessionFieldDescriptor } from '$lib/backend/contract';
+import { ENERGY_COUNTERS, MAX_SESSION_DATA_FIELDS, type SessionFieldDescriptor } from '$lib/backend/contract';
 import { sessionChartGroups } from './session-fields';
-import { ENERGY_COUNTERS } from './session-energy';
 
 /** Keep every chart's inputs in one bounded request so lazy loading cannot omit a line. */
 export function sessionSeriesGroups(fields: readonly SessionFieldDescriptor[]): SessionFieldDescriptor[][] {

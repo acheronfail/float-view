@@ -9,6 +9,7 @@ import type {
   SessionEventsRequest,
   SessionSamplesRequest,
   SessionSeriesResult,
+  SessionSeriesRequest,
   SessionSamplesResult,
   SessionEventsResult,
   SessionLocationsRequest,
@@ -64,6 +65,27 @@ export class SessionReviewController {
         gapPolicy: { thresholdSeconds },
       },
       (result): result is SessionSeriesResult => result.kind === 'series'
+    );
+  }
+
+  async loadEnergy(
+    fields: string[],
+    energyIntervals: NonNullable<SessionSeriesRequest['energyIntervals']>,
+    thresholdSeconds: number | null
+  ): Promise<SessionSeriesResult> {
+    return this.load(
+      'energy',
+      {
+        kind: 'series',
+        sessionId: this.metadata.summary.sessionId,
+        snapshot: this.metadata.snapshot,
+        fields,
+        energyIntervals,
+        range: { startElapsedMs: energyIntervals[0]![0], endElapsedMs: energyIntervals.at(-1)![1] },
+        buckets: energyIntervals.reduce((total, r) => total + r[2], 0),
+        gapPolicy: { thresholdSeconds },
+      },
+      (result): result is SessionSeriesResult => result.kind === 'series' && !!result.energyResets
     );
   }
 

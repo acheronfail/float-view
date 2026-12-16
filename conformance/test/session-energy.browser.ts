@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { reduceEnergy } from '../../frontend/src/lib/backend/session-reference.ts';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 
@@ -28,21 +29,25 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.route('**/api/session-data', async (route) => {
           const response = await route.fetch();
           const value = await response.json();
-          if (value.kind === 'samples' && value.values.wattHoursDrawnWh) {
-            energyRequests.push(value.fields.map((field: { name: string }) => field.name));
-            if (withReset) {
-              value.elapsedMs = [0, 10000, 20000, 30000, 60000];
-              value.sequence = [0, 1, 2, 3, 4];
-              value.automaticGapAfter = value.elapsedMs.map(() => false);
-              value.values.wattHoursDrawnWh = [800, 850, 5, 15, 35];
-              value.values.wattHoursChargedWh = [100, 120, 1, 3, 6];
-            } else {
-              // Keep the mock's two samples inside the ordinary continuity threshold.
-              value.elapsedMs = value.elapsedMs.map((ms: number) => ms / 60);
-              value.automaticGapAfter.fill(false);
-              value.values.wattHoursDrawnWh = value.elapsedMs.map((ms: number) => 800 + ms / 20);
-              value.values.wattHoursChargedWh = value.elapsedMs.map((ms: number) => 100 + ms / 50);
-            }
+          const request = route.request().postDataJSON();
+          assert.ok(!(request.kind === 'samples' && request.fields.includes('wattHoursDrawnWh')));
+          if (value.kind === 'series' && request.energyIntervals) {
+            energyRequests.push(request.fields);
+            const drawn = withReset ? [800, 850, 5, 15, 35] : [800, 850];
+            const recovered = withReset ? [100, 120, 1, 3, 6] : [100, 120];
+            const times = withReset ? [0, 10000, 20000, 30000, 60000] : [0, 1000];
+            Object.assign(
+              value,
+              reduceEnergy(
+                times.map((elapsedMs, sequence) => ({
+                  elapsedMs,
+                  sequence,
+                  values: { wattHoursDrawnWh: drawn[sequence]!, wattHoursChargedWh: recovered[sequence]! },
+                })),
+                request,
+                { expectedPersistenceMs: 60_000 }
+              )
+            );
           }
           await route.fulfill({ response, json: value });
         });
@@ -87,6 +92,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.getByRole('slider', { name: 'Visible window' }).press('End');
         await reset.waitFor({ state: 'detached' });
         await range.getByText('55.0 Wh', { exact: true }).waitFor();
+        const beforeReset = energyRequests.length;
+        await energy.press('Home');
+        await reset.waitFor();
+        await range.getByText('55.0 Wh', { exact: true }).waitFor();
+        assert.equal(energyRequests.length, beforeReset, 'returning to a loaded overview reuses its snapshot');
       } finally {
         await browser.close();
         await stopMockServer();

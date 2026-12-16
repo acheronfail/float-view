@@ -1,4 +1,4 @@
-import type { SessionLocationPoint } from '$lib/backend/contract';
+import { MAX_MAP_INTERVALS, type SessionLocationPoint } from '$lib/backend/contract';
 import type { Viewport } from './viewport';
 
 export interface MapBounds {
@@ -7,7 +7,7 @@ export interface MapBounds {
   south: number;
   north: number;
 }
-export const MAX_MAP_INTERVALS = 128;
+export { MAX_MAP_INTERVALS };
 const mercator = (latitude: number) =>
   Math.log(Math.tan(Math.PI / 4 + (Math.max(-85.05112878, Math.min(85.05112878, latitude)) * Math.PI) / 360));
 export const unwrapLongitude = (longitude: number, center: number) =>
@@ -124,6 +124,7 @@ export function intervalBuckets(intervals: readonly Viewport[], width: number): 
   if (!intervals.length) return [];
   const total = Math.min(1024, Math.max(intervals.length, Math.floor(width)));
   const duration = intervals.reduce((sum, r) => sum + r.endElapsedMs - r.startElapsedMs, 0);
+  if (!duration) return intervals.map(() => 1);
   const shares = intervals.map((r) => ((total - intervals.length) * (r.endElapsedMs - r.startElapsedMs)) / duration);
   const buckets = shares.map((s) => 1 + Math.floor(s));
   const order = shares.map((s, i) => ({ i, fraction: s % 1 })).sort((a, b) => b.fraction - a.fraction);

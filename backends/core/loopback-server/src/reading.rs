@@ -19,6 +19,7 @@ async fn run<T: Send + 'static>(
     source: SessionSource,
     lease: Option<float_view_backend_service::SessionLease>,
     permit: Arc<tokio::sync::OwnedSemaphorePermit>,
+    cache: session::ReadCache,
     operation: impl FnOnce(&mut SessionReader, SessionMetadata) -> Result<T, Failure> + Send + 'static,
 ) -> Result<T, Failure> {
     if source.path.len() > 4096 || !std::path::Path::new(&source.path).is_absolute() {
@@ -29,7 +30,7 @@ async fn run<T: Send + 'static>(
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let _lease = lease;
-        let mut reader = SessionReader::open_cancellable(&source.path, cancelled)
+        let mut reader = SessionReader::open_for_review(&source.path, cancelled, &cache)
             .map_err(|_| Failure::Unavailable)?;
         let metadata = reader.metadata().map_err(|_| Failure::Unavailable)?;
         let recorded_fields: Vec<_> = reader
@@ -98,16 +99,18 @@ pub async fn metadata(
     source: SessionSource,
     lease: Option<float_view_backend_service::SessionLease>,
     permit: Arc<tokio::sync::OwnedSemaphorePermit>,
+    cache: session::ReadCache,
 ) -> Result<SessionMetadata, Failure> {
-    run(source, lease, permit, |_, metadata| Ok(metadata)).await
+    run(source, lease, permit, cache, |_, metadata| Ok(metadata)).await
 }
 pub async fn read(
     source: SessionSource,
     lease: Option<float_view_backend_service::SessionLease>,
     query: HistoryQuery,
     permit: Arc<tokio::sync::OwnedSemaphorePermit>,
+    cache: session::ReadCache,
 ) -> Result<(SessionMetadata, HistoryResult, bool), Failure> {
-    run(source, lease, permit, move |reader, metadata| {
+    run(source, lease, permit, cache, move |reader, metadata| {
         if query.fields.iter().any(|field| {
             !projection::NUMERIC_FIELDS.contains(&field.as_str())
                 && !metadata.extension_fields.contains(field)
@@ -216,12 +219,27 @@ pub async fn read(
                     }
                     None => float_view_application_runtime::history::GapPolicy::Automatic,
                 };
-                let result = reader
-                    .reduce_series(&query.fields, start, end, query.buckets, policy, boundary)
-                    .map_err(|_| Failure::InvalidRequest)?;
+                let (columns, resets) = if let Some(intervals) = &query.energy_intervals {
+                    if metadata.prune.stored_sample_count > 1_000_000
+                        || query
+                            .fields
+                            .iter()
+                            .any(|f| !metadata.recorded_fields.contains(f))
+                    {
+                        return Err(Failure::InvalidRequest);
+                    }
+                    let result = reader
+                        .reduce_energy(&query.fields, intervals, policy, boundary)
+                        .map_err(|_| Failure::Unavailable)?;
+                    (result.columns, Some(result.resets))
+                } else {
+                    let result = reader
+                        .reduce_series(&query.fields, start, end, query.buckets, policy, boundary)
+                        .map_err(|_| Failure::InvalidRequest)?;
+                    (result.columns, None)
+                };
                 HistoryResult::SeriesColumns(
-                    result
-                        .columns
+                    columns
                         .into_iter()
                         .map(|column| {
                             (
@@ -235,6 +253,7 @@ pub async fn read(
                             )
                         })
                         .collect(),
+                    resets,
                 )
             }
             "locations" => {
@@ -433,15 +452,21 @@ mod tests {
             let semaphore = Arc::new(tokio::sync::Semaphore::new(1));
             for kind in ["series", "samples"] {
                 let permit = Arc::new(semaphore.clone().acquire_owned().await.unwrap());
-                let (metadata, result, _) = read(source.clone(), None, query(kind), permit)
-                    .await
-                    .unwrap();
+                let (metadata, result, _) = read(
+                    source.clone(),
+                    None,
+                    query(kind),
+                    permit,
+                    Default::default(),
+                )
+                .await
+                .unwrap();
                 for field in ["bmsCircuitryTempC", "bmsHighestCellTempC"] {
                     assert!(metadata.recorded_fields.iter().any(|name| name == field));
                     assert!(!metadata.extension_fields.iter().any(|name| name == field));
                 }
                 match result {
-                    HistoryResult::SeriesColumns(columns) => {
+                    HistoryResult::SeriesColumns(columns, None) => {
                         assert_eq!(columns["packVoltageV"].values, vec![Some(80.0)]);
                         assert_eq!(columns["bmsCircuitryTempC"].values, vec![Some(31.0)]);
                         assert_eq!(columns["bmsHighestCellTempC"].values, vec![Some(32.0)]);
@@ -458,7 +483,7 @@ mod tests {
             unknown.fields.push("unrecordedExtension".into());
             let permit = Arc::new(semaphore.acquire_owned().await.unwrap());
             assert!(matches!(
-                read(source, None, unknown, permit).await,
+                read(source, None, unknown, permit, Default::default()).await,
                 Err(Failure::InvalidRequest)
             ));
         });
@@ -485,6 +510,7 @@ mod tests {
                 .to_vec(),
             limit: 10,
             buckets: 10,
+            energy_intervals: None,
             gap_seconds: None,
             after_elapsed_ms: None,
             after_sequence: None,

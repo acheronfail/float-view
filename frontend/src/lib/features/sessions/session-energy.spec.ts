@@ -1,44 +1,54 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { SessionMetadata } from '$lib/backend/contract';
+import { ENERGY_COUNTERS, type SessionMetadata } from '$lib/backend/contract';
 import type { SessionReviewController } from '$lib/backend/session-controller';
-import type { SessionSamplesRequest } from '$lib/backend/session-data';
-import { ENERGY_COUNTERS, loadSessionEnergy } from './session-energy';
+import type { SessionSeriesRequest } from '$lib/backend/session-data';
+import { reduceEnergy } from '$lib/backend/session-reference';
+import { loadSessionEnergy } from './session-energy';
 
 type Row = [number, number | null, number | null];
-function fixture(rows: Row[], pageSize = 2, gapsAfter: number[] = []) {
+function fixture(rows: Row[]) {
   const metadata = {
     summary: { sessionId: 'session', totalElapsedMs: rows.at(-1)?.[0] ?? 0 },
     fields: ENERGY_COUNTERS.map((name) => ({ name, source: 'stable' })),
     storedSampleCount: rows.length,
     prune: { targetResolutionSeconds: null },
-    snapshot: {},
+    snapshot: { committedSampleSequence: rows.length - 1 },
   } as SessionMetadata;
-  const loadSamples = vi.fn(async (request: SessionSamplesRequest) => {
-    const filtered = rows
-      .map((row, sequence) => ({ row, sequence }))
-      .filter(({ row }) => row[0] <= request.range.endElapsedMs);
-    const start = Number(request.cursor ?? 0);
-    const page = filtered.slice(start, start + pageSize);
-    return {
-      automaticGapAfter: page.map(({ sequence }) => gapsAfter.includes(sequence)),
-      sequence: page.map(({ sequence }) => sequence),
-      elapsedMs: page.map(({ row }) => row[0]),
-      values: Object.fromEntries(ENERGY_COUNTERS.map((name, i) => [name, page.map(({ row }) => row[i + 1])])),
-      nextCursor: start + page.length < filtered.length ? String(start + page.length) : null,
-    };
-  });
-  return { metadata, loadSamples, controller: { loadSamples } as unknown as SessionReviewController };
+  const loadEnergy = vi.fn(
+    async (
+      fields: string[],
+      energyIntervals: NonNullable<SessionSeriesRequest['energyIntervals']>,
+      thresholdSeconds: number | null
+    ) => {
+      const samples = rows.map(([elapsedMs, wattHoursDrawnWh, wattHoursChargedWh], sequence) => ({
+        elapsedMs,
+        sequence,
+        values: { wattHoursDrawnWh, wattHoursChargedWh },
+      }));
+      return reduceEnergy(samples, {
+        kind: 'series',
+        sessionId: 'session',
+        snapshot: metadata.snapshot,
+        fields,
+        energyIntervals,
+        range: { startElapsedMs: energyIntervals[0]![0], endElapsedMs: energyIntervals.at(-1)![1] },
+        buckets: energyIntervals.reduce((sum, i) => sum + i[2], 0),
+        gapPolicy: { thresholdSeconds },
+      });
+    }
+  );
+  return { metadata, loadEnergy, controller: { loadEnergy } as unknown as SessionReviewController };
 }
 
 describe('session energy', () => {
-  it('subtracts a shared initial baseline across pages without changing stored counters', async () => {
+  it('subtracts a shared initial baseline in one request without changing stored counters', async () => {
     const rows: Row[] = [
       [0, 800, 100],
       [1000, 820, 105],
       [2000, 850, 110],
       [3000, 850, 120],
     ];
-    const { controller, metadata, loadSamples } = fixture(rows);
+    const { controller, metadata, loadEnergy } = fixture(rows);
     const result = await loadSessionEnergy(
       controller,
       metadata,
@@ -49,25 +59,21 @@ describe('session energy', () => {
     expect(result.columns.wattHoursDrawnWh!.values).toEqual([0, 20, 50, 50]);
     expect(result.columns.wattHoursChargedWh!.values).toEqual([0, 5, 10, 20]);
     expect(result.columns.netEnergyWh!.values).toEqual([0, 15, 40, 30]);
-    expect(loadSamples.mock.calls[1]![0].cursor).toBe('2');
+    expect(loadEnergy).toHaveBeenCalledExactlyOnceWith(ENERGY_COUNTERS, [[0, 3000, 100]], null);
     expect(rows[0]).toEqual([0, 800, 100]);
   });
 
-  it('uses the preceding page for automatic gaps and overrides them in explicit mode', async () => {
-    const { controller, metadata } = fixture(
-      [
-        [0, 100, 10],
-        [2000, 110, 12],
-        [4000, 120, 14],
-        [8000, 130, 16],
-      ],
-      2,
-      [1]
-    );
+  it('uses retained cadence for automatic gaps and honors explicit thresholds', async () => {
+    const { controller, metadata } = fixture([
+      [0, 100, 10],
+      [2000, 110, 12],
+      [4000, 120, 14],
+      [8000, 130, 16],
+    ]);
     const range = [{ startElapsedMs: 0, endElapsedMs: 8000 }];
     for (const [threshold, breaks] of [
-      [null, [false, true, false]],
-      [2, [false, false, true]],
+      [null, [false, false, true]],
+      [5, [false, false, false]],
     ] as const) {
       const result = await loadSessionEnergy(controller, metadata, range, 100, threshold);
       for (const { generations } of Object.values(result.columns)) {
@@ -88,7 +94,7 @@ describe('session energy', () => {
   });
 
   it('keeps the session baseline when zoomed or filtered and breaks disjoint map intervals', async () => {
-    const { controller, metadata, loadSamples } = fixture([
+    const { controller, metadata, loadEnergy } = fixture([
       [0, 100, 20],
       [1000, 110, 20],
       [2000, 120, 21],
@@ -104,23 +110,26 @@ describe('session energy', () => {
       100,
       null
     );
-    expect(loadSamples.mock.calls[0]![0].range).toEqual({ startElapsedMs: 0, endElapsedMs: 3000 });
+    expect(loadEnergy).toHaveBeenCalledExactlyOnceWith(
+      ENERGY_COUNTERS,
+      [
+        [1000, 1500, 50],
+        [2500, 3000, 50],
+      ],
+      null
+    );
     expect(result.columns.netEnergyWh!.values).toEqual([10, 28]);
     expect(new Set(result.columns.netEnergyWh!.generations).size).toBe(2);
   });
 
   it('waits for matching available counters and breaks traces at missing readings and time gaps', async () => {
-    const { controller, metadata } = fixture(
-      [
-        [0, 100, null],
-        [1000, 110, 20],
-        [2000, null, 21],
-        [3000, 130, 22],
-        [10000, 140, 22],
-      ],
-      2,
-      [3]
-    );
+    const { controller, metadata } = fixture([
+      [0, 100, null],
+      [1000, 110, 20],
+      [2000, null, 21],
+      [3000, 130, 22],
+      [10000, 140, 22],
+    ]);
     const result = await loadSessionEnergy(
       controller,
       metadata,
@@ -132,7 +141,7 @@ describe('session energy', () => {
     expect(new Set(result.columns.netEnergyWh!.generations).size).toBe(3);
   });
 
-  it('resumes an independent counter at a page boundary without interrupting the other', async () => {
+  it('resumes an independent counter without interrupting the other', async () => {
     const { controller, metadata } = fixture([
       [0, 100, 20],
       [1000, 120, 22],
@@ -172,7 +181,7 @@ describe('session energy', () => {
     expect(full.columns.wattHoursDrawnWh!.values).toEqual([0, 10, 10, 30, 30, 37]);
     expect(full.columns.wattHoursChargedWh!.values).toEqual([0, 4, 4, 10, 10, 11]);
     expect(full.columns.netEnergyWh!.values).toEqual([0, 6, 6, 20, 20, 26]);
-    expect(full.energyResets.map((r) => r.elapsedMs)).toEqual([30, 50]);
+    expect(full.energyResets!.map((r) => r.elapsedMs)).toEqual([30, 50]);
     const filtered = await loadSessionEnergy(
       controller,
       metadata,
@@ -200,7 +209,7 @@ describe('session energy', () => {
       [50, 27, 12],
     ]);
     const result = await loadSessionEnergy(controller, metadata, [{ startElapsedMs: 0, endElapsedMs: 50 }], 100, null);
-    expect(result.energyResets.map((r) => r.elapsedMs)).toEqual([40]);
+    expect(result.energyResets!.map((r) => r.elapsedMs)).toEqual([40]);
     expect(result.columns.wattHoursChargedWh!.values).toEqual([0, 2, 2, 12]);
     expect(result.columns.netEnergyWh!.values).toEqual([0, 1, 4, -5]);
   });
@@ -222,10 +231,9 @@ describe('session energy', () => {
     expect(result.columns.netEnergyWh).toBeUndefined();
   });
 
-  it('bounds output and rejects oversized or nonadvancing history', async () => {
-    const { controller, metadata, loadSamples } = fixture(
-      Array.from({ length: 1000 }, (_, i) => [i, 100 + i, 20 + i / 2]),
-      100
+  it('bounds output and rejects oversized history', async () => {
+    const { controller, metadata, loadEnergy } = fixture(
+      Array.from({ length: 1000 }, (_, i) => [i, 100 + i, 20 + i / 2])
     );
     const result = await loadSessionEnergy(controller, metadata, [{ startElapsedMs: 0, endElapsedMs: 1000 }], 10, null);
     expect(Object.values(result.columns).every((column) => column.values.length <= 40)).toBe(true);
@@ -238,15 +246,6 @@ describe('session energy', () => {
         null
       )
     ).rejects.toThrow('too large');
-    loadSamples.mockResolvedValue({
-      automaticGapAfter: [],
-      sequence: [],
-      elapsedMs: [],
-      values: {},
-      nextCursor: 'again',
-    });
-    await expect(
-      loadSessionEnergy(controller, metadata, [{ startElapsedMs: 0, endElapsedMs: 1000 }], 10, null)
-    ).rejects.toThrow('display limits');
+    expect(loadEnergy).toHaveBeenCalledTimes(1);
   });
 });

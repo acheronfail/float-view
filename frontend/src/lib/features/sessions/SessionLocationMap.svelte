@@ -110,8 +110,9 @@
   let mapLayoutReady = $state(false);
   let mapRefreshFrame: number | null = null;
 
-  let points = $state<SessionLocationPoint[]>([]);
-  let gaps = $state<SessionLocationGap[]>([]);
+  // Each read replaces the track. Avoid tracking individual coordinates during chart zooms.
+  let points = $state.raw<SessionLocationPoint[]>([]);
+  let gaps = $state.raw<SessionLocationGap[]>([]);
   let loading = $state(false);
   let error = $state<string | null>(null);
   let hidden = $state(false);

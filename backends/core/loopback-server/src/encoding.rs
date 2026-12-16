@@ -20,7 +20,9 @@ struct Buffer {
 impl Write for Buffer {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         if self.cancelled.load(Ordering::Acquire) {
-            return Err(io::ErrorKind::Interrupted.into());
+            // serde_json uses write_all, which retries Interrupted forever.
+            // Cancellation is terminal and must release this worker's read slot.
+            return Err(io::ErrorKind::ConnectionAborted.into());
         }
         if self.bytes.len().saturating_add(bytes.len()) > MAX_SESSION_DATA_RESPONSE_BYTES {
             return Err(io::ErrorKind::FileTooLarge.into());
@@ -49,7 +51,7 @@ pub async fn response(
         if !gzip {
             return Ok(buffer.bytes);
         }
-        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         for chunk in buffer.bytes.chunks(MAX_TRANSFER_CHUNK_BYTES) {
             if cancelled.load(Ordering::Acquire) {
                 return Err(());
@@ -81,8 +83,13 @@ mod tests {
         );
         cancelled.store(true, Ordering::Release);
         assert_eq!(
-            buffer.write(b"").unwrap_err().kind(),
-            io::ErrorKind::Interrupted
+            buffer.write(b"b").unwrap_err().kind(),
+            io::ErrorKind::ConnectionAborted
+        );
+        let error = serde_json::to_writer(&mut buffer, &true).unwrap_err();
+        assert_eq!(
+            error.io_error_kind(),
+            Some(io::ErrorKind::ConnectionAborted)
         );
         assert_eq!(buffer.bytes.len(), MAX_SESSION_DATA_RESPONSE_BYTES);
     }

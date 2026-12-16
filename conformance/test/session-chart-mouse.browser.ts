@@ -142,13 +142,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         );
       }
       const navigate = async (key: string, start: number, end: number) => {
-        const changed = page.waitForRequest((request) => {
-          if (!request.url().endsWith('/api/session-data')) return false;
-          const body = request.postDataJSON();
-          return body.kind === 'series' && body.range.startElapsedMs === start && body.range.endElapsedMs === end;
-        });
+        // A previously visited range can be restored without another request.
         await page.keyboard.press(key);
-        await changed;
+        if (start === 0 && end === 60000) {
+          await reset.waitFor({ state: 'detached' });
+        } else {
+          await page.locator(`[aria-label="Range start"][aria-valuenow="${start}"]`).waitFor();
+          await page.locator(`[aria-label="Range end"][aria-valuenow="${end}"]`).waitFor();
+        }
         assert.ok(await voltage.evaluate((node) => node === document.activeElement), key);
       };
       await navigate('Shift+Equal', 15000, 45000);
@@ -163,7 +164,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await navigate('+', 22500, 37500);
       await navigate('-', 15000, 45000);
       await navigate('Home', 0, 60000);
-      await reset.waitFor({ state: 'detached' });
       await page.keyboard.press('Tab');
       assert.ok(await voltage.evaluate((node) => node !== document.activeElement));
     } finally {

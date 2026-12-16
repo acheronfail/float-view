@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod energy;
+
 use std::cmp::Ordering;
 use std::fmt;
 
@@ -210,7 +212,7 @@ pub struct SeriesAccumulator {
     bucket_count: usize,
     gap_policy: GapPolicy,
     automatic_gaps: AutomaticGaps,
-    generations: Vec<u32>,
+    generations: [u32; MAX_FIELDS],
     roles: Vec<Vec<SeriesRoles>>,
     previous_key: Option<Key>,
     previous_phase: RidePhase,
@@ -228,9 +230,14 @@ impl fmt::Debug for SeriesAccumulator {
 }
 
 impl SeriesAccumulator {
+    fn bucket(&self, elapsed_ms: u64) -> usize {
+        let offset = elapsed_ms - self.start_elapsed_ms;
+        ((u128::from(offset) * self.bucket_count as u128) / u128::from(self.span)) as usize
+    }
+
     /// Explicit recording boundaries always break curves, regardless of gap policy.
     pub fn break_segment(&mut self) -> Result<(), HistoryError> {
-        increment_all(&mut self.generations)
+        increment_all(&mut self.generations[..self.fields.len()])
     }
 
     pub fn new(config: SeriesConfig) -> Result<Self, HistoryError> {
@@ -252,7 +259,7 @@ impl SeriesAccumulator {
             .map(|_| vec![SeriesRoles::default(); config.buckets])
             .collect();
         Ok(Self {
-            generations: vec![0; config.fields.len()],
+            generations: [0; MAX_FIELDS],
             fields: config.fields,
             start_elapsed_ms: config.start_elapsed_ms,
             span,
@@ -293,9 +300,10 @@ impl SeriesAccumulator {
                 GapPolicy::Automatic => self.automatic_gaps.exceeded(self.previous_phase, delta),
             }
         });
-        let mut next_generations = self.generations.clone();
+        // Keep validation atomic without allocating a new vector per observation.
+        let mut next_generations = self.generations;
         if has_gap {
-            increment_all(&mut next_generations)?;
+            increment_all(&mut next_generations[..self.fields.len()])?;
         }
         for (generation, value) in next_generations.iter_mut().zip(observation.values) {
             if value.is_none() {
@@ -305,9 +313,7 @@ impl SeriesAccumulator {
             }
         }
 
-        let offset = observation.elapsed_ms - self.start_elapsed_ms;
-        let bucket =
-            ((u128::from(offset) * self.bucket_count as u128) / u128::from(self.span)) as usize;
+        let bucket = self.bucket(observation.elapsed_ms);
         if bucket >= self.bucket_count {
             return Err(HistoryError::ArithmeticOverflow);
         }

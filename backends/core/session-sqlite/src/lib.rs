@@ -41,9 +41,9 @@ pub use pruner::{
 };
 pub use reader::{
     EventPage, EventRecord, FieldDescriptor, FieldSource, LocationGap, LocationPage,
-    LocationRecord, MAX_RECORDING_BREAKS, PublishedBoundary, ReadInterrupter, ReaderError,
-    ReaderMetadata, RecordingBreak, SampleKey, SamplePage, SampleRecord, SeriesReduction,
-    SessionReader,
+    LocationRecord, MAX_RECORDING_BREAKS, PublishedBoundary, ReadCache, ReadInterrupter,
+    ReaderError, ReaderMetadata, RecordingBreak, SampleKey, SamplePage, SampleRecord,
+    SeriesReduction, SessionReader,
 };
 
 pub const SESSION_SCHEMA: &str = include_str!("../../../sql/session.sql");
@@ -1300,6 +1300,10 @@ fn validate_database(connection: &Connection) -> Result<(), WriterError> {
     if quick_check != "ok" {
         return Err(WriterError::Corrupt);
     }
+    validate_schema(connection)
+}
+
+fn validate_schema(connection: &Connection) -> Result<(), WriterError> {
     let user_version: i64 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(map_validation_sqlite)?;

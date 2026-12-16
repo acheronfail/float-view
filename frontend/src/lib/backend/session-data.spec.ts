@@ -43,6 +43,54 @@ describe('session-data protocol', () => {
     ).toThrow(SessionDataProtocolError);
   });
 
+  it('bounds energy work and rejects out-of-window values and reset markers', () => {
+    const base = {
+      kind: 'series',
+      sessionId: 'session-1',
+      snapshot,
+      range,
+      fields: ['wattHoursDrawnWh'],
+      buckets: 2,
+      energyIntervals: [
+        [0, 100, 1],
+        [900, 1000, 1],
+      ],
+      gapPolicy: { thresholdSeconds: null },
+    };
+    const request = validateSessionDataRequest(base);
+    for (const invalid of [
+      { buckets: 3 },
+      { fields: ['packVoltageV'] },
+      { fields: ['wattHoursChargedWh', 'wattHoursDrawnWh'] },
+      { energyIntervals: [] },
+      { energyIntervals: [[1, 1000, 2]] },
+      {
+        energyIntervals: [
+          [0, 500, 1],
+          [500, 1000, 1],
+        ],
+      },
+      { energyIntervals: [[0, 1000, 0]] },
+      { energyIntervals: [[0, 1000, 2, 2]] },
+    ])
+      expect(() => validateSessionDataRequest({ ...base, ...invalid })).toThrow(SessionDataProtocolError);
+    const column = { elapsedMs: [0], sequence: [0], generations: [0], values: [0] };
+    const result = {
+      ...base,
+      fields: [{ name: 'wattHoursDrawnWh', source: 'stable' }],
+      columns: { wattHoursDrawnWh: column },
+      energyResets: [],
+    };
+    expect(validateSessionDataResult(result, request)).toEqual(result);
+    for (const invalid of [
+      { energyResets: undefined },
+      { energyResets: [{ elapsedMs: 500, sequence: 2 }] },
+      { energyResets: [{ elapsedMs: 1000, sequence: 11 }] },
+      { columns: { wattHoursDrawnWh: { ...column, elapsedMs: [500] } } },
+    ])
+      expect(() => validateSessionDataResult({ ...result, ...invalid }, request)).toThrow(SessionDataProtocolError);
+  });
+
   it('rejects partial riding clock requests and invalid intervals', () => {
     const request = validateSessionDataRequest({ kind: 'rideTime', sessionId: 'session-1', snapshot, range });
     const result = {

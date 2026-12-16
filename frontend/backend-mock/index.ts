@@ -20,6 +20,7 @@ import {
   paginateEvents,
   paginateSamples,
   reduceSeries,
+  reduceEnergy,
   type ReferenceEvent,
   type ReferenceSample,
 } from '../src/lib/backend/session-reference.ts';
@@ -403,7 +404,11 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
   const source: ReferenceSample[] = [
     { elapsedMs: 0, sequence: 0, values: detailedSeriesValues({ packVoltageV: 60, speedKph: 0 }) },
     { elapsedMs: 60_000, sequence: 1, values: detailedSeriesValues({ packVoltageV: 55, speedKph: 20 }) },
-  ].filter((row) => row.elapsedMs >= request.range.startElapsedMs && row.elapsedMs <= request.range.endElapsedMs);
+  ].filter(
+    (row) =>
+      ((request.kind === 'series' && request.energyIntervals) || row.elapsedMs >= request.range.startElapsedMs) &&
+      row.elapsedMs <= request.range.endElapsedMs
+  );
   const timing = activeMockBackend.historyTiming(request.sessionId);
   if (request.kind === 'series' || request.kind === 'samples') {
     const intervals = activeMockBackend.rideTimeIntervals(request.sessionId, request.snapshot);
@@ -413,6 +418,15 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
         : 'idle';
   }
   if (request.kind === 'series') {
+    if (request.energyIntervals)
+      return {
+        kind: 'series',
+        sessionId: request.sessionId,
+        snapshot: request.snapshot,
+        range: request.range,
+        gapPolicy: request.gapPolicy,
+        ...reduceEnergy(source, request, timing),
+      };
     return {
       kind: 'series',
       sessionId: request.sessionId,

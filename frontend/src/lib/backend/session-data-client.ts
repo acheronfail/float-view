@@ -50,11 +50,11 @@ export class SessionDataClient {
   private activeRequests = 0;
   private readonly pending: (() => void)[] = [];
 
-  private acquire(signal?: AbortSignal): Promise<void> {
+  private acquire(signal?: AbortSignal): Promise<void> | undefined {
     signal?.throwIfAborted();
     if (this.activeRequests < MAX_ACTIVE_REQUESTS) {
       this.activeRequests += 1;
-      return Promise.resolve();
+      return undefined;
     }
     if (this.pending.length >= MAX_PENDING_REQUESTS) {
       return Promise.reject(new Error('Too many pending session-data requests'));
@@ -101,7 +101,9 @@ export class SessionDataClient {
       if (new TextEncoder().encode(body).byteLength > MAX_SESSION_DATA_REQUEST_BYTES) {
         throw new Error('Session-data request exceeds the body limit');
       }
-      await this.acquire(signal);
+      // Start an admitted read before the chart updates the DOM for the new range.
+      const pending = this.acquire(signal);
+      if (pending) await pending;
       try {
         return await this.performRequest(validated, body, started, signal);
       } finally {

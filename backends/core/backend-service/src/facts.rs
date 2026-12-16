@@ -319,6 +319,6 @@ pub enum HistoryResult {
     RideMarkers(Vec<float_view_application_runtime::session::RideMarker>),
     HistoryPoints(Vec<HistoryPoint>),
     HistoryEvents(Vec<HistoryEvent>),
-    SeriesColumns(BTreeMap<String, SeriesColumn>),
+    SeriesColumns(BTreeMap<String, SeriesColumn>, Option<Vec<[u64; 2]>>),
     Locations(LocationPage),
 }

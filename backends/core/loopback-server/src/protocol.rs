@@ -43,6 +43,7 @@ pub struct HistoryQuery {
     pub fields: Vec<String>,
     pub limit: usize,
     pub buckets: usize,
+    pub energy_intervals: Option<Vec<[u64; 3]>>,
     pub gap_seconds: Option<f64>,
     pub after_elapsed_ms: Option<u64>,
     pub after_sequence: Option<u64>,

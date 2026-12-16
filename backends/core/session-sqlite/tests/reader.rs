@@ -934,3 +934,101 @@ fn recorded_fields_include_zero_and_track_first_value_without_registering_nulls(
     assert_eq!(fields[1].name, "atrSpeedBoost");
     assert_eq!(fields[1].first_sequence, 2);
 }
+
+#[test]
+fn review_energy_preserves_resets_and_gaps_across_cached_ranges_and_replacements() {
+    use float_view_session_sqlite::ReadCache;
+    let dir = TestDirectory::new();
+    let path = dir.file("energy.sqlite3");
+    let mut writer = recording_break_fixture(&path);
+    let rows = [
+        (80., 30.),
+        (90., 34.),
+        (5., 2.),
+        (25., 8.),
+        (0., 0.),
+        (7., 1.),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (d, r))| {
+        let mut row = sample(i as u64 + 1, i as u64 * 1000);
+        row.watt_hours_drawn_wh = Some(d);
+        row.watt_hours_charged_wh = Some(r);
+        row
+    })
+    .collect::<Vec<_>>();
+    writer.append_samples(&rows).unwrap();
+    let boundary = PublishedBoundary::from(&writer.marker().unwrap());
+    let cache = ReadCache::default();
+    let open = || SessionReader::open_for_review(&path, Default::default(), &cache).unwrap();
+    let fields = [
+        "wattHoursDrawnWh".to_owned(),
+        "wattHoursChargedWh".to_owned(),
+    ];
+    let full = open()
+        .reduce_energy(&fields, &[[0, 5000, 16]], GapPolicy::Automatic, boundary)
+        .unwrap();
+    assert_eq!(full.resets, [[2000, 3], [4000, 5]]);
+    assert_eq!(full.columns[0].values, [0., 10., 10., 30., 30., 37.]);
+    assert_eq!(full.columns[2].values, [0., 6., 6., 20., 20., 26.]);
+    let filtered = open()
+        .reduce_energy(
+            &fields,
+            &[[2900, 3100, 1], [4900, 5000, 1]],
+            GapPolicy::Automatic,
+            boundary,
+        )
+        .unwrap();
+    assert_eq!(filtered.columns[2].values, [20., 26.]);
+    assert_ne!(
+        filtered.columns[2].generations[0],
+        filtered.columns[2].generations[1]
+    );
+    assert!(filtered.resets.is_empty());
+    let prefix = open()
+        .reduce_energy(
+            &fields,
+            &[[0, 5000, 16]],
+            GapPolicy::Automatic,
+            PublishedBoundary {
+                sample_sequence: 3,
+                ..boundary
+            },
+        )
+        .unwrap();
+    assert_eq!(prefix.columns[0].values, [0., 10., 10.]);
+    let lone = open()
+        .reduce_energy(
+            &fields[1..],
+            &[[0, 5000, 16]],
+            GapPolicy::ExplicitMilliseconds(200),
+            boundary,
+        )
+        .unwrap();
+    assert_eq!(lone.columns.len(), 1);
+    assert_eq!(lone.columns[0].values, [0., 4., 4., 10., 10., 11.]);
+    assert!(lone.columns[0].generations.windows(2).all(|g| g[0] != g[1]));
+    // Same published boundary, changed WAL. A stale index would return 11 Wh.
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE sample SET watt_hours_charged_wh=4 WHERE sequence=6",
+            [],
+        )
+        .unwrap();
+    let updated = open()
+        .reduce_energy(
+            &fields[1..],
+            &[[0, 5000, 16]],
+            GapPolicy::Automatic,
+            boundary,
+        )
+        .unwrap();
+    assert_eq!(updated.columns[0].values.last(), Some(&14.));
+    writer.close().unwrap();
+    open().close().unwrap();
+    fs::write(&path, b"invalid").unwrap();
+    assert!(SessionReader::open_for_review(&path, Default::default(), &cache).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"invalid");
+}

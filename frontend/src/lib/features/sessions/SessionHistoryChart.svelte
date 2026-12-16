@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { defaultUnitPreferences } from '$lib/backend/contract';
+  import { ENERGY_COUNTERS, defaultUnitPreferences } from '$lib/backend/contract';
   import { displayMeasurement, displayUnit } from '$lib/features/measurements/format';
   import { faultLabel, type RideFault } from '$lib/features/faults/faults';
   import {
@@ -22,7 +22,7 @@
   import { axisTicks, formatAxisTick, zeroReference, type NumericDomain } from './history-geometry';
   import { elevationPath, elevationY, inspectElevation, visibleElevation } from './elevation-history';
   import { historyTrend } from './history-trend';
-  import { ENERGY_COUNTERS, loadSessionEnergy, type EnergyReset } from './session-energy';
+  import { loadSessionEnergy } from './session-energy';
   import { sessionSeriesGroups } from './session-series-groups';
   import { Y_TICK_COUNT, chartDomain, chartExtrema, chartShowsMinimum } from './chart-extrema';
   import { buildChartTooltipEntries, formatChartElapsedTime, rideTimeClock } from './chart-tooltip';
@@ -92,13 +92,12 @@
   let previewViewport = $state<Viewport | null>(null);
   let pendingPreview: Viewport | null = null;
   let previewFrame: number | null = null;
-  type ChartSeries = SessionSeriesResult & { energyResets?: EnergyReset[] };
   // Only groupResults is authoritative for range totals. Keep the last painted
   // range per group until its replacement arrives, including across rapid pans.
-  const paintedGroups = new SvelteMap<number, ChartSeries>();
+  const paintedGroups = new SvelteMap<number, SessionSeriesResult>();
   // Retain one reduced full-ride result per loaded group so a change to
   // visibility or smoothing also applies to newly exposed edges during a pan.
-  const overviewGroups = new SvelteMap<number, ChartSeries>();
+  const overviewGroups = new SvelteMap<number, SessionSeriesResult>();
   let lastPlotKey = '';
   let loading = $state(false);
   let error = $state<string | null>(null);
@@ -312,7 +311,7 @@
     onviewportchange(viewport);
   });
 
-  $effect(() => {
+  $effect.pre(() => {
     const plotKey = JSON.stringify([
       metadata.summary.sessionId,
       metadata.snapshot,
@@ -331,11 +330,13 @@
     untrack(() => {
       loadGeneration++;
       mapLoader?.cancel();
-      reviewController?.dispose();
-      reviewController = null;
-      mapLoader = null;
       inFlightGroups.clear();
+      // A pan supersedes pending work but can reuse completed windows from
+      // the controller's bounded cache while the plot and snapshot match.
       if (filterByMap || plotKey !== lastPlotKey) {
+        reviewController?.dispose();
+        reviewController = null;
+        mapLoader = null;
         overviewGroups.clear();
         if (!growingSnapshot) paintedGroups.clear();
       }
@@ -354,7 +355,17 @@
       if (!activeField && fields.length)
         activeField = fields.find((field) => !hiddenFields.has(field.name))?.name ?? '';
       if (!width || !fieldGroups.length || (filterByMap && (!intervals?.length || filterError))) return;
-      void loadSeriesGroup(0, width);
+      // On a settled zoom, give a visible Energy chart a request slot before
+      // the eager overview and the observer's adjacent-group prefetch.
+      const energyIndex = fieldGroups.findIndex((group) =>
+        group.some((field) => ENERGY_COUNTERS.some((name) => name === field.name))
+      );
+      const energyBox = groupNodes.get(energyIndex)?.getBoundingClientRect();
+      if (energyBox && energyBox.top < window.innerHeight && energyBox.bottom > 0) {
+        void loadSeriesGroup(energyIndex, width);
+      } else {
+        void loadSeriesGroup(0, width);
+      }
       // Existing nodes stay mounted across refreshes; re-observe them so nearby
       // lazy groups are requested against the new snapshot too.
       groupNodes.forEach((node) => {

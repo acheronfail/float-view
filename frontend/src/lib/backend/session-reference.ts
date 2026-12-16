@@ -1,4 +1,9 @@
-import { type SessionDataRange, type SessionGapPolicy, type SessionSeriesColumn } from './session-data.ts';
+import {
+  type SessionDataRange,
+  type SessionGapPolicy,
+  type SessionSeriesColumn,
+  type SessionSeriesRequest,
+} from './session-data.ts';
 import {
   MAX_SESSION_CURSOR_BYTES,
   MAX_SESSION_EVENT_ROWS,
@@ -12,6 +17,7 @@ export interface ReferenceSample {
   sequence: number;
   elapsedMs: number;
   rideState?: string;
+  resetFields?: string[];
   values: Record<string, number | null>;
 }
 
@@ -80,6 +86,7 @@ export function reduceSeries(
     previous = row;
     for (const field of fields) {
       const value = row.values[field] ?? null;
+      if (row.resetFields?.includes(field)) generations.set(field, (generations.get(field) ?? 0) + 1);
       if (value === null) {
         generations.set(field, (generations.get(field) ?? 0) + 1);
         continue;
@@ -117,6 +124,71 @@ export function reduceSeries(
   if (Object.values(result).reduce((sum, column) => sum + column.values.length, 0) > MAX_SESSION_SERIES_OBSERVATIONS)
     throw new RangeError('Series observation bound exceeded');
   return result;
+}
+
+/** Software fixture for the cumulative series mode. */
+export function reduceEnergy(
+  input: readonly ReferenceSample[],
+  request: SessionSeriesRequest,
+  options: ReferenceReducerOptions = {}
+) {
+  const fields = request.fields;
+  const names = fields.length === 2 ? [...fields, 'netEnergyWh'] : fields;
+  const previous = new Map<string, number>(),
+    totals = new Map<string, number>();
+  const rows: ReferenceSample[] = [];
+  for (const row of input) {
+    if (row.sequence > request.snapshot.committedSampleSequence || row.elapsedMs > request.range.endElapsedMs) continue;
+    const valid = (v: number | null | undefined): v is number => v != null && Number.isFinite(v) && v >= 0;
+    if (!previous.size && !fields.every((f) => valid(row.values[f]))) continue;
+    const values: Record<string, number | null> = {},
+      resetFields: string[] = [];
+    for (const field of fields) {
+      const v = row.values[field];
+      if (!valid(v)) {
+        values[field] = null;
+        continue;
+      }
+      const delta = v - (previous.get(field) ?? v);
+      if (delta < 0) resetFields.push(field);
+      previous.set(field, v);
+      values[field] = (totals.get(field) ?? 0) + Math.max(0, delta);
+      totals.set(field, values[field]);
+    }
+    if (fields.length === 2) {
+      const { wattHoursDrawnWh: a, wattHoursChargedWh: b } = values;
+      values.netEnergyWh = a != null && b != null ? a - b : null;
+      if (resetFields.length) resetFields.push('netEnergyWh');
+    }
+    rows.push({ ...row, values, resetFields });
+  }
+  const columns: Record<string, SessionSeriesColumn> = {};
+  const energyResets: { elapsedMs: number; sequence: number }[] = [];
+  for (const [startElapsedMs, endElapsedMs, buckets] of request.energyIntervals!) {
+    const range = { startElapsedMs, endElapsedMs };
+    const reduced = reduceSeries(rows, names, range, buckets, request.gapPolicy, options);
+    let last = -1;
+    for (const { elapsedMs, sequence, resetFields } of rows) {
+      if (!resetFields?.length || elapsedMs < startElapsedMs || elapsedMs > endElapsedMs) continue;
+      const bucket = bucketIndex(elapsedMs, range, buckets, BigInt(endElapsedMs - startElapsedMs) + 1n);
+      if (bucket !== last) energyResets.push({ elapsedMs, sequence });
+      last = bucket;
+    }
+    for (const [field, col] of Object.entries(reduced)) {
+      const out: SessionSeriesColumn = (columns[field] ??= {
+        values: [],
+        generations: [],
+        elapsedMs: [],
+        sequence: [],
+      });
+      const offset = (out.generations.at(-1) ?? -1) + 1;
+      out.values.push(...col.values);
+      out.generations.push(...col.generations.map((g) => g + offset));
+      out.elapsedMs.push(...col.elapsedMs);
+      out.sequence.push(...col.sequence);
+    }
+  }
+  return { columns, energyResets, fields: names.map((name) => ({ name, source: 'stable' as const })) };
 }
 
 export interface CursorState {

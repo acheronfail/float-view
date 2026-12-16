@@ -1,3 +1,6 @@
+mod cache;
+mod energy;
+pub use cache::ReadCache;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Display, Formatter};
@@ -254,6 +257,8 @@ impl ReadInterrupter {
 }
 
 pub struct SessionReader {
+    validated: Option<Arc<cache::Validated>>,
+    cancelled: Arc<AtomicBool>,
     connection: Connection,
     interrupter: ReadInterrupter,
 }
@@ -274,6 +279,14 @@ impl SessionReader {
         path: impl AsRef<Path>,
         cancelled: Arc<AtomicBool>,
     ) -> Result<Self, ReaderError> {
+        Self::open_for_review(path, cancelled, &ReadCache::default())
+    }
+
+    pub fn open_for_review(
+        path: impl AsRef<Path>,
+        cancelled: Arc<AtomicBool>,
+        cache: &ReadCache,
+    ) -> Result<Self, ReaderError> {
         if cancelled.load(Ordering::Acquire) {
             return Err(ReaderError::Cancelled);
         }
@@ -281,6 +294,7 @@ impl SessionReader {
         if !path.is_file() {
             return Err(ReaderError::NotFound);
         }
+        let before = cache::Files::read(path);
         let connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -289,11 +303,32 @@ impl SessionReader {
         connection
             .busy_timeout(Duration::from_millis(250))
             .map_err(map_sqlite)?;
-        connection.progress_handler(1000, Some(move || cancelled.load(Ordering::Acquire)));
-        validate_database(&connection).map_err(map_writer)?;
-        validate_reader_state(&connection)?;
+        let flag = cancelled.clone();
+        connection.progress_handler(1000, Some(move || flag.load(Ordering::Acquire)));
+        // Pin the SQLite snapshot before accepting a cache hit. Opening a WAL
+        // database can create sidecars, in which case the next open rechecks it.
+        let transaction = connection.unchecked_transaction().map_err(map_sqlite)?;
+        let candidate = before.as_ref().and_then(|files| cache.find(files));
+        let validated = if let Some(entry) = candidate {
+            super::validate_schema(&transaction).map_err(map_writer)?;
+            if entry.unchanged() {
+                Some(entry)
+            } else {
+                validate_database(&transaction).map_err(map_writer)?;
+                None
+            }
+        } else {
+            validate_database(&transaction).map_err(map_writer)?;
+            before
+                .filter(|files| cache::Files::read(path).as_ref() == Some(files))
+                .and_then(|files| cache.publish(files))
+        };
+        validate_reader_state(&transaction)?;
+        transaction.commit().map_err(map_sqlite)?;
         let interrupter = ReadInterrupter(Arc::new(connection.get_interrupt_handle()));
         Ok(Self {
+            validated,
+            cancelled,
             connection,
             interrupter,
         })
@@ -1300,6 +1335,8 @@ mod tests {
             format!(
                 "{:?}",
                 SessionReader {
+                    validated: None,
+                    cancelled: Default::default(),
                     connection: Connection::open_in_memory().unwrap(),
                     interrupter: ReadInterrupter(Arc::new(
                         Connection::open_in_memory().unwrap().get_interrupt_handle()

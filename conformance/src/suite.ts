@@ -2,6 +2,7 @@ import { validatePermissions } from '../../frontend/src/lib/backend/permissions.
 import { tunePackageVersion, tuneCompatibilityVersion } from '../../frontend/src/lib/backend/refloat-tune-version.ts';
 import assert from 'node:assert/strict';
 import {
+  ENERGY_COUNTERS,
   liveWidgetFields,
   defaultBoardAppearance,
   MAX_SESSION_DATA_FIELDS,
@@ -987,6 +988,31 @@ async function exerciseProductMethods(
     gapPolicy: { thresholdSeconds: null },
   });
   assert.equal(overview.kind, 'series');
+  const counters = ENERGY_COUNTERS.filter((name) => detail.fields.some((field) => field.name === name));
+  if (counters.length) {
+    const request: SessionDataRequest = {
+      kind: 'series',
+      sessionId: session.sessionId,
+      snapshot: detail.snapshot,
+      range: historyRange,
+      fields: counters,
+      buckets: 16,
+      gapPolicy: { thresholdSeconds: null },
+      energyIntervals: [[historyRange.startElapsedMs, historyRange.endElapsedMs, 16]],
+    };
+    const energy = await client.sessionData(request);
+    assert.ok(energy.kind === 'series');
+    assert.ok(Array.isArray(energy.energyResets));
+    assert.deepEqual(
+      energy.fields.map((f) => f.name),
+      counters.length === 2 ? [...counters, 'netEnergyWh'] : counters
+    );
+    for (const column of Object.values(energy.columns)) {
+      assert.ok(column.values.length <= 64);
+      if (column.values.length) assert.equal(column.values[0], 0);
+    }
+    await assert.rejects(client.sessionData({ ...request, buckets: 15 }), /Invalid energy intervals/);
+  }
   // Every advertised numeric field must be readable alongside its neighbours.
   // A missing transport allowlist entry (such as recorded BMS temperatures)
   // otherwise rejects a whole chart batch, including voltage and speed.

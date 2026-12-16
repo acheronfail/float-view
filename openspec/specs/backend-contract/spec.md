@@ -804,6 +804,19 @@ A `series` query SHALL select one published sample boundary and history revision
 - **THEN** storage reads only those fields, ordering and snapshot columns and the phase needed to derive gaps internally
 - **AND** the response omits phase unless requested and contains no unrequested telemetry
 
+#### Scenario: Cumulative session energy
+
+- **WHEN** a series request supplies `energyIntervals` as inclusive start, end and bucket count triples with one or both recorded watt-hour counters in drawn then recovered order
+- **THEN** the service derives [session totals](../session-telemetry-review/spec.md#requirement-session-energy-chart) before reduction and includes net energy when both counters are present
+- **AND** it returns at most one reset marker per bucket in `energyResets`, breaks lines between intervals and leaves ordinary series and exact sample queries unchanged
+- **AND** it rejects unordered, overlapping or out-of-range intervals, more than 128 intervals, or interval bucket counts that are zero or do not sum to the requested bucket budget
+
+#### Scenario: Reuse validated history
+
+- **WHEN** a reader reuses integrity checks or cumulative readings
+- **THEN** reuse is bounded to unchanged source data, and derived values respect the requested published boundary
+- **AND** a replaced or modified database or write-ahead log requires fresh validation before reuse, and invalid readings never authorize a write or reset
+
 ### Requirement: Exact samples and pageable transition events
 
 A `samples` window query SHALL return chronological exact retained source rows for requested fields in keyset pages of at most 2,000 with explicit continuation state. An `events` query SHALL return chronological committed transitions for an elapsed range in keyset pages of at most 500.

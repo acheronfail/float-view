@@ -29,7 +29,7 @@
   import { mapIntervals, type MapBounds } from './map-filter';
   let filterByMap = $state(false);
   let mapBounds = $state<MapBounds | null>(null);
-  let track = $state<SessionLocationPoint[][] | null>(null);
+  let track = $state.raw<SessionLocationPoint[][] | null>(null);
   let trackSnapshot = $state('');
   let refreshAttempted = false;
   const snapshotKey = $derived(JSON.stringify(backendState.sessionMetadata?.snapshot));

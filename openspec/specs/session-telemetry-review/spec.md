@@ -107,7 +107,7 @@ One route-scoped controller SHALL own metadata, history revision, gap policy, el
 
 ### Requirement: Session energy chart
 
-The energy chart SHALL load the recorded drawn and recovered watt-hour counters separately from ordinary series, using [exact retained sample pages](../backend-contract/spec.md#requirement-exact-samples-and-pageable-transition-events) from session start through the requested end. It SHALL accumulate increases independently from the first sample with all recorded counters valid. Zooming and map filtering SHALL preserve the session totals at each timestamp.
+The energy chart SHALL use at most one [reduced series query](../backend-contract/spec.md#requirement-resolution-aware-historical-series) per selected view and derive the lines from exact retained watt-hour readings. It SHALL accumulate increases independently from the first sample with all recorded counters valid. Zooming and map filtering SHALL preserve the session totals at each timestamp.
 
 #### Scenario: Derive net energy before chart reduction
 
@@ -136,8 +136,8 @@ The energy chart SHALL load the recorded drawn and recovered watt-hour counters 
 
 #### Scenario: Energy continuity across pages
 
-- **WHEN** drawing energy lines from one or more pages
-- **THEN** the chart SHALL follow the [historical continuity setting](#requirement-configurable-historical-continuity-threshold), using exact sample gap flags in automatic mode and elapsed differences for an explicit threshold
+- **WHEN** a visible interval spans multiple pages of retained samples
+- **THEN** the chart SHALL follow the [historical continuity setting](#requirement-configurable-historical-continuity-threshold), using the same retained-sample gap policy as exact sample queries in automatic mode and elapsed differences for an explicit threshold
 
 ### Requirement: Shared bounded historical viewport
 
