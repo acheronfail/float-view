@@ -149,7 +149,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           await page.keyboard.press('Enter');
         }
         await page.getByText('Recording · Following live', { exact: true }).waitFor();
-        await page.waitForFunction(() => document.querySelectorAll('[data-history-group] svg').length > 0);
+        await page.waitForFunction(() => document.querySelectorAll('[data-history-group] [role="img"]').length > 0);
         const riderPosition = page.locator('.location-marker[title="Last known rider position"]');
         await riderPosition.waitFor();
         assert.equal(await page.getByRole('img', { name: 'Elevation over elapsed time' }).count(), 0);
@@ -195,10 +195,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const legend = page.getByRole('button', { name: /^Hide .+ line$/ }).first();
         // Capture an element identity to prove refresh does not recreate the chart.
         await page
-          .locator('[data-history-group] svg')
+          .locator('[data-history-group] [role="img"]')
           .first()
           .evaluate((node) => node.setAttribute('data-preserved', 'yes'));
-        const chart = page.locator('[data-history-group] svg').first();
+        const chart = page.locator('[data-history-group] [role="img"]').first();
         const box = (await chart.boundingBox())!;
         const touch = {
           pointerType: 'touch',
@@ -244,12 +244,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const showLegend = page.getByRole('button', { name: hiddenLabel, exact: true });
         await showLegend.waitFor();
         if (name === 'webkit') {
-          const lowerChart = page.locator('[data-history-group] svg').nth(4);
+          const lowerChart = page.locator('[data-history-group] [role="img"]').nth(4);
           // WebKit can consider a chart visible underneath the sticky header.
           await lowerChart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
           await lowerChart.evaluate((node) => node.setAttribute('data-zoom-preserved', 'yes'));
           const beforeScroll = await page.evaluate(() => window.scrollY);
           const zoomBox = (await lowerChart.boundingBox())!;
+          // The sticky map covers the center of the phone viewport.
+          const zoomY = zoomBox.y + zoomBox.height * 0.8;
           delaySeries = true;
           const beforeZoomRequests = ends.length;
           const zoomRequest = page.waitForRequest(
@@ -258,9 +260,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               request.method() === 'POST' &&
               request.postDataJSON().kind === 'series'
           );
-          await page.mouse.move(zoomBox.x + zoomBox.width * 0.2, zoomBox.y + zoomBox.height / 2);
+          await page.mouse.move(zoomBox.x + zoomBox.width * 0.2, zoomY);
           await page.mouse.down();
-          await page.mouse.move(zoomBox.x + zoomBox.width * 0.8, zoomBox.y + zoomBox.height / 2, { steps: 8 });
+          await page.mouse.move(zoomBox.x + zoomBox.width * 0.8, zoomY, { steps: 8 });
           await page.mouse.up();
           await page.waitForFunction(() => document.querySelector('[data-zoom-preserved="yes"]') !== null);
           await zoomRequest;

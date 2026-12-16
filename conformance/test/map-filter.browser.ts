@@ -235,7 +235,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           await page.waitForFunction(
             () =>
               document.querySelectorAll('[data-map-separator]').length === 0 &&
-              document.querySelector('svg[aria-label="Speed over elapsed time"]')
+              document.querySelector('[role="img"][aria-label="Speed over elapsed time"]')
           );
           releaseSelection();
           await Promise.all(delayedCompletions);

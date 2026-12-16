@@ -5,7 +5,7 @@ export function touchDirection(dx: number, dy: number) {
 
 // Pointer Events still own inspection. This action only arbitrates native scrolling:
 // cancelling pointermove or changing touch-action mid-gesture cannot stop a scroll.
-export function chartTouchInspection(node: SVGElement, allowPinch: boolean) {
+export function chartTouchInspection(node: HTMLElement, allowPinch: boolean) {
   let start: { id: number; x: number; y: number } | null = null;
   let intent: 'pending' | 'inspect' | 'scroll' = 'pending';
 

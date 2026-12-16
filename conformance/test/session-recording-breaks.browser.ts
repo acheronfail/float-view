@@ -80,9 +80,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               return;
             }
             assert.equal(await separator.count(), 1);
-            assert.match((await chart.locator('desc').textContent()) ?? '', /0:20 missing.*0:20–0:40/);
+            assert.match(
+              await chart.evaluate(
+                (node) => document.getElementById(node.getAttribute('aria-describedby')!)!.textContent!
+              ),
+              /0:20 missing.*0:20–0:40/
+            );
             assert.equal(await separator.locator('title').count(), 0);
-            assert.equal(Number(await separator.locator('line').last().getAttribute('x1')), 160);
+            const plotBox = (await chart.boundingBox())!;
+            assert.ok(Math.abs((await separator.boundingBox())!.x - plotBox.x - plotBox.width / 2) < 1);
             const paths = chart.locator('.telemetry-chart-trace');
             assert.equal(await paths.count(), 3, 'ordinary timing gap remains a disconnected segment');
             assert.match(
@@ -112,7 +118,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                   clientX: bounds.x + bounds.width * ratio,
                   clientY: bounds.y + bounds.height / 2,
                 });
-              // Check the painted pixels. The SVG can report the right geometry
+              // Check the painted pixels. The DOM can report the right geometry
               // even when WebKit leaves the top half at the previous position.
               const checkSeparator = async (ratio: number) => {
                 await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));

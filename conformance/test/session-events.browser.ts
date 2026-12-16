@@ -42,7 +42,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const toggle = page.getByRole('button', { name: 'State transitions', exact: true });
       const section = page.getByRole('region', { name: 'State transitions', exact: true });
       await toggle.waitFor();
-      const chart = page.locator('svg[aria-label$="over elapsed time"]').first();
+      const chart = page.locator('[role="img"][aria-label$="over elapsed time"]').first();
       await chart.waitFor();
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
       assert.equal(requests.length, 0);
@@ -87,10 +87,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press('Enter');
       assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
       // Reset the chart while collapsed; only reopening should fetch the new range.
-      await page
-        .getByRole('button')
-        .filter({ hasText: /^Reset$/ })
-        .tap();
+      await page.getByRole('button', { name: 'Reset zoom', exact: true }).tap();
       await page.waitForTimeout(200);
       assert.equal(requests.length, 3);
       await toggle.focus();

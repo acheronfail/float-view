@@ -19,6 +19,7 @@ export interface PlotPathOptions {
 }
 
 export interface PlotPoint {
+  interpolated: boolean;
   elapsedMs: number;
   value: number;
   x: number;
@@ -90,17 +91,18 @@ export function pointAtElapsed(
   const width = Math.max(1, options.width);
   const axis = recordingTimeline(options.viewport, options.recordingBreaks, options.intervals);
   if (axis.duration <= 0 || axis.indexAt(elapsedMs) < 0) return null;
-  const toPoint = (pointElapsedMs: number, value: number): PlotPoint => ({
-    elapsedMs: pointElapsedMs,
+  const toPoint = (value: number, interpolated: boolean): PlotPoint => ({
+    interpolated,
+    elapsedMs,
     value,
-    x: axis.ratioAt(pointElapsedMs)! * width,
+    x: axis.ratioAt(elapsedMs)! * width,
     y: height - ((value - domain.min) / Math.max(Number.EPSILON, domain.max - domain.min)) * (height - 4) - 2,
   });
 
   for (let index = 0; index < column.values.length; index += 1) {
     const value = column.values[index];
     if (column.elapsedMs[index] === elapsedMs && value !== null && Number.isFinite(value)) {
-      return toPoint(elapsedMs, value);
+      return toPoint(value, false);
     }
   }
 
@@ -124,7 +126,7 @@ export function pointAtElapsed(
       continue;
     }
     const ratio = (elapsedMs - leftElapsedMs) / (rightElapsedMs - leftElapsedMs);
-    return toPoint(elapsedMs, leftValue + (rightValue - leftValue) * ratio);
+    return toPoint(leftValue + (rightValue - leftValue) * ratio, true);
   }
   return null;
 }

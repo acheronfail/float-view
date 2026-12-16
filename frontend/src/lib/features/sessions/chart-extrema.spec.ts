@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { chartDomain, chartExtrema, chartShowsMinimum } from './chart-extrema';
-import { sessionChartGroups } from './session-fields';
+import { axisTicks } from './history-geometry';
+import { formatSessionFieldValue, sessionChartGroups } from './session-fields';
 import type { SessionSeriesColumn } from '$lib/backend/session-data';
 
 const group = sessionChartGroups([{ name: 'controllerTempC' }, { name: 'motorTempC' }])[0]!;
@@ -70,4 +71,14 @@ it('handles hidden, missing, non-finite and constant readings without inventing 
   expect(chartDomain(group, undefined, new Set(), range)).toBeNull();
   expect(chartDomain(group, { motorTempC: column([null, NaN, Infinity]) }, new Set(), range)).toBeNull();
   expect(chartDomain(group, { motorTempC: column([20, 20, 20]) }, new Set(), range)).toEqual({ min: 19, max: 21 });
+});
+
+it('keeps nearly flat current traces flat and the five tick labels distinct', () => {
+  const current = sessionChartGroups([{ name: 'batteryCurrentA' }, { name: 'motorCurrentA' }])[0]!;
+  const noise = -1.64e-16;
+  const values = { batteryCurrentA: column([noise]), motorCurrentA: column([0]) };
+  const domain = chartDomain(current, values, new Set(), range)!;
+  const labels = axisTicks(domain).map((value) => formatSessionFieldValue('batteryCurrentA', value));
+  expect(labels).toEqual(['-0.04', '-0.02', '0.00', '0.02', '0.04']);
+  expect(chartExtrema(current, values, new Set(), range)).toEqual({ min: noise, max: 0 });
 });

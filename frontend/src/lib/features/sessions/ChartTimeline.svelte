@@ -36,19 +36,22 @@
     end: `max(${right}%, calc(${middle} + 1.5rem))`,
   });
   const span = $derived(range.endElapsedMs - range.startElapsedMs);
-  const startLabel = $derived(formatChartElapsedTime(labels.startElapsedMs));
-  const endLabel = $derived(formatChartElapsedTime(labels.endElapsedMs));
+  const digits = $derived(span < 1000 ? 3 : 1);
+  const startLabel = $derived(formatChartElapsedTime(labels.startElapsedMs, span));
+  const endLabel = $derived(formatChartElapsedTime(labels.endElapsedMs, span));
   let track: HTMLDivElement;
   let drag: { id: number; part: TimelinePart; start: Viewport; x: number; scale: number; jump: number | null } | null =
     null;
 
-  function clock(elapsedMs: number, tenths = false) {
-    const time = Math.round(elapsedMs / (tenths ? 100 : 1000));
-    const seconds = tenths ? Math.floor(time / 10) : time;
+  function clock(elapsedMs: number, digits = 0) {
+    const scale = 10 ** digits;
+    const time = Math.round(elapsedMs / (1000 / scale));
+    const seconds = Math.floor(time / scale);
+    const fraction = digits ? '.' + String(time % scale).padStart(digits, '0') : '';
     const hours = Math.floor(seconds / 3600);
     const minutes = String(Math.floor(seconds / 60) % 60);
     const prefix = hours ? `${hours}:${minutes.padStart(2, '0')}` : minutes;
-    return `${prefix}:${String(seconds % 60).padStart(2, '0')}${tenths ? '.' + (time % 10) : ''}`;
+    return `${prefix}:${String(seconds % 60).padStart(2, '0')}${fraction}`;
   }
 
   function begin(event: PointerEvent) {
@@ -109,7 +112,7 @@
 >
   <div class="flex items-center gap-1.5 text-xs font-semibold">
     <div class="mr-auto pl-2 font-mono text-[11px] font-medium text-balance text-muted">
-      <span>{clock(labels.startElapsedMs, true)}</span> – <span>{clock(labels.endElapsedMs, true)}</span>
+      <span>{clock(labels.startElapsedMs, digits)}</span> – <span>{clock(labels.endElapsedMs, digits)}</span>
     </div>
     {#if onclear}
       <PressButton

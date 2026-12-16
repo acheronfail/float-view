@@ -76,7 +76,7 @@ for (const [name, engine, chartName] of engines.flatMap(([name, engine]) =>
         await page.mouse.move(x, box.y + box.height / 2);
         await page.waitForFunction(
           ({ x, chartLabel }) => {
-            const chart = document.querySelector(`svg[aria-label="${chartLabel}"]`)!;
+            const chart = document.querySelector(`[role="img"][aria-label="${chartLabel}"]`)!;
             const cursor = chart.parentElement!.querySelector('[data-history-inspection]');
             if (!cursor) return false;
             return (
@@ -97,7 +97,14 @@ for (const [name, engine, chartName] of engines.flatMap(([name, engine]) =>
         const dots = plot.locator('[data-history-point]');
         assert.equal((await dots.count()) > 0, hasReading);
         if (isElevation && hasReading) {
-          assert.match(await tooltip.innerText(), /18s session time\s+Elevation:\s+27\.2 m/);
+          // The rounded pointer pixel can move the inspected time by a tenth
+          // of a second. The fixture climbs from 24 to 28 m between 10 and 20 s.
+          const elapsedMs = Math.round(((x - box.x) / box.width) * 60000);
+          const altitude = 24 + ((elapsedMs - 10000) * 4) / 10000;
+          assert.equal(
+            (await tooltip.innerText()).trim().replace(/\s+/g, ' '),
+            `${Math.round(elapsedMs / 100) / 10}s session time Elevation: ${altitude.toFixed(1)} m`
+          );
           const dot = (await dots.boundingBox())!;
           assert.equal(dot.width, 7);
           assert.equal(dot.height, 7);
@@ -255,9 +262,10 @@ for (const [name, engine] of engines) {
         await page.evaluate(
           () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
         );
-        const { bounds, plotBounds, dots } = await tooltip.evaluate((node) => ({
+        const { bounds, plotBounds, frameRight, dots } = await tooltip.evaluate((node) => ({
           bounds: node.getBoundingClientRect().toJSON() as DOMRect,
-          plotBounds: node.parentElement!.querySelector('svg')!.getBoundingClientRect().toJSON() as DOMRect,
+          frameRight: node.closest('.telemetry-chart-frame')!.getBoundingClientRect().right,
+          plotBounds: node.parentElement!.querySelector('[role="img"]')!.getBoundingClientRect().toJSON() as DOMRect,
           dots: [...node.parentElement!.querySelectorAll('[data-history-point]')].map(
             (dot) => dot.getBoundingClientRect().toJSON() as DOMRect
           ),
@@ -272,6 +280,7 @@ for (const [name, engine] of engines) {
         assert.ok(dots.length > 0, 'inspection highlights the chart lines');
         for (const dot of dots) {
           assert.ok(Math.abs(dot.width - dot.height) < 0.1, `highlight stays circular: ${location}`);
+          assert.ok(dot.right <= frameRight, `endpoints stay inside the header width: ${location}`);
           assert.equal(dot.width, 7, 'highlight size is independent of plot scaling');
           assert.ok(
             bounds.right <= dot.left - 6 || bounds.left >= dot.right + 6,
@@ -292,7 +301,7 @@ for (const [name, engine] of engines) {
         // ResizeObserver reloads the chart series on the next animation frame.
         await page.waitForTimeout(250);
         await chart.scrollIntoViewIfNeeded();
-        for (const ratio of [0.01, 0.4, 0.49, 0.51, 0.99]) {
+        for (const ratio of [0.01, 0.4, 0.49, 0.51, 0.99, 1]) {
           const tooltip = await inspectAt(chart, ratio);
           assert.match(await tooltip.innerText(), /Motor current/);
           if (ratio === 0.4) {

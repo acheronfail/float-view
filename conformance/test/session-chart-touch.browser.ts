@@ -24,6 +24,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const body = request.postDataJSON();
         if (body.kind === 'series') ranges.push(body.range);
       });
+      let holdSeries: Promise<void> | undefined;
       await page.route('**/api/session-data', async (route) => {
         const request = route.request().postDataJSON();
         if (request.kind !== 'series' || !request.fields.includes('speedKph')) return route.continue();
@@ -39,6 +40,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           generations: times.map(() => 0),
           values: times.map((time) => Math.abs(22 * Math.sin(time / 13000) + 5 * Math.sin(time / 2600))),
         });
+        await holdSeries;
         await route.fulfill({ response, json: value });
       });
       await page.goto(endpoint.origin + '/#/sessions/session-1');
@@ -121,6 +123,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await value(end), a + 30000);
       assert.deepEqual(await timeline.locator('svg').boundingBox(), trackBeforeClear);
       box = (await chart.boundingBox())!;
+      await tap();
+      const pinnedTooltip = chart.locator('..').getByRole('status');
+      await pinnedTooltip.waitFor();
       await touch('pointerdown', 0.3);
       await touch('pointerdown', 0.7, 2);
       await touch('pointermove', 0.2);
@@ -128,21 +133,46 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const nextFrame = () =>
         page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
       await nextFrame();
-      await chart.locator('g[transform]').first().waitFor({ state: 'attached' });
+      const traces = chart.locator('[data-history-traces]');
+      const traceWidth = () => traces.locator('svg').evaluate((svg) => (svg as SVGSVGElement).viewBox.baseVal.width);
+      assert.ok(Math.abs((await traceWidth()) - 160) < 2);
+      assert.deepEqual(await chart.boundingBox(), box, 'the gesture target stays stationary');
       assert.ok(Math.abs((await value(start)) - a - 6000) < 300);
       assert.ok(Math.abs((await value(end)) - (await value(start)) - 15000) < 300);
       assert.ok(
         ranges.every((range) => range.startElapsedMs === 0 || range.startElapsedMs === a),
         'preview does not fetch'
       );
-      await touch('pointerup', 1, 2);
-      await touch('pointerup', 0.2);
+      // The slow response must not blank the plot or shift the page on release.
+      let resume!: () => void;
+      holdSeries = new Promise<void>((resolve) => (resume = resolve));
+      const beforeRelease = await chart.screenshot();
+      const reading = await pinnedTooltip.innerText();
+      try {
+        await touch('pointerup', 1, 2);
+        await touch('pointerup', 0.2);
+        await nextFrame();
+        assert.deepEqual(await chart.boundingBox(), box);
+        assert.deepEqual(await chart.screenshot(), beforeRelease);
+        assert.equal(await pinnedTooltip.innerText(), reading);
+      } finally {
+        resume();
+        holdSeries = undefined;
+      }
+      await traces.locator('svg[viewBox="0 0 320 96"]').waitFor({ state: 'attached' });
       assert.ok(
         Math.abs((await value(start)) - a - 6000) < 300,
         JSON.stringify({ a, start: await value(start), end: await value(end), ranges })
       );
       assert.ok(Math.abs((await value(end)) - (await value(start)) - 15000) < 300);
+      await clear.tap();
       assert.equal(await guide.count(), 0);
+      // The overview was loaded with smoothing enabled. Changing it while
+      // zoomed should also update the preview beyond the detail window.
+      await menu.tap();
+      await page.getByRole('switch', { name: 'Smooth charts', exact: true }).tap();
+      await menu.tap();
+      await page.locator('[data-header-menu]').waitFor({ state: 'hidden' });
       // Both fingers move together. Discarding this preview must restore the previous window.
       await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
       const settled = [await value(start), await value(end)];
@@ -155,9 +185,32 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       for (const [i, slider] of [start, end].entries()) {
         assert.ok(Math.abs((await value(slider)) - settled[i]! - 1500) < 150);
       }
+      // The rightmost tenth is outside the previous request. The reduced
+      // overview should paint the speed trace there while the fingers move.
+      const edgeColumns = await page.evaluate(
+        async (png) => {
+          const image = new Image();
+          image.src = 'data:image/png;base64,' + png;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          const { data, width, height } = ctx.getImageData(Math.floor(image.width * 0.92), 0, 16, image.height);
+          const columns = new Set<number>();
+          for (let i = 0; i < width * height; i++) {
+            if (data[4 * i + 1]! - data[4 * i]! > 24) columns.add(i % width);
+          }
+          return columns.size;
+        },
+        (await chart.screenshot()).toString('base64')
+      );
+      assert.ok(edgeColumns >= 12, 'speed trace continues into newly exposed time');
       await touch('pointercancel', 0.6, 2);
       await touch('pointerup', 0.2);
-      await chart.locator('g[transform]').first().waitFor({ state: 'detached' });
+      await nextFrame();
+      assert.equal(await traces.locator('svg').getAttribute('viewBox'), '0 0 320 96');
       assert.deepEqual([await value(start), await value(end)], settled);
       const drag = async (slider: typeof start, dx: number, cancel = false) => {
         const rect = (await slider.boundingBox())!;
@@ -231,6 +284,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           );
         }
       }
+      await start.press('End');
+      assert.equal(await value(start), 59999);
+      assert.equal(await start.getAttribute('aria-valuetext'), '59.999s');
+      assert.equal(await end.getAttribute('aria-valuetext'), '1m');
+      for (const label of ['0:59.999', '1:00.000']) await timeline.getByText(label, { exact: true }).waitFor();
       await reset.tap();
       await timeline.waitFor({ state: 'detached' });
       if (name === 'chromium') {

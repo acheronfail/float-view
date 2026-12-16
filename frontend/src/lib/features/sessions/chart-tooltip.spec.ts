@@ -14,6 +14,13 @@ describe('chart tooltip elapsed time', () => {
     expect(rideTimeClock([])(30_000)).toBe(0);
   });
 
+  it('distinguishes adjacent milliseconds at subsecond zoom without rounding into the next minute', () => {
+    expect(formatChartElapsedTime(59_999, 1)).toBe('59.999s');
+    expect(formatChartElapsedTime(60_000, 1)).toBe('1m');
+    expect(formatChartElapsedTime(18_874_031, 1)).toBe('5h 14m 34.031s');
+    expect(formatChartElapsedTime(18_874_032, 1)).toBe('5h 14m 34.032s');
+  });
+
   it.each([
     [0, '0s'],
     [300, '0.3s'],
@@ -39,10 +46,10 @@ describe('chart tooltip entries', () => {
       chartGroup,
       {
         controllerTempC: {
-          elapsedMs: [0, 10],
-          sequence: [0, 1],
-          values: [30, 32],
-          generations: [0, 0],
+          elapsedMs: [0, 5, 10],
+          sequence: [0, 1, 2],
+          values: [30, 31, 32],
+          generations: [0, 0, 0],
         },
         motorTempC: {
           elapsedMs: [0, 10],
@@ -59,6 +66,7 @@ describe('chart tooltip entries', () => {
 
     expect(entries.map((entry) => entry.field.name)).toEqual(['controllerTempC', 'motorTempC']);
     expect(entries.map((entry) => entry.point.x)).toEqual([160, 160]);
+    expect(entries.map((entry) => entry.point.interpolated)).toEqual([false, true]);
     expect(entries.map((entry) => entry.point.value)).toEqual([31, 29.5]);
   });
 

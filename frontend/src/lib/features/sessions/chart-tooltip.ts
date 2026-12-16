@@ -7,11 +7,11 @@ export interface ChartTooltipEntry {
   point: PlotPoint;
 }
 
-export function formatChartElapsedTime(elapsedMs: number): string {
-  const tenths = Math.round(elapsedMs / 100);
-  const hours = Math.floor(tenths / 36_000);
-  const minutes = Math.floor((tenths % 36_000) / 600);
-  const seconds = (tenths % 600) / 10;
+export function formatChartElapsedTime(elapsedMs: number, spanMs = Infinity): string {
+  const ms = spanMs < 1000 ? Math.round(elapsedMs) : Math.round(elapsedMs / 100) * 100;
+  const hours = Math.floor(ms / 3_600_000);
+  const minutes = Math.floor((ms % 3_600_000) / 60_000);
+  const seconds = (ms % 60_000) / 1000;
   const parts = [];
   if (hours) parts.push(`${hours}h`);
   if (minutes) parts.push(`${minutes}m`);

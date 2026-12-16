@@ -579,6 +579,7 @@ export function formatSessionFieldValue(name: string, value: number): string {
   if (!Number.isFinite(value)) return '';
   const precision = sessionChartField(name).precision;
   const scaled = sessionFieldValueFormat(name) === 'percent' ? value * 100 : value;
-  const compact = scaled.toFixed(precision);
+  const rounded = scaled.toFixed(precision);
+  const compact = Number(rounded) === 0 ? (0).toFixed(precision) : rounded;
   return sessionFieldValueFormat(name) === 'percent' ? `${compact}%` : compact;
 }

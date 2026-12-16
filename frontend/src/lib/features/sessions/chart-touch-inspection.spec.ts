@@ -3,7 +3,7 @@ import { chartTouchInspection } from './chart-touch-inspection';
 
 function setup(allowPinch = true) {
   const node = new EventTarget();
-  const action = chartTouchInspection(node as SVGElement, allowPinch);
+  const action = chartTouchInspection(node as HTMLElement, allowPinch);
   function touch(type: string, x = 100, y = 100, count = 1, cancelable = true) {
     const event = new Event(type, { cancelable });
     Object.defineProperty(event, 'touches', {

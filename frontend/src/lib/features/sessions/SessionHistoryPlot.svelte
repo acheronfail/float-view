@@ -17,6 +17,7 @@
   import type { Snippet } from 'svelte';
   import { chartTouchInspection } from './chart-touch-inspection';
   import type { recordingTimeline } from './recording-time';
+  import type { Viewport } from './viewport';
 
   type Timeline = ReturnType<typeof recordingTimeline>;
   type RecordingBreak = Timeline['recordingSeparators'][number];
@@ -32,7 +33,10 @@
     inspectionTimeLabel,
     readings,
     allowPinch,
-    traceTransform,
+    traceRange,
+    traceViewBox,
+    contextViewBox,
+    context,
     events,
     onkeydown,
     annotations,
@@ -48,7 +52,10 @@
     inspectionTimeLabel: string;
     readings: PlotReading[];
     allowPinch: boolean;
-    traceTransform?: string;
+    traceRange?: Viewport;
+    traceViewBox?: string;
+    contextViewBox?: string;
+    context?: Snippet;
     onkeydown?: (event: KeyboardEvent) => void;
     events: {
       onpointerdown: (event: PointerEvent) => void;
@@ -63,6 +70,7 @@
     children: Snippet;
   } = $props();
 
+  const descriptionId = $props.id();
   const shortcuts = 'Left and right arrows pan, + and − zoom, Home resets the range.';
 
   function tooltipStyle(ratio: number): string {
@@ -83,7 +91,8 @@
   }
 </script>
 
-<div class="telemetry-chart-frame peer mt-2 flex items-stretch gap-2">
+<!-- Reserve half a dot at the last sample so it stays inside the sticky header's covered width. -->
+<div class="telemetry-chart-frame peer mt-2 flex items-stretch gap-2 pr-1">
   <div
     class="flex h-full shrink-0 flex-col text-right text-[10px] leading-none text-muted {tickLabels.length > 1
       ? 'justify-between'
@@ -94,97 +103,124 @@
   </div>
   <div class="relative isolate min-w-0 flex-1">
     {@render annotations?.()}
-    <!-- Keep the whole clipped SVG on one composited layer. During pinch and pan
-         WebKit can otherwise repaint separate page tiles at different scales. -->
-    <!-- The chart keeps its image semantics while accepting focused viewport shortcuts. -->
+    <span id={descriptionId} hidden>
+      {onkeydown ? shortcuts : ''}
+      {axis.recordingSeparators.map(recordingBreakLabel).join('; ')}
+    </span>
+    <!-- Keep focus and pointer capture on a stationary box. Composite the
+         traces separately from the page so WebKit cannot split them across
+         scroll tiles. Moving the viewBox preserves stroke widths at high zoom. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <svg
+    <div
       use:chartTouchInspection={allowPinch}
-      class="block h-full w-full transform-gpu touch-pan-y overflow-hidden rounded bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-      preserveAspectRatio="none"
+      class="relative h-full w-full touch-pan-y overflow-clip rounded bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       role="img"
       tabindex={onkeydown ? 0 : undefined}
       aria-keyshortcuts={onkeydown ? 'ArrowLeft ArrowRight Plus - Home' : undefined}
       {onkeydown}
       aria-label={`${title} over elapsed time`}
+      aria-describedby={descriptionId}
       {...events}
     >
-      {#if onkeydown || axis.recordingSeparators.length}
-        <desc>{onkeydown ? shortcuts : ''} {axis.recordingSeparators.map(recordingBreakLabel).join('; ')}</desc>
+      {#if contextViewBox && context}
+        <div class="pointer-events-none absolute inset-0 will-change-transform">
+          <svg class="block h-full w-full" viewBox={contextViewBox} preserveAspectRatio="none" aria-hidden="true">
+            {@render context()}
+          </svg>
+        </div>
       {/if}
-      {#each gridLines as y, index (index)}
-        <line
-          x1="0"
-          x2={CHART_WIDTH}
-          y1={y}
-          y2={y}
-          stroke="var(--app-muted)"
-          stroke-opacity="0.35"
-          stroke-dasharray="2 2"
-          vector-effect="non-scaling-stroke"
-        />
-      {/each}
-      <g transform={traceTransform}>{@render children()}</g>
-      {#each axis.separators as ratio (ratio)}
-        <line
-          data-map-separator
-          x1={ratio * CHART_WIDTH}
-          x2={ratio * CHART_WIDTH}
-          y1="0"
-          y2={CHART_HEIGHT}
-          stroke="var(--app-canvas)"
-          stroke-width="4"
-          vector-effect="non-scaling-stroke"
-        />
-        <line
-          x1={ratio * CHART_WIDTH}
-          x2={ratio * CHART_WIDTH}
-          y1="0"
-          y2={CHART_HEIGHT}
-          stroke="var(--app-muted)"
-          stroke-dasharray="4 3"
-          vector-effect="non-scaling-stroke"
-        />
-      {/each}
-      {#each axis.recordingSeparators as gap (gap.end)}
-        <g data-recording-break data-start-elapsed-ms={gap.start} data-end-elapsed-ms={gap.end}>
+      {#key traceRange}
+        <div data-history-traces class="pointer-events-none absolute inset-0 will-change-transform">
+          <svg
+            class="block h-full w-full overflow-hidden"
+            viewBox={traceViewBox ?? `0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            {#if contextViewBox}
+              <rect width={CHART_WIDTH} height={CHART_HEIGHT} fill="var(--app-canvas)" />
+            {/if}
+            {@render children()}
+          </svg>
+        </div>
+      {/key}
+      <svg
+        class="pointer-events-none absolute inset-0 h-full w-full"
+        viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        {#each gridLines as y, index (index)}
           <line
-            x1={gap.ratio * CHART_WIDTH}
-            x2={gap.ratio * CHART_WIDTH}
+            x1="0"
+            x2={CHART_WIDTH}
+            y1={y}
+            y2={y}
+            stroke="var(--app-muted)"
+            stroke-opacity="0.35"
+            stroke-dasharray="2 2"
+            vector-effect="non-scaling-stroke"
+          />
+        {/each}
+        {#each axis.separators as ratio (ratio)}
+          <line
+            data-map-separator
+            x1={ratio * CHART_WIDTH}
+            x2={ratio * CHART_WIDTH}
             y1="0"
             y2={CHART_HEIGHT}
             stroke="var(--app-canvas)"
-            stroke-width="5"
+            stroke-width="4"
             vector-effect="non-scaling-stroke"
           />
           <line
-            x1={gap.ratio * CHART_WIDTH}
-            x2={gap.ratio * CHART_WIDTH}
+            x1={ratio * CHART_WIDTH}
+            x2={ratio * CHART_WIDTH}
             y1="0"
             y2={CHART_HEIGHT}
             stroke="var(--app-muted)"
-            stroke-width="1.5"
             stroke-dasharray="4 3"
             vector-effect="non-scaling-stroke"
           />
-        </g>
-      {/each}
-      {#if selection}
-        <rect x="0" y="0" width={selection.leftX} height={CHART_HEIGHT} fill="var(--app-surface)" fill-opacity="0.82" />
-        <rect
-          x={selection.rightX}
-          y="0"
-          width={CHART_WIDTH - selection.rightX}
-          height={CHART_HEIGHT}
-          fill="var(--app-surface)"
-          fill-opacity="0.82"
-        />
-        {#each [selection.startX, selection.endX] as x, index (index)}
-          <line x1={x} x2={x} y1="0" y2={CHART_HEIGHT} stroke="var(--app-accent)" stroke-width="1.5" />
         {/each}
-      {/if}
-    </svg>
+        {#if selection}
+          <rect
+            x="0"
+            y="0"
+            width={selection.leftX}
+            height={CHART_HEIGHT}
+            fill="var(--app-surface)"
+            fill-opacity="0.82"
+          />
+          <rect
+            x={selection.rightX}
+            y="0"
+            width={CHART_WIDTH - selection.rightX}
+            height={CHART_HEIGHT}
+            fill="var(--app-surface)"
+            fill-opacity="0.82"
+          />
+          {#each [selection.startX, selection.endX] as x, index (index)}
+            <line x1={x} x2={x} y1="0" y2={CHART_HEIGHT} stroke="var(--app-accent)" stroke-width="1.5" />
+          {/each}
+        {/if}
+      </svg>
+      {#each axis.recordingSeparators as gap (gap.end)}
+        <span
+          data-recording-break
+          data-start-elapsed-ms={gap.start}
+          data-end-elapsed-ms={gap.end}
+          class="pointer-events-none absolute inset-0"
+          style:transform={`translate3d(${gap.ratio * 100}%, 0, 0)`}
+        >
+          <span class="absolute inset-y-0 left-0 w-[5px] -translate-x-1/2 bg-canvas">
+            <span
+              class="mx-auto block h-full w-[1.5px] bg-[repeating-linear-gradient(to_bottom,var(--app-muted)_0_4px,transparent_4px_7px)]"
+            ></span>
+          </span>
+        </span>
+      {/each}
+    </div>
     {#if inspection}
       <!-- A compositor transform prevents partial cursor repaints in WebKit.
            Clip the full-width layer so it cannot widen the scroll area. -->
@@ -236,5 +272,5 @@
   </div>
 </div>
 {#if onkeydown}
-  <p aria-hidden="true" class="mt-1 hidden text-xs text-muted peer-has-[svg:focus-visible]:block">{shortcuts}</p>
+  <p aria-hidden="true" class="mt-1 hidden text-xs text-muted peer-has-[:focus-visible]:block">{shortcuts}</p>
 {/if}

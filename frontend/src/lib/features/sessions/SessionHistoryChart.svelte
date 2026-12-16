@@ -24,7 +24,7 @@
   import { historyTrend } from './history-trend';
   import { ENERGY_COUNTERS, loadSessionEnergy } from './session-energy';
   import { sessionSeriesGroups } from './session-series-groups';
-  import { chartDomain, chartExtrema, chartShowsMinimum } from './chart-extrema';
+  import { Y_TICK_COUNT, chartDomain, chartExtrema, chartShowsMinimum } from './chart-extrema';
   import { buildChartTooltipEntries, formatChartElapsedTime, rideTimeClock } from './chart-tooltip';
   import SessionHistoryPlot, { CHART_HEIGHT, CHART_WIDTH, type PlotReading } from './SessionHistoryPlot.svelte';
   import {
@@ -92,7 +92,13 @@
   let previewViewport = $state<Viewport | null>(null);
   let pendingPreview: Viewport | null = null;
   let previewFrame: number | null = null;
-  let result = $state<SessionSeriesResult | null>(null);
+  // Only groupResults is authoritative for range totals. Keep the last painted
+  // range per group until its replacement arrives, including across rapid pans.
+  const paintedGroups = new SvelteMap<number, SessionSeriesResult>();
+  // Retain one reduced full-ride result per loaded group so a change to
+  // visibility or smoothing also applies to newly exposed edges during a pan.
+  const overviewGroups = new SvelteMap<number, SessionSeriesResult>();
+  let lastPlotKey = '';
   let loading = $state(false);
   let error = $state<string | null>(null);
   let groupResults = new SvelteMap<number, SessionSeriesResult>();
@@ -127,7 +133,6 @@
   let longTaskTotalMs = 0;
   let longTaskMaxMs = 0;
 
-  const Y_TICK_COUNT = 5;
   const ELEVATION_COLOR = 'var(--app-accent)';
   const MIN_SELECTION_PIXELS = 8;
   const fields = $derived(sortSessionFields(metadata.fields.filter((field) => sessionFieldIsChartable(field.name))));
@@ -135,14 +140,27 @@
   const chartGroups = $derived(sessionChartGroups(fields));
   const visibleViewport = $derived(previewViewport ?? viewport);
   const axis = $derived(recordingTimeline(visibleViewport, metadata.recordingBreaks, chartIntervals));
-  // Keep the committed paths and their scale during a gesture. Re-binning a long
-  // ride at the preview resolution on each move can be much costlier than the render.
-  const previewTransform = $derived.by(() => {
-    if (!previewViewport || filterByMap || axis.duration <= 0) return undefined;
-    const start = axis.ratioAt(viewport.startElapsedMs) ?? 0;
-    const end = axis.ratioAt(viewport.endElapsedMs) ?? 1;
-    return `translate(${start * CHART_WIDTH} 0) scale(${end - start} 1)`;
-  });
+  // Invert the source range's position on the compact time axis. This keeps
+  // the preview surface plot-sized even at millisecond zoom on a long ride.
+  function traceViewBox(range: Viewport) {
+    if (
+      filterByMap ||
+      axis.duration <= 0 ||
+      (range.startElapsedMs === visibleViewport.startElapsedMs && range.endElapsedMs === visibleViewport.endElapsedMs)
+    )
+      return undefined;
+    const start = axis.ratioAt(range.startElapsedMs) ?? 0;
+    const end = axis.ratioAt(range.endElapsedMs) ?? 1;
+    if (end <= start) return undefined;
+    const span = CHART_WIDTH / (end - start);
+    return `${-start * span} 0 ${span} ${CHART_HEIGHT}`;
+  }
+
+  const fullRange = $derived({ startElapsedMs: 0, endElapsedMs: Math.max(1, metadata.summary.totalElapsedMs) });
+  const showingFullRange = $derived(
+    visibleViewport.startElapsedMs === 0 && visibleViewport.endElapsedMs === fullRange.endElapsedMs
+  );
+  const fullViewBox = $derived(traceViewBox(fullRange));
   const hasElevation = $derived(
     locationTrack?.some((segment) => segment.some((point) => point.altitudeM !== null)) ?? false
   );
@@ -169,16 +187,15 @@
     ];
   });
 
-  const duration = $derived(Math.max(1, metadata.summary.totalElapsedMs));
+  const duration = $derived(fullRange.endElapsedMs);
   const compactDuration = $derived(Math.max(1, compactElapsed(duration, metadata.recordingBreaks)));
   const isZoomed = $derived(viewport.endElapsedMs - viewport.startElapsedMs < duration);
   const timedFaults = $derived(
     firmwareFaults.flatMap((fault) => (fault.elapsedMs === null ? [] : [{ ...fault, elapsedMs: fault.elapsedMs }]))
   );
   const overview = $derived.by(() => {
-    const full = { startElapsedMs: 0, endElapsedMs: duration };
     const positions = (items: { sequence: number; elapsedMs: number }[]) =>
-      chartMarkerGroups(items, full, 320, undefined, metadata.recordingBreaks).map((group) => group.percent);
+      chartMarkerGroups(items, fullRange, 320, undefined, metadata.recordingBreaks).map((group) => group.percent);
     return {
       midpointMs: originalElapsed(compactDuration / 2, metadata.recordingBreaks),
       endMs: duration,
@@ -187,7 +204,7 @@
     };
   });
   const pointers = new SvelteMap<number, { x: number; y: number }>();
-  type Contact = { x: number; y: number; plot: SVGElement };
+  type Contact = { x: number; y: number; plot: HTMLElement };
   let lastTap: (Contact & { time: number }) | null = null;
   let gesture:
     | (Contact & {
@@ -216,10 +233,10 @@
   });
   let inspectionVisible = $derived(exactStatus !== 'idle');
   const inspectionTimeLabel = $derived.by(() => {
-    if (!showRideTime) return `${formatChartElapsedTime(inspectionMs)} session time`;
+    if (!showRideTime) return `${formatChartElapsedTime(inspectionMs, axis.duration)} session time`;
     if (rideClock === 'loading') return 'Loading ride time…';
     if (rideClock === 'unavailable') return 'Ride time unavailable';
-    const time = formatChartElapsedTime(rideClock(inspectionMs));
+    const time = formatChartElapsedTime(rideClock(inspectionMs), axis.duration);
     return metadata.prune.targetResolutionSeconds === null ? `${time} ride time` : `≈${time} ride time`;
   });
   const inspection = $derived.by(() => {
@@ -295,16 +312,16 @@
   });
 
   $effect(() => {
-    const requestKey = JSON.stringify([
-      filterByMap,
-      intervals,
-      filterError,
-      viewport,
+    const plotKey = JSON.stringify([
+      metadata.summary.sessionId,
+      metadata.snapshot,
+      metadata.recordingBreaks,
+      metadata.fields,
       width,
       retryVersion,
-      metadata.snapshot,
       backendState.settings?.historyGapThresholdSeconds,
     ]);
+    const requestKey = JSON.stringify([filterByMap, intervals, filterError, viewport, plotKey]);
     if (requestKey === lastRequestKey) return;
     lastRequestKey = requestKey;
     const snapshotKey = JSON.stringify(metadata.snapshot);
@@ -317,10 +334,14 @@
       reviewController = null;
       mapLoader = null;
       inFlightGroups.clear();
+      if (filterByMap || plotKey !== lastPlotKey) {
+        overviewGroups.clear();
+        if (!growingSnapshot) paintedGroups.clear();
+      }
+      lastPlotKey = filterByMap ? '' : plotKey;
       groupResults.clear();
       groupLoading.clear();
       groupErrors.clear();
-      if (!growingSnapshot) result = null;
       loading = false;
       error = null;
       resetGesture();
@@ -353,7 +374,11 @@
     return chartGroups.filter((chartGroup) => chartGroupRequestIndex(chartGroup) === index);
   }
 
-  function chartReadings(chartGroup: SessionChartGroup, domain: NumericDomain): PlotReading[] {
+  function chartReadings(
+    result: SessionSeriesResult | undefined,
+    chartGroup: SessionChartGroup,
+    domain: NumericDomain
+  ): PlotReading[] {
     return buildChartTooltipEntries(chartGroup, result?.columns, hiddenFields, inspectionMs, domain, {
       width: CHART_WIDTH,
       height: CHART_HEIGHT,
@@ -365,7 +390,7 @@
       return {
         id: field.name,
         label: field.displayName,
-        value: `${formatTooltipValue(field.name, point.value)}${unit ? ` ${displayUnit(unit, units)}` : ''}`,
+        value: `${point.interpolated ? '≈' : ''}${formatTooltipValue(field.name, point.value)}${unit ? ` ${displayUnit(unit, units)}` : ''}`,
         color: field.color,
         x: point.x,
         y: point.y,
@@ -373,63 +398,68 @@
     });
   }
 
-  const chartModels = $derived.by(() => {
-    const models = new SvelteMap<
-      string,
-      {
-        domain: NumericDomain | null;
-        hasColumns: boolean;
-        hasFiniteValues: boolean;
-        yTicks: number[];
-        yTickLabels: number[];
-        zero: number | null;
-        paths: Map<string, string[]>;
-        bands: Map<string, string[]>;
-      }
-    >();
+  interface ChartModel {
+    range?: Viewport;
+    domain: NumericDomain | null;
+    hasColumns: boolean;
+    hasFiniteValues: boolean;
+    yTicks: number[];
+    yTickLabels: number[];
+    zero: number | null;
+    paths: Map<string, string[]>;
+    bands: Map<string, string[]>;
+  }
 
-    chartGroups.forEach((chartGroup) => {
-      const domain = chartDomain(chartGroup, result?.columns, hiddenFields, viewport, chartIntervals);
-      const paths = new SvelteMap<string, string[]>();
-      const bands = new SvelteMap<string, string[]>();
-      if (domain) {
-        chartGroup.fields.forEach((field) => {
-          const column = result?.columns[field.name];
-          if (column) {
-            const trend = historyTrend(
-              column,
-              {
-                width: CHART_WIDTH,
-                height: CHART_HEIGHT,
-                viewport,
-                intervals: chartIntervals,
-                recordingBreaks: metadata.recordingBreaks,
-                domain,
-              },
-              width,
-              smoothCharts
-            );
-            paths.set(field.name, trend.paths);
-            bands.set(field.name, trend.bands);
-          }
-        });
-      }
-      const yTicks = axisTicks(domain, Y_TICK_COUNT);
-      models.set(chartGroup.id, {
-        domain,
-        hasColumns: chartGroup.fields.some((field) => Boolean(result?.columns[field.name])),
-        hasFiniteValues: chartGroup.fields.some((field) =>
-          result?.columns[field.name]?.values.some((value) => value !== null && Number.isFinite(value))
-        ),
-        yTicks,
-        yTickLabels: [...yTicks].reverse(),
-        zero: zeroReference(domain),
-        paths,
-        bands,
+  // The overview is drawn underneath the opaque detail layer. Match its Y
+  // coordinates to the detail scale, including the two-unit plot padding.
+  function overviewScale(source: NumericDomain, target: NumericDomain) {
+    const scale = (source.max - source.min) / (target.max - target.min);
+    const offset = 2 - 2 * scale + ((target.max - source.max) * (CHART_HEIGHT - 4)) / (target.max - target.min);
+    return `translate(0 ${offset}) scale(1 ${scale})`;
+  }
+
+  function chartModelFor(chartGroup: SessionChartGroup, result: SessionSeriesResult | undefined): ChartModel {
+    const range = result?.range ?? fullRange;
+    const domain = chartDomain(chartGroup, result?.columns, hiddenFields, range, chartIntervals, units);
+    const paths = new SvelteMap<string, string[]>();
+    const bands = new SvelteMap<string, string[]>();
+    if (domain) {
+      chartGroup.fields.forEach((field) => {
+        const column = result?.columns[field.name];
+        if (column) {
+          const trend = historyTrend(
+            column,
+            {
+              width: CHART_WIDTH,
+              height: CHART_HEIGHT,
+              viewport: range,
+              intervals: chartIntervals,
+              recordingBreaks: metadata.recordingBreaks,
+              domain,
+            },
+            width,
+            smoothCharts
+          );
+          paths.set(field.name, trend.paths);
+          bands.set(field.name, trend.bands);
+        }
       });
-    });
-    return models;
-  });
+    }
+    const yTicks = axisTicks(domain, Y_TICK_COUNT);
+    return {
+      range: result?.range,
+      domain,
+      hasColumns: chartGroup.fields.some((field) => Boolean(result?.columns[field.name])),
+      hasFiniteValues: chartGroup.fields.some((field) =>
+        result?.columns[field.name]?.values.some((value) => value !== null && Number.isFinite(value))
+      ),
+      yTicks,
+      yTickLabels: [...yTicks].reverse(),
+      zero: zeroReference(domain),
+      paths,
+      bands,
+    };
+  }
 
   function isFieldVisible(fieldName: string): boolean {
     return !hiddenFields.has(fieldName);
@@ -448,28 +478,6 @@
     } else if (!willHide && !activeField) {
       activeField = fieldName;
     }
-  }
-
-  function rebuildResult() {
-    const loaded = [...groupResults.values()];
-    const first = loaded[0];
-    if (!first) {
-      result = null;
-      return;
-    }
-    const columns = Object.assign({}, ...loaded.map((entry) => entry.columns));
-    if (columns.dutyCycle)
-      columns.dutyCycle = {
-        ...columns.dutyCycle,
-        values: columns.dutyCycle.values.map((value: number | null) =>
-          value === null ? null : Math.min(Math.abs(value), 1)
-        ),
-      };
-    result = {
-      ...first,
-      fields: loaded.flatMap((entry) => entry.fields),
-      columns,
-    };
   }
 
   async function loadSeriesGroup(index: number, buckets: number) {
@@ -513,8 +521,23 @@
               backendState.settings?.historyGapThresholdSeconds ?? null
             );
       if (generation !== loadGeneration) return;
-      groupResults.set(index, groupResult);
-      rebuildResult();
+      const duty = groupResult.columns.dutyCycle;
+      const result = duty
+        ? {
+            ...groupResult,
+            columns: {
+              ...groupResult.columns,
+              dutyCycle: {
+                ...duty,
+                values: duty.values.map((value) => (value === null ? null : Math.min(Math.abs(value), 1))),
+              },
+            },
+          }
+        : groupResult;
+      groupResults.set(index, result);
+      paintedGroups.set(index, result);
+      if (!filterByMap && result.range.startElapsedMs === 0 && result.range.endElapsedMs === duration)
+        overviewGroups.set(index, result);
       const paintStarted = globalThis.performance?.now() ?? Date.now();
       requestAnimationFrame(() => {
         const groupNode = plot?.querySelector<HTMLElement>(`[data-history-group="${index}"]`);
@@ -538,6 +561,7 @@
       if (generation !== loadGeneration) return;
       if (!(reason instanceof DOMException && reason.name === 'AbortError')) {
         const message = reason instanceof Error ? reason.message : String(reason);
+        paintedGroups.delete(index);
         groupErrors.set(index, message);
         error = message;
         ondataerror(reason);
@@ -715,7 +739,7 @@
   }
 
   function beginGesture(event: PointerEvent) {
-    const plot = event.currentTarget as SVGElement;
+    const plot = event.currentTarget as HTMLElement;
     const touch = event.pointerType === 'touch';
     const pan = mouseDevice && event.pointerType === 'mouse' && event.button === 2;
     if (event.button !== 0 && !pan) return;
@@ -767,7 +791,7 @@
       // A pinned reading is replaced only by deliberate input.
       if (pinned) return;
       if ((event.pointerType === 'mouse' || event.pointerType === 'pen') && event.buttons === 0) {
-        queueInspection(elapsedAtClientX(event.clientX, (event.currentTarget as SVGElement).getBoundingClientRect()));
+        queueInspection(elapsedAtClientX(event.clientX, (event.currentTarget as HTMLElement).getBoundingClientRect()));
       }
       return;
     }
@@ -959,7 +983,7 @@
       </p>{/if}
     {#if outsideFilter}<p role="status" class="text-xs text-muted">Selected point is outside the map filter.</p>{/if}
   {/if}
-  {#if loading}
+  {#if loading && !paintedGroups.size}
     <p class="mt-2 flex flex-row items-center gap-2 text-lg text-muted" role="status">
       <Spinner />
       Loading chart data…
@@ -979,6 +1003,31 @@
           retryVersion++;
         })}>Retry chart data</button
     >{/if}
+
+  {#snippet traces(chartGroup: SessionChartGroup, model: ChartModel)}
+    {#each chartGroup.fields as field (field.name)}
+      {#if isFieldVisible(field.name)}
+        {#each model.bands.get(field.name) ?? [] as band (band)}
+          <path data-history-band d={band} fill={field.color} fill-opacity={inspectionVisible ? 0.2 : 0.1} />
+        {/each}
+      {/if}
+    {/each}
+    {#each chartGroup.fields as field (field.name)}
+      {@const paths = model.paths.get(field.name) ?? []}
+      {#if isFieldVisible(field.name)}
+        {#each paths as segment (segment)}
+          <path
+            class="telemetry-chart-trace"
+            d={segment}
+            fill="none"
+            stroke={field.color}
+            stroke-linecap="round"
+            vector-effect="non-scaling-stroke"
+          />
+        {/each}
+      {/if}
+    {/each}
+  {/snippet}
 
   {#snippet elevationChart()}
     {@const domain = elevation}
@@ -1017,14 +1066,25 @@
   {#if fields.length}
     <div class="mt-3 space-y-3">
       {#each fieldGroups as group, groupIndex (groupIndex)}
+        {@const result = groupResults.get(groupIndex)}
+        {@const painted = paintedGroups.get(groupIndex)}
+        <!-- A pinned point belongs to a time, not a range. During refinement
+             keep its preview only while its source snapshot is still current. -->
+        {@const readings =
+          result ??
+          (pinned &&
+          painted?.snapshot.historyRevision === metadata.snapshot.historyRevision &&
+          painted?.snapshot.committedSampleSequence === metadata.snapshot.committedSampleSequence
+            ? painted
+            : undefined)}
         <div
           use:observeGroup={groupIndex}
           data-history-group={groupIndex}
           data-history-field-count={group.length}
           class="space-y-3"
         >
-          {#if groupLoading.get(groupIndex) && !groupResults.has(groupIndex)}
-            <p class="text-xs text-muted" role="status">Loading group {groupIndex + 1}…</p>
+          {#if groupLoading.get(groupIndex)}
+            <p class="sr-only" role="status">Loading group {groupIndex + 1}…</p>
           {/if}
 
           {#if groupErrors.get(groupIndex)}
@@ -1032,14 +1092,23 @@
           {/if}
 
           {#each chartGroupsForRequestGroup(groupIndex) as chartGroup (chartGroup.id)}
-            {@const chartModel = chartModels.get(chartGroup.id)}
-            {@const domain = chartModel?.domain ?? { min: 0, max: 1 }}
-            {@const hasColumns = chartModel?.hasColumns ?? false}
-            {@const hasFiniteValues = chartModel?.hasFiniteValues ?? false}
+            {@const current = chartModelFor(chartGroup, painted)}
+            {@const source = overviewGroups.get(groupIndex)}
+            {@const full = source && source !== painted ? chartModelFor(chartGroup, source) : undefined}
+            {@const extendsRange =
+              current.range &&
+              (visibleViewport.startElapsedMs < current.range.startElapsedMs ||
+                visibleViewport.endElapsedMs > current.range.endElapsedMs)}
+            {@const chartModel = extendsRange && full && (showingFullRange || !current.domain) ? full : current}
+            {@const range = chartModel.range}
+            {@const backdrop = extendsRange && chartModel !== full ? full : undefined}
+            {@const domain = chartModel.domain ?? { min: 0, max: 1 }}
+            {@const hasColumns = chartModel.hasColumns}
+            {@const hasFiniteValues = chartModel.hasFiniteValues}
             {@const allHidden = chartGroup.fields.every((field) => hiddenFields.has(field.name))}
-            {@const yTicks = chartModel?.yTicks ?? []}
-            {@const yTickLabels = chartModel?.yTickLabels ?? []}
-            {@const zero = chartModel?.zero ?? null}
+            {@const yTicks = chartModel.yTicks}
+            {@const yTickLabels = chartModel.yTickLabels}
+            {@const zero = chartModel.zero}
             {@const gridLines = yTicks.map(
               (tick) =>
                 CHART_HEIGHT -
@@ -1057,91 +1126,70 @@
                 </p>
               {/if}
 
-              {#if domain}
-                <SessionHistoryPlot
-                  {...plotOptions}
-                  traceTransform={previewTransform}
-                  title={chartGroup.title}
-                  gridLines={zero === null ? gridLines : [...gridLines, CHART_HEIGHT - zero * (CHART_HEIGHT - 4) - 2]}
-                  tickLabels={yTickLabels.map((tick) => formatTooltipValue(chartGroup.fields[0]!.name, tick))}
-                  readings={inspection ? chartReadings(chartGroup, domain) : []}
-                >
-                  {#snippet annotations()}
-                    {#each chartMarkerGroups(markers, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
-                      {@const marker = group.marker}
-                      <button
-                        type="button"
-                        aria-label={`Select marker at ${(marker.elapsedMs / 1000).toFixed(1)} seconds`}
-                        title={`Marker · ${(marker.elapsedMs / 1000).toFixed(1)}s`}
-                        class="absolute top-0 z-20 h-full w-3 -translate-x-1/2 touch-manipulation border-x border-transparent focus-visible:outline-2 focus-visible:outline-warning"
-                        style:left={`${group.percent}%`}
-                        onpointerdown={(event) => activateFromPointer(event, () => onmarkerselect(marker))}
-                        onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => onmarkerselect(marker))}
-                      >
-                        {#if group.count > 1}<span
-                            class="absolute top-0 left-1/2 -translate-x-1/2 rounded bg-orange-500 px-1 text-[10px] text-black"
-                            >{group.count}</span
-                          >{/if}
-                        <span class="mx-auto block h-full w-0.5 bg-orange-500 shadow-[0_0_0_1px_#0008]"></span>
-                      </button>
-                    {/each}
-                    {#each chartMarkerGroups(timedFaults, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
-                      {@const fault = group.marker}
-                      <button
-                        type="button"
-                        aria-label={`Inspect fault: ${faultLabel(fault.reason, fault.code)}`}
-                        title={`${faultLabel(fault.reason, fault.code)}${group.count > 1 ? ` · ${group.count} faults` : ''}`}
-                        class="absolute top-0 z-30 h-full w-5 -translate-x-1/2 touch-manipulation focus-visible:outline-2 focus-visible:outline-danger"
-                        style:left={`${group.percent}%`}
-                        onpointerdown={(event) => activateFromPointer(event, () => onfaultselect(fault.elapsedMs))}
-                        onclick={(event) =>
-                          activateFromKeyboardOrAssistiveClick(event, () => onfaultselect(fault.elapsedMs))}
-                      >
-                        <span
-                          class="absolute top-0 left-1/2 -translate-x-1/2 rounded bg-danger px-1 text-[10px] font-bold text-canvas"
-                          >{group.count > 1 ? group.count : '!'}</span
-                        >
-                        <span class="mx-auto block h-full w-0.5 bg-danger"></span>
-                      </button>
-                    {/each}
-                  {/snippet}
-                  {#each chartGroup.fields as field (field.name)}
-                    {#if isFieldVisible(field.name)}
-                      {#each chartModel?.bands.get(field.name) ?? [] as band (band)}
-                        <path
-                          data-history-band
-                          d={band}
-                          fill={field.color}
-                          fill-opacity={inspectionVisible ? 0.2 : 0.1}
-                        />
-                      {/each}
-                    {/if}
+              <SessionHistoryPlot
+                {...plotOptions}
+                traceRange={range}
+                traceViewBox={range && traceViewBox(range)}
+                contextViewBox={backdrop?.domain && chartModel.domain ? fullViewBox : undefined}
+                title={chartGroup.title}
+                gridLines={zero === null ? gridLines : [...gridLines, CHART_HEIGHT - zero * (CHART_HEIGHT - 4) - 2]}
+                tickLabels={yTickLabels.map((tick) => formatTooltipValue(chartGroup.fields[0]!.name, tick))}
+                readings={inspection ? chartReadings(readings, chartGroup, domain) : []}
+              >
+                {#snippet annotations()}
+                  {#each chartMarkerGroups(markers, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
+                    {@const marker = group.marker}
+                    <button
+                      type="button"
+                      aria-label={`Select marker at ${(marker.elapsedMs / 1000).toFixed(1)} seconds`}
+                      title={`Marker · ${(marker.elapsedMs / 1000).toFixed(1)}s`}
+                      class="absolute top-0 z-20 h-full w-3 -translate-x-1/2 touch-manipulation border-x border-transparent focus-visible:outline-2 focus-visible:outline-warning"
+                      style:left={`${group.percent}%`}
+                      onpointerdown={(event) => activateFromPointer(event, () => onmarkerselect(marker))}
+                      onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => onmarkerselect(marker))}
+                    >
+                      {#if group.count > 1}<span
+                          class="absolute top-0 left-1/2 -translate-x-1/2 rounded bg-orange-500 px-1 text-[10px] text-black"
+                          >{group.count}</span
+                        >{/if}
+                      <span class="mx-auto block h-full w-0.5 bg-orange-500 shadow-[0_0_0_1px_#0008]"></span>
+                    </button>
                   {/each}
-                  {#each chartGroup.fields as field (field.name)}
-                    {@const column = result?.columns[field.name]}
-                    {@const paths = chartModel?.paths.get(field.name) ?? []}
-                    {#if column && isFieldVisible(field.name)}
-                      {#each paths as segment (segment)}
-                        <path
-                          class="telemetry-chart-trace"
-                          d={segment}
-                          fill="none"
-                          stroke={field.color}
-                          stroke-linecap="round"
-                          vector-effect="non-scaling-stroke"
-                        />
-                      {/each}
-                    {/if}
+                  {#each chartMarkerGroups(timedFaults, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
+                    {@const fault = group.marker}
+                    <button
+                      type="button"
+                      aria-label={`Inspect fault: ${faultLabel(fault.reason, fault.code)}`}
+                      title={`${faultLabel(fault.reason, fault.code)}${group.count > 1 ? ` · ${group.count} faults` : ''}`}
+                      class="absolute top-0 z-30 h-full w-5 -translate-x-1/2 touch-manipulation focus-visible:outline-2 focus-visible:outline-danger"
+                      style:left={`${group.percent}%`}
+                      onpointerdown={(event) => activateFromPointer(event, () => onfaultselect(fault.elapsedMs))}
+                      onclick={(event) =>
+                        activateFromKeyboardOrAssistiveClick(event, () => onfaultselect(fault.elapsedMs))}
+                    >
+                      <span
+                        class="absolute top-0 left-1/2 -translate-x-1/2 rounded bg-danger px-1 text-[10px] font-bold text-canvas"
+                        >{group.count > 1 ? group.count : '!'}</span
+                      >
+                      <span class="mx-auto block h-full w-0.5 bg-danger"></span>
+                    </button>
                   {/each}
-                </SessionHistoryPlot>
-                <p class="mt-1 min-h-4 text-xs text-muted">
-                  {#if allHidden}All lines hidden.
-                  {:else if !hasColumns}Loading readings…
-                  {:else if !hasFiniteValues}No readings in this range.
+                {/snippet}
+                {#snippet context()}
+                  {#if backdrop?.domain}
+                    <g transform={overviewScale(backdrop.domain, domain)}>
+                      {@render traces(chartGroup, backdrop)}
+                    </g>
                   {/if}
-                </p>
-              {:else if hasColumns}<p class="mt-1 text-xs text-muted">No readings in this range.</p>
-              {:else}<p class="mt-1 text-xs text-muted">Loading readings…</p>{/if}
+                {/snippet}
+                {@render traces(chartGroup, chartModel)}
+              </SessionHistoryPlot>
+              <p class="mt-1 min-h-4 text-xs text-muted">
+                {#if allHidden}All lines hidden.
+                {:else if !hasColumns || !result}Loading readings…
+                {:else if !hasFiniteValues}No readings in this range.
+                {/if}
+              </p>
 
               <div class="mt-1 flex justify-end gap-4 text-xs text-muted" aria-label={`${chartGroup.title} range`}>
                 {#if chartShowsMinimum(chartGroup)}
