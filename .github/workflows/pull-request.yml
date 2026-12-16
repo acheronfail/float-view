@@ -40,3 +40,14 @@ jobs:
       - name: Build and test the shared backend
         working-directory: backends/core
         run: cargo test --locked --workspace
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+      - name: Check the same product scenarios on both backends
+        working-directory: conformance
+        run: |
+          npm ci --prefix ../frontend
+          npm ci
+          node --strip-types --test test/detailed-telemetry.test.ts
+          npm run mock
+          npm run direct
