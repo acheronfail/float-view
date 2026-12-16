@@ -13,8 +13,9 @@ use std::sync::{
 use std::time::Duration;
 
 use float_view_session_history_kernel::{
-    AutomaticGaps, GapPolicy, PersistenceCadence, RidePhase, SeriesAccumulator, SeriesColumn,
-    SeriesConfig, SeriesObservation,
+    AutomaticGaps, GapPolicy, MAX_BUCKETS as MAX_SERIES_BUCKETS, MAX_FIELDS as MAX_QUERY_FIELDS,
+    PersistenceCadence, RidePhase, SeriesAccumulator, SeriesColumn, SeriesConfig,
+    SeriesObservation,
 };
 use rusqlite::ffi::ErrorCode;
 use rusqlite::types::Value;
@@ -22,14 +23,12 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params_f
 
 use super::{
     CommitMarker, MAX_EXTENSION_NAME_BYTES, MAX_EXTENSIONS, MAX_PERSISTENCE_CADENCE_MS,
-    WriterError, has_location_altitude, read_marker, validate_database,
+    WriterError, has_location_altitude, read_marker, stable_column, validate_database,
 };
 
-pub const MAX_QUERY_FIELDS: usize = 16;
 pub const MAX_SAMPLE_PAGE: usize = 2_000;
 pub const MAX_EVENT_PAGE: usize = 500;
 pub const MAX_LOCATION_PAGE: usize = 2_000;
-pub const MAX_SERIES_BUCKETS: usize = 1_024;
 pub const MAX_SERIES_SOURCE_ROWS: usize = 200_000;
 pub const MAX_RECORDING_BREAKS: usize = 1_000;
 const MAX_RIDE_TIME_SOURCE_ROWS: usize = 1_000_000;
@@ -1272,50 +1271,6 @@ fn validate_range(start: u64, end: u64) -> Result<(), ReaderError> {
     }
 }
 
-fn stable_column(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "packVoltageV" => "raw_pack_voltage_v",
-        "dutyCycle" => "duty_cycle",
-        "controllerTempC" => "controller_temp_c",
-        "motorTempC" => "motor_temp_c",
-        "bmsCircuitryTempC" => "bms_circuitry_temp_c",
-        "bmsHighestCellTempC" => "bms_highest_cell_temp_c",
-        "motorCurrentA" => "motor_current_a",
-        "batteryCurrentA" => "battery_current_a",
-        "erpm" => "erpm",
-        "speedKph" => "speed_kph",
-        "pitchDeg" => "pitch_deg",
-        "balancePitchDeg" => "balance_pitch_deg",
-        "rollDeg" => "roll_deg",
-        "directionalMotorCurrentA" => "directional_motor_current_a",
-        "filteredMotorCurrentA" => "filtered_motor_current_a",
-        "requestedBalanceCurrentA" => "requested_balance_current_a",
-        "boosterCurrentA" => "booster_current_a",
-        "fieldWeakeningCurrentA" => "field_weakening_current_a",
-        "footpadAdc1V" => "footpad_adc_1_v",
-        "footpadAdc2V" => "footpad_adc_2_v",
-        "remoteInput" => "remote_input",
-        "setpointDeg" => "setpoint_deg",
-        "atrSetpointDeg" => "atr_setpoint_deg",
-        "brakeTiltSetpointDeg" => "brake_tilt_setpoint_deg",
-        "torqueTiltSetpointDeg" => "torque_tilt_setpoint_deg",
-        "turnTiltSetpointDeg" => "turn_tilt_setpoint_deg",
-        "remoteSetpointDeg" => "remote_setpoint_deg",
-        "atrAccelerationDifferenceErpmPerSecond" => "atr_acceleration_difference_erpm_per_second",
-        "atrSpeedBoost" => "atr_speed_boost",
-        "distanceM" => "distance_m",
-        "odometerM" => "odometer_m",
-        "ampHoursDrawnAh" => "amp_hours_drawn_ah",
-        "ampHoursChargedAh" => "amp_hours_charged_ah",
-        "wattHoursDrawnWh" => "watt_hours_drawn_wh",
-        "wattHoursChargedWh" => "watt_hours_charged_wh",
-        "batteryLevel" => "battery_level",
-        "chargingCurrentA" => "charging_current_a",
-        "chargingVoltageV" => "charging_voltage_v",
-        _ => return None,
-    })
-}
-
 fn from_i64(value: i64) -> Result<u64, ReaderError> {
     u64::try_from(value).map_err(|_| ReaderError::Incompatible)
 }
@@ -1360,53 +1315,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stable_catalogue_has_exact_closed_surface() {
-        let fields = [
-            "packVoltageV",
-            "dutyCycle",
-            "controllerTempC",
-            "motorTempC",
-            "bmsCircuitryTempC",
-            "bmsHighestCellTempC",
-            "motorCurrentA",
-            "batteryCurrentA",
-            "erpm",
-            "speedKph",
-            "pitchDeg",
-            "balancePitchDeg",
-            "rollDeg",
-            "directionalMotorCurrentA",
-            "filteredMotorCurrentA",
-            "requestedBalanceCurrentA",
-            "boosterCurrentA",
-            "fieldWeakeningCurrentA",
-            "footpadAdc1V",
-            "footpadAdc2V",
-            "remoteInput",
-            "setpointDeg",
-            "atrSetpointDeg",
-            "brakeTiltSetpointDeg",
-            "torqueTiltSetpointDeg",
-            "turnTiltSetpointDeg",
-            "remoteSetpointDeg",
-            "atrAccelerationDifferenceErpmPerSecond",
-            "atrSpeedBoost",
-            "distanceM",
-            "odometerM",
-            "ampHoursDrawnAh",
-            "ampHoursChargedAh",
-            "wattHoursDrawnWh",
-            "wattHoursChargedWh",
-            "batteryLevel",
-            "chargingCurrentA",
-            "chargingVoltageV",
-        ];
-        assert_eq!(fields.len(), 38);
-        assert!(
-            fields
-                .into_iter()
-                .all(|field| stable_column(field).is_some())
-        );
+    fn stable_fields_resolve_to_distinct_sample_columns() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(crate::SESSION_SCHEMA).unwrap();
+        let mut names = BTreeSet::new();
+        let mut columns = BTreeSet::new();
+        for &(name, column) in crate::STABLE_FIELDS {
+            assert!(
+                names.insert(name) && columns.insert(column),
+                "{name}: {column}"
+            );
+            assert_eq!(stable_column(name), Some(column));
+        }
+        let actual = db
+            .prepare("SELECT name FROM pragma_table_info('sample') WHERE type='REAL'")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<BTreeSet<_>, _>>()
+            .unwrap();
+        assert_eq!(columns, actual.iter().map(String::as_str).collect());
         assert_eq!(stable_column("extension"), None);
     }
 

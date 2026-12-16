@@ -1,7 +1,6 @@
 //! Read-only session leases use the existing runtime reader without its mutable owner.
 use crate::{
     facts::*,
-    projection,
     protocol::{Failure, HistoryQuery},
 };
 use float_view_application_runtime::session::{self, SessionReader};
@@ -107,8 +106,7 @@ pub async fn read(
 ) -> Result<(SessionMetadata, HistoryResult, bool), Failure> {
     run(source, lease, permit, move |reader, metadata| {
         if query.fields.iter().any(|field| {
-            !projection::NUMERIC_FIELDS.contains(&field.as_str())
-                && !metadata.extension_fields.contains(field)
+            !session::is_stable_numeric_field(field) && !metadata.extension_fields.contains(field)
         }) {
             return Err(Failure::InvalidRequest);
         }

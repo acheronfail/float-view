@@ -164,46 +164,6 @@ pub fn bms_configuration_identity(identity: &ConfigurationIdentity, generation: 
     result["connectionGeneration"] = json!(generation);
     result
 }
-pub const NUMERIC_FIELDS: &[&str] = &[
-    "packVoltageV",
-    "dutyCycle",
-    "controllerTempC",
-    "motorTempC",
-    "bmsCircuitryTempC",
-    "bmsHighestCellTempC",
-    "motorCurrentA",
-    "batteryCurrentA",
-    "erpm",
-    "speedKph",
-    "pitchDeg",
-    "balancePitchDeg",
-    "rollDeg",
-    "directionalMotorCurrentA",
-    "filteredMotorCurrentA",
-    "requestedBalanceCurrentA",
-    "boosterCurrentA",
-    "fieldWeakeningCurrentA",
-    "footpadAdc1V",
-    "footpadAdc2V",
-    "remoteInput",
-    "setpointDeg",
-    "atrSetpointDeg",
-    "brakeTiltSetpointDeg",
-    "torqueTiltSetpointDeg",
-    "turnTiltSetpointDeg",
-    "remoteSetpointDeg",
-    "atrAccelerationDifferenceErpmPerSecond",
-    "atrSpeedBoost",
-    "distanceM",
-    "odometerM",
-    "ampHoursDrawnAh",
-    "ampHoursChargedAh",
-    "wattHoursDrawnWh",
-    "wattHoursChargedWh",
-    "batteryLevel",
-    "chargingCurrentA",
-    "chargingVoltageV",
-];
 pub fn descriptors(fields: &[String], extensions: &[String]) -> Value {
     json!(fields.iter().map(|field|json!({"name":field,"source":if extensions.contains(field){"extension"}else{"stable"}})).collect::<Vec<_>>())
 }
