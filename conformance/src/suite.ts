@@ -1,4 +1,5 @@
 import { validatePermissions } from '../../frontend/src/lib/backend/permissions.ts';
+import { batteryCellProfiles, batteryCellCatalogVersion } from '../../frontend/backend-mock/battery.ts';
 import { batteryPresetCatalogVersion, batteryPresets } from '../../frontend/backend-mock/battery-presets.ts';
 import { tunePackageVersion, tuneCompatibilityVersion } from '../../frontend/src/lib/backend/refloat-tune-version.ts';
 import assert from 'node:assert/strict';
@@ -2085,8 +2086,8 @@ export function assertState(state: AppState) {
     }
   }
   validatePermissions(state.permissions);
-  assert.equal(state.batteryCellProfiles.length, 8);
-  assert.equal(new Set(state.batteryCellProfiles.map((p) => p.id)).size, 8);
+  assert.deepEqual(state.batteryCellProfiles, batteryCellProfiles);
+  assert.equal(new Set(state.batteryCellProfiles.map((p) => p.id)).size, batteryCellProfiles.length);
   assert.ok(state.batteryCellProfiles.every((p) => p.id.length > 0 && p.label.length > 0));
   assert.equal(state.batteryPresetCatalogVersion, batteryPresetCatalogVersion);
   assert.deepEqual(state.batteryPresets, batteryPresets);
@@ -2102,7 +2103,7 @@ export function assertState(state: AppState) {
   const active = state.activeConnection;
   if (active) {
     const estimate = active.batteryEstimate;
-    assert.equal(estimate.catalogVersion, 'cell-curves-v2');
+    assert.equal(estimate.catalogVersion, batteryCellCatalogVersion);
     assert.equal(estimate.sampleSequence, active.latestSample?.sequence ?? null);
     assert.ok(['load_compensated', 'load_clamped', 'voltage_only', 'unavailable'].includes(estimate.mode));
     assert.equal(typeof estimate.provisional, 'boolean');

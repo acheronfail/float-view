@@ -8,7 +8,7 @@ Leave archived designs, test counts and existing preset IDs alone.
 
 1. Copy a similar row. Give it a unique, stable ID and a label that distinguishes the cell variant.
 2. Check the series and parallel counts against the pack listing. Set `nominalCapacityAh` to the cell's nominal Ah multiplied by `parallelCount`. For example, two parallel 5 Ah cells give 10 Ah regardless of series count.
-3. Reuse the exact `cellLabel` and choose the matching profile from [battery_catalog.rs](src/battery_catalog.rs). Use `generic-linear` only when no dedicated curve exists. For a new cell label, add its nominal Ah to the independent capacity check in [battery_presets.rs](src/battery_presets.rs).
+3. Reuse the exact `cellLabel` and choose the matching profile from [battery-profile-data.json](src/battery-profile-data.json). Use `generic-linear` only when no dedicated curve exists. For a new cell label, add its nominal Ah to the independent capacity check in [battery_presets.rs](src/battery_presets.rs).
 4. Include a source link, date checked and capacity calculation in the PR description. Mention any uncertainty about variants.
 
 To check the catalog locally from the repository root with Rust installed, run

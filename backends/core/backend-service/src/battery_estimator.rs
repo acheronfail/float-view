@@ -1,5 +1,5 @@
 //! Coherent voltage observations and bounded, process-owned temporal charge tracking.
-use float_view_product_store::battery_catalog::{CATALOG_VERSION, profile};
+use float_view_product_store::battery_catalog::{CATALOG, profile};
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,7 +61,7 @@ impl Estimate {
             series_count: None,
             sample_sequence: None,
             profile_revision: None,
-            catalog_version: CATALOG_VERSION.into(),
+            catalog_version: CATALOG.catalog_version.clone(),
             mode: Mode::Unavailable,
             method: None,
             provisional: false,
@@ -297,7 +297,6 @@ fn estimate(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use float_view_product_store::battery_catalog::PROFILES;
     fn near(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-12, "{a} != {b}");
     }
@@ -312,32 +311,6 @@ mod tests {
     }
     fn calc(c: &Configuration, v: f64, a: Option<f64>) -> Estimate {
         estimate(c, Some(1), Some(1), true, Some(20), Some(v), a)
-    }
-    #[test]
-    fn pinned_catalog_matches_every_source_knot() {
-        let source: serde_json::Value = serde_json::from_str(include_str!(
-            "../../product-store/tests/battery-profile-data.json"
-        ))
-        .unwrap();
-        assert_eq!(source["catalogVersion"], CATALOG_VERSION);
-        let originals = source["profiles"].as_array().unwrap();
-        assert_eq!(PROFILES.len(), originals.len());
-        for (p, original) in PROFILES.iter().zip(originals) {
-            assert_eq!(p.id, original["id"]);
-            assert_eq!(p.label, original["label"]);
-            assert_eq!(p.curves.len(), original["curves"].as_array().unwrap().len());
-            assert_eq!(p.curves[0].current_a, 0.);
-            for (c, data) in p.curves.iter().zip(original["curves"].as_array().unwrap()) {
-                assert_eq!(c.current_a, data["currentA"].as_f64().unwrap());
-                assert!(c.current_a.is_finite());
-                for (v, expected) in c.volts.iter().zip(data["volts"].as_array().unwrap()) {
-                    assert_eq!(*v, expected.as_f64().unwrap());
-                    assert!(v.is_finite());
-                }
-                assert!(c.volts.windows(2).all(|p| p[0] > p[1]));
-            }
-            assert!(p.curves.windows(2).all(|c| c[0].current_a < c[1].current_a));
-        }
     }
     #[test]
     fn independent_oracles_and_modes() {
@@ -371,9 +344,9 @@ mod tests {
     }
     #[test]
     fn all_profiles_knots_midpoints_endpoints_and_load_clamp() {
-        for p in PROFILES {
+        for p in &CATALOG.profiles {
             let c = Configuration {
-                profile_id: Some(p.id.into()),
+                profile_id: Some(p.id.clone()),
                 ..config()
             };
             let charge = |pack_voltage, pack_current| {
@@ -390,7 +363,7 @@ mod tests {
                 .unwrap()
                 .charge
             };
-            for curve in p.curves {
+            for curve in &p.curves {
                 for (i, v) in curve.volts.iter().enumerate() {
                     near(charge(v * 20., curve.current_a * 2.), 1. - i as f64 / 10.);
                 }

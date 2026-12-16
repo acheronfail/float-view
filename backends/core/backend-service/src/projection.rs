@@ -327,11 +327,12 @@ impl BackendService {
             announcement_audio: self.policy.announcements.audio.clone(),
             battery_presets: store::battery_presets::PRESETS.clone(),
             battery_preset_catalog_version: store::battery_presets::CATALOG_VERSION.clone(),
-            battery_cell_profiles: store::battery_catalog::PROFILES
+            battery_cell_profiles: store::battery_catalog::CATALOG
+                .profiles
                 .iter()
                 .map(|p| f::BatteryCellProfile {
-                    id: p.id.into(),
-                    label: p.label.into(),
+                    id: p.id.clone(),
+                    label: p.label.clone(),
                 })
                 .collect(),
             discovery: f::Discovery {
