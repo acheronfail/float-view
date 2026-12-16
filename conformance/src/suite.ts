@@ -848,7 +848,7 @@ async function exerciseProductMethods(
     layoutProfile.values.appearance
   );
   for (const appearance of [
-    { ...defaultBoardAppearance, rail: 7 },
+    { ...defaultBoardAppearance, rail: -1 },
     { ...defaultBoardAppearance, rubber: 'red' },
     { ...defaultBoardAppearance, hooks: 2 },
     { rail: 1 },

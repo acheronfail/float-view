@@ -143,7 +143,7 @@ describe('deterministic mock backend', () => {
         params: {
           savedDeviceId: 'saved-board',
           expectedRevision: 1,
-          patch: { appearance: { ...appearance, rail: 7 } },
+          patch: { appearance: { ...appearance, rail: -1 } },
         },
       })
     ).toMatchObject({ error: { code: 'invalid_request' } });

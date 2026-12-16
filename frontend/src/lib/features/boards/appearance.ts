@@ -1,10 +1,12 @@
-import type { BoardAppearance } from '$lib/backend/contract';
+import { boardStyles, type BoardAppearance } from '$lib/backend/contract';
 
-export const appearanceParts = ['rail', 'tyre', 'fender', 'hooks'] as const;
-export type AppearancePart = (typeof appearanceParts)[number];
+export type AppearancePart = keyof typeof boardStyles;
+export const appearanceParts = Object.keys(boardStyles) as AppearancePart[];
+export function styleIds<K extends AppearancePart>(part: K) {
+  return Object.keys(boardStyles[part]).map(Number) as BoardAppearance[K][];
+}
 export type AppearanceColour = Exclude<keyof BoardAppearance, AppearancePart>;
 export const partLabels = { rail: 'Rails', tyre: 'Tyre', fender: 'Fender', hooks: 'Hooks' };
-export const styleCounts = { rail: 6, tyre: 2, fender: 3, hooks: 3 };
 export const colourAreas: Record<AppearancePart, { key: AppearanceColour; label: string }[]> = {
   rail: [
     { key: 'leftTop', label: 'Left · top' },
@@ -21,7 +23,9 @@ export const colourAreas: Record<AppearancePart, { key: AppearanceColour; label:
 };
 
 export function cycleAppearance(value: BoardAppearance, part: AppearancePart, direction: number): BoardAppearance {
-  const next = { ...value, [part]: ((value[part] - 1 + direction + styleCounts[part]) % styleCounts[part]) + 1 };
+  const ids = styleIds(part);
+  const index = (ids.indexOf(value[part]) + direction + ids.length) % ids.length;
+  const next = { ...value, [part]: ids[index] };
   if (next.hooks === 2 && next.fender === 1) {
     if (part === 'hooks') next.fender = 2;
     else next.hooks = 1;
@@ -29,8 +33,8 @@ export function cycleAppearance(value: BoardAppearance, part: AppearancePart, di
   return next as BoardAppearance;
 }
 
-const profiles = [
-  [
+const profiles: Record<BoardAppearance['rail'], number[][]> = {
+  1: [
     [30, 124],
     [154, 124],
     [190, 124],
@@ -38,7 +42,7 @@ const profiles = [
     [326, 124],
     [450, 124],
   ],
-  [
+  2: [
     [30, 118],
     [154, 140],
     [190, 124],
@@ -46,7 +50,7 @@ const profiles = [
     [326, 140],
     [450, 118],
   ],
-  [
+  3: [
     [30, 105],
     [154, 143],
     [190, 124],
@@ -54,7 +58,7 @@ const profiles = [
     [326, 143],
     [450, 105],
   ],
-  [
+  4: [
     [30, 114],
     [159, 135],
     [197, 124],
@@ -62,7 +66,7 @@ const profiles = [
     [319, 139],
     [450, 115],
   ],
-  [
+  5: [
     [30, 119],
     [157, 135],
     [195, 124],
@@ -70,7 +74,7 @@ const profiles = [
     [330, 136],
     [450, 101],
   ],
-  [
+  6: [
     [30, 124],
     [154, 124],
     [190, 124],
@@ -78,9 +82,9 @@ const profiles = [
     [326, 124],
     [450, 95],
   ],
-] as const;
+};
 export function appearanceShapes(s: BoardAppearance) {
-  const p = profiles[s.rail - 1];
+  const p = profiles[s.rail];
   const points = (v: readonly (readonly number[])[]) => v.map((p) => p.join(',')).join(' ');
   const half = (y: number) => points([[0, y], [480, y], [480, p[5][1]], ...[...p].reverse(), [0, p[0][1]]]);
   const polar = (r: number, a: number) => `${(240 + r * Math.cos(a)).toFixed(2)} ${(124 + r * Math.sin(a)).toFixed(2)}`;

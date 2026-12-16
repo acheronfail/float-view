@@ -5,7 +5,7 @@
   import {
     appearanceParts,
     partLabels,
-    styleCounts,
+    styleIds,
     colourAreas,
     cycleAppearance,
     swatchText,
@@ -55,7 +55,7 @@
       onpointerdown={(e) => activateFromPointer(e, () => cycle(-1))}
       onclick={(e) => activateFromKeyboardOrAssistiveClick(e, () => cycle(-1))}>‹</button
     >
-    <span aria-live="polite" class="text-center font-medium tabular-nums">{value[part]} / {styleCounts[part]}</span>
+    <span aria-live="polite" class="text-center font-medium tabular-nums">{value[part]} / {styleIds(part).length}</span>
     <button
       type="button"
       class={button + ' h-13 bg-elevated text-2xl'}

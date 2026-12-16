@@ -1,3 +1,4 @@
+import appearanceCatalog from '../../../../backends/core/product-store/src/board-appearance.json' with { type: 'json' };
 import dashboardCatalog from '../../../../backends/core/product-store/src/dashboard.json' with { type: 'json' };
 import recordingSettings from '../../../../backends/core/product-store/src/recording-settings.json' with { type: 'json' };
 export { dashboardCatalog, recordingSettings };
@@ -741,38 +742,18 @@ export interface BoardProfile {
   missingFields: string[];
 }
 
-export const boardAppearanceColours = [
-  ['Black', '#17191d'],
-  ['Graphite', '#59616b'],
-  ['Silver', '#a9afb8'],
-  ['Chalk', '#e4e7eb'],
-  ['White', '#ffffff'],
-  ['Red', '#ed5555'],
-  ['Orange', '#db8a57'],
-  ['Yellow', '#f4d84d'],
-  ['Gold', '#d4b45f'],
-  ['Lime', '#b4d94e'],
-  ['Green', '#4dbb75'],
-  ['Forest', '#307653'],
-  ['Teal', '#38a59c'],
-  ['Seafoam', '#a2d4d8'],
-  ['Cyan', '#4ccfe0'],
-  ['Blue', '#82aee0'],
-  ['Royal blue', '#4778e8'],
-  ['Indigo', '#7866d8'],
-  ['Purple', '#b49bd4'],
-  ['Pink', '#e780b1'],
-  ['Brown', '#9b6d4b'],
-  ['Sand', '#d9c1a5'],
-] as const;
-export type BoardColour = (typeof boardAppearanceColours)[number][1];
-/** Stable, one-based style IDs. Hooks: 1 none, 2 fender-mounted, 3 inward-facing tips.
- * Fender: 1 none, 2 split, 3 full. Fender-mounted hooks require a fender. */
+export const boardStyles = appearanceCatalog.styles;
+export type BoardColour = keyof typeof appearanceCatalog.colours;
+export const boardAppearanceColours = Object.entries(appearanceCatalog.colours).map(
+  ([hex, name]) => [name, hex as BoardColour] as const
+);
+type StyleId<T> = keyof T extends `${infer N extends number}` ? N : never;
+/** Stable, one-based style IDs. Fender-mounted hooks require a fender. */
 export interface BoardAppearance {
-  rail: 1 | 2 | 3 | 4 | 5 | 6;
-  tyre: 1 | 2;
-  fender: 1 | 2 | 3;
-  hooks: 1 | 2 | 3;
+  rail: StyleId<typeof boardStyles.rail>;
+  tyre: StyleId<typeof boardStyles.tyre>;
+  fender: StyleId<typeof boardStyles.fender>;
+  hooks: StyleId<typeof boardStyles.hooks>;
   leftTop: BoardColour;
   leftBottom: BoardColour;
   rightTop: BoardColour;
@@ -782,20 +763,7 @@ export interface BoardAppearance {
   fenders: BoardColour;
   hookColour: BoardColour;
 }
-export const defaultBoardAppearance: Readonly<BoardAppearance> = {
-  rail: 1,
-  tyre: 1,
-  fender: 1,
-  hooks: 1,
-  leftTop: '#a9afb8',
-  leftBottom: '#a9afb8',
-  rightTop: '#a9afb8',
-  rightBottom: '#a9afb8',
-  rubber: '#59616b',
-  rim: '#17191d',
-  fenders: '#a9afb8',
-  hookColour: '#ffffff',
-};
+export const defaultBoardAppearance = appearanceCatalog.defaults as Readonly<BoardAppearance>;
 
 export type SessionState = 'active' | 'completed' | 'interrupted' | 'partial' | 'failed';
 

@@ -1,5 +1,6 @@
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, sync::LazyLock};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -17,35 +18,41 @@ pub struct BoardAppearance {
     pub fenders: String,
     pub hook_colour: String,
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Styles {
+    rail: BTreeMap<u8, String>,
+    tyre: BTreeMap<u8, String>,
+    fender: BTreeMap<u8, String>,
+    hooks: BTreeMap<u8, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Catalog {
+    styles: Styles,
+    colours: BTreeMap<String, String>,
+    defaults: BoardAppearance,
+}
+
+static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("board-appearance.json"))
+        .expect("valid board appearance catalog")
+});
+
 impl Default for BoardAppearance {
     fn default() -> Self {
-        Self {
-            rail: 1,
-            tyre: 1,
-            fender: 1,
-            hooks: 1,
-            left_top: "#a9afb8".into(),
-            left_bottom: "#a9afb8".into(),
-            right_top: "#a9afb8".into(),
-            right_bottom: "#a9afb8".into(),
-            rubber: "#59616b".into(),
-            rim: "#17191d".into(),
-            fenders: "#a9afb8".into(),
-            hook_colour: "#ffffff".into(),
-        }
+        CATALOG.defaults.clone()
     }
 }
 impl BoardAppearance {
     pub fn validate(&self) -> Result<()> {
-        const COLOURS: [&str; 22] = [
-            "#17191d", "#59616b", "#a9afb8", "#e4e7eb", "#ffffff", "#ed5555", "#db8a57", "#f4d84d",
-            "#d4b45f", "#b4d94e", "#4dbb75", "#307653", "#38a59c", "#a2d4d8", "#4ccfe0", "#82aee0",
-            "#4778e8", "#7866d8", "#b49bd4", "#e780b1", "#9b6d4b", "#d9c1a5",
-        ];
-        if !(1..=6).contains(&self.rail)
-            || !(1..=2).contains(&self.tyre)
-            || !(1..=3).contains(&self.fender)
-            || !(1..=3).contains(&self.hooks)
+        let styles = &CATALOG.styles;
+        if !styles.rail.contains_key(&self.rail)
+            || !styles.tyre.contains_key(&self.tyre)
+            || !styles.fender.contains_key(&self.fender)
+            || !styles.hooks.contains_key(&self.hooks)
             || (self.hooks == 2 && self.fender == 1)
             || [
                 &self.left_top,
@@ -58,10 +65,36 @@ impl BoardAppearance {
                 &self.hook_colour,
             ]
             .iter()
-            .any(|colour| !COLOURS.contains(&colour.as_str()))
+            .any(|colour| !CATALOG.colours.contains_key(*colour))
         {
             return Err(Error::InvalidInput);
         }
         Ok(())
+    }
+}
+
+#[test]
+fn appearance_catalog_has_valid_defaults_and_one_based_styles() {
+    BoardAppearance::default().validate().unwrap();
+    let styles = &CATALOG.styles;
+    for part in [&styles.rail, &styles.tyre, &styles.fender, &styles.hooks] {
+        assert!(
+            part.keys()
+                .copied()
+                .eq(1..=u8::try_from(part.len()).unwrap())
+        );
+    }
+    for hex in CATALOG.colours.keys() {
+        assert!(
+            hex.len() == 7
+                && hex.starts_with('#')
+                && hex[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        );
+        BoardAppearance {
+            rim: hex.clone(),
+            ..BoardAppearance::default()
+        }
+        .validate()
+        .unwrap();
     }
 }
