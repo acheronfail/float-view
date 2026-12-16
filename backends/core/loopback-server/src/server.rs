@@ -248,7 +248,7 @@ async fn root(State(app): State<Arc<App>>) -> Response {
         _ => return status(StatusCode::SERVICE_UNAVAILABLE),
     };
     let accent = match settings["accentPreference"].as_str() {
-        Some(value @ ("purple" | "blue" | "teal" | "amber" | "rose")) => value,
+        Some(value) if float_view_backend_service::valid_accent(value) => value,
         _ => return status(StatusCode::SERVICE_UNAVAILABLE),
     };
     // Only validated closed values enter HTML. Read on every request so renderer

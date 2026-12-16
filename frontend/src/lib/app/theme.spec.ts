@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
 import type { AccentPreference } from '$lib/backend/contract';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ThemeController,
+  accentPresets,
   isAccentPreference,
   isThemePreference,
   resolveTheme,
@@ -81,9 +83,13 @@ describe('theme resolution', () => {
 });
 
 describe('accent preferences', () => {
-  it('accepts only the five presets', () => {
-    expect(['purple', 'blue', 'teal', 'amber', 'rose'].every(isAccentPreference)).toBe(true);
-    for (const value of [null, 1, 'orange', '']) expect(isAccentPreference(value)).toBe(false);
+  it('provides a CSS palette for every accepted accent', () => {
+    const css = readFileSync(new URL('../../app.css', import.meta.url), 'utf8');
+    const ids = new Set([...css.matchAll(/\[data-accent='([^']+)'\]/g)].map((m) => m[1]));
+    expect(ids).toEqual(new Set(accentPresets.map((preset) => preset.value)));
+    for (const id of ids) expect(isAccentPreference(id)).toBe(true);
+    for (const value of [null, 1, 'invalid-accent', 'constructor', ['blue'], ''])
+      expect(isAccentPreference(value)).toBe(false);
   });
 
   it('reconciles the startup hint and preserves the accent on system theme changes', () => {

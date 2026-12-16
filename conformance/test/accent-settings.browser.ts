@@ -1,3 +1,4 @@
+import { accentPresets } from '../../frontend/src/lib/backend/contract.ts';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
@@ -70,7 +71,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               return { x, y, width, height, text: button.textContent?.trim() };
             })
           );
-          assert.equal(bounds.length, 5);
+          assert.equal(bounds.length, accentPresets.length);
           assert.equal(new Set(bounds.map((box) => box.y)).size, 1, 'swatches stay on one line');
           assert.ok(
             bounds.every((box) => box.width >= 44 && box.height >= 44 && !box.text),
@@ -106,12 +107,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           });
           await page.waitForFunction((theme) => document.documentElement.dataset.theme === theme, themePreference);
           const colors = new Set<string>();
-          for (const accent of ['Purple', 'Blue', 'Teal', 'Amber', 'Rose']) {
+          for (const { label: accent, value: id } of accentPresets) {
             await group.getByRole('button', { name: accent, exact: true }).tap();
-            await page.waitForFunction(
-              (value) => document.documentElement.dataset.accent === value,
-              accent.toLowerCase()
-            );
+            await page.waitForFunction((value) => document.documentElement.dataset.accent === value, id);
             colors.add(
               await page.evaluate(() =>
                 getComputedStyle(document.documentElement).getPropertyValue('--app-accent').trim()
@@ -214,7 +212,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             assert.ok(contrast(selection.ring, selection.background) >= 3, 'selection ring contrasts with canvas');
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
           }
-          assert.equal(colors.size, 5);
+          assert.equal(colors.size, accentPresets.length);
           await page.goto(`${endpoint.origin}/#/sessions/session-1`);
           for (const action of ['Prune', 'Delete session']) {
             await page.getByRole('button', { name: 'Session actions', exact: true }).tap();
@@ -248,9 +246,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         }
         await page.reload();
         await group.waitFor();
-        await page.waitForFunction(() => document.documentElement.dataset.accent === 'rose');
+        const last = accentPresets.at(-1)!;
+        await page.waitForFunction((id) => document.documentElement.dataset.accent === id, last.value);
         assert.equal(
-          await group.getByRole('button', { name: 'Rose', exact: true }).getAttribute('aria-pressed'),
+          await group.getByRole('button', { name: last.label, exact: true }).getAttribute('aria-pressed'),
           'true'
         );
         assert.deepEqual(errors, []);

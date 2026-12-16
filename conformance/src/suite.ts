@@ -7,6 +7,7 @@ import {
   ENERGY_COUNTERS,
   liveWidgetFields,
   defaultBoardAppearance,
+  isAccentPreference,
   MAX_SESSION_DATA_FIELDS,
 } from '../../frontend/src/lib/backend/contract.ts';
 import { validBoardAppearance } from '../../frontend/src/lib/backend/board-appearance.ts';
@@ -657,7 +658,7 @@ async function exerciseProductMethods(
     } as never),
     'invalid_request'
   );
-  for (const accentPreference of ['orange', '', null, 1]) {
+  for (const accentPreference of ['invalid-accent', 'constructor', '', null, 1]) {
     await expectError(
       client.request('settings.update', { expectedRevision: settings.revision, patch: { accentPreference } } as never),
       'invalid_request'
@@ -2190,7 +2191,7 @@ export function assertState(state: AppState) {
   );
   assert.ok(['available', 'foregroundOnly', 'unavailable'].includes(state.location.backgroundCapture));
   assert.ok(['system', 'light', 'dark'].includes(state.settings.themePreference));
-  assert.ok(['purple', 'blue', 'teal', 'amber', 'rose'].includes(state.settings.accentPreference));
+  assert.ok(isAccentPreference(state.settings.accentPreference));
   assert.equal(typeof state.settings.remoteTiltDirectionReversed, 'boolean');
   assert.deepEqual(Object.keys(state.settings.unitPreferences).sort(), [
     'distance',

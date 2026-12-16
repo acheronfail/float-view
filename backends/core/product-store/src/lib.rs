@@ -38,6 +38,7 @@ pub use cache::SchemaIdentity;
 pub use refloat_drafts::{RefloatEditorDraft, RefloatEditorPosition};
 pub use settings::{
     AnnouncementSettings, SessionDisplayOptions, Settings, UnitPreference, UnitPreferences,
+    valid_accent,
 };
 pub use tunes::{
     Tune, TuneIdentity, TunePage, TuneValue, TuneValues, is_tune_field, validate_tune_values,

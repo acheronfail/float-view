@@ -6,6 +6,31 @@ use std::{collections::BTreeMap, sync::LazyLock};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Accents {
+    default: String,
+    choices: BTreeMap<String, String>,
+}
+
+static ACCENTS: LazyLock<Accents> = LazyLock::new(|| {
+    let catalog: Accents =
+        serde_json::from_str(include_str!("accents.json")).expect("accent catalog");
+    assert!(catalog.choices.contains_key(&catalog.default));
+    // IDs also enter the startup HTML before the app runs.
+    assert!(
+        catalog
+            .choices
+            .keys()
+            .all(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_lowercase()))
+    );
+    catalog
+});
+
+pub fn valid_accent(id: &str) -> bool {
+    ACCENTS.choices.contains_key(id)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct NumericRule {
     default: Value,
     min: f64,
@@ -201,7 +226,7 @@ impl Default for Settings {
             ride_resume_window_minutes: default_resume_window(),
             minimum_session_distance: recording_default("minimumSessionDistance"),
             theme_preference: "system".into(),
-            accent_preference: "teal".into(),
+            accent_preference: ACCENTS.default.clone(),
             remote_tilt_direction_reversed: false,
             unit_preferences: UnitPreferences::default(),
             live_widget_slots: crate::dashboard::default_slots(),
@@ -261,11 +286,7 @@ impl ProductStore {
                         && serde_json::from_value::<AnnouncementSettings>(value.clone())
                             .is_ok_and(|v| v.valid()) => {}
                 name if RECORDING.contains_key(name) => RECORDING[name].normalize(&mut value)?,
-                "accentPreference"
-                    if matches!(
-                        value.as_str(),
-                        Some("purple" | "blue" | "teal" | "amber" | "rose")
-                    ) => {}
+                "accentPreference" if value.as_str().is_some_and(valid_accent) => {}
                 "themePreference"
                     if matches!(value.as_str(), Some("system" | "light" | "dark")) => {}
                 "sessionDisplayOptions"
@@ -320,10 +341,7 @@ pub(crate) fn read(db: &rusqlite::Connection) -> Result<Settings> {
         || !RECORDING["reconnectDurationMs"].accepts(value.reconnect_duration_ms as f64)
         || !RECORDING["rideResumeWindowMinutes"].accepts(value.ride_resume_window_minutes as f64)
         || !RECORDING["minimumSessionDistance"].accepts(value.minimum_session_distance)
-        || !matches!(
-            value.accent_preference.as_str(),
-            "purple" | "blue" | "teal" | "amber" | "rose"
-        )
+        || !valid_accent(&value.accent_preference)
         || !matches!(value.theme_preference.as_str(), "system" | "light" | "dark")
         || !value
             .live_widget_slots

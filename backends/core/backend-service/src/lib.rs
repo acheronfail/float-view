@@ -23,7 +23,7 @@ mod refloat_drafts;
 mod remote_tilt;
 pub mod ui_state;
 pub use dispatch::Dispatch;
-pub use float_view_product_store::{ExportFormat, SessionLease};
+pub use float_view_product_store::{ExportFormat, SessionLease, valid_accent};
 pub use process::Process;
 mod files;
 pub mod operations;

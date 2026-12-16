@@ -1,3 +1,4 @@
+import accents from '../../../../backends/core/product-store/src/accents.json' with { type: 'json' };
 import appearanceCatalog from '../../../../backends/core/product-store/src/board-appearance.json' with { type: 'json' };
 import dashboardCatalog from '../../../../backends/core/product-store/src/dashboard.json' with { type: 'json' };
 import recordingSettings from '../../../../backends/core/product-store/src/recording-settings.json' with { type: 'json' };
@@ -1018,7 +1019,15 @@ export interface SessionPrunePreview {
   skipReason: string | null;
 }
 
-export type AccentPreference = 'purple' | 'blue' | 'teal' | 'amber' | 'rose';
+export type AccentPreference = keyof typeof accents.choices;
+export const defaultAccent = accents.default as AccentPreference;
+export const accentPresets = Object.entries(accents.choices).map(([value, label]) => ({
+  value: value as AccentPreference,
+  label,
+}));
+export function isAccentPreference(value: unknown): value is AccentPreference {
+  return typeof value === 'string' && Object.hasOwn(accents.choices, value);
+}
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type UnitPreference = 'metric' | 'imperial';
 export const measurementKinds = ['speed', 'distance', 'elevation', 'temperature'] as const;

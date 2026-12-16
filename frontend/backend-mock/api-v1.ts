@@ -17,6 +17,8 @@ import { bmsConfigurationFixtures } from '../../conformance/fixture/bms-configur
 import {
   defaultAnnouncements,
   recordingSettings,
+  defaultAccent,
+  isAccentPreference,
   announcementTemperatureRanges,
   defaultBoardAppearance,
   defaultLiveWidgetSlots,
@@ -612,7 +614,7 @@ export class MockBackend {
       rideResumeWindowMinutes: recordingSettings.rideResumeWindowMinutes.default,
       minimumSessionDistance: recordingSettings.minimumSessionDistance.default,
       themePreference: 'system',
-      accentPreference: 'teal',
+      accentPreference: defaultAccent,
       remoteTiltDirectionReversed: false,
       unitPreferences: { ...defaultUnitPreferences },
       sessionDisplayOptions: { bothFootpadsOff: false, oneFootpadOff: false },
@@ -1553,8 +1555,7 @@ export class MockBackend {
         if (
           !Object.keys(patch).length ||
           Object.keys(patch).some((key) => !allowed.has(key)) ||
-          ('accentPreference' in patch &&
-            !['purple', 'blue', 'teal', 'amber', 'rose'].includes(patch.accentPreference as string)) ||
+          ('accentPreference' in patch && !isAccentPreference(patch.accentPreference)) ||
           ('themePreference' in patch && !['system', 'light', 'dark'].includes(String(patch.themePreference))) ||
           ('remoteTiltDirectionReversed' in patch && typeof patch.remoteTiltDirectionReversed !== 'boolean') ||
           ('sessionDisplayOptions' in patch &&
