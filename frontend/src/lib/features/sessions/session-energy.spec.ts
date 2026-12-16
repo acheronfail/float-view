@@ -132,7 +132,7 @@ describe('session energy', () => {
     expect(new Set(result.columns.netEnergyWh!.generations).size).toBe(3);
   });
 
-  it('stops affected totals after a counter reset, even when the counter later exceeds its old baseline', async () => {
+  it('resumes an independent counter at a page boundary without interrupting the other', async () => {
     const { controller, metadata } = fixture([
       [0, 100, 20],
       [1000, 120, 22],
@@ -146,9 +146,63 @@ describe('session energy', () => {
       100,
       null
     );
-    expect(result.columns.wattHoursDrawnWh!.values).toEqual([0, 20]);
-    expect(result.columns.netEnergyWh!.values).toEqual([0, 18]);
+    expect(result.columns.wattHoursDrawnWh!.values).toEqual([0, 20, 20, 170]);
+    expect(result.columns.netEnergyWh!.values).toEqual([0, 18, 17, 166]);
     expect(result.columns.wattHoursChargedWh!.values).toEqual([0, 2, 3, 4]);
+    expect(result.energyResets).toEqual([{ elapsedMs: 2000, sequence: 2 }]);
+    for (const name of ['wattHoursDrawnWh', 'netEnergyWh']) {
+      const { generations } = result.columns[name]!;
+      expect(generations[1]).not.toBe(generations[2]);
+      expect(generations[2]).toBe(generations[3]);
+    }
+    expect(new Set(result.columns.wattHoursChargedWh!.generations).size).toBe(1);
+  });
+
+  it('carries totals through repeated nonzero resets, including outside the visible intervals', async () => {
+    const { controller, metadata } = fixture([
+      [0, 900, null],
+      [10, 80, 30],
+      [20, 90, 34],
+      [30, 5, 2],
+      [40, 25, 8],
+      [50, 0, 0],
+      [60, 7, 1],
+    ]);
+    const full = await loadSessionEnergy(controller, metadata, [{ startElapsedMs: 0, endElapsedMs: 60 }], 100, null);
+    expect(full.columns.wattHoursDrawnWh!.values).toEqual([0, 10, 10, 30, 30, 37]);
+    expect(full.columns.wattHoursChargedWh!.values).toEqual([0, 4, 4, 10, 10, 11]);
+    expect(full.columns.netEnergyWh!.values).toEqual([0, 6, 6, 20, 20, 26]);
+    expect(full.energyResets.map((r) => r.elapsedMs)).toEqual([30, 50]);
+    const filtered = await loadSessionEnergy(
+      controller,
+      metadata,
+      [
+        { startElapsedMs: 39, endElapsedMs: 41 },
+        { startElapsedMs: 59, endElapsedMs: 60 },
+      ],
+      100,
+      null
+    );
+    expect(filtered.columns.netEnergyWh!.values).toEqual([20, 26]);
+    expect(filtered.energyResets).toEqual([]);
+    const reduced = await loadSessionEnergy(controller, metadata, [{ startElapsedMs: 0, endElapsedMs: 60 }], 1, null);
+    expect(reduced.energyResets).toHaveLength(1);
+    expect(reduced.columns.netEnergyWh!.values.at(-1)).toBe(26);
+  });
+
+  it('recognizes a recovery reset after missing and invalid readings', async () => {
+    const { controller, metadata } = fixture([
+      [0, 20, 8],
+      [10, 23, 10],
+      [20, 24, null],
+      [30, 25, -1],
+      [40, 26, 2],
+      [50, 27, 12],
+    ]);
+    const result = await loadSessionEnergy(controller, metadata, [{ startElapsedMs: 0, endElapsedMs: 50 }], 100, null);
+    expect(result.energyResets.map((r) => r.elapsedMs)).toEqual([40]);
+    expect(result.columns.wattHoursChargedWh!.values).toEqual([0, 2, 2, 12]);
+    expect(result.columns.netEnergyWh!.values).toEqual([0, 1, 4, -5]);
   });
 
   it('supports a lone counter without inventing net consumption', async () => {

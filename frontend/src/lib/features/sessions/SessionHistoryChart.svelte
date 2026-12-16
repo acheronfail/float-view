@@ -22,7 +22,7 @@
   import { axisTicks, formatAxisTick, zeroReference, type NumericDomain } from './history-geometry';
   import { elevationPath, elevationY, inspectElevation, visibleElevation } from './elevation-history';
   import { historyTrend } from './history-trend';
-  import { ENERGY_COUNTERS, loadSessionEnergy } from './session-energy';
+  import { ENERGY_COUNTERS, loadSessionEnergy, type EnergyReset } from './session-energy';
   import { sessionSeriesGroups } from './session-series-groups';
   import { Y_TICK_COUNT, chartDomain, chartExtrema, chartShowsMinimum } from './chart-extrema';
   import { buildChartTooltipEntries, formatChartElapsedTime, rideTimeClock } from './chart-tooltip';
@@ -92,12 +92,13 @@
   let previewViewport = $state<Viewport | null>(null);
   let pendingPreview: Viewport | null = null;
   let previewFrame: number | null = null;
+  type ChartSeries = SessionSeriesResult & { energyResets?: EnergyReset[] };
   // Only groupResults is authoritative for range totals. Keep the last painted
   // range per group until its replacement arrives, including across rapid pans.
-  const paintedGroups = new SvelteMap<number, SessionSeriesResult>();
+  const paintedGroups = new SvelteMap<number, ChartSeries>();
   // Retain one reduced full-ride result per loaded group so a change to
   // visibility or smoothing also applies to newly exposed edges during a pan.
-  const overviewGroups = new SvelteMap<number, SessionSeriesResult>();
+  const overviewGroups = new SvelteMap<number, ChartSeries>();
   let lastPlotKey = '';
   let loading = $state(false);
   let error = $state<string | null>(null);
@@ -1100,6 +1101,7 @@
               (visibleViewport.startElapsedMs < current.range.startElapsedMs ||
                 visibleViewport.endElapsedMs > current.range.endElapsedMs)}
             {@const chartModel = extendsRange && full && (showingFullRange || !current.domain) ? full : current}
+            {@const energyResets = (extendsRange && source ? source : painted)?.energyResets}
             {@const range = chartModel.range}
             {@const backdrop = extendsRange && chartModel !== full ? full : undefined}
             {@const domain = chartModel.domain ?? { min: 0, max: 1 }}
@@ -1121,8 +1123,12 @@
               <SectionTitle title={chartGroup.title} detail={unit ?? 'value'} />
               {#if chartGroup.id === 'energy'}
                 <p class="mt-1 text-xs text-muted">
-                  Since the first available session readings. Net consumed is consumed minus recovered energy. Totals
-                  stop if a counter resets.
+                  Totals include only recorded increases. <span class="inline-block">Net = consumed − recovered.</span>
+                  {#if energyResets?.length}
+                    <span class="whitespace-nowrap"
+                      ><span aria-hidden="true" class="text-warning">◆</span> Counter reset</span
+                    >
+                  {/if}
                 </p>
               {/if}
 
@@ -1137,6 +1143,16 @@
                 readings={inspection ? chartReadings(readings, chartGroup, domain) : []}
               >
                 {#snippet annotations()}
+                  {#if energyResets?.length}
+                    {#each chartMarkerGroups(energyResets, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
+                      <span
+                        role="note"
+                        aria-label={`Energy counter reset at ${formatChartElapsedTime(group.marker.elapsedMs, axis.duration)}`}
+                        class="pointer-events-none absolute top-0 z-10 -translate-x-1/2 text-xs leading-none text-warning"
+                        style:left={`${group.percent}%`}>◆</span
+                      >
+                    {/each}
+                  {/if}
                   {#each chartMarkerGroups(markers, visibleViewport, width, chartIntervals, metadata.recordingBreaks) as group (group.marker.sequence)}
                     {@const marker = group.marker}
                     <button
