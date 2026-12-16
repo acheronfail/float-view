@@ -26,6 +26,25 @@ Archives with that column use format 5. Format 4 is supported for import and for
 exporting sessions without the altitude column. A marker-100 root still completes
 the existing catalog transition before marker 102 is published.
 
+## Supported transition 102 → 103
+
+Marker **103** adds catalog membership for one prune preview or confirmed batch.
+Opening supported older stores validates their catalog, creates missing tables and
+cancels old batches lacking membership in one transaction. A restart after commit
+validates the upgraded schema before publishing the marker. Recording schemas
+and archive formats are unchanged.
+
+## Supported transition 103 → 104
+
+Marker **104** records the current prune's original count, in-flight revision and
+measured space savings. Deferred compaction belongs to the original recording
+and survives replacement of the current job. The catalog upgrade preserves
+marker 103 batch membership and validates the committed schema on retry. A queued
+single-ride prune without recorded membership is cancelled because an import
+can reuse its target ID. Pre-upgrade jobs have no size baseline, so their
+recovered bytes remain unknown.
+Recording files and portable archives keep their existing formats.
+
 ## Owned state and reset boundary
 
 The shared product store owns one root:
@@ -70,13 +89,11 @@ Do not clear all WebView/OS preferences or revoke grants to simulate a data rese
 
 ## Independent diagnostics
 
-The service's bounded diagnostic root is a sibling of this product root:
-`Application Support/FloatView/Diagnostics` on Apple and
-`files/float-view/diagnostics` on Android. It is not part of product baseline/reset
-handling. Diagnostic format version 1 and ZIP reports are independent of archive
-format 4. Unknown or corrupt diagnostics never authorize a product reset; existing
-session diagnostic rows and baseline fixtures remain supported. See
-[diagnostic collection and exports](diagnostics.md).
+[Diagnostic storage and ZIP reports](diagnostics.md) have their own versions
+and upgrade rules. The diagnostic directory sits alongside the product root and
+is outside product resets. Unknown or corrupt diagnostics never authorize a
+product reset. Existing session diagnostic rows and baseline fixtures remain
+supported.
 
 ## Frozen regression evidence
 

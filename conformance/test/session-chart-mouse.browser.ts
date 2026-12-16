@@ -6,7 +6,7 @@ import { startMockServer, stopMockServer, getMockBootstrap } from '../../fronten
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
-  test(`${name}: mouse hover inspects, left drag zooms and right drag pans`, { timeout: 60_000 }, async () => {
+  test(`${name}: mouse and keyboard navigate session charts`, { timeout: 60_000 }, async () => {
     const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
     const browser = await engine.launch();
     try {
@@ -43,6 +43,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await chart.scrollIntoViewIfNeeded();
       await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
       assert.equal(await page.getByRole('button', { name: /^Chart mode:/ }).count(), 0);
+      // The route can finish loading after the first plotted series.
+      // Center the loaded chart clear of the sticky header before hit testing.
+      await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
       const box = (await chart.boundingBox())!;
       const move = (ratio: number) => page.mouse.move(box.x + box.width * ratio, box.y + box.height / 2);
       await move(0.3);
@@ -58,7 +61,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await chart.dispatchEvent('pointerdown', { ...secondaryPointer, buttons: 4 });
       await chart.dispatchEvent('pointermove', { ...secondaryPointer, buttons: 4, clientX: box.x + box.width * 0.6 });
       await chart.dispatchEvent('pointerup', { ...secondaryPointer, buttons: 0 });
-      const reset = page.getByRole('button', { name: 'Reset chart zoom', exact: true });
+      const reset = page.getByRole('button', { name: 'Reset zoom', exact: true });
       assert.equal(await reset.count(), 0);
 
       const zoomed = page.waitForRequest((request) => {
@@ -75,7 +78,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.ok(Math.abs(zoom.endElapsedMs - 36000) < 200);
       await reset.waitFor();
       const resetBox = (await reset.boundingBox())!;
-      assert.ok(resetBox.x > 1000 && resetBox.y > 650 && resetBox.y + resetBox.height <= 760);
+      const rightEdge = resetBox.x + resetBox.width;
+      const bottomEdge = resetBox.y + resetBox.height;
+      assert.ok(rightEdge > 1050 && rightEdge <= 1100 && bottomEdge > 650 && bottomEdge <= 760);
       for (const activation of [
         { button: 2, isPrimary: true },
         { button: 0, isPrimary: false },
@@ -127,6 +132,43 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await reset.click();
       await reset.waitFor({ state: 'detached' });
       assert.ok(ranges.some((range) => range.startElapsedMs === 0 && range.endElapsedMs === 60000));
+
+      assert.equal(await voltage.getAttribute('tabindex'), '0');
+      await voltage.focus();
+      for (const options of [{ key: '+', ctrlKey: true }, { key: '-', metaKey: true }, { key: 'Tab' }]) {
+        assert.ok(
+          await voltage.evaluate(
+            (node, init) =>
+              node.dispatchEvent(new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true })),
+            options
+          )
+        );
+      }
+      const navigate = async (key: string, start: number, end: number) => {
+        // A previously visited range can be restored without another request.
+        await page.keyboard.press(key);
+        if (start === 0 && end === 60000) {
+          await reset.waitFor({ state: 'detached' });
+        } else {
+          await page.locator(`[aria-label="Range start"][aria-valuenow="${start}"]`).waitFor();
+          await page.locator(`[aria-label="Range end"][aria-valuenow="${end}"]`).waitFor();
+        }
+        assert.ok(await voltage.evaluate((node) => node === document.activeElement), key);
+      };
+      await navigate('Shift+Equal', 15000, 45000);
+      const hint = page.locator('p').filter({ hasText: 'Left and right arrows pan', visible: true });
+      await hint.waitFor();
+      await reset.focus();
+      await page.keyboard.press('Home');
+      assert.ok(await reset.isVisible(), 'Home outside a plot leaves the zoom unchanged');
+      await voltage.focus();
+      await navigate('ArrowRight', 22500, 52500);
+      await navigate('ArrowLeft', 15000, 45000);
+      await navigate('+', 22500, 37500);
+      await navigate('-', 15000, 45000);
+      await navigate('Home', 0, 60000);
+      await page.keyboard.press('Tab');
+      assert.ok(await voltage.evaluate((node) => node !== document.activeElement));
     } finally {
       await browser.close();
       await stopMockServer();

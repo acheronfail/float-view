@@ -30,6 +30,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         });
         const ready = await client.waitForState((state) => state.activeConnection?.state === 'ready');
         const sessionId = ready.activeConnection!.activeSession!.sessionId;
+        // Keep this short ride available for the post-completion menu checks.
+        await client.request('session.marker.add', { sessionId, operationId: crypto.randomUUID() });
         const page = await browser.newPage({
           viewport: { width: 390, height: 844 },
           hasTouch: true,
@@ -161,7 +163,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.screenshot({ path: fileURLToPath(new URL(`${name}-paused-dark.png`, screenshots)) });
         await page.emulateMedia({ colorScheme: 'light' });
         const scroll = page.locator('[data-header-menu]');
-        assert.equal(await page.getByRole('button', { name: /^Chart mode:/ }).isVisible(), false);
+        assert.equal(await page.locator('[data-chart-controls]').isVisible(), false);
         for (const [label, width, height, textScale] of [
           ['narrow-phone', 320, 568, 1],
           ['landscape-phone', 844, 390, 1],
@@ -281,13 +283,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.keyboard.press('Enter');
         await confirmation.waitFor({ state: 'hidden' });
         assert.equal(endRequests, 2, 'each activation submits once');
-        assert.equal(await page.getByRole('button', { name: /^Chart mode:/ }).isVisible(), true);
+        assert.equal(await page.getByRole('button', { name: /^Chart mode:/ }).count(), 0);
         await menu.tap();
         const share = page.getByRole('button', { name: 'Share Archive', exact: true });
-        await page.waitForFunction(() => {
-          const button = document.querySelector<HTMLButtonElement>('button[aria-label="Share Archive"]');
-          return button && !button.disabled;
-        });
+        await share.and(page.locator(':enabled')).waitFor();
         assert.equal(await share.isDisabled(), false);
         for (const label of ['Share CSV', 'Prune', 'Delete session'])
           assert.equal(await page.getByRole('button', { name: label, exact: true }).isDisabled(), false);

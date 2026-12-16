@@ -6,52 +6,46 @@ Define the routed application destinations, route-aware primary navigation, and 
 
 ## Requirements
 
-### Requirement: Four primary application destinations
+### Requirement: Three primary navigation tabs
 
-The frontend SHALL provide Home, Sessions, and Settings as primary destinations. Home SHALL own discovery and connection, Sessions SHALL own the saved-board index and saved-board history, and Settings SHALL own options that apply across the application. Boards SHALL NOT remain a primary destination; saved-board configuration SHALL be reachable from a saved-board history route and LiveView.
+The frontend SHALL show exactly three primary tabs and display them only on Home, Sessions and Settings. The first tab SHALL open discovery or return to the active connection. The `sessions` tab SHALL open the saved-board index and the `settings` tab SHALL open application-wide options. Each tab SHALL have a recognizable icon and lowercase label. The current page SHALL be visibly selected. The tabs SHALL default to the bottom edge.
 
-#### Scenario: Primary navigation
+#### Scenario: No active connection
 
-- **WHEN** the user selects a primary destination
-- **THEN** the frontend navigates to Home, Sessions, or Settings without reloading the root document or reconnecting the backend client
+- **WHEN** the user selects `connect` with no active connection
+- **THEN** Home opens with discovery and connection controls
 
-#### Scenario: Saved-board subordinate route
+#### Scenario: Return to an active connection
 
-- **WHEN** the user opens a saved board from Sessions
-- **THEN** the frontend navigates to that board's history route without presenting Boards as a primary destination
-
-### Requirement: Route-aware bottom tab bar
-
-The frontend SHALL render primary tabs on exactly Home, Sessions, and Settings. Tabs SHALL map `connect` to Home, `sessions` to Sessions, and `settings` to Settings, with recognizable icons, lowercase labels and a visible selected state. Tabs SHALL use a verified usable side control region when available, otherwise the bottom edge. A Boards tab and Devices/Sessions segmented control MUST NOT remain.
-
-#### Scenario: Top-level tab bar
-
-- **WHEN** the user views Home, Sessions, or Settings without a usable side control region
-- **THEN** the bottom tab bar presents the three icon-and-text destinations and identifies the current destination
+- **WHEN** the user views Sessions or Settings with an active connection
+- **THEN** for a board or a device still being identified, the first tab shows `board` and opens Live
+- **AND** for a standalone BMS the first tab shows `bms` and opens its dashboard
+- **AND** when the connection ends, the first tab returns to `connect`
 
 #### Scenario: Select a tab
 
-- **WHEN** the user selects `connect`, `sessions`, or `settings`
-- **THEN** the frontend navigates to the mapped top-level route without reloading the document or reconnecting the backend client
+- **WHEN** the user selects any primary tab
+- **THEN** navigation preserves the root document, backend client and any active device connection
 
 #### Scenario: Subordinate route
 
-- **WHEN** the user views Live, saved-board history, session detail, or board configuration
+- **WHEN** the user views a focused page such as Live, standalone BMS, saved-board history, session detail or a settings category
 - **THEN** primary tabs are absent and the focused view supplies its own return navigation
 
-#### Scenario: Superseded Boards navigation
+#### Scenario: Tab placement
 
-- **WHEN** the routed application shell is rendered
-- **THEN** no Boards tab, Boards top-level route, or Devices/Sessions segmented control is presented
-
-#### Scenario: Side primary navigation
-
-- **WHEN** the host provides a usable side control region
-- **THEN** primary tabs occupy that region without overlapping system UI, and the content no longer reserves bottom-tab space
+- **WHEN** the host provides a verified usable side control region
+- **THEN** primary tabs occupy that region without overlapping system UI or reserving bottom-tab space
+- **AND** if that region becomes unavailable the tabs return to the bottom edge
 
 ### Requirement: Home and live connection flow
 
-Home SHALL show Bluetooth readiness, discovery, and connection controls when no board is active. Discovery SHALL include an advertising saved board whose exact platform identifier matches even when its advertisement omits the UART service, while unrelated advertisements remain hidden. An accepted explicit connection request, an automatic connection while Home is displayed, or a recovered active connection without a preferred restored destination SHALL navigate to a live view that represents connecting, identifying, selecting-controller, ready, reconnecting, disconnected, and failed backend states. During frontend startup, an eligible process-lifetime UI checkpoint destination SHALL take precedence over recovered Home-to-Live navigation. Foreground auto-connect SHALL preserve a displayed or restoring non-live destination; its lifecycle discovery SHALL not depend on mounting Home.
+Home SHALL show Bluetooth readiness, discovery, and connection controls when no board is active. Live SHALL represent connecting, identifying, selecting-controller, ready, reconnecting, disconnected and failed states. Accepted explicit connections and automatic connections on Home SHALL open Live. During startup an eligible process-lifetime UI checkpoint SHALL take precedence over navigation for a recovered connection.
+
+#### Scenario: Saved board discovery
+
+- **WHEN** Home shows discovery results
+- **THEN** Home includes saved boards advertising without a UART service UUID and excludes unrelated devices under the [shared discovery rule](../vesc-device-connection/spec.md#requirement-bounded-vesc-ble-discovery-and-stream-setup)
 
 #### Scenario: Accepted connection
 
@@ -71,7 +65,7 @@ Home SHALL show Bluetooth readiness, discovery, and connection controls when no 
 #### Scenario: Recovered controller selection
 
 - **WHEN** the recovered active connection is awaiting a controller choice and the chosen destination is Live
-- **THEN** the live route presents that choice from authoritative candidates without returning to Home
+- **THEN** Live presents the [controller prompt](../live-board-dashboard/spec.md#requirement-ambiguous-controller-prompt) from [candidates restored by `state.get`](../vesc-device-connection/spec.md#scenario-frontend-recreation-during-selection) without returning to Home or starting another connection or discovery request
 
 #### Scenario: Recovered failed connection
 
@@ -90,8 +84,9 @@ Home SHALL show Bluetooth readiness, discovery, and connection controls when no 
 
 #### Scenario: Automatic connection during restoration
 
-- **WHEN** foreground auto-connect admits a connection before or after a non-live checkpoint destination is restored
+- **WHEN** foreground auto-connect admits a connection while a non-live destination is displayed or being restored
 - **THEN** the frontend preserves that destination and reflects connection state through normal authoritative snapshots without navigation to Live
+- **AND** foreground discovery works even when Home is not mounted
 
 #### Scenario: Automatic connection from Home
 
@@ -100,7 +95,7 @@ Home SHALL show Bluetooth readiness, discovery, and connection controls when no 
 
 ### Requirement: Routed session browsing
 
-Sessions SHALL list saved boards rather than a global session catalog. Selecting a saved board SHALL navigate to a board-history route that loads its bounded overall summary and board-filtered session pages grouped by local date. A saved board SHALL remain browsable and configurable when it has no currently discovered local Bluetooth association; connection initiation remains owned by the Home scan. Selecting a session from that route SHALL navigate to a detail view that retains metadata-first authenticated series/sample/event pages, export, deletion, and prune-state operations.
+Sessions SHALL list saved boards. Session lists SHALL be scoped to one board. Each board's history route SHALL load its bounded summary and session pages grouped by local date. History and configuration SHALL remain available without a local Bluetooth association. Home owns discovery and connection. Session detail SHALL retain metadata-first authenticated series, sample and event pages, export, deletion and prune-state operations.
 
 #### Scenario: Open saved-board history
 
@@ -122,28 +117,48 @@ Sessions SHALL list saved boards rather than a global session catalog. Selecting
 - **WHEN** the user confirms deletion and the backend accepts it
 - **THEN** the frontend returns to the owning board-history route when board identity is known and refreshes that board's summary and date groups
 
-#### Scenario: No global session feed
-
-- **WHEN** the user views Sessions
-- **THEN** no `All sessions` group, global date grouping, or second session sub-tab is rendered
-
 #### Scenario: Undiscovered saved board
 
 - **WHEN** a saved board is absent from the current Home scan
 - **THEN** its history and configuration remain available, but its board-history route does not start or offer a connection
 
+### Requirement: Full-screen overlays
+
+Full-screen overlays SHALL cover the viewport on phones and desktops, respect safe areas and expose a labelled modal dialog. Dismissible overlays SHALL focus the close button, labelled Done unless the feature specifies another action. Keyboard focus SHALL stay in the topmost dialog. The close button, Escape and platform Back SHALL use the same save and confirmation guards and preserve the underlying route.
+
+#### Scenario: Operate the overlay
+
+- **WHEN** a user scrolls the content or cycles through controls with Tab or Shift+Tab
+- **THEN** the close button remains accessible and focus stays inside the overlay
+- **AND** primary pointer, keyboard and assistive activation of the close button each request dismissal once. Cancelled and non-primary gestures leave the overlay open
+
+#### Scenario: Dismiss a nested confirmation
+
+- **WHEN** the user presses Escape or platform Back while a confirmation is above the overlay
+- **THEN** only the confirmation handles the request and the underlying editor remains open
+
+#### Scenario: Return focus after dismissal
+
+- **WHEN** an overlay closes and its opening control is still available
+- **THEN** focus returns to that control
+
+#### Scenario: Return to a menu
+
+- **WHEN** a menu item opened the overlay and the user dismisses it by keyboard, assistive activation or platform Back
+- **THEN** focus returns to the menu button or inside the reopened menu
+
 ### Requirement: Routed saved-board configuration
 
-Saved-board configuration SHALL be reachable from the selected board's history-route menu and from the LiveView action menu. Both surfaces SHALL render the same Board Profile editor for the saved board's custom name and versioned profile, including an optional read-only local platform Bluetooth identifier, battery series cells, battery parallel cells, motor, and an optional preferred CAN ID from `0` through `253`. An imported board may have no local platform identifier and SHALL still be editable. There SHALL be no standalone Boards route required to edit a board.
+Saved-board history and Live SHALL open the same Board Profile editor in a [full-screen overlay](#requirement-full-screen-overlays) for a saved board. It SHALL support the custom name and versioned profile, including an optional read-only local Bluetooth identifier, battery series and parallel cell counts, motor and an optional preferred CAN ID from `0` through `253`. Imported boards SHALL remain editable without a local identifier.
 
 #### Scenario: Open saved-board configuration
 
 - **WHEN** the user selects Configure board from a saved board's history-route menu
-- **THEN** the frontend opens the configuration sheet for that board and requests its Board Profile by opaque saved-board identifier
+- **THEN** the frontend opens the editor for that board and requests its Board Profile by opaque saved-board identifier
 
 #### Scenario: Live configuration remains available
 
-- **WHEN** the user selects Configure board from LiveView for an identified saved board
+- **WHEN** the user selects Board profile from the Live action menu for an identified saved board
 - **THEN** the same editor opens with the same revision-checked persistence behavior
 
 #### Scenario: Configure board without discovery
@@ -153,13 +168,8 @@ Saved-board configuration SHALL be reachable from the selected board's history-r
 
 #### Scenario: Forget board from history
 
-- **WHEN** the user opens a board-history menu for an inactive saved board
-- **THEN** the menu includes `Forget board`, whose destructive confirmation states that all saved sessions for the board will also be removed and the action cannot be undone
-
-#### Scenario: Forget board during active connection
-
-- **WHEN** the selected board is actively connected
-- **THEN** `Forget board` is unavailable and any raced backend request is rejected without deleting the board or its sessions
+- **WHEN** the user opens a saved board's history menu
+- **THEN** `Forget board` follows the [board-history availability and confirmation rules](../saved-board-session-history/spec.md#requirement-forget-board-removes-owned-history)
 
 #### Scenario: Board profile field change
 
@@ -170,6 +180,18 @@ Saved-board configuration SHALL be reachable from the selected board's history-r
 
 - **WHEN** multiple configuration fields commit before earlier writes finish
 - **THEN** the frontend applies them in order against backend-returned revisions without losing a valid change to a self-created conflict
+
+#### Scenario: Close with pending edits
+
+- **WHEN** the user requests dismissal with a valid edit still focused or earlier saves in progress
+- **THEN** the editor commits the focused edit and waits for all pending saves before closing
+- **AND** the saved values remain visible when the user reopens the editor
+
+#### Scenario: A save fails during dismissal
+
+- **WHEN** a name or profile update fails
+- **THEN** the editor shows the error and retains the edit until the user successfully saves it or explicitly discards the failed changes
+- **AND** repeated dismissal requests do not resubmit the failed update
 
 #### Scenario: Invalid CAN preference
 
@@ -243,21 +265,42 @@ Route parameters and navigation state SHALL remain bounded and MUST NOT be used 
 
 ### Requirement: Current ride access
 
-The Live action menu SHALL offer Charts… and Sessions SHALL offer Current ride for an active saved session. Live SHALL NOT reserve dashboard space for a separate current-ride button. It SHALL open the shared session viewer without disconnecting or changing recording. The active viewer SHALL provide Back to Live and Recording or Reconnecting status. Guest connections SHALL NOT offer recorded current-ride review.
+For an active saved session, the Live action menu and Sessions SHALL offer `Current ride`. Both SHALL open the same session viewer as the active recording in board history. Opening and leaving the viewer SHALL preserve the connection and recording. The viewer SHALL show Recording or Reconnecting and return to the entry point. Live SHALL keep this shortcut in the menu without a separate dashboard button.
 
-#### Scenario: Open and return
+#### Scenario: Open from Live
 
-- **WHEN** a saved-mode rider opens Charts… from Live or Current ride from Sessions and returns to Live
-- **THEN** the same connection and session remain active throughout
+- **WHEN** the rider chooses `Current ride` from Board actions
+- **THEN** the viewer opens the active recording and `Back to board` returns to Live
+
+#### Scenario: Open from Sessions or board history
+
+- **WHEN** the rider opens `Current ride` from Sessions
+- **THEN** the viewer's `Sessions` link returns to the saved-board index
+- **AND** opening the active recording from a board's history instead provides `Board sessions` to return to that history
 
 #### Scenario: Guest connection
 
 - **WHEN** the connection is in guest mode
-- **THEN** Charts… and Current ride are absent
+- **THEN** neither Live nor Sessions offers `Current ride`
+- **AND** the [Live charts overlay](../live-board-dashboard/spec.md#requirement-live-charts-overlay) remains available
+
+### Requirement: Most recent ride access
+
+Sessions SHALL link to the most recently started saved session across all boards, excluding any active or paused recording. The Most recent ride shortcut SHALL be absent when no eligible session exists.
+
+#### Scenario: An active ride is newer than saved history
+
+- **WHEN** the newest session is still recording and the previous ride belongs to another board
+- **THEN** Current ride opens the recording and Most recent ride opens the previous ride
+
+#### Scenario: The first ride is still in progress
+
+- **WHEN** the only session is active or paused
+- **THEN** Most recent ride is absent until the ride is finalized and retained
 
 ### Requirement: Ongoing ride review
 
-The active viewer SHALL follow the growing persisted ride by default, using bounded consistent snapshots. Inspection SHALL pause following and preserve chart selections, field visibility and map position. Jump to live SHALL resume following. Refresh SHALL stop while hidden or unmounted, allow at most one metadata refresh in flight, and reject stale responses after navigation.
+The active viewer SHALL follow the growing persisted ride by default, using [bounded consistent snapshots](../session-telemetry-review/spec.md#requirement-completed-and-growing-session-query-compatibility). Inspection SHALL pause following and preserve chart selections, field visibility and map position. Jump to live SHALL resume following. Refresh SHALL stop while hidden or unmounted, allow at most one metadata refresh in flight, and reject stale responses after navigation.
 
 #### Scenario: Inspect and resume
 

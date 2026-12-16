@@ -111,7 +111,7 @@ impl ReportWork {
         };
         let reason = serde_json::to_value(self.reason).map_err(|_| Failure::Internal)?;
         let summary = format!(
-            "Float View diagnostic report {id}\nBuild: {build}\nVersion: {version}\nChannel: {channel}\nDevice model: unknown\nReason: {}\nEvents: {}\nOccurrences: {}\nComplete capture: {}\nContext clipped: {}\nDropped records: {}\nController/motor/battery: unknown unless recognized facts appear in events.\n\nIncludes structured connection, protocol, lifecycle and timing facts, configuration contents, schema identities, non-location telemetry and classified protocol payloads.\nExcludes routes, device identifiers, credentials, arbitrary firmware/error text and unclassified or location-bearing raw packets.\n",
+            "Float View diagnostic report {id}\nBuild: {build}\nVersion: {version}\nChannel: {channel}\nDevice model: unknown\nReason: {}\nEvents: {}\nOccurrences: {}\nComplete capture: {}\nContext clipped: {}\nDropped records: {}\nController/motor/battery: unknown unless recognized facts appear in events.\n\nIncludes structured connection, protocol, lifecycle and timing facts, configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, Bluetooth identifiers, credentials, raw errors, and unclassified or location-bearing raw packets.\n",
             reason.as_str().unwrap_or("unknown"),
             self.events.len(),
             self.occurrences,
@@ -128,13 +128,13 @@ impl ReportWork {
         )
         .map_err(|_| Failure::Internal)?;
         let summary = format!(
-            "{summary}\nConnection correlation: generation identifies the transport connection; application_generation identifies the controller protocol generation. Both are report-local. Operation and configuration_operation use separate report-local namespaces; blocking_operation refers to operation.\nOccurrences count coalesced incident triggers, not failed writes.\nContent fragments: group by report-local content_id and category, order by byte offset, then hex-decode and concatenate. Configuration and telemetry contents are UTF-8 JSON; nonempty configuration text is redacted to exclude credentials, paths and identifiers. Packet contents are VESC payload bytes without CAN wrappers or transport framing. total_bytes is the original extent; truncated flags disclose the 32 KiB content cap. Event clipping can also omit fragments. Decoded telemetry is sampled at most once per second.\n\nAvailable environment/compatibility facts:\n{context}\n"
+            "{summary}\nConnection correlation: generation identifies the transport connection; application_generation identifies the controller protocol generation. Both are report-local. Operation and configuration_operation use separate report-local namespaces; blocking_operation refers to operation.\nOccurrences count coalesced incident triggers, not failed writes.\nContent fragments: group by report-local content_id and category, order by byte offset, then hex-decode and concatenate. Configuration and telemetry contents are UTF-8 JSON; nonempty configuration text is redacted to exclude credentials, paths and identifiers. Packet contents are VESC payload bytes after transport framing. Discovery packets retain outgoing CAN forwarding headers. total_bytes is the original extent; truncated flags disclose the 32 KiB content cap. Event clipping can also omit fragments. Decoded telemetry is sampled at most once per second.\n\nAvailable environment/compatibility facts:\n{context}\n"
         );
         if summary.len() > 8192 {
             return Err(Failure::Unavailable);
         }
         self.prepared.preview.summary = summary.clone();
-        let manifest = json!({"version":2,"reportId":id,"complete":self.prepared.preview.complete,"clipped":self.prepared.preview.clipped,"droppedRecords":self.prepared.preview.dropped_records,"eventCount":self.events.len(),"preWindowMs":30000,"postWindowMs":10000,"run":"run-1","omissions":["locations","identifiers","credentials","arbitraryFirmwareText","rawErrors","unclassifiedPackets","locationBearingPackets"],"maxReportBytes":MAX_REPORT_BYTES});
+        let manifest = json!({"version":2,"reportId":id,"complete":self.prepared.preview.complete,"clipped":self.prepared.preview.clipped,"droppedRecords":self.prepared.preview.dropped_records,"eventCount":self.events.len(),"preWindowMs":30000,"postWindowMs":10000,"run":"run-1","omissions":["locations","identifiersOutsideDiscovery","credentials","firmwareTextOutsideDiscovery","rawErrors","unclassifiedPackets","locationBearingPackets"],"maxReportBytes":MAX_REPORT_BYTES});
         let path = self.prepared.file.path();
         let f = OpenOptions::new()
             .write(true)

@@ -1,9 +1,7 @@
-//! Safe coarse application composition for future native host cutovers.
+//! Coordinates the VESC frame stream, connection state and session writer.
 //!
-//! The runtime owns portable VESC stream, connection/application, and one
-//! canonical session-writer lifetime. Hosts still own OS services and execute
-//! the ordered effects returned here. No callback or host reference crosses
-//! this boundary.
+//! The runtime owns the writer for the duration of a recording and returns
+//! ordered effects for external work. It retains no host references or callbacks.
 
 #![forbid(unsafe_code)]
 
@@ -263,6 +261,21 @@ impl ApplicationRuntime {
             }
             Command::DetachSession => self.detach_session(),
         }
+    }
+
+    pub fn save_tune(
+        &mut self,
+        elapsed_ms: u64,
+        at_ms: i64,
+        settings: Vec<session::RecordedSetting>,
+    ) -> Result<CommitMarker, RuntimeError> {
+        let boundary = self
+            .session
+            .as_mut()
+            .ok_or(RuntimeError::SessionNotAttached)?
+            .append_tune(elapsed_ms, at_ms, settings)?;
+        self.session_marker = Some(boundary.clone());
+        Ok(boundary)
     }
 
     pub fn save_connection_context(

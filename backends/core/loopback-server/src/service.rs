@@ -12,6 +12,7 @@ impl Backend {
     pub(crate) async fn prune_service(
         &self,
         id: Option<&str>,
+        preview_id: Option<&str>,
         resolution: u64,
         preview: bool,
     ) -> Result<serde_json::Value, Failure> {
@@ -24,8 +25,11 @@ impl Backend {
         let mut job = {
             let mut s = service.lock().map_err(|_| Failure::Internal)?;
             let epoch = s.epoch_ms();
-            s.begin_maintenance(id, resolution, preview, epoch)
-                .map_err(|_| Failure::InvalidState)?
+            match preview_id {
+                Some(token) => s.confirm_batch(token, resolution, epoch),
+                None => s.begin_maintenance(id, resolution, preview, epoch),
+            }
+            .map_err(|_| Failure::InvalidState)?
         };
         if preview {
             loop {
@@ -45,6 +49,9 @@ impl Backend {
                     .ok_or(Failure::Conflict)?;
             }
         }
+        if preview && job.state != "completed" {
+            return Err(Failure::InvalidState);
+        }
         self.sync_service()?;
         let record = crate::facts::Maintenance {
             operation_id: job.operation_id,
@@ -59,18 +66,39 @@ impl Backend {
             skipped_sessions: job.skipped_sessions,
             retained_samples: job.retained_samples,
             reclaimable_bytes: job.reclaimable_bytes,
+            total_sessions: job.total_sessions,
+            recovered_bytes: job.recovered_bytes,
+            cleanup_pending: job.cleanup_pending,
+            cleanup_incomplete: job.cleanup_incomplete,
             error: job.error,
         };
         let operation = crate::projection::maintenance(&record);
         if preview {
-            let recorded = service
-                .lock()
+            let service = service.lock().map_err(|_| Failure::Internal)?;
+            if service
+                .maintenance()
                 .map_err(|_| Failure::Internal)?
+                .is_none_or(|j| j.operation_id != record.operation_id)
+            {
+                return Err(Failure::Conflict);
+            }
+            let recorded = service
                 .maintenance_recorded_samples()
                 .map_err(|_| Failure::Internal)?;
-            Ok(
-                serde_json::json!({"operation":operation,"recordedSampleCount":recorded,"estimatedStoredSampleCount":record.retained_samples,"estimatedReclaimableBytes":record.reclaimable_bytes,"skipped":record.completed_sessions==record.skipped_sessions,"skipReason":if record.completed_sessions==record.skipped_sessions{Some("already_at_or_below_target")}else{None}}),
-            )
+            let skipped = record.completed_sessions == record.skipped_sessions;
+            let reason = if record.scope == "all" {
+                "no_eligible_sessions"
+            } else {
+                "already_at_or_below_target"
+            };
+            Ok(serde_json::json!({
+                "operation": operation,
+                "recordedSampleCount": recorded,
+                "estimatedStoredSampleCount": record.retained_samples,
+                "estimatedReclaimableBytes": record.reclaimable_bytes,
+                "skipped": skipped,
+                "skipReason": skipped.then_some(reason)
+            }))
         } else {
             Ok(operation)
         }

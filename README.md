@@ -54,10 +54,11 @@ Choose your platform below. Alternative builds are available on the
 
 <a href="https://apps.apple.com/app/id6823768488"><img src="https://developer.apple.com/assets/elements/badges/download-on-the-app-store.svg" alt="Download Float View on the App Store" height="48"></a>
 
-Alternatively, download the `.ipa` from the
+Alternatively, download the unsigned `.ipa` from the
 [releases page](https://github.com/acheronfail/float-view/releases) and
 follow the [ipa-loader](https://github.com/acheronfail/ipa-loader/) instructions
-to install it.
+to sign and install it. If you need to remove an existing installation, export
+your recordings first. Uninstalling can erase them.
 
 ### Android
 

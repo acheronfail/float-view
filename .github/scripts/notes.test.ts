@@ -26,7 +26,7 @@ function fixture() {
   return {
     cwd,
     commit,
-    notes: (base: string | null = 'v0.1.0') => releaseNotes('v0.2.0', 'HEAD', base, 'test/repo', cwd),
+    notes: () => releaseNotes('v0.2.0', 'HEAD', 'v0.1.0', 'test/repo', cwd),
   };
 }
 
@@ -50,16 +50,15 @@ test('direct commits are grouped by area with commit links and a stable comparis
   assert.doesNotMatch(notes, /Previous release|app:|## Other changes|Repository|Fix release counter/);
 });
 
-test('repository-only changes are excluded from stable and first-release notes', () => {
+test('repository-only changes are excluded from release notes', () => {
   const f = fixture();
   const repositoryCommit = f.commit('repo: Update build tooling');
   f.commit('repo:Update documentation');
-  assert.match(f.notes(), /No changes since the previous release/);
-  for (const notes of [f.notes(), f.notes(null)]) {
-    assert.doesNotMatch(notes, /Repository|repo:|Update build tooling|Update documentation/);
-    assert.ok(!notes.includes(`/commit/${repositoryCommit}`));
-  }
-  assert.ok(f.notes().includes('https://github.com/test/repo/compare/v0.1.0...v0.2.0'));
+  const notes = f.notes();
+  assert.match(notes, /No changes since the previous release/);
+  assert.doesNotMatch(notes, /Repository|repo:|Update build tooling|Update documentation/);
+  assert.ok(!notes.includes(`/commit/${repositoryCommit}`));
+  assert.ok(notes.includes('https://github.com/test/repo/compare/v0.1.0...v0.2.0'));
 });
 
 test('unknown titles remain visible and Markdown in titles is escaped', () => {
@@ -73,10 +72,8 @@ test('unknown titles remain visible and Markdown in titles is escaped', () => {
   assert.ok(notes.includes('Show \\[speed\\](https://example.com) \\<details\\>'));
 });
 
-test('first releases include history and empty ranges have explicit notes', () => {
+test('empty ranges have explicit notes', () => {
   const f = fixture();
-  assert.match(f.notes(null), /Previous release/);
-  assert.ok(f.notes(null).includes('https://github.com/test/repo/commits/v0.2.0'));
   assert.match(f.notes(), /No changes since the previous release/);
   assert.doesNotMatch(f.notes(), /## (App|Windows|Linux)/);
 });

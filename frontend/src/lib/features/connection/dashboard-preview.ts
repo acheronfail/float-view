@@ -1,3 +1,4 @@
+import { defaultLiveWidgetSlots } from '$lib/backend/contract';
 import type { ActiveConnection, LiveLocation, LiveSample } from '$lib/backend/contract';
 import type { LiveHistory } from './live-history';
 import type { LightingControl } from './lighting';
@@ -105,7 +106,7 @@ export function dashboardPreview(savedDeviceId: string): DashboardConnection {
     trackingMode: 'saved',
     latestSample: sample,
     latestLocation: previewLocation,
-    liveWidgetSlots: ['empty', 'powerW', 'elapsedMs', 'odometerM', 'distanceM'],
+    liveWidgetSlots: [...defaultLiveWidgetSlots],
     activeSession: null,
     batteryWarning: null,
     bms: { status: 'not_found', connection: null, candidates: [], latestSnapshot: null },

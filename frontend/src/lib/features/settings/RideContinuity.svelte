@@ -1,13 +1,15 @@
 <script lang="ts">
+  import { recordingSettings as limits } from '$lib/backend/contract';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import { backendState } from '$lib/backend/state.svelte';
+  const windowMinutes = limits.rideResumeWindowMinutes;
   let edited = $state<string | null>(null);
   let error = $state('');
   let saving = $state(false);
   let retry = $state(false);
   async function save() {
     const value = Number(edited ?? backendState.settings?.rideResumeWindowMinutes);
-    if (!Number.isInteger(value) || value < 1 || value > 1440) {
+    if (!Number.isInteger(value) || value < windowMinutes.min || value > windowMinutes.max) {
       error = 'Enter a whole number from 1 to 1,440 minutes.';
       return;
     }
@@ -34,10 +36,10 @@
     class="mt-1 block w-full rounded border border-outline bg-elevated px-3 py-2 text-foreground"
     type="number"
     inputmode="numeric"
-    min="1"
-    max="1440"
+    min={windowMinutes.min}
+    max={windowMinutes.max}
     step="1"
-    value={edited ?? backendState.settings?.rideResumeWindowMinutes ?? 60}
+    value={edited ?? backendState.settings?.rideResumeWindowMinutes ?? windowMinutes.default}
     aria-invalid={!!error}
     aria-describedby="ride-resume-help ride-resume-error"
     oninput={(event) => {

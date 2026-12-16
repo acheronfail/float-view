@@ -632,18 +632,12 @@ impl BackendService {
                 {
                     return Err(Failure::InvalidState);
                 }
-                let removed = self.store.forget_board(&id);
+                if !self.store.forget_board(&id).map_err(store_failure)? {
+                    return Ok(Dispatch::Complete(Box::new(f::Completion::Unit)));
+                }
                 self.policy.settings = self.store.settings().map_err(store_failure)?;
                 self.refresh_boards().map_err(store_failure)?;
                 self.step_auto_connect()?;
-                if let Err(error) = removed {
-                    if error != store::Error::NotFound
-                        && !self.policy.boards.iter().any(|b| b.saved_device_id == id)
-                    {
-                        self.changed()?;
-                    }
-                    return Err(store_failure(error));
-                }
                 f::Completion::Unit
             }
             Operation::UpdateSettings {
@@ -778,11 +772,6 @@ impl BackendService {
                 self.refresh_boards().map_err(store_failure)?;
                 f::Completion::Unit
             }
-            Operation::CancelDelete { id } => f::Completion::CancelDelete(
-                self.store
-                    .cancel_pending_delete(&id)
-                    .map_err(store_failure)?,
-            ),
             Operation::GetMaintenance => f::Completion::Maintenance(
                 self.store
                     .maintenance()
@@ -790,6 +779,14 @@ impl BackendService {
                     .as_ref()
                     .map(p::maintenance),
             ),
+            Operation::ResumeMaintenance { id } => {
+                f::Completion::Maintenance(Some(p::maintenance(
+                    &self
+                        .store
+                        .resume_batch(&id)
+                        .map_err(|_| Failure::InvalidState)?,
+                )))
+            }
             Operation::CancelMaintenance { id } => f::Completion::Maintenance(Some(
                 p::maintenance(&self.cancel_maintenance(&id, epoch).map_err(store_failure)?),
             )),
@@ -1177,6 +1174,7 @@ impl BackendService {
     }
     pub(crate) fn complete_configuration(&mut self) {
         let app = self.runtime.snapshot().application;
+        self.record_current_tune(&app);
         if app.configuration.pending.is_some() {
             return;
         }

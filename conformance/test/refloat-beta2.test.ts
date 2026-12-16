@@ -77,7 +77,8 @@ test('audited beta3 changes identity and shares beta2 protocol/configuration fix
   expected[32] = '3'.charCodeAt(0);
   assert.deepEqual(beta3.infoPayload, expected);
   assert.equal(beta3.telemetryCommand, beta2.telemetryCommand);
-  assert.equal(beta3.controlFamily, beta2.controlFamily);
+  assert.equal(beta3.lightingCommand, beta2.lightingCommand);
+  assert.equal(beta3.fatalClearAvailable, beta2.fatalClearAvailable);
   assert.equal(beta3.alertProfile, beta2.alertProfile);
   const manifest = JSON.parse(
     readFileSync(new URL('../../backends/fixtures/refloat-configuration/manifest.json', import.meta.url), 'utf8')
@@ -95,7 +96,8 @@ test('stable release keeps exact identity and source provenance while sharing au
   expected[28] = '1'.charCodeAt(0);
   assert.deepEqual(stable.infoPayload, expected);
   assert.equal(stable.telemetryCommand, beta3.telemetryCommand);
-  assert.equal(stable.controlFamily, beta3.controlFamily);
+  assert.equal(stable.lightingCommand, beta3.lightingCommand);
+  assert.equal(stable.fatalClearAvailable, beta3.fatalClearAvailable);
   assert.equal(stable.alertProfile, beta3.alertProfile);
   const manifest = JSON.parse(
     readFileSync(new URL('../../backends/fixtures/refloat-configuration/manifest.json', import.meta.url), 'utf8')

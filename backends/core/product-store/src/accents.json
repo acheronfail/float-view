@@ -1,0 +1,10 @@
+{
+  "default": "teal",
+  "choices": {
+    "purple": "Purple",
+    "blue": "Blue",
+    "teal": "Teal",
+    "amber": "Amber",
+    "rose": "Rose"
+  }
+}

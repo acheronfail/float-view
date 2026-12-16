@@ -6,12 +6,18 @@ Define portable app backups, repeatable non-destructive merging and explicitly r
 
 ### Requirement: Versioned portable app export
 
-Settings SHALL offer one app-data export containing an independently versioned manifest, all saved current board profiles, saved tunes, portable preferences and completed session archives. Export SHALL preserve recording/board identities and exclude OS associations, controller UUIDs, checkpoints, drafts, caches and standalone diagnostics. The shared service SHALL require the app to be disconnected with no paused ride and SHALL use bounded native presentation or browser download.
+Settings SHALL offer a single app export with an independently versioned manifest, current saved board profiles, saved tunes, portable preferences and completed session archives. Export SHALL preserve recording and board identities and exclude auto-connect, OS associations, controller UUIDs, checkpoints, drafts, caches and standalone diagnostics. The service SHALL require disconnection with no paused ride and use bounded native presentation or browser download.
 
 #### Scenario: Empty and populated boards
 
 - **WHEN** app data is exported
 - **THEN** the transfer includes every saved board, including boards without recordings, using its current profile rather than a historical session snapshot
+
+#### Scenario: Local preference exclusion
+
+- **WHEN** the user exports app data with or without a preferred board
+- **THEN** the manifest contains neither a local auto-connect identifier nor a preferred board history reference
+- **AND** backup and restore screens explain that the auto-connect choice stays local
 
 #### Scenario: Export progress and cancellation
 
@@ -20,12 +26,24 @@ Settings SHALL offer one app-data export containing an independently versioned m
 
 ### Requirement: Repeatable app merge import
 
-Settings SHALL offer one app-data import with an explicit preferences-import choice. Import SHALL validate the complete package before catalog mutation, add missing boards, sessions and tunes, preserve destination profiles/tunes on matching identities, and report added/skipped counts. Import SHALL preserve destination safety acknowledgement and remap auto-connect through portable board identity. Import SHALL neither replace the whole dataset nor connect to or configure hardware.
+Settings SHALL offer one app-data import with an explicit preferences-import choice. Import SHALL validate the complete package before catalog mutation, add missing boards, sessions and tunes, preserve destination profiles/tunes on matching identities, and report added/skipped counts. Import SHALL preserve destination safety acknowledgement and auto-connect selection. Import SHALL neither replace the whole dataset nor connect to or configure hardware.
 
 #### Scenario: Repeated and round-trip imports
 
 - **WHEN** the same transfer or its imported/re-exported equivalent is imported again
 - **THEN** recordings and tunes are skipped by stable identity, existing board/profile records remain intact, and no duplicates are added
+
+#### Scenario: Import preserves local preferences
+
+- **WHEN** a valid transfer is imported with or without portable preferences
+- **THEN** the current auto-connect selection, including no selection, remains unchanged even when the imported board already has a local association
+- **AND** only the portable preferences are applied when requested
+
+#### Scenario: Earlier version 1 transfer
+
+- **WHEN** an earlier version 1 transfer contains an auto-connect history reference
+- **THEN** a reference to a board in the manifest is accepted and ignored
+- **AND** a dangling reference or a non-null local auto-connect identifier fails validation before any changes
 
 #### Scenario: Import in progress
 
@@ -46,3 +64,4 @@ Settings SHALL offer a separate destructive confirmation for clearing saved boar
 
 - **WHEN** the user confirms clearing and then imports a valid app transfer
 - **THEN** the cleared dataset is restored through the normal merge importer without a replace-from-backup mode
+- **AND** no previous pruning job or failure remains visible or blocks new pruning

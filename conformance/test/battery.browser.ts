@@ -39,7 +39,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.route(`${endpoint.origin}/api/bootstrap`, (route) =>
         route.fulfill({ json: { webSocketUrl: endpoint.webSocketUrl, platform: 'web' } })
       );
-      let projection: 'normal' | 'missing' | 'reconnecting' | 'other-board' = 'normal';
+      let projection: 'normal' | 'missing' | 'out-of-range' | 'reconnecting' | 'other-board' = 'normal';
       let rejectSave = false;
       await page.routeWebSocket('**/api/ws?*', (socket) => {
         const server = socket.connectToServer();
@@ -59,6 +59,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           if (state?.activeConnection) {
             if (projection === 'missing' && state.activeConnection.latestSample)
               state.activeConnection.latestSample.batteryLevel = null;
+            if (projection === 'out-of-range' && state.activeConnection.latestSample)
+              state.activeConnection.latestSample.batteryLevel = 1.1;
             if (projection === 'reconnecting') state.activeConnection.state = 'reconnecting';
             if (projection === 'other-board') state.activeConnection.savedDeviceId = 'other-board';
           }
@@ -99,10 +101,30 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       projection = 'normal';
       await warning.tap();
       const batteryDialog = page.getByRole('dialog', { name: 'Battery configuration', exact: true });
+      const fallbackHelp = page.getByText(
+        'Until you configure your battery, Float View uses the charge percentage reported by your controller when available. Configure your battery for a more accurate estimate.',
+        { exact: true }
+      );
       await batteryDialog.waitFor();
+      await fallbackHelp.waitFor();
       assert.equal(await page.getByRole('dialog').count(), 1);
       assert.equal(await batteryDialog.getByLabel('Display name', { exact: true }).count(), 0);
       assert.equal(await batteryDialog.getByLabel('Motor', { exact: true }).count(), 0);
+      const capacityHelp = page.locator('#battery-capacity-help');
+      async function checkCapacityHelp() {
+        const capacity = page.getByRole('spinbutton', { name: 'Pack capacity (Ah, optional)', exact: true });
+        assert.equal(await capacity.getAttribute('aria-describedby'), 'battery-capacity-help');
+        await capacityHelp.waitFor();
+        const text = (await capacityHelp.innerText()).replace(/\s+/g, ' ');
+        assert.match(text, /Multiply cell capacity by the number of parallel cells/);
+        assert.match(text, /20S2P with 5 Ah cells is 10 Ah/);
+        assert.match(
+          text,
+          /tracks charge using battery current and gradually corrects the estimate when voltage settles/
+        );
+        assert.match(text, /Otherwise, it uses smoothed voltage readings/);
+      }
+      await checkCapacityHelp();
       const series = page.getByLabel('Battery series cells (S)', { exact: true });
       await series.fill('19');
       projection = 'reconnecting';
@@ -115,13 +137,32 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await batteryDialog.waitFor({ state: 'hidden' });
       assert.equal(await warning.evaluate((el) => el === document.activeElement), true);
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
+      await page.getByRole('button', { name: 'Board profile', exact: true }).click();
+      await series.waitFor();
+      assert.equal(await fallbackHelp.count(), 0, 'Board profile omits Live setup guidance');
+      await checkCapacityHelp();
+      await page.keyboard.press('Escape');
+      await page.getByRole('dialog', { name: 'Board configuration', exact: true }).waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Board actions', exact: true }).click();
       await page.getByRole('button', { name: 'Detailed View', exact: true }).click();
       await page.getByRole('dialog', { name: 'Board actions', exact: true }).waitFor({ state: 'hidden' });
-      await page
-        .getByRole('region', { name: 'Detailed board telemetry', exact: true })
-        .getByRole('button', { name: 'Battery setup required', exact: true })
-        .press('Enter');
+      const detail = page.getByRole('region', { name: 'Detailed board telemetry', exact: true });
+      const batteryCharge = detail.getByRole('region', { name: 'Battery charge', exact: true });
+      const reportedLabel = 'Controller-reported battery level:';
+      const reportedRow = batteryCharge.getByText(reportedLabel, { exact: true }).locator('..');
+      await reportedRow.getByText(/^\d+%$/).waitFor();
+      assert.equal(await detail.getByText(reportedLabel, { exact: true }).count(), 1);
+      projection = 'out-of-range';
+      await reportedRow.getByText('Unavailable', { exact: true }).waitFor();
+      assert.equal(
+        await batteryCharge.locator('dt').count(),
+        1,
+        'the fallback never duplicates the controller reading'
+      );
+      projection = 'normal';
+      await batteryCharge.getByRole('button', { name: 'Battery setup required', exact: true }).press('Enter');
       await batteryDialog.waitFor();
+      await fallbackHelp.waitFor();
       const selector = page.getByLabel('Battery cell profile', { exact: true });
       const minimum = page.getByLabel('Display empty voltage per cell', { exact: true });
       await selector.waitFor({ timeout: 5000 }).catch(async (error) => {
@@ -154,6 +195,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await selector.dispatchEvent('click', { detail: 1 });
       await client.waitForState((s) => s.activeConnection?.batteryEstimate.profileId === 'molicel-p45b');
       assert.equal(methods.filter((m) => m === 'boardProfile.update').length, before + 1);
+      await fallbackHelp.waitFor({ state: 'hidden' });
+      assert.equal(await batteryDialog.isVisible(), true);
       await minimum.fill('4.2');
       await minimum.press('Tab');
       await page.getByRole('alert').filter({ hasText: 'Enter a voltage' }).waitFor();
@@ -183,10 +226,29 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Board actions');
       const configured = await client.waitForState((s) => s.activeConnection?.batteryEstimate.level != null);
       const percent = String(Math.round(configured.activeConnection!.batteryEstimate.level! * 100));
-      await page.getByText('Estimated battery level:', { exact: true }).waitFor();
-      const estimatedRow = page.getByText('Estimated battery level:', { exact: true }).locator('..');
+      const estimatedRow = batteryCharge.getByText('Estimated battery level:', { exact: true }).locator('..');
+      await estimatedRow.waitFor();
       assert.ok((await estimatedRow.innerText()).includes(`${percent}%`));
-      await page.getByText('Controller-reported battery level:', { exact: true }).waitFor();
+      const reportedPercent = Math.round(configured.activeConnection!.latestSample!.batteryLevel! * 100);
+      assert.equal(await reportedRow.locator('dd').innerText(), `${reportedPercent}%`);
+      projection = 'out-of-range';
+      await reportedRow.getByText('110%', { exact: true }).waitFor();
+      assert.ok((await estimatedRow.innerText()).includes(`${percent}%`), 'raw readings do not affect the estimate');
+      projection = 'normal';
+      await estimatedRow.getByText('Uses smoothed voltage readings.').waitFor();
+      await estimatedRow.getByText('at least 30 seconds of steady voltage').waitFor();
+      const originalViewport = page.viewportSize()!;
+      await page.setViewportSize({ width: 390, height: 844 });
+      const headingLayout = await batteryCharge.getByRole('heading').evaluate((heading) => {
+        const scroller = heading.closest('[aria-label="Detailed board telemetry"]')!.parentElement!;
+        const { left, top } = scroller.getBoundingClientRect();
+        scroller.scrollTop += heading.getBoundingClientRect().top - top + 8;
+        const rect = heading.getBoundingClientRect();
+        return { inset: left + scroller.clientWidth - rect.right, offset: rect.top - top };
+      });
+      assert.ok(Math.abs(headingLayout.offset) < 1, 'Battery heading sticks to the top of the scroller');
+      assert.ok(headingLayout.inset >= 7, 'Sticky heading leaves space for the overlay scrollbar');
+      await page.setViewportSize(originalViewport);
       assert.equal(
         methods.some((m) => /poll|telemetry/i.test(m)),
         false
@@ -235,6 +297,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press('Enter');
       await batteryDialog.waitFor();
       await batteryDialog.getByRole('status').filter({ hasText: 'controller reports 18 series cells' }).waitFor();
+      assert.equal(await fallbackHelp.count(), 0, 'a series mismatch has no controller fallback');
+      assert.equal(await capacityHelp.count(), 0, 'Basic mode omits Advanced capacity help');
       await page.keyboard.press('Escape');
       await batteryDialog.waitFor({ state: 'hidden' });
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
@@ -265,6 +329,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await batteryConfig.getByText('18S2P', { exact: true }).waitFor();
       assert.equal(await batteryConfig.locator('.border-warning').count(), 0);
       await batteryConfig.getByText('GT (Molicel P42A)', { exact: true }).waitFor();
+      await estimatedRow.getByText('Tracks charge using battery current.').waitFor();
       await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
       await page.getByRole('button', { name: 'Board profile', exact: true }).tap();
       projection = 'other-board';

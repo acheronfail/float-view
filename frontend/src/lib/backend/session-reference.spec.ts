@@ -1,12 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  decodeCursor,
-  encodeCursor,
-  paginateSamples,
-  reduceSeries,
-  selectPruneRows,
-  type ReferenceSample,
-} from './session-reference';
+import { decodeCursor, encodeCursor, paginateSamples, reduceSeries, type ReferenceSample } from './session-reference';
 import { SESSION_DATA_VECTORS } from './session-vectors';
 
 const rows: ReferenceSample[] = [
@@ -33,15 +26,27 @@ describe('reference historical kernels', () => {
     expect(result.voltage.sequence).toEqual([1, 2, 3, 4]);
   });
 
-  it('retains endpoints, event sources, first field values, and extrema deterministically', () => {
-    expect(selectPruneRows(rows, ['voltage', 'current'], 5, new Set(), new Set([2]))).toEqual([1, 2, 3, 4]);
+  it('uses the preceding ride phase and retained resolution in series and across exact pages', () => {
+    const samples = rows.map((row, index) => ({
+      ...row,
+      elapsedMs: index * 2000,
+      rideState: index === 1 ? 'riding' : 'idle',
+    }));
+    for (const retainedResolutionSeconds of [0, 2]) {
+      const timing = { ridingPersistenceMs: 100, expectedPersistenceMs: 1000, retainedResolutionSeconds };
+      const series = (thresholdSeconds: number | null) =>
+        reduceSeries(samples, ['voltage'], range, 8, { thresholdSeconds }, timing).voltage.generations;
+      expect(series(null)).toEqual(retainedResolutionSeconds ? [0, 0, 0, 0] : [0, 0, 1, 1]);
+      expect(series(1)).toEqual([0, 1, 2, 3]);
+      expect(paginateSamples(samples, 2, null, timing).automaticGapAfter).toEqual([false, !retainedResolutionSeconds]);
+    }
   });
 
   it('round-trips bounded revision-bound cursors and pages without duplication', () => {
     const cursor = decodeCursor(encodeCursor({ sessionId: 'session-1', snapshot, range, elapsedMs: 0, sequence: 0 }));
     const page = paginateSamples(rows, 2, cursor);
     expect(page.rows.map((row) => row.sequence)).toEqual([1, 2]);
-    expect(page.nextCursor?.sequence).toBe(2);
+    expect(page.nextKey?.sequence).toBe(2);
     expect(() => decodeCursor('not-a-cursor')).toThrow();
   });
 
@@ -65,29 +70,5 @@ describe('reference historical kernels', () => {
     const replay = encodeCursor({ ...seed, snapshot: { ...vector.snapshot, historyRevision: 99 } });
     expect(() => decodeCursor(replay)).not.toThrow();
     expect(decodeCursor(replay).snapshot.historyRevision).toBe(99);
-  });
-
-  it('keeps deterministic protected and capped prune candidates at coarser resolutions', () => {
-    const vector = SESSION_DATA_VECTORS[0]!;
-    const protectedSequences = new Set([12, 17]);
-    const eventSources = new Set(vector.events.map((event) => event.sourceSampleSequence));
-    const fine = selectPruneRows(
-      vector.samples,
-      vector.fields,
-      vector.pruneResolutionSeconds[0]!,
-      protectedSequences,
-      eventSources
-    );
-    const coarse = selectPruneRows(
-      vector.samples,
-      vector.fields,
-      vector.pruneResolutionSeconds[1]!,
-      protectedSequences,
-      eventSources
-    );
-    expect(fine).toEqual([...fine].sort((left, right) => left - right));
-    expect(coarse).toEqual([...coarse].sort((left, right) => left - right));
-    expect(fine).toEqual(expect.arrayContaining([10, 18, 12, 17]));
-    expect(coarse.length).toBeLessThanOrEqual(fine.length);
   });
 });

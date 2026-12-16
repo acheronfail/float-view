@@ -1,11 +1,11 @@
-//! Pure Refloat telemetry application-service decisions for a future Rust runtime.
+//! Coordinates Refloat polling and normalizes decoded telemetry.
 //!
-//! This safe candidate composes decoded telemetry and scheduler facts. It owns
-//! no clock, timer, BLE writer, callback, bridge, persistence, transport, or OS
-//! behavior and remains unselected by every production host.
+//! The service combines samples and request outcomes and returns timer,
+//! request, sample and fault history effects. The caller executes those effects.
 
 #![forbid(unsafe_code)]
 
+pub use dynamic::FirmwareFault;
 use std::fmt::{self, Debug, Formatter};
 
 pub use dynamic::alerts::{AlertKind, FaultRecord};
@@ -234,38 +234,6 @@ pub enum AlertReason {
     Unknown,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FirmwareFault {
-    OverVoltage,
-    UnderVoltage,
-    Driver,
-    AbsoluteOverCurrent,
-    ControllerOverTemperature,
-    MotorOverTemperature,
-    GateDriverOverVoltage,
-    GateDriverUnderVoltage,
-    McuUnderVoltage,
-    WatchdogReset,
-    EncoderSpi,
-    EncoderSinCosBelowMinimum,
-    EncoderSinCosAboveMaximum,
-    FlashCorruption,
-    CurrentSensorOffset1,
-    CurrentSensorOffset2,
-    CurrentSensorOffset3,
-    UnbalancedCurrents,
-    Brake,
-    ResolverLossOfTracking,
-    ResolverDegradationOfSignal,
-    ResolverLossOfSignal,
-    AppConfigFlashCorruption,
-    MotorConfigFlashCorruption,
-    EncoderNoMagnet,
-    EncoderMagnetTooStrong,
-    PhaseFilter,
-    Unknown,
-}
-
 #[derive(Clone, PartialEq)]
 pub struct ExtensionValue {
     pub name: String,
@@ -338,7 +306,7 @@ pub fn reported_firmware_fault(code: u8) -> Option<ReportedFirmwareFault> {
     .fault()
     .map(|fault| ReportedFirmwareFault {
         code,
-        reason: map_dynamic_firmware_fault(fault),
+        reason: fault,
     })
 }
 
@@ -1183,7 +1151,7 @@ impl RefloatTelemetryService {
         }
         if let DecodedTelemetry::SelectableFault(fault) = telemetry {
             self.pending_request = None;
-            self.latest_firmware_fault = fault.map(|value| map_legacy_firmware_fault(value.fault));
+            self.latest_firmware_fault = fault.map(|value| value.fault);
             return Ok(Vec::new());
         }
         let source_ticks = match &telemetry {
@@ -1934,7 +1902,7 @@ fn common_active_fault(value: legacy::ActiveFirmwareFault) -> CommonRecord {
         darkride: None,
         charging: None,
         alert_reason: Some(AlertReason::FirmwareFault),
-        firmware_fault: Some(map_legacy_firmware_fault(value.fault)),
+        firmware_fault: Some(value.fault),
         fatal_error_latched: None,
         pack_voltage_v: None,
         duty_cycle: None,
@@ -2003,7 +1971,7 @@ fn common_dynamic_sample(value: dynamic::DynamicSample) -> Result<CommonRecord, 
         darkride: Some(value.darkride),
         charging: Some(value.charging),
         alert_reason: Some(map_dynamic_alert_reason(value.alert_reason)),
-        firmware_fault: value.firmware_fault.map(map_dynamic_firmware_fault),
+        firmware_fault: value.firmware_fault,
         fatal_error_latched: value.fatal_error_latched,
         pack_voltage_v: value.values.pack_voltage_v,
         duty_cycle: value.values.duty_cycle,
@@ -4176,14 +4144,12 @@ mod tests {
             map_dynamic_alert_reason(dynamic::AlertReason::BmsConnection),
             AlertReason::BmsConnection
         );
-        assert_eq!(
-            map_legacy_firmware_fault(legacy::FirmwareFault::Unknown),
-            FirmwareFault::Unknown
-        );
-        assert_eq!(
-            map_dynamic_firmware_fault(dynamic::FirmwareFault::Unknown),
-            FirmwareFault::Unknown
-        );
+        assert_eq!(reported_firmware_fault(0), None);
+        for code in 1..=u8::MAX {
+            let fault = reported_firmware_fault(code).unwrap();
+            assert_eq!(fault.code, code);
+            assert_eq!(fault.reason, legacy::FirmwareFault::from_raw(code));
+        }
     }
 }
 map_same_variants!(
@@ -4283,76 +4249,6 @@ map_same_variants!(
         BmsConnection,
         BmsOverTemperature,
         FirmwareFault,
-        Unknown
-    ]
-);
-map_same_variants!(
-    map_legacy_firmware_fault,
-    legacy::FirmwareFault,
-    FirmwareFault,
-    [
-        OverVoltage,
-        UnderVoltage,
-        Driver,
-        AbsoluteOverCurrent,
-        ControllerOverTemperature,
-        MotorOverTemperature,
-        GateDriverOverVoltage,
-        GateDriverUnderVoltage,
-        McuUnderVoltage,
-        WatchdogReset,
-        EncoderSpi,
-        EncoderSinCosBelowMinimum,
-        EncoderSinCosAboveMaximum,
-        FlashCorruption,
-        CurrentSensorOffset1,
-        CurrentSensorOffset2,
-        CurrentSensorOffset3,
-        UnbalancedCurrents,
-        Brake,
-        ResolverLossOfTracking,
-        ResolverDegradationOfSignal,
-        ResolverLossOfSignal,
-        AppConfigFlashCorruption,
-        MotorConfigFlashCorruption,
-        EncoderNoMagnet,
-        EncoderMagnetTooStrong,
-        PhaseFilter,
-        Unknown
-    ]
-);
-map_same_variants!(
-    map_dynamic_firmware_fault,
-    dynamic::FirmwareFault,
-    FirmwareFault,
-    [
-        OverVoltage,
-        UnderVoltage,
-        Driver,
-        AbsoluteOverCurrent,
-        ControllerOverTemperature,
-        MotorOverTemperature,
-        GateDriverOverVoltage,
-        GateDriverUnderVoltage,
-        McuUnderVoltage,
-        WatchdogReset,
-        EncoderSpi,
-        EncoderSinCosBelowMinimum,
-        EncoderSinCosAboveMaximum,
-        FlashCorruption,
-        CurrentSensorOffset1,
-        CurrentSensorOffset2,
-        CurrentSensorOffset3,
-        UnbalancedCurrents,
-        Brake,
-        ResolverLossOfTracking,
-        ResolverDegradationOfSignal,
-        ResolverLossOfSignal,
-        AppConfigFlashCorruption,
-        MotorConfigFlashCorruption,
-        EncoderNoMagnet,
-        EncoderMagnetTooStrong,
-        PhaseFilter,
         Unknown
     ]
 );

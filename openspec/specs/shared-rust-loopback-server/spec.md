@@ -22,7 +22,7 @@ All supported native hosts SHALL select one shared Rust implementation of HTTP/W
 
 ### Requirement: Shared authentication and bounded admission
 
-The shared server SHALL bind only to loopback, preserve assigned ports, and use one cryptographically random token per backend launch. It SHALL preserve bootstrap fields and existing authentication for WebSocket, session-data, import, and export routes. Authentication SHALL precede body parsing and storage lookup. Encoded input, decoded output, clients, queues, transfers, workers, and shutdown waits MUST have explicit tested bounds. Diagnostics MUST NOT disclose tokens, addresses, private identities, raw telemetry, or archive content.
+The server SHALL bind only to loopback, keep assigned ports and use one cryptographically random launch token. Bootstrap fields and WebSocket, session-data, import and export authentication SHALL be preserved. Authentication SHALL precede body parsing and storage lookup. Encoded input, decoded output, clients, queues, transfers, workers, and shutdown waits MUST have explicit tested bounds. Diagnostics MUST NOT disclose tokens, addresses, private identities, raw telemetry, or archive content.
 
 #### Scenario: Reject an unauthorized request
 
@@ -41,7 +41,12 @@ The shared server SHALL bind only to loopback, preserve assigned ports, and use 
 
 ### Requirement: Bounded asynchronous host operations
 
-Only native OS operations SHALL use a versioned, closed, callback-free exchange of bounded operations, typed facts, and completions. Operations SHALL carry lifetime and correlation identity. Host work MUST execute without a shared transport lock or a blocked UI executor. Each accepted request SHALL receive exactly one terminal result unless its client is cancelled. Portable catalog, product, archive and application operations SHALL execute directly in the shared backend service, without domain-operation round trips through native code. The shared server MUST NOT create a second application runtime or bypass existing mutation ordering.
+Only native OS operations SHALL use a versioned, closed, callback-free exchange of bounded operations, typed facts, and completions. Operations SHALL carry lifetime and correlation identity. Host work MUST execute without a shared transport lock or a blocked UI executor. Each accepted request SHALL receive exactly one terminal result unless its client is cancelled. The shared server MUST NOT create a second application runtime or bypass existing mutation ordering.
+
+#### Scenario: Portable operations
+
+- **WHEN** executing catalog, product, archive or application work
+- **THEN** the shared backend service executes it directly without domain-operation round trips through native code
 
 #### Scenario: Complete an OS operation
 
@@ -103,7 +108,12 @@ Listener stop, client cancellation, and disposable WebView replacement MUST NOT 
 
 ### Requirement: Historical and archive work remains bounded
 
-Shared transport SHALL preserve published-boundary reads, compression, read interruption, archive validation, and native export presentation. Historical work SHALL retain at most two concurrent reads and SHALL not block the recording executor. Large archives SHALL use bounded streams; any required OS file-access boundary SHALL use bounded transfers rather than oversized control envelopes. The shared backend service SHALL own app-private staging, archive validation, import/export encoding and cleanup. Native hosts SHALL retain only authorized external file access and file presentation. Rejected or abandoned transfers SHALL release their resources while active OS presentation leases remain valid.
+Shared transport SHALL preserve published-boundary reads, compression, read interruption, archive validation, and native export presentation. Historical work SHALL retain at most two concurrent reads and SHALL not block the recording executor. The shared backend service SHALL own app-private staging, archive validation, import/export encoding and cleanup. Native hosts SHALL retain only authorized external file access and file presentation.
+
+#### Scenario: Transfer cleanup
+
+- **WHEN** a transfer is rejected or abandoned
+- **THEN** its resources are released while active OS presentation leases remain valid
 
 #### Scenario: Cancel a history response
 
@@ -114,6 +124,7 @@ Shared transport SHALL preserve published-boundary reads, compression, read inte
 
 - **WHEN** an authorized archive exceeds a host control envelope but remains within the public import bound
 - **THEN** a bounded transfer completes through the existing archive validator without changing identity or storage semantics
+- **AND** large archives use bounded streams and required OS file access uses bounded transfers outside control envelopes
 
 #### Scenario: Abandon an archive
 

@@ -49,6 +49,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         let saves = 0;
         let chargingBms: BmsState | null = null;
         let refreshBmsTime = true;
+        let refloatCharging = false;
+        let reconnecting = false;
         await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
         await page.routeWebSocket('**/api/ws?*', (socket) => {
           const server = socket.connectToServer();
@@ -91,7 +93,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                 batteryLevel: 0.15,
               });
             if (state?.activeConnection && chargingBms) {
-              state.activeConnection.latestSample.charging = false;
+              state.activeConnection.latestSample.charging = refloatCharging;
+              if (reconnecting) state.activeConnection.state = 'reconnecting';
               if (refreshBmsTime && chargingBms.latestSnapshot)
                 chargingBms.latestSnapshot.observedAt = new Date().toISOString();
               state.activeConnection.bms = chargingBms;
@@ -134,8 +137,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         };
         const widgetBms = structuredClone(chargingBms);
         const chargingLabel = page.locator('#power-title').getByText('Charging', { exact: true });
+        const chargingHeader = page.locator('header').getByText('Charging', { exact: true }).filter({ visible: true });
         await chargingLabel.waitFor();
-        assert.equal(await page.getByText('Charging', { exact: true }).count(), 1);
+        await chargingHeader.waitFor();
         await page.locator('#power-title').evaluate((element) => {
           (window as any).chargingDisappeared = false;
           new MutationObserver(() => {
@@ -147,6 +151,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         refreshBmsTime = false;
         // Expire unchanged BMS data even while controller snapshots keep arriving.
         await chargingLabel.waitFor({ state: 'hidden', timeout: 8000 });
+        await chargingHeader.waitFor({ state: 'hidden' });
         chargingBms.latestSnapshot!.observedAt = new Date().toISOString();
         await chargingLabel.waitFor();
         chargingBms.status = 'unavailable';
@@ -623,6 +628,33 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           'bmsHighestCellTempC',
           'distanceM',
         ]);
+
+        // A BMS can report charging while Refloat's own flag stays off.
+        chargingBms.status = 'attached';
+        refreshBmsTime = true;
+        await chargingLabel.waitFor();
+        const actions = page.getByRole('button', { name: 'Board actions', exact: true });
+        await actions.tap();
+        await page.getByRole('button', { name: 'Detailed View', exact: true }).tap();
+        const boardState = page.getByRole('region', { name: 'Board state', exact: true });
+        const chargingValue = (label: string) =>
+          boardState.getByText(label, { exact: true }).locator('..').locator('dd');
+        assert.equal(await chargingValue('Charging:').innerText(), 'Active');
+        assert.equal(await chargingValue('Refloat charging:').innerText(), 'Inactive');
+
+        await actions.tap();
+        await page.getByRole('button', { name: 'Custom View', exact: true }).tap();
+        const battery = page.locator('[data-dashboard-widget="battery"]');
+        const chargingTitle = battery.getByRole('heading', { name: 'Charging', exact: true });
+        const ordinaryTitle = battery.getByRole('heading', { name: 'Battery', exact: true });
+        await chargingTitle.waitFor();
+        refreshBmsTime = false;
+        chargingBms.latestSnapshot!.observedAt = new Date(Date.now() - 6_000).toISOString();
+        await ordinaryTitle.waitFor();
+        refloatCharging = true;
+        await chargingTitle.waitFor();
+        reconnecting = true;
+        await ordinaryTitle.waitFor();
         assert.deepEqual(errors, []);
       } finally {
         await browser.close();

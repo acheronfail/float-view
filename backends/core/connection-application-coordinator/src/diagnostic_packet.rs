@@ -1,5 +1,5 @@
 //! Classify diagnostic payloads before they leave the protocol owner.
-//! No firmware identities, CAN routing bytes, arbitrary layout names or GNSS.
+//! Discovery retains its wire payloads. Other traffic uses field-aware filtering.
 use super::*;
 
 #[derive(Clone)]
@@ -18,6 +18,32 @@ impl std::fmt::Debug for PacketCapture {
     }
 }
 
+pub(super) fn is_discovery_request(context: &scheduler::RequestContext) -> bool {
+    use scheduler::RequestContext as C;
+    matches!(
+        context,
+        C::ControllerFirmware(_)
+            | C::ControllerRouteVerification(_)
+            | C::AuxiliaryFirmware(_)
+            | C::RefloatInfo(_)
+            | C::CanPing
+            | C::AuxiliaryCanPing
+    )
+}
+
+pub(super) fn is_discovery_reply(payload: &[u8]) -> bool {
+    matches!(
+        payload,
+        [GET_FIRMWARE_VERSION_COMMAND | PING_CAN_COMMAND, ..]
+            | [
+                CUSTOM_APP_DATA_COMMAND,
+                compatibility::REFLOAT_PACKAGE_ID,
+                REFLOAT_INFO_COMMAND,
+                ..
+            ]
+    ) || payload.starts_with(&controller_data::CONTROLLER_CAN_ID_REQUEST)
+}
+
 pub(super) fn capture(
     request: &scheduler::ScheduledRequest,
     response: Option<&[u8]>,
@@ -25,20 +51,23 @@ pub(super) fn capture(
 ) -> PacketCapture {
     use scheduler::RequestContext as C;
     let tx = response.is_none();
-    let routed = matches!(request.context.route(), Some(scheduler::Route::Can(_)));
-    let sent = if routed && request.payload.first() == Some(&34) {
+    let discovery = is_discovery_request(&request.context);
+    let routing_removed =
+        !discovery && matches!(request.context.route(), Some(scheduler::Route::Can(_)));
+    let sent = if routing_removed && request.payload.first() == Some(&FORWARD_CAN_COMMAND) {
         request.payload.get(2..).unwrap_or_default()
     } else {
         &request.payload
     };
     let body = response.unwrap_or(sent);
     let allowed = match &request.context {
-        C::ControllerFirmware(_)
-        | C::ControllerRouteVerification(_)
-        | C::AuxiliaryFirmware(_)
-        | C::RefloatInfo(_)
-        | C::CanPing
-        | C::AuxiliaryCanPing => Err("identity_packet"),
+        _ if discovery => {
+            if tx || is_discovery_reply(body) {
+                Ok(())
+            } else {
+                Err("unclassified_packet")
+            }
+        }
         C::RefloatConfigurationSchema { .. } => {
             if tx {
                 Ok(())
@@ -97,12 +126,12 @@ pub(super) fn capture(
         Ok(()) if body.len() <= 4096 => PacketCapture {
             bytes: Some(body.to_vec()),
             omission: None,
-            routing_removed: routed,
+            routing_removed,
         },
         result => PacketCapture {
             bytes: None,
             omission: Some(result.err().unwrap_or("malformed_packet")),
-            routing_removed: routed,
+            routing_removed,
         },
     }
 }
@@ -165,18 +194,8 @@ mod tests {
         }
     }
     #[test]
-    fn identity_location_unknown_and_malformed_bytes_are_not_dumped() {
+    fn location_unknown_and_malformed_bytes_are_not_dumped() {
         let cases = [
-            (
-                scheduler::RequestContext::ControllerFirmware(scheduler::Route::Direct),
-                vec![0],
-                "identity_packet",
-            ),
-            (
-                scheduler::RequestContext::RefloatInfo(scheduler::Route::Direct),
-                vec![36, 101, 0, 2, 0],
-                "identity_packet",
-            ),
             (
                 scheduler::RequestContext::RefloatTelemetry(scheduler::Route::Direct),
                 dynamic::selectable_slow_request(true).to_vec(),
@@ -203,6 +222,22 @@ mod tests {
             assert_eq!(captured.omission, Some(reason));
             assert!(!format!("{captured:?}").contains("PRIVATE"));
         }
+    }
+
+    #[test]
+    fn discovery_route_read_records_the_can_wrapper_and_filters_other_values_masks() {
+        let sent = vec![34, 7, 50, 0, 2, 0, 0];
+        let request = request(
+            scheduler::RequestContext::ControllerRouteVerification(scheduler::Route::Can(7)),
+            sent.clone(),
+        );
+        let captured = capture(&request, None, None);
+        assert_eq!(captured.bytes, Some(sent));
+        assert!(!captured.routing_removed);
+        let unrelated_values = [50, 0, 0, 0, 1, 0, 42];
+        let captured = capture(&request, Some(&unrelated_values), None);
+        assert_eq!(captured.bytes, None);
+        assert_eq!(captured.omission, Some("unclassified_packet"));
     }
     #[test]
     fn configuration_packets_require_the_selected_validated_schema() {

@@ -40,6 +40,7 @@ export type SpeechEffect = {
 };
 export function makeDirectTarget(options?: {
   telemetry?: TelemetrySource;
+  settingsPresentation?: boolean;
   calibrationSpeedMps?: number;
   calibrationAccuracyMps?: number | ((observation: number) => number);
   calibrationAgeMs?: number;
@@ -236,7 +237,10 @@ export function makeDirectTarget(options?: {
         clearInterval(locationTimer);
         break;
       case 'recover_permission':
-        await fact({ fact: 'ui_completed', id: e.id, success: false });
+        await fact({ fact: 'ui_completed', id: e.id, success: !!options?.settingsPresentation });
+        break;
+      case 'open_voice_settings':
+        await fact({ fact: 'voice_settings_opened', id: e.id, success: !!options?.settingsPresentation });
         break;
       case 'present_file':
         await fact({ fact: 'presentation_started', id: e.id, accepted: false });
@@ -320,7 +324,7 @@ export function makeDirectTarget(options?: {
           platform: 'macos',
           bluetooth_scan: granted,
           bluetooth_connect: granted,
-          location: granted,
+          location: options?.settingsPresentation ? { ...granted, access: 'denied' } : granted,
           background_location: unknown,
           notifications: null,
           live_updates: null,
@@ -341,7 +345,7 @@ export function makeDirectTarget(options?: {
             status: 'ready',
             reason: null,
             loweringControl: 'adjustable',
-            voiceSettingsAvailable: false,
+            voiceSettingsAvailable: !!options.settingsPresentation,
           },
         });
       polling = setInterval(() => {
@@ -382,14 +386,18 @@ export function makeDirectTarget(options?: {
       fixture.close();
       for (const t of timers.values()) clearTimeout(t.timer);
       timers.clear();
-      child?.stdin.end();
-      if (child)
+      const stopping = child;
+      if (stopping && stopping.exitCode === null && stopping.signalCode === null)
         await new Promise<void>((resolve) => {
-          child!.once('exit', () => resolve());
-          setTimeout(() => {
-            child?.kill();
+          const timeout = setTimeout(() => {
+            stopping.kill();
             resolve();
           }, 5_000).unref();
+          stopping.once('exit', () => {
+            clearTimeout(timeout);
+            resolve();
+          });
+          stopping.stdin.end();
         });
       child = undefined;
       endpoint = undefined;

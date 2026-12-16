@@ -3,7 +3,7 @@ use super::*;
 use crate::{Settings, Tune, TuneValue, settings};
 use rusqlite::OptionalExtension;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     io::{Seek, SeekFrom},
     path::PathBuf,
 };
@@ -13,7 +13,10 @@ use std::{
 struct AppManifest {
     format: String,
     version: u32,
+    #[serde(serialize_with = "serialize_portable_settings")]
     settings: Settings,
+    // Older v1 transfers can carry a board reference. Validate it but never apply it.
+    #[serde(skip_serializing)]
     auto_connect_history_id: Option<String>,
     boards: Vec<TransferBoard>,
     tunes: Vec<Tune>,
@@ -64,6 +67,17 @@ pub struct AppImport {
     manifest: AppManifest,
     sessions: Vec<PendingSession>,
     apply_settings: bool,
+}
+
+fn serialize_portable_settings<S: serde::Serializer>(
+    settings: &Settings,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    let mut portable = serde_json::to_value(settings).map_err(serde::ser::Error::custom)?;
+    if let Value::Object(fields) = &mut portable {
+        fields.remove("autoConnectSavedDeviceId");
+    }
+    portable.serialize(serializer)
 }
 
 fn validate_tune(tune: &Tune) -> Result<()> {
@@ -166,10 +180,6 @@ impl ProductStore {
         self.require_app_idle()?;
         let boards = self.boards()?;
         let mut settings = self.settings()?;
-        let auto_connect_history_id = boards
-            .iter()
-            .find(|b| Some(&b.saved_device_id) == settings.auto_connect_saved_device_id.as_ref())
-            .map(|b| b.device_history_id.clone());
         settings.auto_connect_saved_device_id = None;
         settings.revision = 0;
         settings.safety_disclaimer_accepted = false;
@@ -177,7 +187,7 @@ impl ProductStore {
             format: "float-view-app-transfer".into(),
             version: 1,
             settings,
-            auto_connect_history_id,
+            auto_connect_history_id: None,
             boards: Vec::new(),
             tunes: Vec::new(),
             sessions: Vec::new(),
@@ -251,34 +261,27 @@ impl ProductStore {
             .catalog
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut summary = AppImportSummary::default();
-        let mut board_ids = BTreeMap::new();
         for board in &import.manifest.boards {
-            let existing: Option<String> = tx
-                .query_row(
-                    "SELECT saved_device_id FROM saved_device WHERE device_history_id=?",
-                    [&board.device_history_id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            let id = if let Some(id) = existing {
+            if tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM saved_device WHERE device_history_id=?)",
+                [&board.device_history_id],
+                |r| r.get::<_, bool>(0),
+            )? {
                 summary.boards_skipped += 1;
-                id
-            } else {
-                let b = boards::import_board_on(
-                    &tx,
-                    &board.device_history_id,
-                    Some(&board.name),
-                    &json(&board.profile, limits::MAX_PROFILE_BYTES)?,
-                    board.created_at_ms,
-                )?;
-                tx.execute(
-                    "UPDATE saved_device SET custom_display_name=? WHERE saved_device_id=?",
-                    params![board.custom_name, b.saved_device_id],
-                )?;
-                summary.boards_added += 1;
-                b.saved_device_id
-            };
-            board_ids.insert(board.device_history_id.clone(), id);
+                continue;
+            }
+            let b = boards::import_board_on(
+                &tx,
+                &board.device_history_id,
+                Some(&board.name),
+                &json(&board.profile, limits::MAX_PROFILE_BYTES)?,
+                board.created_at_ms,
+            )?;
+            tx.execute(
+                "UPDATE saved_device SET custom_display_name=? WHERE saved_device_id=?",
+                params![board.custom_name, b.saved_device_id],
+            )?;
+            summary.boards_added += 1;
         }
         for tune in &import.manifest.tunes {
             if tx.query_row(
@@ -325,12 +328,7 @@ impl ProductStore {
             let mut incoming = import.manifest.settings;
             incoming.revision = crate::next_revision(current.revision)?;
             incoming.safety_disclaimer_accepted = current.safety_disclaimer_accepted;
-            incoming.auto_connect_saved_device_id = import
-                .manifest
-                .auto_connect_history_id
-                .as_ref()
-                .and_then(|id| board_ids.get(id))
-                .cloned();
+            incoming.auto_connect_saved_device_id = current.auto_connect_saved_device_id;
             tx.execute(
                 "UPDATE settings SET revision=?,json=? WHERE singleton=1",
                 params![
@@ -380,7 +378,7 @@ impl ProductStore {
             .catalog
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         tx.execute("UPDATE session_catalog SET pending_delete=1", [])?;
-        tx.execute_batch("DELETE FROM ride_checkpoint; DELETE FROM saved_device; DELETE FROM refloat_configuration; DELETE FROM refloat_editor_draft; DELETE FROM session_maintenance_job;")?;
+        tx.execute_batch("DELETE FROM ride_checkpoint; DELETE FROM saved_device; DELETE FROM refloat_configuration; DELETE FROM refloat_editor_draft; DELETE FROM prune_cleanup; DELETE FROM prune_progress; DELETE FROM prune_member; DELETE FROM session_maintenance_job;")?;
         tx.execute(
             "UPDATE settings SET revision=?,json=? WHERE singleton=1",
             params![
@@ -390,6 +388,8 @@ impl ProductStore {
         )?;
         tx.commit()?;
         self.catalog_revision = revision;
+        self.maintenance_failure = None;
+        self.awaiting_prune_resume = false;
         self.cleanup_deletes()
     }
 }

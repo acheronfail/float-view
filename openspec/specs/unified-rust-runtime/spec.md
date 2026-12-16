@@ -19,10 +19,15 @@ The core workspace SHALL contain one safe application-runtime component that dir
 - **WHEN** a caller creates a runtime with valid bounded settings and no active connection or session
 - **THEN** it exposes one disconnected snapshot, retains no host reference, and creates no background work
 
-#### Scenario: Reject another sideways extraction
+#### Scenario: Compose existing components
 
 - **WHEN** portable framing, protocol, scheduling, discovery, telemetry, configuration, mutation, or session behavior is needed by the runtime
 - **THEN** it composes the existing safe owner directly instead of copying the behavior or introducing another protocol-specific bridge
+
+#### Scenario: Verify changed composition
+
+- **WHEN** runtime composition changes
+- **THEN** affected tests exercise framing, persistence, ordering, adversarial input, reset and redaction through the production runtime
 
 ### Requirement: Closed command and ordered effect boundary
 
@@ -78,29 +83,9 @@ The runtime component SHALL make the existing session reader and pruner operatio
 
 ### Requirement: Platform responsibilities remain outside the runtime
 
-The application runtime SHALL remain independent of HTTP, sockets, server executors and OS integration. Bluetooth, clocks, timers, paths, cache access, routing-hint storage and activation SHALL cross its boundary as facts/effects. The shared service executes portable work; hosts execute OS work.
+The runtime SHALL remain independent of HTTP, sockets, server executors and OS integration. Bluetooth, clocks, timers, paths, cache access, routing hints and activation SHALL cross its boundary as facts and effects.
 
 #### Scenario: Execute runtime effects
 
 - **WHEN** the runtime returns writes, timers, cache work, activation or publication effects
-- **THEN** the shared service executes portable cache, routing-hint, storage and activation work and forwards only OS effects to adapters, reporting outcomes through later commands
-- **AND** native hosts retain Bluetooth adapters, location acquisition, lifecycle/background execution, permissions, native file presentation, theme and WebViews; shared transport owns loopback authentication and the frontend API
-
-#### Scenario: Replace a WebView
-
-- **WHEN** a platform destroys and recreates its WebView while the process and runtime remain alive
-- **THEN** the replacement frontend observes the same authoritative state without transferring runtime ownership to the view
-
-### Requirement: Both mobile hosts select the same runtime
-
-Apple and Android SHALL select the same safe application runtime through thin coarse platform bindings. No protocol-specific bridge, duplicate native application/protocol/session decision owner or fallback SHALL remain.
-
-#### Scenario: Inspect production selection
-
-- **WHEN** source, dependencies and native build inputs are audited
-- **THEN** both host families select the existing shared runtime and no superseded per-protocol bridge or build matrix is present
-
-#### Scenario: Verify changed composition
-
-- **WHEN** runtime composition changes
-- **THEN** affected tests cover framing, persistence, ordering, adversarial input, reset and redaction through the selected owner rather than an isolated candidate
+- **THEN** the [shared service](../shared-rust-backend-service/spec.md#requirement-hosts-execute-os-capabilities-only) executes portable cache, routing, storage and activation work, forwards OS effects to adapters and returns their outcomes through later commands

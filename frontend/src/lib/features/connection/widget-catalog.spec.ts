@@ -1,17 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { liveWidgetFields } from '$lib/backend/contract';
-import { validCustomDashboard } from '$lib/backend/custom-dashboard';
+import { dashboardReadings, dashboardCatalog } from '$lib/backend/contract';
+import { dashboardDomain, validCustomDashboard } from '$lib/backend/custom-dashboard';
 import { pickerGroups, readingCategories, widgetCatalog } from './widget-catalog';
 describe('widget discovery', () => {
   it('makes every reading discoverable exactly once with a valid Number/1×1 default', () => {
-    const expected = liveWidgetFields.filter(
-      (field) => !['empty', 'headlights', 'leds', 'themeToggle'].includes(field)
-    );
+    const expected = dashboardReadings;
+    expect(new Set(Object.values(dashboardCatalog.readings).map(({ order }) => order)).size).toBe(expected.length);
     const actual = readingCategories.flatMap((category) => category.fields);
     expect([...actual].sort()).toEqual([...expected].sort());
     for (const entry of widgetCatalog) {
       expect(validCustomDashboard({ version: 1, widgets: [entry.widget] }), entry.name).toBe(true);
       if (entry.widget.kind === 'reading') {
+        const domain = dashboardDomain(entry.widget.field);
+        if (domain) {
+          const gauge = { ...entry.widget, presentation: 'gauge', range: domain.initial };
+          expect(validCustomDashboard({ version: 1, widgets: [gauge] }), entry.name).toBe(true);
+        }
         expect(entry.widget.presentation).toBe('number');
         expect(entry.widget.size).toEqual({ columns: 1, rows: 1 });
       }

@@ -109,7 +109,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         .getByRole('button', { name: /Select marker at/ })
         .first()
         .waitFor();
-      await page.getByText('No finite samples in this range.', { exact: true }).first().waitFor();
+      await page.getByText('No readings in this range.', { exact: true }).first().waitFor();
       await page.getByRole('button', { name: 'Next marker', exact: true }).click();
       assert.match(await select.getByRole('button', { pressed: true }).innerText(), /Marker 1.*No location/);
       await page.getByRole('button', { name: 'Next marker', exact: true }).focus();

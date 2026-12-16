@@ -539,7 +539,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await oldButton.waitFor();
       assert.equal(await page.getByRole('button', { name: 'View all saved tunes' }).count(), 0);
       assert.equal(await oldCard.getAttribute('data-compatible'), 'false');
-      assert.match((await oldButton.textContent()) ?? '', /Refloat 1.2.x.*Unavailable/s);
+      await oldButton.getByText('Refloat 1.2.x', { exact: true }).waitFor();
+      await oldButton.getByText('Unavailable', { exact: true }).waitFor();
       const screenshots = new URL('../generated/tune-library/', import.meta.url);
       await mkdir(screenshots, { recursive: true });
       const capture = async (state: string) => {
@@ -551,6 +552,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       };
       await capture('unavailable-list-mobile');
       const alternate = page.locator('[data-tune-id="alternate"] > button');
+      // The same version range can still be incompatible with this board's schema.
+      await alternate.getByText('Refloat 1.3.x', { exact: true }).waitFor();
+      await alternate.getByText('Unavailable', { exact: true }).waitFor();
       await alternate.tap();
       const info = page.getByRole('dialog', { name: 'Tune unavailable', exact: true });
       await info

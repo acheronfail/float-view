@@ -61,7 +61,7 @@ describe('historical session geometry', () => {
         { min: -1, max: 11 },
         { width: 100, height: 50, viewport: { startElapsedMs: 0, endElapsedMs: 10 } }
       )
-    ).toEqual({ elapsedMs: 5, value: 5, x: 50, y: 25 });
+    ).toEqual({ interpolated: true, elapsedMs: 5, value: 5, x: 50, y: 25 });
   });
 
   it('does not cross null or generation gaps', () => {

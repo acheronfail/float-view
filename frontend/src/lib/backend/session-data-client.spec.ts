@@ -61,6 +61,43 @@ describe('session-data scheduling', () => {
     await expect(data.request(request)).resolves.toMatchObject({ kind: 'events' });
   });
 
+  it('prioritizes chart reads in order and skips cancelled ranges', async () => {
+    let release!: () => void;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const order: string[] = [];
+    const data = client(async (_, init) => {
+      const body = JSON.parse(String(init?.body));
+      order.push(body.kind === 'series' ? body.fields[0] : body.kind);
+      await blocked;
+      return body.kind === 'series' ? new Response(null, { status: 409 }) : success();
+    });
+    const series = (field: string, signal?: AbortSignal) =>
+      data.request(
+        {
+          kind: 'series',
+          sessionId: request.sessionId,
+          snapshot: request.snapshot,
+          range: request.range,
+          fields: [field],
+          buckets: 32,
+          gapPolicy: { thresholdSeconds: null },
+        },
+        signal
+      );
+    const pages = [data.request(request), data.request(request), data.request(request)];
+    const abort = new AbortController();
+    const cancelled = expect(series('packVoltageV', abort.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    const charts = ['speedKph', 'motorCurrentA'].map((field) => expect(series(field)).rejects.toThrow('HTTP 409'));
+    abort.abort();
+    await cancelled;
+    expect(order).toEqual(['events', 'events']);
+    release();
+    await Promise.all([...pages, ...charts]);
+    expect(order).toEqual(['events', 'events', 'speedKph', 'motorCurrentA', 'events']);
+  });
+
   it('removes cancelled queued loads and bounds the queue', async () => {
     let release!: () => void;
     const blocked = new Promise<void>((resolve) => {

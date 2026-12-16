@@ -33,7 +33,7 @@ impl SessionWriter {
         for record in &observation.records {
             sequence = sequence.checked_add(1).ok_or(WriterError::InvalidInput)?;
             let value = reported_firmware_fault(record.raw_code)
-                .map(|v| firmware_fault(v.reason))
+                .map(|v| v.reason.name())
                 .unwrap_or("none");
             let occurred = float_view_refloat_telemetry_service::fault_elapsed_ms(
                 record.source_ticks,
@@ -71,7 +71,7 @@ pub(crate) fn valid_fault_details(value: &serde_json::Value) -> bool {
                 && value["value"].as_str()
                     == Some(
                         reported_firmware_fault(code as u8)
-                            .map(|v| firmware_fault(v.reason))
+                            .map(|v| v.reason.name())
                             .unwrap_or("none"),
                     )
         })

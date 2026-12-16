@@ -33,7 +33,7 @@ Estimation SHALL require a selected profile and valid saved series and parallel 
 
 ### Requirement: Versioned battery cell catalog
 
-The system SHALL offer the profiles and voltage knots recorded in `backends/core/product-store/tests/battery-profile-data.json`, retaining source provenance and catalog version. Generic linear SHALL require an explicit manual selection or an explicitly selected named preset that resolves to that profile; it SHALL NOT be inferred from controller identity or matching electrical settings.
+The system SHALL offer the profiles and voltage knots recorded in `backends/core/product-store/src/battery-profile-data.json`, retaining source provenance and catalog version. Generic linear SHALL require an explicit manual selection or an explicitly selected named preset that resolves to that profile; it SHALL NOT be inferred from controller identity or matching electrical settings.
 
 #### Scenario: Select Reliance RS50
 
@@ -42,7 +42,19 @@ The system SHALL offer the profiles and voltage knots recorded in `backends/core
 
 ### Requirement: Cell and load aware interpolation
 
-The system SHALL derive a voltage observation from cell voltage and signed battery current belonging to the same accepted sample, using the pinned piecewise-linear source curves. Discharge current SHALL be normalized by parallel count, and load interpolation SHALL occur between corresponding original voltage knots before inversion. Above measured load, the highest measured curve SHALL be used without extrapolation. Missing/nonpositive current and single-curve profiles SHALL use the zero-load curve for the observation. The system SHALL track charge on the original curve axis and remap the tracked fraction to the displayed [0,1] interval using the zero-load curve's charge fraction at the configured display-empty voltage. Invalid or nonpositive voltage SHALL yield an unavailable estimate. Rendering SHALL round only the final percentage. Instantaneous observations SHALL NOT replace an initialized temporal estimate directly.
+The system SHALL derive a voltage observation from cell voltage and signed battery current belonging to the same accepted sample, using the pinned piecewise-linear source curves. Discharge current SHALL be normalized by parallel count, and load interpolation SHALL occur between corresponding original voltage knots before inversion. Invalid or nonpositive voltage SHALL yield an unavailable estimate. Instantaneous observations SHALL NOT replace an initialized temporal estimate directly.
+
+#### Scenario: Load curve limits
+
+- **WHEN** selecting the observation curve
+- **THEN** loads above the measured range use the highest measured curve without extrapolation
+- **AND** single-curve profiles and missing or nonpositive current use the zero-load curve
+
+#### Scenario: Display mapping
+
+- **WHEN** rendering tracked charge
+- **THEN** the estimator tracks the original curve axis and remaps to [0,1] using the zero-load charge fraction at configured display-empty voltage
+- **AND** only the final percentage is rounded
 
 #### Scenario: Measured idle knot
 
@@ -73,7 +85,19 @@ The system SHALL derive a voltage observation from cell voltage and signed batte
 
 ### Requirement: Coherent bounded estimator lifecycle
 
-Estimation SHALL follow accepted sample ordering using constant-size process-owned state. Duplicate/out-of-order samples, snapshot reads, and rejected persistence SHALL NOT advance charge, smoothing, or settling. View recreation SHALL NOT restart or advance state. A same-board/controller reconnect or sample gap exceeding five seconds SHALL retain the last fraction as a provisional seed, clear the current integration pair and settling history, and never account for the unobserved interval. Board/controller identity changes, process restart, or estimation-configuration changes SHALL initialize a new provisional estimate from valid telemetry; unrelated profile edits and preset-identity-only edits with unchanged effective estimation values SHALL NOT reset it. An atomic preset selection SHALL reconfigure estimation only once, from the complete accepted pack values. Changing setup modes SHALL NOT change estimator state. A configuration edit SHALL recompute against the latest accepted sample and accepted profile revision. Nonready connections SHALL retain their matching estimate under existing stale-display behavior. New invalid voltage SHALL produce unavailable rather than present an old fraction as current, and SHALL break integration continuity; valid recovery SHALL resume provisionally without integrating the invalid interval.
+Estimation SHALL follow accepted sample ordering using constant-size process-owned state. Duplicate/out-of-order samples, snapshot reads, and rejected persistence SHALL NOT advance charge, smoothing, or settling. View recreation SHALL NOT restart or advance state. Changing setup modes SHALL NOT change estimator state. Nonready connections SHALL retain their matching estimate under existing stale-display behavior.
+
+#### Scenario: New estimation context
+
+- **WHEN** the board or controller changes, the process restarts or effective estimation settings change
+- **THEN** valid telemetry initializes a new provisional estimate
+- **AND** unrelated profile changes and preset-identity-only edits leave tracking intact
+
+#### Scenario: Invalid voltage
+
+- **WHEN** a new sample has invalid voltage
+- **THEN** the estimate becomes unavailable and integration continuity breaks
+- **AND** valid telemetry resumes provisionally without accounting for the invalid interval
 
 #### Scenario: Reconnect and view recreation
 
@@ -81,11 +105,13 @@ Estimation SHALL follow accepted sample ordering using constant-size process-own
 - **THEN** it receives the existing estimate without resetting charge tracking or smoothing
 - **WHEN** the controller subsequently reconnects
 - **THEN** the first accepted sample resumes provisionally from the retained charge without integrating across the disconnect
+- **AND** same-board/controller reconnect clears the integration pair and settling history
 
 #### Scenario: Profile change while live
 
 - **WHEN** the selected profile or pack configuration changes successfully
 - **THEN** the next authoritative snapshot associates the recomputed estimate with that profile revision and the latest accepted sample
+- **AND** atomic preset selection reconfigures once from the complete accepted pack values
 
 #### Scenario: Repeated sample
 
@@ -96,10 +122,23 @@ Estimation SHALL follow accepted sample ordering using constant-size process-own
 
 - **WHEN** the next accepted sample arrives more than five seconds after the previous one
 - **THEN** the estimate resumes provisionally from its last charge, clears settling history, and does not integrate charge across the gap
+- **AND** the prior current integration pair is discarded
 
 ### Requirement: Temporal charge tracking and settled voltage correction
 
-With configured pack capacity and consecutive finite signed current samples no more than five seconds apart, the system SHALL integrate net battery charge by elapsed time and capacity, decreasing on discharge and increasing on regeneration or observed charging. Charge SHALL remain bounded in [0,1]. Missing current SHALL break integration continuity and select smoothed voltage tracking provisionally; absent capacity SHALL select smoothed voltage tracking without making configuration incomplete. Neither path SHALL infer current across unobserved intervals. Voltage correction during charge integration SHALL require at least 30 seconds of continuous low current and stable voltage, SHALL stop on renewed load, and SHALL change displayed percentage by at most 0.1 percentage points per second. Voltage-only tracking SHALL obey the same rate bound after initialization. Actual integrated charge SHALL NOT be constrained by this voltage-correction bound. Initial estimates and estimates after uncertain intervals SHALL be provisional until settled observations and the tracked percentage converge. Momentary full/empty voltage or a charging flag SHALL NOT force percentage endpoints.
+With configured pack capacity and consecutive finite signed current samples no more than five seconds apart, the system SHALL integrate net battery charge by elapsed time and capacity, decreasing on discharge and increasing on regeneration or observed charging. Charge SHALL remain bounded in [0,1]. Neither path SHALL infer current across unobserved intervals. Momentary full/empty voltage or a charging flag SHALL NOT force percentage endpoints.
+
+#### Scenario: Provisional estimates
+
+- **WHEN** tracking starts or resumes after uncertainty
+- **THEN** the estimate remains provisional until settled observations and tracked percentage converge
+
+#### Scenario: Voltage correction limits
+
+- **WHEN** applying voltage correction during integration
+- **THEN** correction requires at least 30 seconds of continuous low current and stable voltage and stops on renewed load
+- **AND** displayed correction is limited to 0.1 percentage points per second, also for initialized voltage-only tracking
+- **AND** the limit does not constrain actual integrated charge
 
 #### Scenario: Heavy-load pulse
 
@@ -133,6 +172,7 @@ With configured pack capacity and consecutive finite signed current samples no m
 - **WHEN** capacity is absent or a current sample is missing or non-finite
 - **THEN** the estimator uses bounded voltage smoothing, does not assume zero consumption, and does not report charge integration for that update
 - **AND** missing current marks the estimate provisional and prevents integration until a new consecutive valid pair exists
+- **AND** absent capacity leaves configuration completeness unchanged
 
 #### Scenario: Reserve mapping and endpoints
 

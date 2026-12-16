@@ -37,6 +37,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       });
       const ready = await client.waitForState((s) => s.activeConnection?.state === 'ready');
       const connection = ready.activeConnection!;
+      await client.request('session.marker.add', {
+        sessionId: connection.activeSession!.sessionId,
+        operationId: crypto.randomUUID(),
+      });
       const boardHref = `#/sessions/boards/${encodeURIComponent(connection.savedDeviceId!)}`;
       const page = await browser.newPage({
         hasTouch: true,
@@ -109,7 +113,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.match(page.url(), /#\/live$/);
       await backToApp.tap();
       await page.waitForURL(/#\/sessions$/);
-      await boardTab.waitFor();
+      assert.equal(await boardTab.getAttribute('href'), '#/live');
       await settingsTab.dispatchEvent('pointerdown', { pointerId: 71, isPrimary: false, button: 0 });
       await settingsTab.dispatchEvent('pointerup', { pointerId: 71, isPrimary: false, button: 0 });
       assert.match(page.url(), /#\/sessions$/);
@@ -134,6 +138,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.waitForURL(/#\/sessions$/);
 
       const boardLink = page.locator(`a[href="${boardHref}"]`);
+      await boardLink.waitFor({ state: 'visible' });
       await boardLink.focus();
       await page.keyboard.press('Enter');
       const rideLink = page.locator(
@@ -194,11 +199,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await panel.getByRole('button', { name: 'Close without saving failed changes' }).tap();
       await panel.waitFor({ state: 'hidden' });
       failUpdates = false;
+      // Live refreshes can supersede a read after headers arrive. Wait for a completed series before reloading.
       await menu.tap();
-      await page
-        .getByRole('dialog', { name: 'Board actions', exact: true })
-        .getByRole('button', { name: 'Current ride', exact: true })
-        .tap();
+      const [series] = await Promise.all([
+        page.waitForEvent(
+          'requestfinished',
+          (request) =>
+            request.url().endsWith('/api/session-data') &&
+            request.method() === 'POST' &&
+            request.postDataJSON().kind === 'series'
+        ),
+        page
+          .getByRole('dialog', { name: 'Board actions', exact: true })
+          .getByRole('button', { name: 'Current ride', exact: true })
+          .tap(),
+      ]);
+      assert.equal((await series.response())?.status(), 200);
       const backToBoard = page.getByRole('link', { name: 'Back to board', exact: true });
       await backToBoard.waitFor();
       await page.reload();
@@ -211,7 +227,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await backToBoard.getAttribute('href'), '#/live', 'completion preserves the entry destination');
       await backToBoard.tap();
       await page.waitForURL(/#\/$/);
-      await tabs.getByRole('link', { name: 'connect', exact: true }).waitFor();
+      assert.equal(await tabs.getByRole('link', { name: 'connect', exact: true }).getAttribute('href'), '#/');
       presentAsBms = true;
       await client.request('device.connect', { deviceId: connection.deviceId, trackingMode: 'guest' });
       await page.waitForURL(/#\/bms$/);
@@ -220,7 +236,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await bmsMenu.tap();
       await page.getByRole('button', { name: 'Back to app', exact: true }).tap();
       await page.waitForURL(/#\/sessions$/);
-      await boardTab.focus();
+      const bmsTab = tabs.getByRole('link', { name: 'bms', exact: true });
+      assert.equal(await bmsTab.getAttribute('href'), '#/bms');
+      assert.equal(await boardTab.count(), 0);
+      await bmsTab.focus();
       await page.keyboard.press('Enter');
       await page.waitForURL(/#\/bms$/);
       await bmsMenu.focus();

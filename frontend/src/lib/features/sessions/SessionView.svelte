@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { selectionFeedback } from '$lib/app/selection-feedback';
+  import SessionTunes from './SessionTunes.svelte';
+  import { type RecordedTune, MAX_TUNE_PAGE, MAX_RECORDED_TUNES } from '$lib/backend/contract';
   import SessionConnectionContext from './SessionConnectionContext.svelte';
   import PausedRide from './PausedRide.svelte';
   import { loadFaultsAndErrors } from '$lib/features/faults/session-faults';
@@ -28,7 +31,7 @@
   import { mapIntervals, type MapBounds } from './map-filter';
   let filterByMap = $state(false);
   let mapBounds = $state<MapBounds | null>(null);
-  let track = $state<SessionLocationPoint[][] | null>(null);
+  let track = $state.raw<SessionLocationPoint[][] | null>(null);
   let trackSnapshot = $state('');
   let refreshAttempted = false;
   const snapshotKey = $derived(JSON.stringify(backendState.sessionMetadata?.snapshot));
@@ -84,6 +87,7 @@
   function jumpToLive() {
     following = true;
     filterByMap = false;
+    selectedTune = null;
     selectedMarker = null;
     selectedPoint = null;
     liveVersion++;
@@ -119,6 +123,7 @@
   }
   let savingDisplayOptions = $state(false);
   let smoothCharts = $state(true);
+  let showRideTime = $state(false);
   async function toggleDisplayOption(key: keyof SessionDisplayOptions) {
     const settings = backendState.settings;
     if (!settings || savingDisplayOptions) return;
@@ -132,7 +137,92 @@
     }
   }
   let locationMapHeight = $state(0);
+  let chartReady = $state(false);
+  // Avoid competing with the initial series scan and paint. Release the
+  // map independently on rides with no chart data, slow reads or errors.
+  $effect(() => {
+    if (!backendState.sessionMetadata) {
+      chartReady = false;
+      return;
+    }
+    if (chartReady) return;
+    const timer = setTimeout(() => (chartReady = true), 300);
+    return () => clearTimeout(timer);
+  });
   let selectedElapsedMs = $state(0);
+  let tunes = $state.raw<RecordedTune[]>([]);
+  let selectedTune = $state<number | null>(null);
+  $effect(() => {
+    void sessionId;
+    selectedTune = null;
+  });
+  let tuneLoading = $state(false);
+  let tuneError = $state(false);
+  let tuneRetry = $state(0);
+  const tuneKey = $derived(
+    [
+      backendState.sessionMetadata?.summary.sessionId,
+      backendState.sessionMetadata?.snapshot.historyRevision,
+      backendState.sessionMetadata?.tuneCount,
+    ].join('/')
+  );
+  $effect(() => {
+    void tuneKey;
+    void tuneRetry;
+    const metadata = untrack(() => backendState.sessionMetadata);
+    tunes = [];
+    tuneError = false;
+    tuneLoading = false;
+    if (!metadata || metadata.summary.sessionId !== sessionId || !metadata.tuneCount) return;
+    const controller = backendState.createSessionReviewController(metadata);
+    let active = true;
+    tuneLoading = true;
+    void (async () => {
+      let cursor: string | null = null;
+      const loaded: RecordedTune[] = [];
+      do {
+        const page = await controller.loadTuneHistory({
+          kind: 'tuneHistory',
+          range: { startElapsedMs: 0, endElapsedMs: metadata.snapshot.committedElapsedMs },
+          limit: MAX_TUNE_PAGE,
+          cursor,
+        });
+        if (!active) return;
+        const last = loaded.at(-1);
+        const first = page.tunes[0];
+        if (last && first && (last.sequence >= first.sequence || last.elapsedMs > first.elapsedMs))
+          throw new Error('Out of order tune history');
+        loaded.push(...page.tunes);
+        if (loaded.length > MAX_RECORDED_TUNES) throw new Error('Too many recorded tunes');
+        cursor = page.nextCursor;
+      } while (cursor);
+      if (loaded.length !== metadata.tuneCount) throw new Error('Incomplete tune history');
+      tunes = loaded;
+    })()
+      .catch(() => {
+        if (active) tuneError = true;
+      })
+      .finally(() => {
+        if (active) tuneLoading = false;
+      });
+    return () => {
+      active = false;
+      controller.dispose();
+    };
+  });
+  function selectTune(tune: RecordedTune | null, fromChart = false) {
+    selectedTune = tune?.sequence ?? null;
+    if (!tune) return;
+    selectPoint(tune.elapsedMs);
+    if (fromChart) {
+      void tick().then(() => {
+        const entry = document.getElementById('session-tune-' + tune.sequence);
+        // iOS can focus the expanded entry without scrolling it into view.
+        entry?.focus({ preventScroll: true });
+        entry?.scrollIntoView({ block: 'start' });
+      });
+    }
+  }
   let markers = $state<SessionRideMarker[]>([]);
   let selectedMarker = $state<SessionRideMarker | null>(null);
   let selectedPoint = $state<{ elapsedMs: number } | null>(null);
@@ -149,12 +239,14 @@
     selectedMarker = marker;
     selectedElapsedMs = marker.elapsedMs;
     selectedPoint = { elapsedMs: marker.elapsedMs };
+    selectionFeedback();
   }
-  function selectFault(elapsedMs: number) {
+  function selectPoint(elapsedMs: number) {
     pauseFollowing();
     selectedMarker = null;
     selectedElapsedMs = elapsedMs;
     selectedPoint = { elapsedMs };
+    selectionFeedback();
   }
   $effect(() => {
     const metadata = backendState.sessionMetadata;
@@ -245,6 +337,7 @@
     };
     appHeader.set(headerOwner, {
       title: isActive ? 'Current ride' : (sessionStartDateLabel(session?.startedAt) ?? 'Session'),
+      titleClass: isActive ? undefined : 'text-lg leading-tight font-semibold',
       backHref: returnHref,
       backLabel: fromLive ? 'Back to board' : boardSavedDeviceId ? 'Board sessions' : 'Sessions',
       ...(session
@@ -257,6 +350,14 @@
                 checked: smoothCharts,
                 onactivate: () => {
                   smoothCharts = !smoothCharts;
+                },
+              },
+              {
+                group: 'Chart display',
+                label: 'Show ride time',
+                checked: showRideTime,
+                onactivate: () => {
+                  showRideTime = !showRideTime;
                 },
               },
               {
@@ -404,7 +505,7 @@
 
 <section
   aria-labelledby="app-title"
-  class="space-y-2 py-2"
+  class="space-y-2 py-2 has-[[data-chart-controls]]:pb-32"
   style={`--section-header-top: calc(var(--app-header-bottom) + ${locationMapHeight}px)`}
 >
   {#if backendState.selectedSession}
@@ -434,7 +535,7 @@
       {#if firmwareFaults.length}
         <section class="mb-3 space-y-2" aria-label="Ride faults and errors">
           <h2 class="font-semibold text-danger">Faults and errors ({firmwareFaults.length})</h2>
-          <FaultList faults={firmwareFaults} onselect={selectFault} />
+          <FaultList faults={firmwareFaults} onselect={selectPoint} />
           <p class="text-xs text-muted">Times are approximate. Select a timed event to inspect the ride.</p>
         </section>
       {/if}
@@ -455,6 +556,7 @@
       {#if markerError}<p role="alert" class="text-warning">{markerError}</p>{/if}
       {#if backendState.sessionMetadata.location.available || markers.some((m) => m.location)}
         <SessionLocationMap
+          deferTrack={!chartReady && !filterByMap && !isActive}
           metadata={backendState.sessionMetadata}
           following={following && wasActive}
           live={following && isActive}
@@ -463,7 +565,7 @@
           {firmwareFaults}
           {selectedMarker}
           onmarkerselect={selectMarker}
-          onfaultselect={selectFault}
+          onfaultselect={selectPoint}
           viewport={chartViewport}
           {filterByMap}
           initialBounds={mapBounds}
@@ -486,7 +588,11 @@
 
       <div class="mt-3">
         <SessionHistory
+          onfirstchart={() => (chartReady = true)}
           {smoothCharts}
+          {tunes}
+          ontuneselect={(tune) => selectTune(tune, true)}
+          {showRideTime}
           locationTrack={track}
           metadata={backendState.sessionMetadata}
           {markers}
@@ -501,7 +607,7 @@
           ondataerror={refreshSpatialSnapshot}
           initialViewport={chartViewport}
           onmarkerselect={selectMarker}
-          onfaultselect={selectFault}
+          onfaultselect={selectPoint}
           onselectionchange={(elapsedMs) => {
             selectedElapsedMs = elapsedMs;
             if (selectedMarker?.elapsedMs !== elapsedMs) selectedMarker = null;
@@ -527,7 +633,16 @@
       </div>
     {/if}
 
-    {#if backendState.sessionMetadata}<SessionConnectionContext metadata={backendState.sessionMetadata} />
+    {#if backendState.sessionMetadata}
+      <SessionTunes
+        {tunes}
+        selected={selectedTune}
+        error={tuneError}
+        loading={tuneLoading}
+        onselect={selectTune}
+        onretry={() => tuneRetry++}
+      />
+      <SessionConnectionContext metadata={backendState.sessionMetadata} />
       <SessionEvents metadata={backendState.sessionMetadata} viewport={chartViewport} {filterByMap} />{/if}
   {:else}
     <p class="mt-3 text-muted">Loading session…</p>
@@ -555,7 +670,8 @@
   existingResolutionSeconds={backendState.sessionMetadata?.prune.targetResolutionSeconds}
   error={backendState.error}
   onpreview={(resolution) => backendState.previewSessionPrune('one', resolution, sessionId)}
-  onprune={(resolution) => backendState.startSessionPrune('one', resolution, sessionId)}
+  onprune={(resolution) =>
+    backendState.startSessionPrune({ scope: 'one', targetResolutionSeconds: resolution, sessionId })}
   oncancel={closePruneSession}
 />
 

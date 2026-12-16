@@ -59,7 +59,18 @@ The backend and simulator SHALL retrieve and validate bounded Qt-compressed sche
 
 ### Requirement: Exact signed value codec
 
-The native backends and simulator SHALL decode current command 93 and default command 94 responses only against the active normalized schema. A command-93 current read MUST be issued and accepted only while authoritative package mode is normal; entering flywheel SHALL invalidate any loaded current values, and no current response observed during flywheel may advance a revision or become an editable or saved source. Schema reads and command-94 default reads MAY remain available in flywheel because they do not serialize Refloat's temporary in-memory calibration. Each accepted response MUST contain the exact CRC32C configuration signature, one complete value in serialization order using the declared VESC wire encoding, and no remainder. Writes SHALL serialize the same signature followed by a complete validated value set. Numeric values MUST be finite, within declared bounds, and encodable; integers, enums, booleans, bitfields, and strings MUST satisfy their exact type and bounds. Unknown, missing, duplicate, stale, or extra values MUST be rejected before a command is sent.
+The native backends and simulator SHALL decode current command 93 and default command 94 responses only against the active normalized schema. Each accepted response MUST contain the exact CRC32C configuration signature, one complete value in serialization order using the declared VESC wire encoding, and no remainder. Writes SHALL serialize the same signature followed by a complete validated value set.
+
+#### Scenario: Current value authority
+
+- **WHEN** issuing or accepting command 93
+- **THEN** only authoritative normal mode permits the read, and entering flywheel invalidates current values and bars revision advances and editable or saved use of late responses
+
+#### Scenario: Typed write validation
+
+- **WHEN** preparing a write
+- **THEN** numbers must be finite, in bounds and encodable, and integers, enums, booleans, bitfields and strings must meet exact types and bounds
+- **AND** unknown, missing, duplicate, stale or extra values fail before transmission
 
 #### Scenario: Current values
 
@@ -80,6 +91,7 @@ The native backends and simulator SHALL decode current command 93 and default co
 
 - **WHEN** authoritative package mode is flywheel and package defaults are requested
 - **THEN** command 94 may return validated immutable defaults without creating current write authority
+- **AND** schema reads may also continue because neither read serializes temporary in-memory calibration
 
 #### Scenario: Signature mismatch
 
@@ -93,7 +105,17 @@ The native backends and simulator SHALL decode current command 93 and default co
 
 ### Requirement: Safe persistent write with mandatory readback
 
-A Refloat configuration write SHALL require the active ready read/write connection generation, selected route, exact supported package version, matching schema signature, latest normal-mode current-value base revision, authoritatively normal package mode, exactly idle ride state, and no competing Refloat mutation. While flywheel mode is active the centralized mutation authority MUST reject command 95 and Tune apply before scheduler submission; the only permitted device mutation is an eligible semantic command 22 that disables flywheel. The backend SHALL validate and serialize the complete draft, submit command 95 through the connection-wide request scheduler, treat its acknowledgement as non-authoritative, then reread command 93 and compare every canonical value after documented firmware normalization. Success SHALL be returned only after a complete match. Timeout, rejection, disconnect, route or generation replacement, malformed readback, or mismatch MUST NOT return success.
+A Refloat configuration write SHALL require the active ready read/write connection generation, selected route, exact supported package version, matching schema signature, latest normal-mode current-value base revision, authoritatively normal package mode, exactly idle ride state, and no competing Refloat mutation. Success SHALL be returned only after a complete match. Timeout, rejection, disconnect, route or generation replacement, malformed readback, or mismatch MUST NOT return success.
+
+#### Scenario: Verify every write
+
+- **WHEN** the backend submits a validated complete serialized draft through the connection-wide request scheduler using command 95
+- **THEN** the acknowledgement is non-authoritative and the backend rereads command 93 to compare every canonical value after documented firmware normalization
+
+#### Scenario: Flywheel exclusion
+
+- **WHEN** flywheel mode is active
+- **THEN** centralized mutation authority rejects command 95 and Tune apply before scheduling and permits only eligible semantic command 22 to disable flywheel
 
 #### Scenario: Verified direct write
 
@@ -125,9 +147,9 @@ A Refloat configuration write SHALL require the active ready read/write connecti
 - **WHEN** the device disconnects after command 95 but before verified readback
 - **THEN** the request fails without claiming success and a fresh current read is required before any later write
 
-### Requirement: Exact-version saved configurations
+### Requirement: Saved configurations and Tune application
 
-Native persistence SHALL store bounded revisioned named Tunes with opaque ID, optional description, package name, Tune-family version, full-schema fingerprint, wire signature, typed values and timestamps. List/apply/overwrite SHALL match supported stable minor, audited schema equivalence and wire signature. Cross-minor and unknown-schema Tunes SHALL remain isolated. Stored stable versions and fingerprints SHALL remain unchanged. Create/update/delete SHALL retain revision-conflict rules.
+Native persistence SHALL store bounded revisioned named Tunes with opaque ID, optional description, package name, Tune-family version, full-schema fingerprint, wire signature, typed portable values and timestamps. Filtered listing, apply and overwrite SHALL follow [Tune family compatibility](#requirement-bounded-tune-family-compatibility). Unfiltered listing SHALL include incompatible Tunes. Create/update/delete SHALL retain revision-conflict rules.
 
 #### Scenario: Apply Tune while riding
 
@@ -144,9 +166,9 @@ Native persistence SHALL store bounded revisioned named Tunes with opaque ID, op
 - **WHEN** a user saves a complete validated Refloat 1.3.0 value set under a bounded name
 - **THEN** native storage creates one revisioned record keyed to exact version 1.3.0, its full schema fingerprint, and wire signature
 
-#### Scenario: Exact-version list
+#### Scenario: Compatible Tune list
 
-- **WHEN** Tunes are opened for Refloat 1.1.2
+- **WHEN** the service lists Tunes filtered for Refloat 1.1.2
 - **THEN** applicable results contain bounded compatible records from stable 1.1.x with the active signature
 
 #### Scenario: Package upgrade
@@ -249,7 +271,7 @@ Every configuration summary SHALL include nullable `writeBlockReason`, identifyi
 #### Scenario: Actionable blocked state
 
 - **WHEN** schema availability, connection readiness, read-only firmware, competing work, flywheel, motion, unknown telemetry, package state, package mode, or missing current values blocks an edited write
-- **THEN** the complete snapshot reports the corresponding reason without the frontend guessing from generic writable state
+- **THEN** the frontend uses the reason from the complete snapshot for guidance. Neither generic writability nor stale telemetry can override an [IMU-timeout blocker](../refloat-live-controls/spec.md#requirement-imu-timeout-mutation-safety)
 
 #### Scenario: Ready state and recovery
 
@@ -326,13 +348,14 @@ Exact stable 1.3.1 SHALL use the audited beta3 schema fingerprint, wire signatur
 
 ### Requirement: Bounded Tune family compatibility
 
-Stable patches within each supported 1.0.x–1.3.x minor SHALL share Tunes across audited schemas with equal wire signatures. Exact beta2/beta3 SHALL join 1.3.x. Stored stable versions and fingerprints SHALL remain unchanged; existing beta public-version normalization SHALL remain. Filtering and pagination SHALL use the same compatibility policy as apply and overwrite. Complete portable values MUST validate against the target schema before mutation.
+Stable patches within each verified minor SHALL share Tunes across audited schemas with equal wire signatures. Only `1.3.1-beta2` and `1.3.1-beta3` among prereleases SHALL join the stable 1.3.x Tune family. Stored stable versions and fingerprints SHALL remain unchanged; existing beta public-version normalization SHALL remain. Filtering and pagination SHALL use the same compatibility policy as apply and overwrite. Complete portable values MUST validate against the target schema before mutation.
 
 #### Scenario: Compatibility label on Tune cards
 
 - **WHEN** a saved Tune belongs to a supported stable minor family, including after overwrite from another patch
 - **THEN** its card displays the compatible range, such as Refloat 1.3.x, while its stored source identity remains unchanged
 - **AND** versions outside these families retain their exact label
+- **AND** matching labels alone do not establish compatibility. The [Tune library](../live-board-dashboard/spec.md#requirement-saved-tune-library) uses the backend's filtered results for the connected board
 
 #### Scenario: Existing beta Tune on stable
 
@@ -451,7 +474,7 @@ Every configuration field SHALL offer a Default action immediately before its He
 
 ### Requirement: Stable minor configuration admission
 
-Verified stable and prerelease patches SHALL use their minor's audited schema profiles for write admission. Valid runtime schemas SHALL remain readable when no write profile matches. Configuration and cache identities SHALL preserve the exact observed patch. Legacy INFO 1.0 SHALL retain fingerprint-selected source identity. Saved Tunes SHALL follow their existing compatibility policy.
+Patches verified by the [Refloat compatibility policy](../vesc-device-connection/spec.md#requirement-stable-refloat-minor-compatibility) SHALL use their minor's audited schemas for writes. Valid runtime schemas SHALL remain readable without a matching write profile. Configuration and cache identities SHALL preserve exact observed patches or fingerprint-selected source identity for legacy INFO 1.0. Tune matching remains independent.
 
 #### Scenario: Later patch reuses known schema
 

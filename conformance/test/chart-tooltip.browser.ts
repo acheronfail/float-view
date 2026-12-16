@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { recordSelectionFeedback } from './support/selection-feedback.ts';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit, type Locator } from 'playwright';
@@ -75,7 +76,7 @@ for (const [name, engine, chartName] of engines.flatMap(([name, engine]) =>
         await page.mouse.move(x, box.y + box.height / 2);
         await page.waitForFunction(
           ({ x, chartLabel }) => {
-            const chart = document.querySelector(`svg[aria-label="${chartLabel}"]`)!;
+            const chart = document.querySelector(`[role="img"][aria-label="${chartLabel}"]`)!;
             const cursor = chart.parentElement!.querySelector('[data-history-inspection]');
             if (!cursor) return false;
             return (
@@ -96,7 +97,14 @@ for (const [name, engine, chartName] of engines.flatMap(([name, engine]) =>
         const dots = plot.locator('[data-history-point]');
         assert.equal((await dots.count()) > 0, hasReading);
         if (isElevation && hasReading) {
-          assert.match(await tooltip.innerText(), /18s into ride\s+Elevation:\s+27\.2 m/);
+          // The rounded pointer pixel can move the inspected time by a tenth
+          // of a second. The fixture climbs from 24 to 28 m between 10 and 20 s.
+          const elapsedMs = Math.round(((x - box.x) / box.width) * 60000);
+          const altitude = 24 + ((elapsedMs - 10000) * 4) / 10000;
+          assert.equal(
+            (await tooltip.innerText()).trim().replace(/\s+/g, ' '),
+            `${Math.round(elapsedMs / 100) / 10}s session time Elevation: ${altitude.toFixed(1)} m`
+          );
           const dot = (await dots.boundingBox())!;
           assert.equal(dot.width, 7);
           assert.equal(dot.height, 7);
@@ -254,9 +262,10 @@ for (const [name, engine] of engines) {
         await page.evaluate(
           () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
         );
-        const { bounds, plotBounds, dots } = await tooltip.evaluate((node) => ({
+        const { bounds, plotBounds, frameRight, dots } = await tooltip.evaluate((node) => ({
           bounds: node.getBoundingClientRect().toJSON() as DOMRect,
-          plotBounds: node.parentElement!.querySelector('svg')!.getBoundingClientRect().toJSON() as DOMRect,
+          frameRight: node.closest('.telemetry-chart-frame')!.getBoundingClientRect().right,
+          plotBounds: node.parentElement!.querySelector('[role="img"]')!.getBoundingClientRect().toJSON() as DOMRect,
           dots: [...node.parentElement!.querySelectorAll('[data-history-point]')].map(
             (dot) => dot.getBoundingClientRect().toJSON() as DOMRect
           ),
@@ -271,6 +280,7 @@ for (const [name, engine] of engines) {
         assert.ok(dots.length > 0, 'inspection highlights the chart lines');
         for (const dot of dots) {
           assert.ok(Math.abs(dot.width - dot.height) < 0.1, `highlight stays circular: ${location}`);
+          assert.ok(dot.right <= frameRight, `endpoints stay inside the header width: ${location}`);
           assert.equal(dot.width, 7, 'highlight size is independent of plot scaling');
           assert.ok(
             bounds.right <= dot.left - 6 || bounds.left >= dot.right + 6,
@@ -291,7 +301,7 @@ for (const [name, engine] of engines) {
         // ResizeObserver reloads the chart series on the next animation frame.
         await page.waitForTimeout(250);
         await chart.scrollIntoViewIfNeeded();
-        for (const ratio of [0.01, 0.4, 0.49, 0.51, 0.99]) {
+        for (const ratio of [0.01, 0.4, 0.49, 0.51, 0.99, 1]) {
           const tooltip = await inspectAt(chart, ratio);
           assert.match(await tooltip.innerText(), /Motor current/);
           if (ratio === 0.4) {
@@ -339,12 +349,80 @@ for (const [name, engine] of engines) {
         assert.equal(await page.evaluate(() => window.scrollY), scrollY, 'horizontal inspection owns vertical drift');
         await plot.getByRole('status').waitFor();
         await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        const pinned = await plot.getByRole('status').innerText();
         await move(x, y, 'touchStart');
         for (let drift = 10; drift <= 90; drift += 10) await move(x, y - drift);
         await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         assert.ok((await page.evaluate(() => window.scrollY)) > scrollY, 'vertical starts still scroll');
+        assert.equal(await plot.getByRole('status').innerText(), pinned, 'vertical scroll preserves inspection');
         await input.detach();
       }
+      const feedback = await recordSelectionFeedback(page);
+      await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      await plot.getByRole('button', { name: /Select marker at/ }).tap();
+      assert.equal(await feedback(), 'selection');
+    } finally {
+      await browser.close();
+      await stopMockServer();
+    }
+  });
+}
+
+for (const [name, engine] of engines) {
+  test(`${name}: chart time toggle uses the riding clock at the same inspection position`, async () => {
+    const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
+    const endpoint = getMockBootstrap(port);
+    const browser = await engine.launch();
+    try {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      page.setDefaultTimeout(5_000);
+      if (name === 'chromium')
+        await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
+      await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+      await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
+      let clockReads = 0;
+      page.on('request', (request) => {
+        if (request.url().endsWith('/api/session-data') && request.postDataJSON().kind === 'rideTime') clockReads++;
+      });
+      await page.goto(`${endpoint.origin}/#/sessions/session-1`);
+      await page.getByRole('button', { name: 'Show/hide the map', exact: true }).click();
+      const chart = page.getByRole('img', { name: 'Elevation over elapsed time', exact: true });
+      const tooltip = chart.locator('..').getByRole('status');
+      const menu = page.getByRole('button', { name: 'Session actions', exact: true });
+      const toggle = page.getByRole('switch', { name: 'Show ride time', exact: true });
+      async function inspectAt(ratio: number, label: string) {
+        await chart.scrollIntoViewIfNeeded();
+        const chartBox = (await chart.boundingBox())!;
+        await chart.dispatchEvent('pointermove', {
+          pointerType: 'mouse',
+          buttons: 0,
+          clientX: chartBox.x + chartBox.width * ratio,
+          clientY: chartBox.y + chartBox.height / 2,
+        });
+        await tooltip.getByText(label, { exact: true }).waitFor();
+      }
+      await inspectAt(0.3, '18s session time');
+      assert.equal(clockReads, 0);
+      const initialReadings = await tooltip.locator('.text-right').allTextContents();
+
+      await menu.click();
+      assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      await toggle.click({ button: 'right' });
+      assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      await toggle.click();
+      await toggle.and(page.locator('[aria-checked="true"]')).waitFor();
+      await page.keyboard.press('Escape');
+      await inspectAt(0.3, '8s ride time');
+      assert.deepEqual(await tooltip.locator('.text-right').allTextContents(), initialReadings);
+      await inspectAt(0.31, '8.6s ride time');
+      assert.equal(clockReads, 1);
+
+      await menu.click();
+      await toggle.press('Space');
+      assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+      await page.keyboard.press('Escape');
+      await inspectAt(0.3, '18s session time');
+      assert.equal(clockReads, 1);
     } finally {
       await browser.close();
       await stopMockServer();

@@ -16,11 +16,44 @@ pub fn bluetooth(facts: &Bluetooth, scanning: bool) -> Value {
     result
 }
 pub fn maintenance(job: &Maintenance) -> Value {
+    let eligible = if job.kind == "prune_preview" && job.state == "completed" {
+        job.completed_sessions.checked_sub(job.skipped_sessions)
+    } else if job.scope == "one" {
+        Some(1)
+    } else if job.state == "completed" {
+        Some(job.completed_sessions)
+    } else {
+        None
+    };
+    let outcome = job
+        .total_sessions
+        .filter(|_| {
+            job.kind == "prune"
+                && matches!(job.state.as_str(), "completed" | "cancelled" | "failed")
+        })
+        .map(|total| {
+            let pruned = job.completed_sessions.saturating_sub(job.skipped_sessions);
+            json!({"prunedSessions":pruned,"unchangedSessions":total.saturating_sub(pruned),
+            "recoveredBytes":job.recovered_bytes,"cleanupPending":job.cleanup_pending,
+            "cleanupIncomplete":job.cleanup_incomplete})
+        });
+    let failure = job.error.as_deref().map(|cause| {
+        let message = match cause {
+            "CatalogFull" => "Storage is full. Free some space and restart the app to check pruning progress.",
+            "CatalogCorrupt" | "CatalogUnsafePath" => "Storage could not be verified. Preserve your recordings and contact support.",
+            "Full" => "Storage is full. Free some space before trying again.",
+            "Corrupt" | "UnsafePath" => "A recording could not be verified. Preserve your recordings and contact support before retrying.",
+            "Busy" => "A recording is in use. Try again once other session operations finish.",
+            "InvalidInput" => "Choose a larger multiple of the existing resolution.",
+            _ => "Storage could not be updated. Check available space and restart the app. Contact support if the problem persists.",
+        };
+        json!({"code": Failure::Unavailable, "message":message})
+    });
     json!({"operationId":job.operation_id,"kind":if job.kind == "prune_preview" {"prunePreview"}else{"prune"},
         "status":match job.state.as_str() { "cancel_requested" => "cancelling", "pending" => "queued", state => state },"sessionId":job.session_id,
         "scope":job.scope,"targetResolutionSeconds":job.target_resolution_seconds,"completedSessions":job.completed_sessions,
-        "eligibleSessions":job.upper_session_id.as_ref().map(|_| job.completed_sessions),
-        "error":job.error.as_ref().map(|_|error(&Failure::Internal))})
+        "eligibleSessions":eligible,"pruneOutcome":outcome,
+        "error":failure})
 }
 fn firmware_info(firmware: &Firmware, version: &str) -> Value {
     json!({"vescVersion":format!("{}.{:02}",firmware.major,firmware.minor),
@@ -131,46 +164,6 @@ pub fn bms_configuration_identity(identity: &ConfigurationIdentity, generation: 
     result["connectionGeneration"] = json!(generation);
     result
 }
-pub const NUMERIC_FIELDS: &[&str] = &[
-    "packVoltageV",
-    "dutyCycle",
-    "controllerTempC",
-    "motorTempC",
-    "bmsCircuitryTempC",
-    "bmsHighestCellTempC",
-    "motorCurrentA",
-    "batteryCurrentA",
-    "erpm",
-    "speedKph",
-    "pitchDeg",
-    "balancePitchDeg",
-    "rollDeg",
-    "directionalMotorCurrentA",
-    "filteredMotorCurrentA",
-    "requestedBalanceCurrentA",
-    "boosterCurrentA",
-    "fieldWeakeningCurrentA",
-    "footpadAdc1V",
-    "footpadAdc2V",
-    "remoteInput",
-    "setpointDeg",
-    "atrSetpointDeg",
-    "brakeTiltSetpointDeg",
-    "torqueTiltSetpointDeg",
-    "turnTiltSetpointDeg",
-    "remoteSetpointDeg",
-    "atrAccelerationDifferenceErpmPerSecond",
-    "atrSpeedBoost",
-    "distanceM",
-    "odometerM",
-    "ampHoursDrawnAh",
-    "ampHoursChargedAh",
-    "wattHoursDrawnWh",
-    "wattHoursChargedWh",
-    "batteryLevel",
-    "chargingCurrentA",
-    "chargingVoltageV",
-];
 pub fn descriptors(fields: &[String], extensions: &[String]) -> Value {
     json!(fields.iter().map(|field|json!({"name":field,"source":if extensions.contains(field){"extension"}else{"stable"}})).collect::<Vec<_>>())
 }
@@ -182,7 +175,7 @@ pub fn boundary(facts: &Boundary) -> Value {
 pub fn metadata(facts: &SessionMetadata) -> Value {
     json!({"recordingBreaks":facts.recording_breaks.iter().map(|b|(b.start_elapsed_ms,b.end_elapsed_ms,b.reason)).collect::<Vec<_>>(),"summary":facts.summary,"fields":descriptors(&facts.recorded_fields,&facts.extension_fields),"eventCount":facts.summary.event_count,
         "recordedSampleCount":facts.boundary.recorded_sample_count,"storedSampleCount":facts.boundary.stored_sample_count,
-        "connectionContextCount":facts.connection_context_count,"markerCount":facts.marker_count,"prune":facts.prune,"snapshot":boundary(&facts.boundary),"location":{"available":facts.boundary.recorded_location_count > 0,
+        "tuneCount":facts.tune_count,"connectionContextCount":facts.connection_context_count,"markerCount":facts.marker_count,"prune":facts.prune,"snapshot":boundary(&facts.boundary),"location":{"available":facts.boundary.recorded_location_count > 0,
         "count":facts.boundary.recorded_location_count,"lastSequence":facts.boundary.committed_location_sequence,
         "lastElapsedMs":facts.boundary.committed_location_elapsed_ms,"status":facts.boundary.location_status}})
 }

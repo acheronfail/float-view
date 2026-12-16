@@ -326,12 +326,13 @@ impl BackendService {
             }),
             announcement_audio: self.policy.announcements.audio.clone(),
             battery_presets: store::battery_presets::PRESETS.clone(),
-            battery_preset_catalog_version: store::battery_presets::CATALOG_VERSION.into(),
-            battery_cell_profiles: store::battery_catalog::PROFILES
+            battery_preset_catalog_version: store::battery_presets::CATALOG_VERSION.clone(),
+            battery_cell_profiles: store::battery_catalog::CATALOG
+                .profiles
                 .iter()
                 .map(|p| f::BatteryCellProfile {
-                    id: p.id.into(),
-                    label: p.label.into(),
+                    id: p.id.clone(),
+                    label: p.label.clone(),
                 })
                 .collect(),
             discovery: f::Discovery {
@@ -446,6 +447,10 @@ pub(crate) fn maintenance(v: &store::Maintenance) -> f::Maintenance {
         skipped_sessions: v.skipped_sessions,
         retained_samples: v.retained_samples,
         reclaimable_bytes: v.reclaimable_bytes,
+        total_sessions: v.total_sessions,
+        recovered_bytes: v.recovered_bytes,
+        cleanup_pending: v.cleanup_pending,
+        cleanup_incomplete: v.cleanup_incomplete,
         error: v.error.clone(),
     }
 }
@@ -502,12 +507,12 @@ pub(crate) fn sample(
         darkride: v.darkride,
         charging: v.charging,
         alert_reason: v.alert_reason.map(camel),
-        firmware_fault: v.firmware_fault.map(camel),
+        firmware_fault: v.firmware_fault.map(|fault| fault.name().into()),
         imu_timeout_active: v.imu_timeout_active,
         fatal_error_latched: v.fatal_error_latched,
         last_firmware_fault: v.last_firmware_fault.map(|fault| f::ReportedFirmwareFault {
             code: fault.code,
-            reason: camel(fault.reason),
+            reason: fault.reason.name().into(),
         }),
         imu_timeout_history: v
             .imu_timeout_history
@@ -523,7 +528,7 @@ pub(crate) fn sample(
             .iter()
             .map(|fault| f::RecoveredFirmwareFault {
                 code: fault.code,
-                reason: camel(fault.reason),
+                reason: fault.reason.name().into(),
                 elapsed_ms: fault.elapsed_ms,
                 observed_elapsed_ms: fault.observed_elapsed_ms,
             })

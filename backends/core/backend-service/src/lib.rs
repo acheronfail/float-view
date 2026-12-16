@@ -23,7 +23,7 @@ mod refloat_drafts;
 mod remote_tilt;
 pub mod ui_state;
 pub use dispatch::Dispatch;
-pub use float_view_product_store::{ExportFormat, SessionLease};
+pub use float_view_product_store::{ExportFormat, SessionLease, valid_accent};
 pub use process::Process;
 mod files;
 pub mod operations;
@@ -94,6 +94,17 @@ impl BackendService {
             .map_err(|_| float_view_product_store::Error::Capacity)?;
         Ok(job)
     }
+    pub fn confirm_batch(
+        &mut self,
+        preview_id: &str,
+        resolution: u64,
+        at_ms: i64,
+    ) -> Result<Maintenance> {
+        let job = self.store.confirm_batch(preview_id, resolution, at_ms)?;
+        self.changed()
+            .map_err(|_| float_view_product_store::Error::Capacity)?;
+        Ok(job)
+    }
     pub fn maintenance_recorded_samples(&self) -> Result<u64> {
         self.store.maintenance_recorded_samples()
     }
@@ -112,7 +123,9 @@ impl BackendService {
     }
     pub fn cancel_maintenance(&mut self, id: &str, at_ms: i64) -> Result<Maintenance> {
         let job = self.store.cancel_maintenance(id, at_ms)?;
-        if let Some(worker) = &self.maintenance_worker {
+        if job.state == "cancel_requested"
+            && let Some(worker) = &self.maintenance_worker
+        {
             worker.cancel();
         }
         self.changed()

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { FrameAssembler } from '../fixture/frame.ts';
 import { InteractiveTelemetrySource } from '../fixture/telemetry.ts';
 import { ConformanceClient, ConformanceError } from '../src/client.ts';
+import { assertMethodCoverage } from '../src/method-coverage.ts';
 import { makeDirectTarget } from '../targets/direct.ts';
 
 for (const [firmware, refloatVersion] of [
@@ -97,6 +98,7 @@ for (const [firmware, refloatVersion] of [
       }
       const beforeClose = joystick.length;
       const lastActive = await heldAgain;
+      assertMethodCoverage('remoteTilt', client);
       client.close();
       await other.waitForState((state) => state.activeConnection?.latestSample?.remoteSetpointDeg === 0, {
         afterRevision: lastActive.revision,

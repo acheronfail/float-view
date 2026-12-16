@@ -824,18 +824,11 @@ impl Backend {
                     id: p.text("sessionId")?,
                 }
             }
-            "session.delete.cancel" => {
+            "session.prune.resume" => {
                 p.only(&["operationId"])?;
-                let id = p.text("operationId")?;
-                let Completion::CancelDelete(cancelled) = self
-                    .call(client, Operation::CancelDelete { id: id.clone() })
-                    .await?
-                else {
-                    return Err(Failure::Internal);
-                };
-                return Ok(
-                    json!({"operationId":id,"kind":"delete","status":if cancelled{"cancelled"}else{"completed"},"sessionId":if cancelled{Some(&id)}else{None},"scope":if cancelled{"one"}else{"all"},"targetResolutionSeconds":null,"completedSessions":if cancelled{0}else{1},"eligibleSessions":1,"error":null}),
-                );
+                Operation::ResumeMaintenance {
+                    id: p.text("operationId")?,
+                }
             }
             "session.prune.cancel" => {
                 p.only(&["operationId"])?;
@@ -844,8 +837,7 @@ impl Backend {
                 }
             }
             "session.prune.preview" | "session.prune.start" => {
-                p.only(&["scope", "sessionId", "targetResolutionSeconds"])?;
-                return self.prune(client, p, method.ends_with("preview")).await;
+                return self.prune(p, method.ends_with("preview")).await;
             }
             _ => return Err(Failure::InvalidRequest),
         };

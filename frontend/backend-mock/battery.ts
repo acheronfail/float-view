@@ -1,12 +1,13 @@
-// Development backend only. Uses service-owned curve fixtures, never browser estimation.
+// Development backend only. Uses service-owned curves, never browser estimation.
 import { readFileSync } from 'node:fs';
 import type { ActiveConnection, BatteryEstimate, BoardProfileValues } from '../src/lib/backend/contract.ts';
 const data = JSON.parse(
-  readFileSync(new URL('../../backends/core/product-store/tests/battery-profile-data.json', import.meta.url), 'utf8')
+  readFileSync(new URL('../../backends/core/product-store/src/battery-profile-data.json', import.meta.url), 'utf8')
 ) as {
   catalogVersion: string;
   profiles: { id: string; label: string; curves: { currentA: number; volts: number[] }[] }[];
 };
+export const batteryCellCatalogVersion = data.catalogVersion;
 export const batteryCellProfiles = data.profiles.map(({ id, label }) => ({ id, label }));
 export const emptyEstimate = (): BatteryEstimate => ({
   level: null,
@@ -14,7 +15,7 @@ export const emptyEstimate = (): BatteryEstimate => ({
   seriesCount: null,
   sampleSequence: null,
   profileRevision: null,
-  catalogVersion: data.catalogVersion,
+  catalogVersion: batteryCellCatalogVersion,
   mode: 'unavailable',
   method: null,
   provisional: false,

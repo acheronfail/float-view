@@ -150,3 +150,32 @@ CREATE TABLE IF NOT EXISTS ride_checkpoint (
   paused_at_ms INTEGER,
   resume_until_ms INTEGER
 );
+
+-- The current preview or prune owns these members. Reimporting a deleted recording
+-- with its original UUID must never restore authority to prune it.
+CREATE TABLE IF NOT EXISTS prune_member (
+  session_id TEXT PRIMARY KEY NOT NULL REFERENCES session_catalog(session_id) ON DELETE CASCADE,
+  history_revision INTEGER NOT NULL,
+  reviewed INTEGER NOT NULL DEFAULT 0 CHECK (reviewed IN (0, 1))
+) WITHOUT ROWID;
+
+-- One executing ride can commit before the catalog sees its completion.
+CREATE TABLE IF NOT EXISTS prune_progress (
+  singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+  total INTEGER NOT NULL,
+  recovered_bytes INTEGER,
+  inflight TEXT REFERENCES session_catalog(session_id) ON DELETE SET NULL,
+  prior_revision INTEGER,
+  prior_bytes INTEGER
+);
+
+-- Compaction is independent of the current preview or execution.
+CREATE TABLE IF NOT EXISTS prune_cleanup (
+  session_id TEXT PRIMARY KEY NOT NULL REFERENCES session_catalog(session_id) ON DELETE CASCADE,
+  operation_id TEXT NOT NULL,
+  before_bytes INTEGER NOT NULL,
+  attempts INTEGER NOT NULL CHECK (attempts BETWEEN 0 AND 3),
+  retry_at_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS prune_cleanup_due ON prune_cleanup(retry_at_ms) WHERE attempts < 3;
+CREATE INDEX IF NOT EXISTS prune_cleanup_operation ON prune_cleanup(operation_id, attempts);

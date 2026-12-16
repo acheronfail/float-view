@@ -30,6 +30,8 @@ pub use interruptions::InterruptionReason;
 mod faults;
 pub use diagnostics::{DiagnosticWriter, MAX_DIAGNOSTIC_BYTES, MAX_DIAGNOSTIC_ROWS};
 pub use faults::MAX_FIRMWARE_FAULT_EVENTS;
+mod tunes;
+pub use tunes::{MAX_TUNE_PAGE, RecordedSetting, RecordedTune, RecordedValue};
 mod markers;
 pub use markers::{MAX_MARKER_PAGE, MAX_RIDE_MARKERS, MarkerLocation, RideMarker};
 mod pruner;
@@ -41,9 +43,9 @@ pub use pruner::{
 };
 pub use reader::{
     EventPage, EventRecord, FieldDescriptor, FieldSource, LocationGap, LocationPage,
-    LocationRecord, MAX_RECORDING_BREAKS, PublishedBoundary, ReadInterrupter, ReaderError,
-    ReaderMetadata, RecordingBreak, SampleKey, SamplePage, SampleRecord, SeriesReduction,
-    SessionReader,
+    LocationRecord, MAX_RECORDING_BREAKS, PublishedBoundary, ReadCache, ReadInterrupter,
+    ReaderError, ReaderMetadata, RecordingBreak, SampleKey, SamplePage, SampleRecord,
+    SeriesReduction, SessionReader,
 };
 
 pub const SESSION_SCHEMA: &str = include_str!("../../../sql/session.sql");
@@ -354,7 +356,7 @@ impl SessionWriter {
                         ":darkride": sample.darkride,
                         ":charging": sample.charging,
                         ":alert_reason": sample.alert_reason.map(alert_reason),
-                        ":firmware_fault": sample.firmware_fault.map(firmware_fault),
+                        ":firmware_fault": sample.firmware_fault.map(FirmwareFault::name),
                         ":pack_voltage": sample.pack_voltage_v,
                         ":duty": sample.duty_cycle,
                         ":controller_temp": sample.controller_temp_c,
@@ -728,9 +730,7 @@ fn validate_samples(samples: &[NormalizedSample]) -> Result<Vec<ValidatedSample<
             return Err(WriterError::InvalidInput);
         }
         prior = Some((sample.elapsed_ms, sample.sequence));
-        if numeric_values(sample)
-            .into_iter()
-            .any(|(_, value)| value.is_some_and(|number| !number.is_finite()))
+        if numeric_values(sample).any(|(_, value)| value.is_some_and(|number| !number.is_finite()))
         {
             return Err(WriterError::InvalidInput);
         }
@@ -1012,56 +1012,69 @@ fn aggregate_samples(transaction: &Transaction<'_>) -> Result<Aggregate, WriterE
     })
 }
 
-fn numeric_values(sample: &NormalizedSample) -> [(&'static str, Option<f64>); 38] {
-    [
-        ("packVoltageV", sample.pack_voltage_v),
-        ("dutyCycle", sample.duty_cycle),
-        ("controllerTempC", sample.controller_temp_c),
-        ("motorTempC", sample.motor_temp_c),
-        ("bmsCircuitryTempC", sample.bms_circuitry_temp_c),
-        ("bmsHighestCellTempC", sample.bms_highest_cell_temp_c),
-        ("motorCurrentA", sample.motor_current_a),
-        ("batteryCurrentA", sample.battery_current_a),
-        ("erpm", sample.erpm),
-        ("speedKph", sample.speed_kph),
-        ("pitchDeg", sample.pitch_deg),
-        ("balancePitchDeg", sample.balance_pitch_deg),
-        ("rollDeg", sample.roll_deg),
-        (
-            "directionalMotorCurrentA",
-            sample.directional_motor_current_a,
-        ),
-        ("filteredMotorCurrentA", sample.filtered_motor_current_a),
-        (
-            "requestedBalanceCurrentA",
-            sample.requested_balance_current_a,
-        ),
-        ("boosterCurrentA", sample.booster_current_a),
-        ("fieldWeakeningCurrentA", sample.field_weakening_current_a),
-        ("footpadAdc1V", sample.footpad_adc1_v),
-        ("footpadAdc2V", sample.footpad_adc2_v),
-        ("remoteInput", sample.remote_input),
-        ("setpointDeg", sample.setpoint_deg),
-        ("atrSetpointDeg", sample.atr_setpoint_deg),
-        ("brakeTiltSetpointDeg", sample.brake_tilt_setpoint_deg),
-        ("torqueTiltSetpointDeg", sample.torque_tilt_setpoint_deg),
-        ("turnTiltSetpointDeg", sample.turn_tilt_setpoint_deg),
-        ("remoteSetpointDeg", sample.remote_setpoint_deg),
-        (
-            "atrAccelerationDifferenceErpmPerSecond",
-            sample.atr_acceleration_difference_erpm_per_second,
-        ),
-        ("atrSpeedBoost", sample.atr_speed_boost),
-        ("distanceM", sample.distance_m),
-        ("odometerM", sample.odometer_m),
-        ("ampHoursDrawnAh", sample.amp_hours_drawn_ah),
-        ("ampHoursChargedAh", sample.amp_hours_charged_ah),
-        ("wattHoursDrawnWh", sample.watt_hours_drawn_wh),
-        ("wattHoursChargedWh", sample.watt_hours_charged_wh),
-        ("batteryLevel", sample.battery_level),
-        ("chargingCurrentA", sample.charging_current_a),
-        ("chargingVoltageV", sample.charging_voltage_v),
-    ]
+// The SQL column is always a literal from this table, never a request string.
+macro_rules! stable_fields {
+    ($($name:literal => $member:ident, $column:literal;)+) => {
+        fn stable_column(name: &str) -> Option<&'static str> {
+            match name {
+                $($name => Some($column),)+
+                _ => None,
+            }
+        }
+
+        fn numeric_values(sample: &NormalizedSample) -> impl Iterator<Item = (&'static str, Option<f64>)> {
+            [$(($name, sample.$member)),+].into_iter()
+        }
+
+        #[cfg(test)]
+        const STABLE_FIELDS: &[(&str, &str)] = &[$(($name, $column)),+];
+    };
+}
+
+stable_fields! {
+    "packVoltageV" => pack_voltage_v, "raw_pack_voltage_v";
+    "dutyCycle" => duty_cycle, "duty_cycle";
+    "controllerTempC" => controller_temp_c, "controller_temp_c";
+    "motorTempC" => motor_temp_c, "motor_temp_c";
+    "bmsCircuitryTempC" => bms_circuitry_temp_c, "bms_circuitry_temp_c";
+    "bmsHighestCellTempC" => bms_highest_cell_temp_c, "bms_highest_cell_temp_c";
+    "motorCurrentA" => motor_current_a, "motor_current_a";
+    "batteryCurrentA" => battery_current_a, "battery_current_a";
+    "erpm" => erpm, "erpm";
+    "speedKph" => speed_kph, "speed_kph";
+    "pitchDeg" => pitch_deg, "pitch_deg";
+    "balancePitchDeg" => balance_pitch_deg, "balance_pitch_deg";
+    "rollDeg" => roll_deg, "roll_deg";
+    "directionalMotorCurrentA" => directional_motor_current_a, "directional_motor_current_a";
+    "filteredMotorCurrentA" => filtered_motor_current_a, "filtered_motor_current_a";
+    "requestedBalanceCurrentA" => requested_balance_current_a, "requested_balance_current_a";
+    "boosterCurrentA" => booster_current_a, "booster_current_a";
+    "fieldWeakeningCurrentA" => field_weakening_current_a, "field_weakening_current_a";
+    "footpadAdc1V" => footpad_adc1_v, "footpad_adc_1_v";
+    "footpadAdc2V" => footpad_adc2_v, "footpad_adc_2_v";
+    "remoteInput" => remote_input, "remote_input";
+    "setpointDeg" => setpoint_deg, "setpoint_deg";
+    "atrSetpointDeg" => atr_setpoint_deg, "atr_setpoint_deg";
+    "brakeTiltSetpointDeg" => brake_tilt_setpoint_deg, "brake_tilt_setpoint_deg";
+    "torqueTiltSetpointDeg" => torque_tilt_setpoint_deg, "torque_tilt_setpoint_deg";
+    "turnTiltSetpointDeg" => turn_tilt_setpoint_deg, "turn_tilt_setpoint_deg";
+    "remoteSetpointDeg" => remote_setpoint_deg, "remote_setpoint_deg";
+    "atrAccelerationDifferenceErpmPerSecond" => atr_acceleration_difference_erpm_per_second, "atr_acceleration_difference_erpm_per_second";
+    "atrSpeedBoost" => atr_speed_boost, "atr_speed_boost";
+    "distanceM" => distance_m, "distance_m";
+    "odometerM" => odometer_m, "odometer_m";
+    "ampHoursDrawnAh" => amp_hours_drawn_ah, "amp_hours_drawn_ah";
+    "ampHoursChargedAh" => amp_hours_charged_ah, "amp_hours_charged_ah";
+    "wattHoursDrawnWh" => watt_hours_drawn_wh, "watt_hours_drawn_wh";
+    "wattHoursChargedWh" => watt_hours_charged_wh, "watt_hours_charged_wh";
+    "batteryLevel" => battery_level, "battery_level";
+    "chargingCurrentA" => charging_current_a, "charging_current_a";
+    "chargingVoltageV" => charging_voltage_v, "charging_voltage_v";
+}
+
+/// Stable names are admissible even if the current recording has no value yet.
+pub fn is_stable_numeric_field(name: &str) -> bool {
+    stable_column(name).is_some()
 }
 
 fn transition_values(sample: &NormalizedSample) -> Vec<(&'static str, String)> {
@@ -1102,7 +1115,7 @@ fn transition_values(sample: &NormalizedSample) -> Vec<(&'static str, String)> {
         "firmwareFault",
         sample
             .firmware_fault
-            .map(firmware_fault)
+            .map(FirmwareFault::name)
             .unwrap_or("none")
             .to_owned(),
     ));
@@ -1208,39 +1221,6 @@ fn alert_reason(value: AlertReason) -> &'static str {
     }
 }
 
-fn firmware_fault(value: FirmwareFault) -> &'static str {
-    match value {
-        FirmwareFault::OverVoltage => "overVoltage",
-        FirmwareFault::UnderVoltage => "underVoltage",
-        FirmwareFault::Driver => "driver",
-        FirmwareFault::AbsoluteOverCurrent => "absoluteOverCurrent",
-        FirmwareFault::ControllerOverTemperature => "controllerOverTemperature",
-        FirmwareFault::MotorOverTemperature => "motorOverTemperature",
-        FirmwareFault::GateDriverOverVoltage => "gateDriverOverVoltage",
-        FirmwareFault::GateDriverUnderVoltage => "gateDriverUnderVoltage",
-        FirmwareFault::McuUnderVoltage => "mcuUnderVoltage",
-        FirmwareFault::WatchdogReset => "watchdogReset",
-        FirmwareFault::EncoderSpi => "encoderSpi",
-        FirmwareFault::EncoderSinCosBelowMinimum => "encoderSinCosBelowMinimum",
-        FirmwareFault::EncoderSinCosAboveMaximum => "encoderSinCosAboveMaximum",
-        FirmwareFault::FlashCorruption => "flashCorruption",
-        FirmwareFault::CurrentSensorOffset1 => "currentSensorOffset1",
-        FirmwareFault::CurrentSensorOffset2 => "currentSensorOffset2",
-        FirmwareFault::CurrentSensorOffset3 => "currentSensorOffset3",
-        FirmwareFault::UnbalancedCurrents => "unbalancedCurrents",
-        FirmwareFault::Brake => "brake",
-        FirmwareFault::ResolverLossOfTracking => "resolverLossOfTracking",
-        FirmwareFault::ResolverDegradationOfSignal => "resolverDegradationOfSignal",
-        FirmwareFault::ResolverLossOfSignal => "resolverLossOfSignal",
-        FirmwareFault::AppConfigFlashCorruption => "appConfigFlashCorruption",
-        FirmwareFault::MotorConfigFlashCorruption => "motorConfigFlashCorruption",
-        FirmwareFault::EncoderNoMagnet => "encoderNoMagnet",
-        FirmwareFault::EncoderMagnetTooStrong => "encoderMagnetTooStrong",
-        FirmwareFault::PhaseFilter => "phaseFilter",
-        FirmwareFault::Unknown => "unknown",
-    }
-}
-
 struct TemporaryDatabase {
     path: PathBuf,
     armed: std::cell::Cell<bool>,
@@ -1300,6 +1280,14 @@ fn validate_database(connection: &Connection) -> Result<(), WriterError> {
     if quick_check != "ok" {
         return Err(WriterError::Corrupt);
     }
+    validate_schema(connection)?;
+    // Validate the full Tune history once per database version, outside the
+    // cheap schema check used by unchanged, cached chart reads.
+    tunes::validate(connection, &read_marker(connection)?)?;
+    diagnostics::validate_diagnostics(connection)
+}
+
+fn validate_schema(connection: &Connection) -> Result<(), WriterError> {
     let user_version: i64 = connection
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .map_err(map_validation_sqlite)?;
@@ -1345,7 +1333,6 @@ fn validate_database(connection: &Connection) -> Result<(), WriterError> {
     if objects != expected {
         return Err(WriterError::Incompatible);
     }
-    diagnostics::validate_diagnostics(connection)?;
 
     let metadata = connection
         .query_row(

@@ -74,12 +74,13 @@ record!(SessionSource {
     boundary: Boundary,
     path: String
 });
-record!(SessionMetadata { recording_breaks: Vec<float_view_application_runtime::session::RecordingBreak>, connection_context_count: usize, marker_count: usize, summary: Session, recorded_fields: Vec<String>, extension_fields: Vec<String>, boundary: Boundary, prune: PruneMetadata });
+record!(SessionMetadata { recording_breaks: Vec<float_view_application_runtime::session::RecordingBreak>, connection_context_count: usize, tune_count: usize, marker_count: usize, summary: Session, recorded_fields: Vec<String>, extension_fields: Vec<String>, boundary: Boundary, prune: PruneMetadata });
 record!(SessionPage { items: Vec<Session>, next_cursor: Option<String> });
 record!(Maintenance {
     operation_id: String, kind: String, scope: String, state: String, session_id: Option<String>,
     target_resolution_seconds: u64, upper_session_id: Option<String>, last_session_id: Option<String>,
     completed_sessions: u64, skipped_sessions: u64, retained_samples: u64, reclaimable_bytes: u64, error: Option<String>,
+    total_sessions: Option<u64>, recovered_bytes: Option<u64>, cleanup_pending: bool, cleanup_incomplete: bool,
 });
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -245,7 +246,7 @@ record!(Snapshot {
     permissions: Vec<crate::permissions::Row>,
     location: Location, maintenance: Option<Maintenance>,
 });
-record!(HistoryPoint { elapsed_ms: u64, sequence: u64, values: BTreeMap<String, Option<f64>> });
+record!(HistoryPoint { elapsed_ms: u64, sequence: u64, automatic_gap_after: bool, values: BTreeMap<String, Option<f64>> });
 record!(HistoryEvent { event_id: String, elapsed_ms: u64, source_sample_sequence: Option<u64>, kind: String, details_json: String });
 record!(SeriesColumn { elapsed_ms: Vec<u64>, sequence: Vec<u64>, values: Vec<Option<f64>>, generations: Vec<u32> });
 record!(LocationPoint { location_sequence: u64, elapsed_ms: u64, latitude: f64, longitude: f64, accuracy_m: Option<f64>, altitude_m: Option<f64>, observed_at: String });
@@ -300,7 +301,6 @@ pub enum Completion {
     Sessions(SessionPage),
     Session(SessionSource),
     Maintenance(Option<Maintenance>),
-    CancelDelete(bool),
     Export {
         file_name: String,
         presented: bool,
@@ -314,10 +314,12 @@ pub enum Completion {
 
 /// Shared reader results never cross the native host exchange.
 pub enum HistoryResult {
+    RideTime(Vec<[u64; 2]>),
+    TuneHistory(Vec<float_view_application_runtime::session::RecordedTune>),
     ConnectionContexts(Vec<float_view_application_runtime::session::ConnectionContextEvent>),
     RideMarkers(Vec<float_view_application_runtime::session::RideMarker>),
     HistoryPoints(Vec<HistoryPoint>),
     HistoryEvents(Vec<HistoryEvent>),
-    SeriesColumns(BTreeMap<String, SeriesColumn>),
+    SeriesColumns(BTreeMap<String, SeriesColumn>, Option<Vec<[u64; 2]>>),
     Locations(LocationPage),
 }

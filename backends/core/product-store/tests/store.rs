@@ -493,35 +493,40 @@ fn accent_presets_validate_and_survive_reopening() {
     let root = Root::new();
     let mut store = root.open();
     assert_eq!(store.settings().unwrap().accent_preference, "teal");
-    for (revision, accent) in ["purple", "blue", "teal", "amber", "rose"]
-        .iter()
-        .enumerate()
-    {
+    let catalog: serde_json::Value =
+        serde_json::from_str(include_str!("../src/accents.json")).unwrap();
+    let mut revision = store.settings().unwrap().revision;
+    for accent in catalog["choices"].as_object().unwrap().keys() {
         let updated = store
-            .update_settings(
-                revision as u64,
-                &format!(r#"{{"accentPreference":"{accent}"}}"#),
-            )
+            .update_settings(revision, &format!(r#"{{"accentPreference":"{accent}"}}"#))
             .unwrap();
         assert_eq!(updated.accent_preference, *accent);
+        revision = updated.revision;
     }
     // Changing the default must not rewrite an explicitly saved purple choice.
     store
-        .update_settings(5, r#"{"accentPreference":"purple"}"#)
+        .update_settings(revision, r#"{"accentPreference":"purple"}"#)
         .unwrap();
     drop(store);
     let mut store = root.open();
     assert_eq!(store.settings().unwrap().accent_preference, "purple");
-    store
-        .update_settings(6, r#"{"accentPreference":"rose"}"#)
-        .unwrap();
+    let revision = store
+        .update_settings(
+            store.settings().unwrap().revision,
+            r#"{"accentPreference":"rose"}"#,
+        )
+        .unwrap()
+        .revision;
     for invalid in [
-        r#"{"accentPreference":"orange"}"#,
+        r#"{"accentPreference":"invalid-accent"}"#,
         r#"{"accentPreference":null}"#,
         r#"{"accentPreference":1}"#,
     ] {
-        assert_eq!(store.update_settings(7, invalid), Err(Error::InvalidInput));
-        assert_eq!(store.settings().unwrap().revision, 7);
+        assert_eq!(
+            store.update_settings(revision, invalid),
+            Err(Error::InvalidInput)
+        );
+        assert_eq!(store.settings().unwrap().revision, revision);
     }
     drop(store);
     assert_eq!(root.open().settings().unwrap().accent_preference, "rose");
@@ -1613,7 +1618,7 @@ fn committed_baseline_upgrade_retries_marker_publication_without_data_loss() {
         .unwrap();
     drop(store);
     // The catalog transaction committed, then the process stopped before marker rename.
-    for previous in ["100", "101"] {
+    for previous in ["100", "101", "102", "103"] {
         fs::write(root.0.join(".schema-version"), previous).unwrap();
         assert_eq!(root.open().settings().unwrap(), settings);
         assert_eq!(

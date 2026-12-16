@@ -8,7 +8,7 @@ if (commit !== process.env.GITHUB_SHA) throw new Error('Checkout differs from wo
 const ref = process.env.GITHUB_REF ?? '';
 const isTag = ref.startsWith('refs/tags/');
 if (!isTag && ref !== 'refs/heads/master') throw new Error('Nightly builds require master');
-const metadata = resolveVersion(commit, isTag ? ref.slice('refs/tags/'.length) : null, process.cwd(), 'v1.0.0');
+const metadata = resolveVersion(commit, isTag ? ref.slice('refs/tags/'.length) : null);
 const selected = selectedPlatforms(commit);
 const iosEnabled = selected.includes('ios');
 const androidEnabled = selected.includes('android');

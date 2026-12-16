@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Let users preserve useful local failure context and deliberately share a bounded, sanitized diagnostic report through public GitHub issues.
+Let users preserve useful local failure context and deliberately share a bounded diagnostic report through public GitHub issues.
 
 ## Requirements
 
@@ -18,7 +18,7 @@ The process-owned service SHALL collect structured diagnostics before discovery 
 #### Scenario: Guest or discarded provisional session
 
 - **WHEN** a guest connection fails or an unretained saved-mode session is deleted
-- **THEN** diagnostic incidents remain available under their own retention policy without retaining guest telemetry or the deleted ride
+- **THEN** diagnostics may retain classified packets and non-location telemetry under their own retention policy without creating guest ride history or retaining the deleted session
 
 #### Scenario: Frontend recreation
 
@@ -42,7 +42,7 @@ Reports SHALL include available app/build/channel, platform/OS/model, compatibil
 #### Scenario: Decode failure
 
 - **WHEN** a response fails framing, CRC, extent, layout or value validation
-- **THEN** diagnostics include available command kind, byte count and closed failure category without retaining response bytes or rejected values
+- **THEN** diagnostics include available command kind, byte count and closed failure category while preserving any classified discovery payload covered by Privacy by construction
 
 #### Scenario: Candidate build identity
 
@@ -80,7 +80,7 @@ The service SHALL capture up to 30 seconds of available recent events and up to 
 
 ### Requirement: Bounded retention and nonblocking failure
 
-Diagnostic journal and incident files SHALL occupy at most 8 MiB, retain at most ten incidents of at most 1 MiB each, and expire records after seven days. In-memory recent context SHALL contain at most 256 events of at most 1,024 bytes each. Work queues, retries and waits SHALL have numeric limits. Saturation or diagnostic I/O failure SHALL NOT block Bluetooth, telemetry or product persistence.
+Diagnostic journal and incident files SHALL occupy at most 8 MiB, retain at most ten incidents of at most 1 MiB each and 3 MiB combined, and expire records after seven days. In-memory recent context SHALL contain at most 256 events of at most 1,024 bytes each. Work queues, retries and waits SHALL have numeric limits. Saturation or diagnostic I/O failure SHALL NOT block Bluetooth, telemetry or product persistence.
 
 #### Scenario: Retention limit
 
@@ -104,36 +104,46 @@ Diagnostic journal and incident files SHALL occupy at most 8 MiB, retain at most
 
 ### Requirement: Privacy by construction
 
-Stored and exported diagnostics SHALL contain only bounded structured fields and classified diagnostic content. Configuration contents, telemetry values, schema fingerprints/signatures and sanitized protocol bytes SHALL be permitted. Coordinates, travelled routes, device identities, nicknames, credentials, paths and arbitrary firmware/error text SHALL remain excluded. Exports SHALL use report-local correlation and relative event times. Nothing SHALL be uploaded automatically.
+Diagnostics SHALL use bounded fields and classified payloads. Classified discovery payloads SHALL preserve hardware UUIDs, firmware text and CAN forwarding headers as received or sent. Other records SHALL exclude those fields. Diagnostics SHALL exclude coordinates, traveled routes, Bluetooth identifiers, nicknames, credentials, paths and raw errors. Exports SHALL use report-local correlation and relative times. Sharing SHALL be manual.
 
 #### Scenario: Adversarial private values
 
-- **WHEN** device names, firmware text, OS errors, frontend errors or identity/location-bearing protocol responses contain private sentinel strings, coordinates, credentials or control characters
+- **WHEN** Bluetooth names, OS errors, frontend errors or location-bearing or unclassified protocol responses contain private sentinel strings, coordinates, credentials or control characters
 - **THEN** neither local diagnostic records, prepared summary, ZIP, filename nor GitHub URL contains those values
 
 #### Scenario: Useful hardware model
 
 - **WHEN** a device or firmware reports arbitrary model text
-- **THEN** only a recognized normalized model/version or bounded structural facts are retained; unrecognized text is represented as unknown
+- **THEN** structured compatibility fields use recognized models, versions or bounded structural facts and mark unknown text as unknown. The original discovery payload remains intact within capture limits
 
 #### Scenario: Uncorrelated reports
 
 - **WHEN** reports are prepared separately for the same controller
-- **THEN** they contain no stable device alias or digest allowing device matching across reports
+- **THEN** their correlation fields contain no stable device alias or digest. The same hardware UUID may appear in both discovery payloads
 
 #### Scenario: Authorized technical content
 
 - **WHEN** configuration work or telemetry exchanges are captured
-- **THEN** configuration values and actual schema identities, decoded non-location telemetry and classified packet bytes are available within unchanged event/report bounds with explicit fragment offsets and truncation disclosure
+- **THEN** configuration values with nonempty text redacted, actual schema identities, decoded non-location telemetry and classified packet bytes are available within unchanged event/report bounds with explicit fragment offsets and truncation disclosure
 
 #### Scenario: Packet privacy boundary
 
-- **WHEN** packets contain routing wrappers, firmware identities, location fields or unclassified contents
+- **WHEN** packets outside discovery contain CAN wrappers, location fields or unclassified contents
 - **THEN** excluded fields are redacted or that raw packet is omitted with a closed reason; arbitrary unknown bytes are never dumped, and available decoded non-location telemetry remains eligible
+
+#### Scenario: Controller discovery traffic
+
+- **WHEN** the app sends or receives controller or auxiliary firmware, CAN inventory, controller CAN-ID verification or Refloat identity packets
+- **THEN** local diagnostics and the exported ZIP retain the exact classified payload bytes, including controller and BMS UUIDs, firmware text and outgoing CAN forwarding headers, within packet and report bounds
+
+#### Scenario: Recognized reply does not match a pending discovery request
+
+- **WHEN** a recognized discovery reply arrives with the wrong command or reports another CAN ID during verification
+- **THEN** its bytes and unexpected outcome are recorded against the pending request without completing that request
 
 ### Requirement: Immutable report preparation and export
 
-The export flow SHALL automatically prepare an immutable sanitized report for the newest retained incident or current context when none exists, then export exactly that report as a ZIP of at most 5 MiB. The ZIP SHALL contain only `report.md`, `events.jsonl` and `manifest.json`, including diagnostic format version, report ID, capture bounds, omissions, loss counts and completeness. Full recording archives SHALL NOT be embedded.
+The export flow SHALL automatically prepare an immutable report for the newest retained incident or current context when none exists, then export exactly that report as a ZIP of at most 5 MiB. The ZIP SHALL contain only `report.md`, `events.jsonl` and `manifest.json`, including diagnostic format version, report ID, capture bounds, omissions, loss counts and completeness. Full recording archives SHALL NOT be embedded.
 
 #### Scenario: Context changes after preparation
 
@@ -162,7 +172,7 @@ The export flow SHALL automatically prepare an immutable sanitized report for th
 
 ### Requirement: Single-button reporting
 
-Settings and relevant error surfaces SHALL offer the same single-button export flow on desktop and touch, without a visible preview, incident picker or additional diagnostic controls. Concise text SHALL explain privacy exclusions, manual GitHub attachment and public visibility. Capture limitations SHALL remain in the exported report. The backend clear operation SHALL remain supported without deleting product data, revoking active native file presentation or deleting external copies.
+Settings and error surfaces SHALL share one desktop and touch export control without a visible preview, incident picker or additional controls. Export text SHALL disclose discovery identifiers, firmware details, privacy exclusions, manual GitHub attachment and public visibility. Reports SHALL disclose capture limits. The backend SHALL support clearing diagnostic data while preserving product data, active native file presentation and external copies.
 
 #### Scenario: Primary pointer and keyboard activation
 
@@ -190,7 +200,7 @@ After export, the flow SHALL explain where and how users can manually report a r
 
 ### Requirement: Supported data compatibility
 
-Diagnostic storage and report versions SHALL be independent of owned product storage and portable session archive versions. New collection SHALL NOT rewrite supported catalogs, session schemas, historical diagnostic rows or archives. Frozen baseline fixtures and existing imports SHALL remain supported without a reset or pre-baseline recovery path.
+Diagnostic storage and ZIP manifests SHALL use version 2 independently of owned product storage and portable session archive versions. New collection SHALL NOT rewrite supported catalogs, session schemas, historical diagnostic rows or archives. Frozen baseline fixtures and existing imports SHALL remain supported without a reset or pre-baseline recovery path.
 
 #### Scenario: Upgrade and reopen
 

@@ -3,6 +3,9 @@
 Run commands from the repository root. [just](https://just.systems/) is the command
 runner: `just` (or `just --list`) lists the recipes in [justfile](justfile).
 
+Adding a battery pack? Follow the [preset guide](backends/core/product-store/BATTERY_PRESETS.md#add-a-pack).
+You can contribute a pack without setting up a native build.
+
 ## Setup
 
 Install Node.js 24 (with npm), `just`, and Rust via `rustup`. Native builds use
@@ -67,9 +70,10 @@ the project; you can also export it in your shell. See the
 `just run android` can omit the serial when only one device or emulator is connected.
 Start simulators/emulators through Xcode or Android Studio before selecting them.
 
-For an AltStore IPA, run `just ipa` on a Mac; it writes the IPA to the current
-directory. `just build` builds only the shared frontend and copies it into the
-Apple resources.
+On a Mac, run `just ipa` to create an [unsigned IPA](backends/apple/README.md#unsigned-ios-ipa)
+in the current directory. Follow the [iOS installation instructions](README.md#ios)
+to install it. `just build` builds only the shared frontend and copies it into
+the Apple resources.
 
 ## Develop with live reload
 
@@ -83,6 +87,10 @@ Open `http://127.0.0.1:11002` if the browser does not open automatically.
 Use `just run` to try the app in its native window or WebView.
 
 ## Verification
+
+Pull requests to `master` build and test the frontend and shared Rust backend on GitHub.
+For external forks, a maintainer reviews the changes and [approves the workflow run](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks).
+Signing and publishing stay in the release workflow.
 
 Run checks for what you changed, such as `just test frontend`, `just test core`,
 `just test apple` or `just test android`. `just verify` runs the comprehensive

@@ -14,18 +14,26 @@ attachment area and review your issue before submitting. The app does not prefil
 or submit issues. GitHub issues and attachments are public. Do not include route
 files, private screenshots or credentials.
 
-Reports contain `report.md`, `events.jsonl` and `manifest.json`. They include
-available build/firmware facts, connection generations, failure categories,
-request outcomes and timing/queue counters. Unrecognized text is omitted. Raw
-packets, exception messages/stacks, names, addresses, UUIDs, stable board IDs,
-location coordinates (including board GNSS), configurations and telemetry values
-are excluded. Report-local generation numbers cannot identify a device.
+The ZIP contains `report.md`, `events.jsonl` and `manifest.json`. See
+[Local diagnostic logs](../PRIVACY.md#local-diagnostic-logs) for what Float View
+collects and excludes. The report includes build and firmware details, connection
+generations, failure categories, request outcomes, timing and queue counters.
+It can also include configuration values, schema identities, sampled non-location
+telemetry and selected VESC packet payloads.
+
+Discovery records preserve the exact payload bytes, including controller and BMS
+UUIDs, firmware text and outgoing CAN forwarding headers. These bytes help diagnose
+which device answered a probe, even when the reply was unexpected. Generation
+numbers are local to a report, but hardware UUIDs can recur across reports.
+Nonempty configuration text is redacted. The collector omits unclassified and
+location-bearing packets, including telemetry packets with board GNSS coordinates.
 
 Diagnostics are independent of ride retention and available before successful
-controller setup, including guest connections. Local storage keeps at most three
-incidents, each at most 1 MiB, for seven days; the journal and incidents together
-are bounded to 8 MiB. The memory context is bounded to 256 records/30 seconds,
-so busy windows can be shorter. Repeated errors coalesce within 60 seconds.
+controller setup, including guest connections. Up to ten incidents can fit within
+the seven-day retention window. Each incident is limited to 1 MiB and all incidents
+share 3 MiB within the combined 8 MiB journal and incident budget. The app keeps
+up to 256 records from the last 30 seconds in memory, so busy windows can be
+shorter. Repeated errors coalesce within 60 seconds.
 Manual marks are limited to one per ten seconds. Loss, clipping and incomplete
 post-windows are disclosed; these logs are not a complete process crash report.
 
@@ -46,10 +54,12 @@ storage. Native recovery remains responsible when the service cannot start.
 The private diagnostic root is beside product storage: Apple
 `Application Support/FloatView/Diagnostics`, Android
 `files/float-view/diagnostics`. Test roots use a unique `.diagnostics` sibling.
-Version 1 diagnostic files are independent of product baseline 100 and recording
-portable archive versions. Unknown versions, malformed committed files and unexpected
-layouts remain untouched and make diagnostic storage unavailable. A torn final
-journal append is reported as incomplete; earlier valid data is preserved.
+Diagnostic storage and ZIP manifests use version 2 independently of product
+storage and session archives. The collector preserves version 1 incidents and
+journal entries when upgrading and can resume an interrupted upgrade.
+Unknown versions, malformed committed files and unexpected layouts remain
+untouched and make diagnostic storage unavailable. If the last journal write was
+interrupted, the collector reports incomplete data and preserves earlier entries.
 
 The existing authenticated control channel exposes `diagnostics.list` and
 `diagnostics.capture` with empty parameters, `diagnostics.prepare` with

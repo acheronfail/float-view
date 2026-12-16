@@ -85,9 +85,9 @@
               ? 'dark'
               : 'light'
             : preference;
-        document.documentElement.dataset.accent = ['purple', 'blue', 'teal', 'amber', 'rose'].includes(accent)
+        document.documentElement.dataset.accent = '%sveltekit.env.PUBLIC_ACCENT_IDS%'.split(',').includes(accent)
           ? accent
-          : 'teal';
+          : '%sveltekit.env.PUBLIC_DEFAULT_ACCENT%';
         document.documentElement.dataset.theme = effective;
         document.documentElement.style.colorScheme = effective;
         document

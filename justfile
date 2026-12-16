@@ -8,9 +8,9 @@ spec-check change="":
     export OPENSPEC_TELEMETRY=0
     change={{ quote(change) }}
     if [[ -n "$change" ]]; then
-      openspec validate "$change" --type change --no-interactive --json
+      openspec validate "$change" --type change --strict --no-interactive --json
     else
-      openspec validate --specs --no-interactive
+      openspec validate --specs --strict --no-interactive
       openspec validate --archived --strict --no-interactive
     fi
 
@@ -45,10 +45,6 @@ apple-packaging:
 android-rust-host:
     backends/core/build-android-runtime.sh host debug \
       "$PWD/backends/core/target/android/application-runtime-host/debug"
-
-android-rust-codec-test:
-    cd backends/android && ./gradlew testDebugUnitTest \
-      --tests fail.acheron.floatview.application.RustApplicationRuntimeTest
 
 android-rust-packaging:
     #!/usr/bin/env bash
@@ -160,7 +156,7 @@ mac-store-sandbox-check output:
 mac-store-package-check output:
     python3 backends/apple/mac-store.py package-check {{ quote(output) }}
 
-# Build a device IPA for AltStore to sign and install; no connected device required.
+# Build an unsigned iOS IPA for sideloading without a connected device.
 ipa: build
     #!/usr/bin/env bash
     set -euo pipefail
@@ -189,7 +185,7 @@ ipa: build
     (cd "$staging" && ditto -c -k --norsrc --noqtn --keepParent Payload FloatView.ipa)
     unzip -tq "$staging/FloatView.ipa"
     mv -f "$staging/FloatView.ipa" "$output"
-    printf 'AltStore IPA: %s\n' "$output"
+    printf 'Unsigned IPA: %s\n' "$output"
 
 # Build and launch with logs, or return after launch with --detach.
 [positional-arguments]
@@ -341,6 +337,6 @@ verify: build
     xcodebuild -project backends/apple/ios/float-view.xcodeproj -scheme float-view \
       -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
       -derivedDataPath /tmp/float-view-ios CODE_SIGNING_ALLOWED=NO clean build
-    cd conformance && npm run direct && npm run macos && npm run ios && npm run android
+    cd conformance && npm run test:methods && npm run direct && npm run macos && npm run ios && npm run android
     just audit
     cd conformance && node --strip-types src/audit-simulation.ts

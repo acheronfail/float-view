@@ -3,14 +3,17 @@ import { MAX_SESSION_DATA_FIELDS, type SessionFieldDescriptor } from '$lib/backe
 import { sessionChartGroups, sessionFieldIsChartable, sessionFieldMetadata } from './session-fields';
 import { sessionSeriesGroups } from './session-series-groups';
 
-it('loads stable and extension lines of one chart together', () => {
+it('loads the first complete chart independently, including extension lines', () => {
   const fields: SessionFieldDescriptor[] = [
     { name: 'packVoltageV', source: 'stable' },
     { name: 'motorCurrentA', source: 'stable' },
     { name: 'chargingVoltageV', source: 'extension' },
     { name: 'chargingCurrentA', source: 'extension' },
   ];
-  expect(sessionSeriesGroups(fields)).toEqual([[fields[0], fields[2], fields[1], fields[3]]]);
+  expect(sessionSeriesGroups(fields)).toEqual([
+    [fields[0], fields[2]],
+    [fields[1], fields[3]],
+  ]);
 });
 
 it('keeps complete charts within request limits and preserves every descriptor once', () => {

@@ -29,6 +29,7 @@ pub enum PruneError {
     Cancelled,
     Stale,
     Io,
+    Full,
     Database,
 }
 
@@ -110,6 +111,12 @@ impl Debug for SessionPruner {
 }
 
 impl SessionPruner {
+    /// A previously bucketed ride can only be coarsened by a whole multiple.
+    pub fn accepts_resolution(current: u64, target: u64) -> bool {
+        (1..=MAX_TARGET_RESOLUTION_SECONDS).contains(&target)
+            && (current == 0 || (target > current && target.is_multiple_of(current)))
+    }
+
     pub fn open(path: impl AsRef<Path>) -> Result<Self, PruneError> {
         let path = path.as_ref();
         if !path.is_file() {
@@ -161,7 +168,9 @@ impl SessionPruner {
             .map_err(map_sqlite)?;
         let marker = read_marker(&transaction).map_err(map_writer)?;
         let retained_resolution_seconds = read_retained_resolution(&transaction)?;
-        validate_resolution(retained_resolution_seconds, target_resolution_seconds)?;
+        if !Self::accepts_resolution(retained_resolution_seconds, target_resolution_seconds) {
+            return Err(PruneError::InvalidInput);
+        }
         validate_counts(&transaction, &marker)?;
         let protected = read_protected_sequences(&transaction, &marker)?;
         let keep = select_rows(&transaction, target_resolution_seconds, &protected)?;
@@ -252,14 +261,6 @@ fn estimate_reclaimable_bytes(
         .checked_mul(removed)
         .and_then(|bytes| bytes.checked_div(stored))
         .ok_or(PruneError::InvalidInput)
-}
-
-fn validate_resolution(current: u64, target: u64) -> Result<(), PruneError> {
-    if current > 0 && (target <= current || !target.is_multiple_of(current)) {
-        Err(PruneError::InvalidInput)
-    } else {
-        Ok(())
-    }
 }
 
 fn read_retained_resolution(connection: &Connection) -> Result<u64, PruneError> {
@@ -496,7 +497,8 @@ fn map_writer(error: WriterError) -> PruneError {
         }
         WriterError::Corrupt => PruneError::Corrupt,
         WriterError::Busy => PruneError::Busy,
-        WriterError::Full | WriterError::Io => PruneError::Io,
+        WriterError::Full => PruneError::Full,
+        WriterError::Io => PruneError::Io,
         WriterError::Database => PruneError::Database,
     }
 }
@@ -511,6 +513,7 @@ fn map_open(error: rusqlite::Error) -> PruneError {
 
 fn map_sqlite(error: rusqlite::Error) -> PruneError {
     match error.sqlite_error_code() {
+        Some(ErrorCode::DiskFull) => PruneError::Full,
         Some(ErrorCode::OperationInterrupted) => PruneError::Cancelled,
         Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => PruneError::Busy,
         Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => PruneError::Corrupt,

@@ -3,6 +3,19 @@ export interface Viewport {
   endElapsedMs: number;
 }
 
+export function coversViewport(range: Viewport, view: Viewport): boolean {
+  return range.startElapsedMs <= view.startElapsedMs && range.endElapsedMs >= view.endElapsedMs;
+}
+
+/** Leave half a window to pan in either direction, measured in compact time. */
+export function paddedViewport(view: Viewport, duration: number): Viewport {
+  const padding = Math.ceil((view.endElapsedMs - view.startElapsedMs) / 2);
+  return {
+    startElapsedMs: Math.max(0, view.startElapsedMs - padding),
+    endElapsedMs: Math.min(duration, view.endElapsedMs + padding),
+  };
+}
+
 export function clampViewport(viewport: Viewport, durationMs: number): Viewport {
   const duration = Math.max(1, Math.round(durationMs));
   const span = Math.max(1, Math.min(duration, Math.round(viewport.endElapsedMs - viewport.startElapsedMs)));
@@ -23,7 +36,8 @@ export function pinchViewport(
   initialDistancePx: number,
   nextDistancePx: number,
   midpointRatio: number,
-  durationMs: number
+  durationMs: number,
+  currentRatio = midpointRatio
 ): Viewport {
   if (
     !Number.isFinite(initialDistancePx) ||
@@ -37,9 +51,43 @@ export function pinchViewport(
   const midpoint = viewport.startElapsedMs + span * Math.max(0, Math.min(1, midpointRatio));
   return clampViewport(
     {
-      startElapsedMs: midpoint - nextSpan * Math.max(0, Math.min(1, midpointRatio)),
-      endElapsedMs: midpoint + nextSpan * (1 - Math.max(0, Math.min(1, midpointRatio))),
+      startElapsedMs: midpoint - nextSpan * currentRatio,
+      endElapsedMs: midpoint + nextSpan * (1 - currentRatio),
     },
     durationMs
   );
+}
+
+export function keyboardViewport(viewport: Viewport, key: string, durationMs: number): Viewport | null {
+  switch (key) {
+    case 'ArrowLeft':
+    case 'ArrowRight': {
+      const step = Math.max(1, Math.round((viewport.endElapsedMs - viewport.startElapsedMs) / 4));
+      return panViewport(viewport, key === 'ArrowLeft' ? -step : step, durationMs);
+    }
+    case '+':
+    case '-':
+      return pinchViewport(viewport, 1, key === '+' ? 2 : 0.5, 0.5, durationMs);
+    case 'Home':
+      return { startElapsedMs: 0, endElapsedMs: durationMs };
+    default:
+      return null;
+  }
+}
+
+export type TimelinePart = 'start' | 'window' | 'end';
+
+export function moveTimelinePart(view: Viewport, part: TimelinePart, delta: number, duration: number): Viewport {
+  const { startElapsedMs, endElapsedMs } = view;
+  if (part === 'start')
+    return {
+      startElapsedMs: Math.max(0, Math.min(endElapsedMs - 1, Math.round(startElapsedMs + delta))),
+      endElapsedMs,
+    };
+  if (part === 'end')
+    return {
+      startElapsedMs,
+      endElapsedMs: Math.min(duration, Math.max(startElapsedMs + 1, Math.round(endElapsedMs + delta))),
+    };
+  return panViewport(view, delta, duration);
 }

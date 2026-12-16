@@ -1,8 +1,7 @@
-//! Bounded direct/CAN controller-discovery decisions.
+//! Identifies and selects controllers on direct and CAN routes.
 //!
-//! This safe candidate consumes already-decoded facts and returns ordered work
-//! for a future Rust runtime. It owns no transport, scheduler, persistence,
-//! host ABI, callback, local server, or OS behavior and remains unselected.
+//! The discovery state machine consumes decoded identities and routing hints
+//! and returns ordered requests for the caller to schedule.
 
 #![forbid(unsafe_code)]
 

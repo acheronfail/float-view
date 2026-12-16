@@ -141,6 +141,8 @@ describe('session chart field metadata', () => {
     expect(sessionChartField('controllerTempC').precision).toBe(1);
     expect(formatSessionFieldValue('controllerTempC', 30.6875)).toBe('30.7');
     expect(sessionChartField('motorCurrentA').precision).toBe(2);
+    expect(formatSessionFieldValue('batteryCurrentA', -1.64e-16)).toBe('0.00');
+    expect(formatSessionFieldValue('motorCurrentA', -0.006)).toBe('-0.01');
     expect(formatSessionFieldValue('motorCurrentA', 12.3456)).toBe('12.35');
   });
 });

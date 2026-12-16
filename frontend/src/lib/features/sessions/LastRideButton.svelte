@@ -7,18 +7,24 @@
   import { latestRideBoard } from './last-ride';
   import { sessionStartDateLabel } from './session-label';
 
-  const board = $derived(latestRideBoard(backendState.savedDevices));
-  const savedDeviceId = $derived(board?.savedDeviceId);
+  const latestBoardId = $derived(latestRideBoard(backendState.savedDevices)?.savedDeviceId);
+  const nextBoardId = $derived(latestRideBoard(backendState.savedDevices, latestBoardId)?.savedDeviceId);
+  const activeRideId = $derived(
+    backendState.snapshot?.activeConnection?.activeSession?.sessionId ?? backendState.snapshot?.pausedRide?.sessionId
+  );
   // Snapshot objects are replaced even when the session catalog is unchanged.
   const catalogRevision = $derived(backendState.sessionCatalogRevision);
   const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
-  let loaded = $state<{ savedDeviceId: string; session: SessionSummary | null } | null>(null);
-  const session = $derived(loaded?.savedDeviceId === savedDeviceId ? loaded?.session : null);
+  let loaded = $state<{ savedDeviceId: string; session: SessionSummary } | null>(null);
+  const session = $derived(loaded?.session.sessionId === activeRideId ? null : loaded?.session);
+  const board = $derived(backendState.savedDevices.find((device) => device.savedDeviceId === loaded?.savedDeviceId));
   let error = $state<string | null>(null);
   let retry = $state(0);
 
   $effect(() => {
-    const id = savedDeviceId;
+    const id = latestBoardId;
+    const otherId = nextBoardId;
+    const activeId = activeRideId;
     const revision = catalogRevision;
     void retry;
     error = null;
@@ -27,16 +33,29 @@
       return;
     }
     let cancelled = false;
-    void backendState.listSessions(id, 1).then(
-      (page) => {
-        if (!cancelled && page.catalogRevision === revision) {
-          loaded = { savedDeviceId: id, session: page.items[0] ?? null };
+
+    async function loadLatest(savedDeviceId: string) {
+      const isFinished = (session: SessionSummary) => session.state !== 'active' && session.sessionId !== activeId;
+      // The catalog allows one active ride, so two entries are enough on its board.
+      const page = await backendState.listSessions(savedDeviceId, 2);
+      if (cancelled || page.catalogRevision !== revision) return;
+      const session = page.items.find(isFinished);
+      if (otherId && (!session || session !== page.items[0])) {
+        // When the newest entry is skipped, compare with the newest ride on any other board.
+        const otherPage = await backendState.listSessions(otherId, 1);
+        if (cancelled || otherPage.catalogRevision !== revision) return;
+        const otherSession = otherPage.items.find(isFinished);
+        if (otherSession && (!session || Date.parse(otherSession.startedAt) > Date.parse(session.startedAt))) {
+          loaded = { savedDeviceId: otherId, session: otherSession };
+          return;
         }
-      },
-      (cause) => {
-        if (!cancelled) error = cause instanceof Error ? cause.message : String(cause);
       }
-    );
+      loaded = session ? { savedDeviceId, session } : null;
+    }
+
+    void loadLatest(id).catch((cause) => {
+      if (!cancelled) error = cause instanceof Error ? cause.message : String(cause);
+    });
     return () => {
       cancelled = true;
     };

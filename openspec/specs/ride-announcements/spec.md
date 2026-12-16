@@ -113,7 +113,7 @@ The enabled load rule SHALL use the live gauge component calculations and one sh
 
 ### Requirement: Repeat cadence without backlog
 
-For speed, load and footpad rules, the first qualifying reading SHALL trigger an immediate attempt when cooldown permits. Subsequent speed/load/footpad attempts SHALL be separated by at least the configured interval using monotonic time and SHALL use the latest eligible value. Below-threshold crossings, settings edits and failed attempts SHALL not bypass cooldown. Busy playback SHALL cause due announcements to be skipped, not queued. Missed intervals SHALL not produce catch-up speech. Battery charge SHALL use its separate fixed cadence and shared-slot priority rules.
+For speed, load and footpad rules, the first qualifying reading SHALL trigger an immediate attempt when cooldown permits. Subsequent speed/load/footpad attempts SHALL be separated by at least the configured interval using monotonic time and SHALL use the latest eligible value. Below-threshold crossings, settings edits and failed attempts SHALL not bypass cooldown. Battery charge SHALL use its separate fixed cadence and shared-slot priority rules.
 
 #### Scenario: Continued excess
 
@@ -129,6 +129,7 @@ For speed, load and footpad rules, the first qualifying reading SHALL trigger an
 
 - **WHEN** an utterance lasts longer than the interval or execution resumes after missed intervals
 - **THEN** utterances never overlap and old intervals are not replayed
+- **AND** busy playback skips due announcements without queuing or catching up missed intervals
 
 ### Requirement: Lifecycle and connection isolation
 
@@ -185,7 +186,13 @@ Hosts SHALL use native speech with an installed offline-capable voice and reques
 
 ### Requirement: Bounded speech admission and recovery
 
-The service SHALL admit at most one active utterance across automatic and test speech, with no pending utterance queue and a ten-second terminal deadline. A busy automatic attempt SHALL be dropped. A busy test SHALL fail with invalid_state. Manual tests SHALL ignore the automatic repeat interval and MAY repeat immediately after the previous utterance finishes. Each admitted test SHALL advance the speed/load/footpad automatic cooldown without advancing battery charge cooldowns. Audio readiness SHALL refresh at bounded native lifecycle opportunities, allowing recovery without app restart or continuous initialization retries. Normal logs SHALL omit spoken readings and private identity.
+The service SHALL admit at most one active utterance across automatic and test speech, with no pending utterance queue and a ten-second terminal deadline. A busy automatic attempt SHALL be dropped. A busy test SHALL fail with invalid_state. Audio readiness SHALL refresh at bounded native lifecycle opportunities, allowing recovery without app restart or continuous initialization retries. Normal logs SHALL omit spoken readings and private identity.
+
+#### Scenario: Manual test cooldown
+
+- **WHEN** admitting a manual test
+- **THEN** the automatic repeat interval does not block it, so tests may repeat immediately after completion
+- **AND** each admission advances the speed/load/footpad automatic cooldown and leaves battery charge cooldowns unchanged
 
 #### Scenario: Concurrent test and automatic trigger
 
@@ -627,6 +634,13 @@ Temperature announcements SHALL use valid readings less than two seconds old for
 ### Requirement: Temperature announcement playback
 
 Temperature speech SHALL use the shared ride announcement cooldown and speech slot. It SHALL name each qualifying group and say “temp” and its rounded value in the selected units without speaking the unit, with battery cells first when both qualify. The BMS circuitry label in speech SHALL be “BMS”. Temperature speech SHALL precede other phrases in a shared utterance. Battery voltage warning priority SHALL still apply.
+
+#### Scenario: Temperature is the only enabled announcement
+
+- **WHEN** only temperature announcements are enabled and announcement volume is above zero
+- **THEN** Android SHALL request the same background playback support as for other ride announcements
+- **WHEN** the user sets the volume to zero or disables the last announcement
+- **THEN** the service SHALL stop requesting playback support
 
 #### Scenario: Both groups qualify at a due attempt
 

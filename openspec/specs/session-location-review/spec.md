@@ -84,7 +84,7 @@ The chart and map SHALL use one selected session-relative elapsed-time value. Se
 
 ### Requirement: Deterministic CSV location projection
 
-When `includeGpsLocationWhenExporting` is enabled, CSV export SHALL add `gpsAccuracy`, `gpsLongitude`, and `gpsLatitude` columns to telemetry rows by selecting the nearest eligible recorded location point within the documented tolerance and repeating that point's values across eligible rows. Equal-distance candidates SHALL be resolved by the lower location sequence, and rows without an eligible point SHALL contain blank GPS fields. CSV SHALL NOT interpolate coordinates; the independent location track remains available through session review and bounded location reads.
+When `includeGpsLocationWhenExporting` is enabled, CSV export SHALL add `gpsAccuracy`, `gpsLongitude`, and `gpsLatitude` columns to telemetry rows by selecting the nearest eligible recorded location point within the documented tolerance and repeating that point's values across eligible rows. Equal-distance candidates SHALL be resolved by the lower location sequence, and rows without an eligible point SHALL contain blank GPS fields. CSV SHALL NOT interpolate coordinates.
 
 #### Scenario: Repeated nearest location
 

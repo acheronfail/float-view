@@ -1,11 +1,20 @@
+import accents from '../../../../backends/core/product-store/src/accents.json' with { type: 'json' };
+import appearanceCatalog from '../../../../backends/core/product-store/src/board-appearance.json' with { type: 'json' };
+import dashboardCatalog from '../../../../backends/core/product-store/src/dashboard.json' with { type: 'json' };
+import recordingSettings from '../../../../backends/core/product-store/src/recording-settings.json' with { type: 'json' };
+export { dashboardCatalog, recordingSettings };
+
 export const MAX_MESSAGE_BYTES = 65_536;
 export const MAX_SESSION_DATA_REQUEST_BYTES = 16_384;
 export const MAX_SESSION_DATA_RESPONSE_BYTES = 4 * 1024 * 1024;
 export const MAX_APP_TRANSFER_BYTES = 2 * 1024 * 1024 * 1024;
 export const MAX_SESSION_IMPORT_BYTES = 128 * 1024 * 1024;
 export const MAX_SESSION_DATA_FIELDS = 16;
+export const MAX_MAP_INTERVALS = 128;
+export const ENERGY_COUNTERS = ['wattHoursDrawnWh', 'wattHoursChargedWh'] as const;
 export const MAX_SESSION_SERIES_BUCKETS = 1_024;
 export const MAX_SESSION_SERIES_OBSERVATIONS = 65_536;
+export const MAX_SESSION_RIDE_TIME_INTERVALS = 4_096;
 export const MAX_SESSION_SAMPLE_ROWS = 2_000;
 export const MAX_SESSION_EVENT_ROWS = 500;
 export const MAX_SESSION_LOCATION_ROWS = 2_000;
@@ -734,38 +743,18 @@ export interface BoardProfile {
   missingFields: string[];
 }
 
-export const boardAppearanceColours = [
-  ['Black', '#17191d'],
-  ['Graphite', '#59616b'],
-  ['Silver', '#a9afb8'],
-  ['Chalk', '#e4e7eb'],
-  ['White', '#ffffff'],
-  ['Red', '#ed5555'],
-  ['Orange', '#db8a57'],
-  ['Yellow', '#f4d84d'],
-  ['Gold', '#d4b45f'],
-  ['Lime', '#b4d94e'],
-  ['Green', '#4dbb75'],
-  ['Forest', '#307653'],
-  ['Teal', '#38a59c'],
-  ['Seafoam', '#a2d4d8'],
-  ['Cyan', '#4ccfe0'],
-  ['Blue', '#82aee0'],
-  ['Royal blue', '#4778e8'],
-  ['Indigo', '#7866d8'],
-  ['Purple', '#b49bd4'],
-  ['Pink', '#e780b1'],
-  ['Brown', '#9b6d4b'],
-  ['Sand', '#d9c1a5'],
-] as const;
-export type BoardColour = (typeof boardAppearanceColours)[number][1];
-/** Stable, one-based style IDs. Hooks: 1 none, 2 fender-mounted, 3 inward-facing tips.
- * Fender: 1 none, 2 split, 3 full. Fender-mounted hooks require a fender. */
+export const boardStyles = appearanceCatalog.styles;
+export type BoardColour = keyof typeof appearanceCatalog.colours;
+export const boardAppearanceColours = Object.entries(appearanceCatalog.colours).map(
+  ([hex, name]) => [name, hex as BoardColour] as const
+);
+type StyleId<T> = keyof T extends `${infer N extends number}` ? N : never;
+/** Stable, one-based style IDs. Fender-mounted hooks require a fender. */
 export interface BoardAppearance {
-  rail: 1 | 2 | 3 | 4 | 5 | 6;
-  tyre: 1 | 2;
-  fender: 1 | 2 | 3;
-  hooks: 1 | 2 | 3;
+  rail: StyleId<typeof boardStyles.rail>;
+  tyre: StyleId<typeof boardStyles.tyre>;
+  fender: StyleId<typeof boardStyles.fender>;
+  hooks: StyleId<typeof boardStyles.hooks>;
   leftTop: BoardColour;
   leftBottom: BoardColour;
   rightTop: BoardColour;
@@ -775,20 +764,7 @@ export interface BoardAppearance {
   fenders: BoardColour;
   hookColour: BoardColour;
 }
-export const defaultBoardAppearance: Readonly<BoardAppearance> = {
-  rail: 1,
-  tyre: 1,
-  fender: 1,
-  hooks: 1,
-  leftTop: '#a9afb8',
-  leftBottom: '#a9afb8',
-  rightTop: '#a9afb8',
-  rightBottom: '#a9afb8',
-  rubber: '#59616b',
-  rim: '#17191d',
-  fenders: '#a9afb8',
-  hookColour: '#ffffff',
-};
+export const defaultBoardAppearance = appearanceCatalog.defaults as Readonly<BoardAppearance>;
 
 export type SessionState = 'active' | 'completed' | 'interrupted' | 'partial' | 'failed';
 
@@ -949,6 +925,23 @@ export interface ConnectionContext {
   transport: ContextFirmware;
   connection: ControllerConnection;
 }
+export interface RecordedSetting {
+  name: string;
+  label: string;
+  value: number | boolean | string;
+  scale: number;
+  precision: number | null;
+  suffix: string;
+  choice: string | null;
+}
+export interface RecordedTune {
+  sequence: number;
+  elapsedMs: number;
+  settings: RecordedSetting[];
+}
+export const MAX_RECORDED_TUNES = 128;
+export const MAX_TUNE_PAGE = 3;
+
 export interface ConnectionContextEvent {
   sequence: number;
   elapsedMs: number;
@@ -964,6 +957,7 @@ export interface SessionMetadata {
   /** Exact last-before/first-after timestamps from explicit recording boundaries only. */
   recordingBreaks: SessionRecordingBreak[];
   connectionContextCount: number;
+  tuneCount: number;
   markerCount: number;
   summary: SessionSummary;
   /** Fields with at least one recorded value at or before snapshot; zero counts as a value.
@@ -983,8 +977,9 @@ export interface SessionListPage {
   nextCursor: string | null;
 }
 
-export type SessionOperationKind = 'delete' | 'prunePreview' | 'prune';
+export type SessionOperationKind = 'prunePreview' | 'prune';
 export type SessionOperationStatus =
+  | 'awaitingResume'
   | 'queued'
   | 'running'
   | 'reclaiming'
@@ -1000,8 +995,18 @@ export interface SessionOperationState {
   sessionId: string | null;
   scope: 'one' | 'all';
   targetResolutionSeconds: number | null;
+  /** A completed prune preview counts all reviewed sessions, including skips. */
   completedSessions: number;
+  /** For a completed preview, the subset that would lose samples. */
   eligibleSessions: number | null;
+  /** Terminal pruning only. Recovered bytes measure file lengths, never preview estimates. */
+  pruneOutcome?: {
+    prunedSessions: number;
+    unchangedSessions: number;
+    recoveredBytes: number | null;
+    cleanupPending: boolean;
+    cleanupIncomplete: boolean;
+  } | null;
   error: BackendError | null;
 }
 
@@ -1014,7 +1019,15 @@ export interface SessionPrunePreview {
   skipReason: string | null;
 }
 
-export type AccentPreference = 'purple' | 'blue' | 'teal' | 'amber' | 'rose';
+export type AccentPreference = keyof typeof accents.choices;
+export const defaultAccent = accents.default as AccentPreference;
+export const accentPresets = Object.entries(accents.choices).map(([value, label]) => ({
+  value: value as AccentPreference,
+  label,
+}));
+export function isAccentPreference(value: unknown): value is AccentPreference {
+  return typeof value === 'string' && Object.hasOwn(accents.choices, value);
+}
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type UnitPreference = 'metric' | 'imperial';
 export const measurementKinds = ['speed', 'distance', 'elevation', 'temperature'] as const;
@@ -1026,78 +1039,27 @@ export const defaultUnitPreferences: Readonly<UnitPreferences> = {
   temperature: 'metric',
 };
 
-export const liveWidgetFields = [
-  'empty',
-  'headlights',
-  'leds',
-  'themeToggle',
-  'fieldWeakeningCurrentA',
-  'motorCurrentA',
-  'batteryCurrentA',
-  'powerW',
-  'packVoltageV',
-  'dutyCycle',
-  'driveLoad',
-  'estimatedBatteryLevel',
-  'batteryLevel',
-  'speedKph',
-  'maxSpeedKph',
-  'distanceM',
-  'odometerM',
-  'altitudeM',
-  'elapsedMs',
-  'erpm',
-  'controllerTempC',
-  'motorTempC',
-  'highestTempC',
-  'bmsStateOfCharge',
-  'bmsStateOfHealth',
-  'bmsTotalVoltageV',
-  'bmsInputCurrentA',
-  'bmsChargeVoltageV',
-  'bmsMinCellVoltageV',
-  'bmsMaxCellVoltageV',
-  'bmsCellVoltageSpreadV',
-  'bmsHighestCellTempC',
-  'bmsIcTempC',
-  'bmsHumidityPercent',
-  'directionalMotorCurrentA',
-  'filteredMotorCurrentA',
-  'requestedBalanceCurrentA',
-  'boosterCurrentA',
-  'pitchDeg',
-  'balancePitchDeg',
-  'rollDeg',
-  'footpadAdc1V',
-  'footpadAdc2V',
-  'remoteInput',
-  'setpointDeg',
-  'atrSetpointDeg',
-  'brakeTiltSetpointDeg',
-  'torqueTiltSetpointDeg',
-  'turnTiltSetpointDeg',
-  'remoteSetpointDeg',
-  'atrAccelerationDifferenceErpmPerSecond',
-  'atrSpeedBoost',
-  'ampHoursDrawnAh',
-  'ampHoursChargedAh',
-  'ampHoursNetAh',
-  'wattHoursDrawnWh',
-  'wattHoursChargedWh',
-  'wattHoursNetWh',
-  'chargingCurrentA',
-  'chargingVoltageV',
-] as const;
-export type LiveWidgetField = (typeof liveWidgetFields)[number];
-export type DashboardReading = Exclude<LiveWidgetField, 'empty' | 'headlights' | 'leds' | 'themeToggle'>;
+export type DashboardReading = keyof typeof dashboardCatalog.readings;
+export type LiveWidgetField = DashboardReading | keyof typeof dashboardCatalog.slots;
+export const dashboardReadings = Object.keys(dashboardCatalog.readings) as DashboardReading[];
+export const liveWidgetFields: LiveWidgetField[] = [
+  ...(Object.keys(dashboardCatalog.slots) as (keyof typeof dashboardCatalog.slots)[]),
+  ...dashboardReadings,
+];
 export interface DashboardDimensions {
   /** Integer cell spans, independently bounded to 1–4. */
   columns: number;
   rows: number;
 }
 /** Existing named footprints remain supported; new selections use explicit dimensions. */
-export type DashboardSize = 'compact' | 'medium' | 'large' | DashboardDimensions;
-export type DashboardPresentation = 'number' | 'bar' | 'gauge' | 'trend';
+export type DashboardSize = keyof typeof dashboardCatalog.sizes | DashboardDimensions;
+export type DashboardPresentation = keyof typeof dashboardCatalog.presentations;
+export type DashboardVisual = keyof typeof dashboardCatalog.visuals;
+export type DashboardAction = keyof typeof dashboardCatalog.actions;
+export type DashboardControl = Extract<RefloatControl, keyof typeof dashboardCatalog.slots>;
+export const dashboardControls = Object.entries(dashboardCatalog.slots)
+  .filter(([, slot]) => 'control' in slot && slot.control)
+  .map(([key]) => key as DashboardControl);
 /** Ranges use metric display units: km/h, km, °C, percent, ms, or the catalogue unit. */
 export interface DashboardRange {
   min: number;
@@ -1105,9 +1067,9 @@ export interface DashboardRange {
 }
 export type DashboardWidget = { id: string; size: DashboardSize } & (
   | { kind: 'reading'; field: DashboardReading; presentation: DashboardPresentation; range?: DashboardRange }
-  | { kind: 'visual'; visual: 'speedGauge' | 'battery' | 'temperatures' | 'footpads' }
-  | { kind: 'control'; control: 'headlights' | 'leds' }
-  | { kind: 'action'; action: 'rideMarker' | 'themeToggle' }
+  | { kind: 'visual'; visual: DashboardVisual }
+  | { kind: 'control'; control: DashboardControl }
+  | { kind: 'action'; action: DashboardAction }
 );
 /** Closed version-1 shape: <=24 widgets, unique 1–64 ASCII identifier IDs, <=8,192 UTF-8 bytes.
  * The complete Board Profile remains bounded to 16,384 bytes. */
@@ -1115,10 +1077,10 @@ export interface CustomDashboard {
   version: 1;
   widgets: DashboardWidget[];
 }
-export const MAX_DASHBOARD_WIDGETS = 24;
-export const MAX_DASHBOARD_BYTES = 8192;
+export const MAX_DASHBOARD_WIDGETS = dashboardCatalog.maxWidgets;
+export const MAX_DASHBOARD_BYTES = dashboardCatalog.maxBytes;
 export type LiveWidgetSlots = [LiveWidgetField, LiveWidgetField, LiveWidgetField, LiveWidgetField, LiveWidgetField];
-export const defaultLiveWidgetSlots: LiveWidgetSlots = ['empty', 'powerW', 'elapsedMs', 'odometerM', 'distanceM'];
+export const defaultLiveWidgetSlots = dashboardCatalog.defaultSlots as LiveWidgetSlots;
 
 export interface SessionDisplayOptions {
   bothFootpadsOff: boolean;
@@ -1467,6 +1429,7 @@ export interface BackendMethods {
     };
     result: SavedDevice;
   };
+  /** Idempotent. Acceptance confirms durable removal from history. File cleanup may follow. */
   'savedDevice.delete': { params: { savedDeviceId: string }; result: Accepted };
   'announcements.openVoiceSettings': { params: Record<string, never>; result: { accepted: true } };
   /** Manual preview: requires a free speech slot, independent of the automatic repeat interval. */
@@ -1507,13 +1470,15 @@ export interface BackendMethods {
   'session.export.status': { params: { operationId: string }; result: SessionExportProgress };
   'session.export.cancel': { params: { operationId: string }; result: SessionExportProgress };
   'session.delete': { params: { sessionId: string }; result: Accepted };
-  'session.delete.cancel': { params: { operationId: string }; result: SessionOperationState };
   'session.prune.preview': {
     params: { scope: 'one' | 'all'; sessionId?: string; targetResolutionSeconds: number };
     result: SessionPrunePreview;
   };
+  'session.prune.resume': { params: { operationId: string }; result: SessionOperationState };
   'session.prune.start': {
-    params: { scope: 'one' | 'all'; sessionId?: string; targetResolutionSeconds: number };
+    params:
+      | { scope: 'one'; sessionId: string; targetResolutionSeconds: number }
+      | { scope: 'all'; previewOperationId: string; targetResolutionSeconds: number };
     result: SessionOperationState;
   };
   'session.prune.cancel': { params: { operationId: string }; result: SessionOperationState };

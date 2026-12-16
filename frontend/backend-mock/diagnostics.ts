@@ -95,7 +95,7 @@ export class MockDiagnostics {
       const complete = !incident || now - incident.created >= 10_000;
       const preview = {
         reportId,
-        summary: `Float View diagnostic report ${reportId}\nBuild: mock\nReason: ${incident?.reason ?? 'manual'}\nComplete capture: ${complete}\nController/motor/battery: unknown\n\nIncludes structured connection, protocol, lifecycle and timing facts.\nIncludes configuration contents, schema identities, non-location telemetry and classified protocol payloads.\nExcludes routes, device identifiers, credentials, raw errors and unclassified or location-bearing packets.\n`,
+        summary: `Float View diagnostic report ${reportId}\nBuild: mock\nReason: ${incident?.reason ?? 'manual'}\nComplete capture: ${complete}\nController/motor/battery: unknown\n\nIncludes structured connection, protocol, lifecycle and timing facts.\nIncludes configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, Bluetooth identifiers, credentials, raw errors and unclassified or location-bearing packets.\n`,
         complete,
         clipped: false,
         droppedRecords: 0,

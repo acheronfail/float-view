@@ -28,7 +28,7 @@ struct WebView: UIViewRepresentable {
     let configuration = WKWebViewConfiguration()
     configuration.applicationNameForUserAgent = "FloatView/\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "development")"
     configuration.userContentController.add(context.coordinator, name: "floatViewBackNavigation")
-
+    configuration.userContentController.add(context.coordinator, name: "floatViewFeedback")
     #if DEBUG
       configuration.userContentController.add(context.coordinator, name: "floatViewPerformance")
     #endif
@@ -57,6 +57,7 @@ struct WebView: UIViewRepresentable {
   static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
     coordinator.stopEdgeBack()
     webView.configuration.userContentController.removeScriptMessageHandler(forName: "floatViewBackNavigation")
+    webView.configuration.userContentController.removeScriptMessageHandler(forName: "floatViewFeedback")
     #if DEBUG
       webView.configuration.userContentController.removeScriptMessageHandler(forName: "floatViewPerformance")
     #endif
@@ -384,6 +385,14 @@ struct WebView: UIViewRepresentable {
     }
 
     func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
+      if message.name == "floatViewFeedback" {
+        guard message.frameInfo.isMainFrame,
+              isBackendPage(message.frameInfo.request.url, backendURL: loadedURL),
+              message.body as? String == "selection"
+        else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        return
+      }
       if message.name == "floatViewBackNavigation" {
         guard message.frameInfo.isMainFrame,
               isBackendPage(message.frameInfo.request.url, backendURL: loadedURL),

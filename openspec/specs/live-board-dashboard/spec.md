@@ -32,7 +32,7 @@ The live-board screen SHALL remain subordinate without primary tabs. Live SHALL 
 
 ### Requirement: Live connection-state presentation
 
-The dashboard SHALL display the active connection's resolved board name, actual connection state, detected controller route, VESC version, Refloat package version, and VESC access mode when known. It SHALL label a direct route as direct and a CAN route with its CAN ID. A recognised test-version controller SHALL show read/write access beside the VESC and Refloat versions; read-only access SHALL retain a generic read-only label. Values SHALL render normally only while the connection is `ready`; every other active connection state SHALL retain and dim the latest sample. The view SHALL NOT display per-sample age or private controller identifiers.
+The dashboard SHALL show the resolved board name, connection state, controller route, VESC and Refloat versions and VESC access mode when known. It SHALL label direct routes as direct and CAN routes with their CAN ID. Only `ready` connections SHALL show readings at normal brightness. Other states SHALL retain and dim the latest sample. The dashboard SHALL hide private controller identifiers and limit sample age to [Detailed view](#requirement-detailed-sample-timing).
 
 #### Scenario: Direct connection
 
@@ -48,6 +48,11 @@ The dashboard SHALL display the active connection's resolved board name, actual 
 
 - **WHEN** authoritative firmware information reports an audited nonzero test-version marker
 - **THEN** the live firmware information shows `Read/write` beside the VESC and Refloat versions
+
+#### Scenario: Read-only firmware access
+
+- **WHEN** the controller provides read-only access
+- **THEN** the live firmware information shows a generic read-only label
 
 #### Scenario: Transient reconnect
 
@@ -81,7 +86,7 @@ The dashboard SHALL display the active connection's resolved board name, actual 
 
 ### Requirement: Active-session live summary
 
-The live view SHALL present the active saved session's sample count, riding elapsed time, total elapsed time, distance, maximum speed, maximum duty cycle, state, and integrity from the same authoritative snapshot as the latest persisted sample. When the connection is in guest mode and no active session exists, the live view SHALL present live telemetry and a clear temporary/no-history notice instead of session aggregates.
+For saved connections, Detailed view SHALL show an Active session section with sample count, ride time, total time, distance, maximum speed and maximum duty cycle. The values SHALL come from the same authoritative snapshot as the latest persisted sample. For guest connections, Detailed view SHALL omit the entire Active session section and keep live telemetry available.
 
 #### Scenario: Persisted sample updates summary
 
@@ -91,12 +96,13 @@ The live view SHALL present the active saved session's sample count, riding elap
 #### Scenario: Guest sample updates live view
 
 - **WHEN** a guest sample is published for live display
-- **THEN** the dashboard updates its telemetry, may show the current-ride `distanceM` value when Refloat supplies it, shows that the connection is not being saved or tracked, and renders no fabricated session aggregate or lifetime odometer value
+- **THEN** the dashboard updates its telemetry and may show current-ride `distanceM` when Refloat supplies it, without fabricating session aggregates or a lifetime odometer value
+- **AND** Board actions and [Live charts](#requirement-live-charts-overlay) explain that guest rides are not saved. Detailed view shows no session rows or placeholders
 
 #### Scenario: Unavailable aggregate
 
 - **WHEN** an optional saved-session aggregate has not been established
-- **THEN** its assigned cell displays a placeholder rather than a fabricated zero
+- **THEN** its assigned cell displays a placeholder. A measured zero remains visible as zero
 
 ### Requirement: Momentary Remote tilt surface
 
@@ -226,23 +232,18 @@ The live header SHALL open one accessible Board actions overlay. Actions SHALL u
 - **AND** Disconnect and Shut down share one split row, and ride finalization remains available through the paused ride or session surfaces
 - **AND** Back to app opens Sessions without changing the connection
 
-### Requirement: Live board-configuration sheet
+### Requirement: Live board configuration
 
-Board profile SHALL open a modal bottom sheet that covers almost the entire viewport and renders the same board configuration editor as the routed Boards flow, including the optional preferred CAN ID. The sheet SHALL respect safe areas, contain focus, provide a close control, dismiss from Escape or backdrop activation, and restore focus to its trigger.
+Board profile SHALL open the shared [Board Profile editor](../app-navigation/spec.md#requirement-routed-saved-board-configuration) over Live for the identified active board.
 
 #### Scenario: Open live configuration
 
-- **WHEN** the user selects Board profile for an identified active board
-- **THEN** the sheet opens over the live dashboard and displays the board's resolved name, editable custom name, read-only platform Bluetooth identifier, optional preferred CAN ID, and remaining Board Profile fields
-
-#### Scenario: Backdrop dismissal after text edit
-
-- **WHEN** backdrop activation blurs a valid edited text field
-- **THEN** the resulting save completes before the sheet dismisses and the updated authoritative value is visible after dismissal
+- **WHEN** the user selects Board profile
+- **THEN** the editor shows the board's resolved name, editable custom name, read-only platform Bluetooth identifier when available, optional preferred CAN ID and remaining Board Profile fields
 
 #### Scenario: Reconnecting while configuring
 
-- **WHEN** the active connection begins reconnecting while its configuration sheet is open
+- **WHEN** the active connection begins reconnecting while its editor is open
 - **THEN** local board configuration remains usable and the underlying live status reflects reconnecting
 
 ### Requirement: Conditional disconnect confirmation
@@ -283,6 +284,26 @@ The shared live view SHALL present an accessible modal controller-selection prom
 - **WHEN** the user activates one candidate with a primary pointer or keyboard
 - **THEN** the frontend sends one selection request, prevents duplicate activation while pending, and follows subsequent authoritative state
 
+#### Scenario: User disconnects instead
+
+- **WHEN** the user chooses to disconnect while the prompt is visible
+- **THEN** the frontend requests disconnection and closes the prompt when authoritative state removes the active connection
+
+### Requirement: Detailed sample timing
+
+In Source availability, Detailed view SHALL show Realtime sample as the local observation time (`HH:mm:ss.SSS`) and Slow sample as the age of the latest slow reading relative to the device clock. Age SHALL update while the sample is retained, even without new telemetry. The same rules apply to [compact and selectable readings](../refloat-telemetry-pipeline/spec.md#requirement-durable-detailed-telemetry-lifecycle).
+
+#### Scenario: Retained sample during reconnect
+
+- **WHEN** the device reconnects with no new readings for five seconds
+- **THEN** the realtime timestamp stays fixed and a slow reading that was 250 ms old is now 5.25 seconds old, rounded for display
+
+#### Scenario: Missing or invalid timestamps
+
+- **WHEN** either timestamp is missing or invalid
+- **THEN** its row shows `Unavailable` independently of the other row
+- **AND** a slow observation in the future shows `Unavailable` until the device clock catches up
+
 ### Requirement: Detailed live board telemetry
 
 The shared live dashboard SHALL present available detailed telemetry in coherent groups for motion, electrical load, temperatures, rider input, control contributions, and accumulated values. It SHALL clearly distinguish measured, requested, directional, filtered, booster, and field-weakening currents in amperes and duty as a ratio. It SHALL NOT derive or display torque or current utilization. Missing values SHALL display as unavailable rather than zero.
@@ -296,6 +317,32 @@ The shared live dashboard SHALL present available detailed telemetry in coherent
 
 - **WHEN** the selected legacy detail level does not provide a field shown by the dashboard
 - **THEN** that field is hidden or marked unavailable and is not displayed as zero
+
+### Requirement: Shared charging indication
+
+The Live header, Live and Custom battery widgets and Detailed view SHALL use the same charging state. Charging requires a ready board and either the Refloat charging flag or an attached BMS reporting `CHARGING` in a fresh snapshot. Current alone SHALL NOT imply charging. Detailed view SHALL show the combined state as Charging and the raw firmware flag separately as Refloat charging.
+
+#### Scenario: Only the BMS reports charging
+
+- **WHEN** Refloat reports no charging and the attached BMS reports `CHARGING` in a fresh snapshot
+- **THEN** the header and battery widgets indicate charging even at zero measured current
+- **AND** Detailed view shows Charging as active and Refloat charging as inactive
+
+#### Scenario: BMS freshness changes
+
+- **WHEN** the BMS snapshot reaches five seconds old, has an invalid or future timestamp, or the BMS is no longer attached
+- **THEN** it no longer contributes to charging, even when no new snapshot arrives
+- **AND** a ready board can still indicate charging through Refloat
+
+#### Scenario: Retained sample during reconnection
+
+- **WHEN** the connection leaves the ready state with a retained charging flag
+- **THEN** the combined charging indication stays inactive until the connection is ready
+
+#### Scenario: Alerts while charging
+
+- **WHEN** the ready board reports charging and an active alert
+- **THEN** firmware faults and IMU timeouts take priority in the header and [voltage warnings](#requirement-live-battery-voltage-warning-presentation) take priority in battery widgets
 
 ### Requirement: Live semantic board states
 
@@ -311,43 +358,9 @@ The live experience SHALL surface package state and mode, footpad state, wheelsl
 - **WHEN** wheelslip is active and only one footpad side is engaged
 - **THEN** both states are conveyed accessibly and neither is inferred solely from current or speed
 
-### Requirement: Detailed historical telemetry review
-
-Session review SHALL expose metadata first, then the same supported detailed fields through bounded authenticated columnar series and sample-window requests, plus observed semantic transitions through chronological event pages. It SHALL preserve nullability and units, allow inspection of fixture-generated scenes after disconnect, cap each data request to 16 fields/1,024 buckets/65,536 observations, cap sample pages at 2,000 rows and event pages at 500 rows, and disclose retained/pruned history metadata. The review SHALL compose compatible fields into metadata-defined visual chart groups without changing the independent field columns returned by the data service. Each chart group SHALL use one y-axis: either an explicitly defined fixed domain or a deterministic domain derived from all finite values in the group, including lines currently hidden from view. Display formatting SHALL be consistent between axis labels and tooltip values; bounded ratio fields SHALL be able to show their semantic percentage range without changing transported values. A multi-field group SHALL render one line per field and a legend below the plot. During inspection, each chart group SHALL render one tooltip at the shared elapsed position, with one newline-separated, field-colored value line for each visible field and a marker at that field’s corresponding y-position.
-
-#### Scenario: Review field weakening
-
-- **WHEN** a session includes field-weakening current and high duty
-- **THEN** historical detail shows both raw series in their contract units, with each field assigned to its metadata-defined chart group
-
-#### Scenario: Review bounded duty cycle
-
-- **WHEN** a session contains duty-cycle ratios within the normal bounded range
-- **THEN** the duty-cycle chart always includes `0%` and `100%` as its axis endpoints and tooltip values use the same percentage formatting
-
-#### Scenario: Compare temperatures
-
-- **WHEN** a session contains motor temperature and controller temperature
-- **THEN** both fields appear as separate colored lines in one temperature chart with one shared °C axis, a legend underneath, and one consolidated tooltip containing separate colored lines for both values
-
-#### Scenario: Hidden line does not change the shared scale
-
-- **WHEN** one line in a multi-field chart is hidden through its legend
-- **THEN** the remaining line is omitted from the SVG while the chart domain, ticks, viewport, series requests, and other line states remain stable
-
-#### Scenario: Missing or unavailable field
-
-- **WHEN** a requested group column is absent, null, or split by a continuity gap
-- **THEN** the affected line remains unavailable or broken without being replaced by zero, connected across the gap, or allowed to block other loaded lines in the group
-
-#### Scenario: Recreated session route
-
-- **WHEN** the session route or frontend controller is recreated
-- **THEN** metadata-defined grouping and axis policies are rebuilt, all lines start visible, and no prior route’s hidden-line state or stale geometry is applied
-
 ### Requirement: Detailed telemetry interactions
 
-Any interactive telemetry disclosure, group selector, chart control, session annotation control, or historical chart legend SHALL use native semantics, appropriate `touch-action`, primary Pointer Events with cancellation, and a guarded keyboard and assistive-technology click path without double activation. A chart legend item SHALL expose whether its associated line is visible, SHALL toggle only that line, and SHALL remain operable on desktop and touch clients. Hidden legend items SHALL be visibly greyed and struck through and SHALL also expose an equivalent non-color state. Legend state SHALL not change historical request bounds, viewport state, or backend data.
+Any interactive telemetry disclosure, group selector, chart control, session annotation control, or historical chart legend SHALL use native semantics, appropriate `touch-action`, primary Pointer Events with cancellation, and a guarded keyboard and assistive-technology click path without double activation.
 
 #### Scenario: Touch disclosure
 
@@ -358,140 +371,6 @@ Any interactive telemetry disclosure, group selector, chart control, session ann
 
 - **WHEN** a non-primary pointer or cancelled gesture targets a detailed telemetry control
 - **THEN** no action is performed
-
-#### Scenario: Prompt recovered
-
-- **WHEN** the frontend is recreated while selection remains pending
-- **THEN** the prompt is reconstructed from `state.get` without starting another connection or discovery request
-
-#### Scenario: User disconnects instead
-
-- **WHEN** the user chooses to disconnect while the prompt is visible
-- **THEN** the frontend requests disconnection and closes the prompt when authoritative state removes the active connection
-
-#### Scenario: Show or hide one chart line
-
-- **WHEN** the user activates a legend item with a primary pointer, touch, keyboard, or assistive technology
-- **THEN** the associated line toggles exactly once, the legend exposes the new pressed/visibility state, and all other lines remain unchanged
-
-#### Scenario: Hidden legend item remains discoverable
-
-- **WHEN** a line is hidden
-- **THEN** its legend label remains present, greyed, and struck through, with accessible text indicating that activation will show the line again
-
-#### Scenario: Hide every line
-
-- **WHEN** the user hides every line in a multi-field chart
-- **THEN** the chart and legend remain available, no line is rendered, and any legend item can restore its line without changing the shared viewport
-
-#### Scenario: Consolidated multi-line tooltip
-
-- **WHEN** inspection is active on a chart with multiple visible lines
-- **THEN** exactly one tooltip is rendered for that chart, its value lines are separated vertically and colored to match their line tokens, and each value has a marker at the same elapsed x-position
-
-### Requirement: Progressive responsive SVG chart groups
-
-One route-scoped session controller SHALL own metadata, history revision, captured gap policy, the shared elapsed viewport, request generations, bounded cache, and independent loading/error state for series groups and events. After measuring a positive width it SHALL load the first visible stable group, use one reusable intersection boundary to prefetch nearby stable or extension groups for the current viewport, and abort or ignore obsolete work on resize, snapshot or revision replacement, gap-policy change, navigation, or frontend recreation. Stable groups SHALL contain at most nine fields and negotiated extensions SHALL be chunked into groups of at most eight. Cache ownership SHALL be bounded by both entry count and decoded bytes.
-
-#### Scenario: Initial visible group
-
-- **WHEN** metadata is available and the first chart group has a positive measured width
-- **THEN** that group is requested before offscreen groups and produces a useful overview without waiting for the complete catalog
-
-#### Scenario: Scroll to a later group
-
-- **WHEN** a later group approaches the viewport after zoom or pan changed the shared range
-- **THEN** the reusable loader requests that group for the newest snapshot, range, and measured resolution rather than the original overview
-
-#### Scenario: Responsive resize
-
-- **WHEN** the chart width changes repeatedly during layout or orientation changes
-- **THEN** integer CSS-pixel bucket targets are coalesced and geometry converges on the latest width without fetching lossless history or duplicating equivalent requests
-
-#### Scenario: Frontend recreation
-
-- **WHEN** the WebView or route controller is replaced
-- **THEN** native logging continues, obsolete requests/cache are released, and a new controller reconstructs metadata and visible history from the backend
-
-### Requirement: Shared bounded historical viewport
-
-All loaded charts SHALL share one inclusive elapsed viewport bounded by the published session range with a minimum one-millisecond span. Visible native buttons SHALL provide zoom in/out, pan earlier/later, and full-duration reset. During a pan or pinch, current bounded paths SHALL provide animation-frame transform/clip feedback without a series request per pointer move; after input settles, the controller SHALL abort the prior generation, request refined current-resolution geometry, and render only a response matching the newest session, history revision, snapshot, gap policy, fields, range, buckets, and generation. An uncached settled pan or zoom SHALL target 250 milliseconds on the iPhone 12 and Samsung Galaxy S9 reference devices; exceeding the target SHALL NOT turn a bounded cancellable operation into a correctness failure.
-
-#### Scenario: Pinch into a short incident
-
-- **WHEN** two touch contacts narrow a four-hour overview to a short elapsed range
-- **THEN** the current SVG responds during the gesture and the settled chart replaces it with extrema-preserving range data within the target
-
-#### Scenario: Range zoom
-
-- **WHEN** a background drag selects an elapsed range near either session edge
-- **THEN** the selected range remains clamped to the published session bounds, superseded work is cancelled, and the newest matching response wins
-
-#### Scenario: Full-range reset
-
-- **WHEN** reset is activated by pointer, keyboard, or assistive technology
-- **THEN** all chart groups return to the published complete elapsed range through the same bounded request model
-
-### Requirement: Synchronous crosshair tooltip presentation
-
-Crosshair position SHALL map to elapsed time, and each loaded chart group SHALL derive its tooltip values synchronously from the loaded series at that position. One shared crosshair SHALL synchronize elapsed position across the charts without issuing an exact-value lookup request. Tooltips SHALL show the field label, formatted value, and unit, remain within the visible viewport, keep the inspected field markers visible, and not intercept plot pointers. Pointer leave SHALL dismiss the inspection, and newer series geometry SHALL keep the crosshair and tooltip position coherent.
-
-#### Scenario: Shared chart inspection
-
-- **WHEN** pointer or touch inspection activates an elapsed position
-- **THEN** every chart with loaded data renders its own tooltip from the corresponding loaded series values at the shared position
-
-#### Scenario: Tooltip near an edge
-
-- **WHEN** inspection occurs near a chart edge
-- **THEN** the tooltip repositions within the visible chart viewport without obscuring or capturing the plot pointer
-
-### Requirement: Range-bound historical transition pages
-
-The session feature SHALL request chronological transition pages for the current history revision, snapshot, and visible elapsed range, preserve deterministic order without duplicate rows, expose explicit continuation controls, and discard the cursor/page collection when the revision, snapshot, or range changes. It SHALL never automatically accumulate all session transitions in memory.
-
-#### Scenario: Continue events
-
-- **WHEN** more than 500 transitions exist in the visible range and the user requests continuation
-- **THEN** the next validated page appends in chronological order without duplicates or loss
-
-#### Scenario: Viewport changes during paging
-
-- **WHEN** the user pans or zooms after one or more event pages loaded
-- **THEN** old pages and cursors cannot populate the new range and the first new-range page becomes authoritative
-
-### Requirement: Completed and growing session query compatibility
-
-The route-scoped controller SHALL use one published metadata revision and snapshot for every historical request and SHALL be able to replace either with newer metadata without replacing its querying, caching, rendering, tooltip, or event model. A history-revision change SHALL abort and discard every older cache entry, cursor, and series response before refreshing. This change SHALL continue to enter history through the sessions screen; presenting active-session history from the live screen and presenting ride-prune controls are deferred.
-
-#### Scenario: Completed session
-
-- **WHEN** the user opens a completed session
-- **THEN** overview, zoom, retained-window, and event queries use its stable final revision and boundary and disclose whether the ride was pruned
-
-#### Scenario: Future active-session entry point
-
-- **WHEN** a future live-screen feature supplies newer active-session metadata
-- **THEN** the existing historical controller can refresh the growing ride through the same protocol and rendering model
-
-#### Scenario: Ride pruned outside the route
-
-- **WHEN** refreshed metadata reports a newer history revision
-- **THEN** the controller rejects every stale result and reconstructs the viewport from retained history without claiming that removed samples remain exact
-
-### Requirement: Configurable historical continuity threshold
-
-The shared settings UI SHALL expose an optional history-gap threshold stored in seconds. It SHALL accept only finite values from 0.1 through 3,600, SHALL allow the value to be cleared to automatic mode, and SHALL explain that automatic mode uses ride phase, persistence cadence, and retained pruning resolution. A settings revision SHALL invalidate series geometry whose cache key captured another gap policy without invalidating retained sample rows solely because continuity presentation changed.
-
-#### Scenario: Set explicit threshold
-
-- **WHEN** a user saves a valid threshold in seconds
-- **THEN** subsequent chart requests and cache keys capture that value and gaps appear wherever an elapsed delta exceeds it
-
-#### Scenario: Restore automatic gaps
-
-- **WHEN** the user clears the configured value
-- **THEN** subsequent charts use the phase- and resolution-aware derived default and explain that automatic mode is active
 
 ### Requirement: Live location option and warning
 
@@ -554,13 +433,13 @@ The shared live-board menu SHALL contain one `BMS` action after at least one VBM
 - **WHEN** detected BMS state is `ambiguous` or `unavailable`
 - **THEN** the BMS action remains available so the user can inspect status and corrective guidance
 
-### Requirement: Responsive BMS sheet presentation
+### Requirement: Auxiliary BMS overlay
 
-Activating the BMS menu action SHALL open the shared responsive sheet/popover and render only authoritative BMS state. The presentation SHALL show route, status, observation freshness, summary voltage/current/state-of-charge/state-of-health values, cell voltages and balancing, sensor and device temperatures, humidity and pressure, session and lifetime counters, and optional data-version and status values, using explicit unavailable placeholders and the configured unit system where conversion applies.
+The BMS action SHALL open a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) showing authoritative route, status, freshness, voltage, current, state of charge and health, cell voltages and balancing, sensor and device temperatures, humidity, pressure, session and lifetime counters, and optional data version and status. Values SHALL use configured units where applicable and explicit placeholders for unavailable readings.
 
 #### Scenario: Attached BMS values
 
-- **WHEN** the BMS sheet opens with an attached complete snapshot
+- **WHEN** the BMS overlay opens with an attached complete snapshot
 - **THEN** readings have stable labels and bounded cell voltage rows follow the reported cell order
 
 #### Scenario: Version 1 BMS temperatures
@@ -578,40 +457,40 @@ Activating the BMS menu action SHALL open the shared responsive sheet/popover an
 #### Scenario: Stale retained values
 
 - **WHEN** status is unavailable and a prior snapshot remains
-- **THEN** the sheet visibly marks the values stale and shows their age rather than presenting them as current
+- **THEN** the overlay visibly marks the values stale and shows their age rather than presenting them as current
 
 #### Scenario: Multiple BMS candidates
 
 - **WHEN** status is ambiguous
-- **THEN** the sheet lists bounded CAN-ID-sorted display-safe candidates, polls none, and directs the user to set `preferredBmsCanId` in Board Profile
+- **THEN** the overlay lists bounded CAN-ID-sorted display-safe candidates, polls none, and directs the user to set `preferredBmsCanId` in Board Profile
 
 #### Scenario: Frontend recreation with open route
 
 - **WHEN** the WebView is recreated and navigates back to the live board while detected BMS state remains authoritative
-- **THEN** the menu and newly opened sheet reconstruct without requesting historical or platform-specific BMS data
+- **THEN** the menu and newly opened overlay reconstruct without requesting historical or platform-specific BMS data
 
 ### Requirement: Accessible BMS interactions
 
-The BMS menu action and sheet SHALL retain native button and dialog semantics, use primary Pointer Events with cancellation and a guarded keyboard or assistive-technology click path, prevent double activation, apply an appropriate `touch-action`, contain and restore focus, and keep dismissal usable on desktop and touch clients.
+The BMS menu action SHALL use native button semantics, primary Pointer Events with cancellation, appropriate `touch-action` and guarded keyboard and assistive activation to open the [auxiliary BMS overlay](#requirement-auxiliary-bms-overlay) once per activation.
 
 #### Scenario: Primary pointer activation
 
 - **WHEN** a primary pointer activates the enabled BMS action in a frequently updating live view
-- **THEN** exactly one sheet opens and the synthesized click does not activate it again
+- **THEN** exactly one overlay opens and the synthesized click does not activate it again
 
 #### Scenario: Non-primary pointer activation
 
 - **WHEN** a non-primary pointer activates the BMS action
-- **THEN** no sheet opens
+- **THEN** no overlay opens
 
 #### Scenario: Keyboard activation and dismissal
 
-- **WHEN** a focused BMS action is activated by keyboard and the sheet is later dismissed
-- **THEN** it opens exactly once, exposes meaningful dialog labeling, and restores focus to the invoking action
+- **WHEN** the focused BMS menu item is activated by keyboard and the overlay is later dismissed
+- **THEN** it opens exactly once and dismissal returns focus to the Board actions button
 
 ### Requirement: Dedicated standalone BMS page
 
-The shared frontend SHALL route an active connection with authoritative `deviceKind: bms` to a dedicated full-page BMS experience that reuses the same BMS content component as the live-board sheet. The page SHALL present authoritative status, freshness, values, unavailable state, and units, expose disconnect, and omit board views, Refloat controls, controller shutdown, Board configuration, ride state, and session controls.
+The shared frontend SHALL route an active connection with authoritative `deviceKind: bms` to a dedicated full-page BMS experience that reuses the same BMS content component as the live-board overlay. The page SHALL present authoritative status, freshness, values, unavailable state, and units, expose disconnect, and omit board views, Refloat controls, controller shutdown, Board configuration, ride state, and session controls.
 
 #### Scenario: Standalone BMS becomes classified
 
@@ -621,7 +500,7 @@ The shared frontend SHALL route an active connection with authoritative `deviceK
 #### Scenario: Board connection remains live
 
 - **WHEN** the active connection publishes `deviceKind: board`
-- **THEN** the frontend uses the existing live-board page and retains the BMS sheet for any auxiliary BMS
+- **THEN** the frontend uses the existing live-board page and retains the BMS overlay for any auxiliary BMS
 
 #### Scenario: Frontend recreation
 
@@ -640,12 +519,18 @@ The shared frontend SHALL route an active connection with authoritative `deviceK
 
 ### Requirement: Generated Refloat configuration experience
 
-The live-board action surface SHALL present `Configure Refloat` after configuration discovery begins and `Tunes…` when an exact supported package identity is available. Configure Refloat SHALL open a full-height responsive editor generated from bounded normalized schema pages, with a native selector that presents one logical schema subgroup at a time, search scoped to the selected subgroup, typed controls, on-demand sanitized help, source selection between current and defaults, dirty and validation state, a bounded write diff, explicit persistent-write confirmation, operation progress, and unsaved-change handling. The editor SHALL combine consecutive or non-consecutive transport pages with the same exact group and subgroup identity into one ordered logical subgroup without changing complete-editor draft, validation, or write behavior. Each field SHALL expose a `(?)` help button instead of permanently rendering its description; activation SHALL open a non-urgent modal dialog containing that field's label and help text, with bounded dismissal, focus containment, and focus restoration. Persistent schema fields such as LEDs On and Headlights On SHALL be labelled as startup defaults, while the live boxes SHALL label the dedicated lighting controls as current runtime state. In flywheel mode schema/default inspection may remain available, but reading current, editing or saving from current, persistent write, and Tune apply SHALL be visibly unavailable until normal mode and a fresh current read are established. It SHALL never render raw XML or infer protocol encodings. Every interactive control MUST retain native semantics, primary-pointer cancellation behavior, guarded keyboard/assistive click behavior, and focus restoration without double activation.
+The live-board action surface SHALL present `Configure Refloat` after configuration discovery begins and `Tunes…` when an exact supported package identity is available. The responsive full-height editor SHALL use bounded normalized schema pages, show progress and handle unsaved changes. It SHALL never render raw XML or infer protocol encodings.
+
+#### Scenario: Editor interaction
+
+- **WHEN** operating any interactive control
+- **THEN** native semantics, primary-pointer cancellation, guarded keyboard and assistive clicks and focus restoration prevent double activation
 
 #### Scenario: Open generated editor
 
 - **WHEN** a user opens Configure Refloat on a ready supported connection
-- **THEN** the editor loads current values, selects the first available logical subgroup, and renders only that subgroup's schema-defined fields with their types, choices, units, bounds, and steps
+- **THEN** the editor opens in a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) and loads current values, selects the first available logical subgroup, and renders only that subgroup's schema-defined fields with their types, choices, units, bounds, and steps
+- **AND** a native selector navigates one logical subgroup at a time, with current and default values as available sources
 
 #### Scenario: Navigate schema subgroups
 
@@ -656,6 +541,7 @@ The live-board action surface SHALL present `Configure Refloat` after configurat
 
 - **WHEN** one schema group and subgroup is delivered across multiple bounded transport pages
 - **THEN** the selector exposes one option for that exact pair and the selected logical subgroup contains all of its fields in received order
+- **AND** this holds even for non-consecutive pages without changing full-draft validation or writes
 
 #### Scenario: Ambiguous subgroup labels
 
@@ -671,6 +557,7 @@ The live-board action surface SHALL present `Configure Refloat` after configurat
 
 - **WHEN** the user activates a field's `(?)` help button by primary pointer, keyboard, or assistive click
 - **THEN** exactly one modal dialog shows the field's presented label and sanitized help text, contains one explicit dismissal action, supports Escape and backdrop dismissal, contains focus while open, and restores focus to the triggering button when dismissed
+- **AND** each field offers this non-urgent help on demand without permanent descriptions
 
 #### Scenario: Load package defaults
 
@@ -701,34 +588,53 @@ The live-board action surface SHALL present `Configure Refloat` after configurat
 
 - **WHEN** authoritative state enters flywheel while the editor is open
 - **THEN** current values and any current-based draft become stale, all device-write actions except the separate eligible flywheel-disable control are unavailable, and a fresh current read is required after normal mode returns
+- **AND** schema and default inspection may remain available, but reading current, editing or saving from current, persistent writes and Tune apply are visibly unavailable until then
 
 #### Scenario: Runtime and persistent lighting
 
 - **WHEN** runtime lighting differs from `leds.on` or `leds.headlights_on` in the configuration
-- **THEN** the UI presents the values as current runtime override and persistent startup default respectively rather than implying they have diverged accidentally
+- **THEN** live controls label current runtime state and the editor labels LEDs On and Headlights On as persistent startup defaults
 
-### Requirement: Exact-version Tunes experience
+### Requirement: Saved Tune library
 
-Tunes SHALL present bounded named full Refloat configurations applicable to the active exact package version and schema signature, support create/rename/describe/delete with revision-conflict recovery, show a bounded diff from current values, and apply only through the normal persistent-write confirmation and verification flow. UI copy SHALL identify these records as complete Refloat configurations and MUST NOT claim compatibility with upstream Refloat's curated QML Tune subset or migrations.
+Tunes SHALL open a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) listing all saved Tunes, with backend-matched Tunes first. Cards SHALL show the version label defined by [Tune family compatibility](../refloat-configuration/spec.md#requirement-bounded-tune-family-compatibility). The library SHALL support saving, renaming, describing and deleting Tunes with revision-conflict recovery.
 
-#### Scenario: Matching Tunes
+#### Scenario: Browse a mixed library
 
-- **WHEN** Tunes opens for a supported active package
-- **THEN** it lists only applicable exact-version/signature records with bounded metadata
+- **WHEN** the user opens Tunes and scrolls through the library
+- **THEN** each Tune appears once, even when compatible and unfiltered pages overlap
+- **AND** each card shows its name, version label, optional description and availability
+
+#### Scenario: Describe saved Tunes
+
+- **WHEN** the library describes what a Tune contains
+- **THEN** it identifies the portable Refloat settings and makes no claim of compatibility with upstream QML Tunes or migrations
+
+#### Scenario: Manage an incompatible Tune
+
+- **WHEN** a saved Tune is incompatible with the connected board
+- **THEN** its card shows `Unavailable` and selecting it explains whether the version family or configuration differs
+- **AND** rename and delete remain available. Overwrite is disabled and no apply request is sent
 
 #### Scenario: Apply Tune
 
-- **WHEN** the user confirms an eligible saved configuration whose values differ from a fresh normal-mode current revision
-- **THEN** the frontend sends one apply request and reports success only after native readback verification
+- **WHEN** the user selects a compatible Tune
+- **THEN** the UI follows [Tune review and confirmation](../refloat-configuration/spec.md#requirement-review-tune-application-before-writing) and reports a successful write only after verified readback
 
 #### Scenario: Version changes
 
-- **WHEN** the connected Refloat exact version changes
-- **THEN** records from the former version disappear from the applicable list and are not silently transformed
+- **WHEN** the user reopens Tunes after the connected package changes
+- **THEN** the library reflects compatibility with the new board configuration without changing stored Tunes
 
 ### Requirement: Shared estimated battery percentage in live views
 
-The live power widget and detailed view SHALL prefer the authoritative estimated fraction rounded to the same nearest integer percentage. For a saved board whose estimate is unavailable specifically because battery configuration is incomplete, both SHALL instead display the controller-reported fraction rounded identically when it is finite and in [0,1]. Text, widget fill, color thresholds, and accessible percentage SHALL use the selected source consistently. The primary detailed value and accessible widget value SHALL identify whether the percentage is estimated or controller-reported, and the detailed view SHALL retain the separate “Controller-reported battery level” raw value. Both SHALL retain existing stale/dimmed connection behavior, charging indication, and raw pack voltage. Widget per-cell voltage SHALL use the same resolved series count as estimation and be unavailable when no count can be resolved. Guests, BMS-only connections, and estimate failures other than incomplete configuration SHALL retain unavailable primary percentages rather than acquire this fallback.
+The live power widget and Detailed view SHALL prefer the shared battery estimate. Both SHALL fall back to a valid controller reading only when a saved board lacks estimation configuration. Detailed view and the widget's accessible label SHALL identify the source. Text, fill, colour thresholds and accessibility SHALL use the same rounded integer percentage. Detailed view SHALL show the controller reading exactly once, as either the primary fallback or a separate diagnostic row.
+
+#### Scenario: Raw controller percentage outside the display range
+
+- **WHEN** the estimate is 50 percent and the controller reports a fraction of 1.1
+- **THEN** the primary readings and widget fill remain at 50 percent
+- **AND** the secondary Controller-reported battery level row shows 110 percent. This diagnostic row preserves finite readings above 100 percent or below zero without clamping
 
 #### Scenario: Controller percentage disagrees
 
@@ -740,19 +646,33 @@ The live power widget and detailed view SHALL prefer the authoritative estimated
 
 - **WHEN** a saved board lacks estimation configuration and reports battery level 0.8
 - **THEN** both primary percentage displays and widget fill use 80 percent with controller-reported source semantics and a battery setup warning
-- **AND** pack voltage remains visible and per-cell voltage is unavailable if no series count is resolved
+- **AND** Detailed view shows no second controller row
 
 #### Scenario: Reported zero or unavailable value
 
 - **WHEN** a saved board lacks estimation configuration
 - **THEN** a reported fraction of zero displays 0 percent
-- **AND** a missing, non-finite, or out-of-range reported fraction displays the unavailable placeholder without fabricated fill
+- **AND** if the reading is missing, non-finite or outside `[0, 1]`, the primary percentage is unavailable with no fabricated fill or duplicate diagnostic row
 - **AND** the battery setup warning remains available in either case
 
 #### Scenario: Other estimate failures
 
 - **WHEN** estimation is unavailable because of a series mismatch, missing voltage, or a guest or BMS-only connection
 - **THEN** the primary percentage stays unavailable and the missing-configuration fallback and setup warning are not shown
+
+#### Scenario: Voltage and charging indicators
+
+- **WHEN** the selected percentage source changes or becomes unavailable
+- **THEN** raw pack voltage and charging indication remain independent of that selection
+- **AND** the widget uses the same resolved series count as estimation for per-cell voltage and marks that voltage unavailable when the count is unknown
+
+#### Scenario: Zero or missing pack voltage
+
+- **WHEN** the controller reports zero pack voltage
+- **THEN** Live, Detailed and Custom display zero wherever pack voltage is shown
+- **AND** Live shows `0.00 V` per cell when the series count is known and omits the cell reading when it is unknown
+- **WHEN** the pack voltage is missing
+- **THEN** the pack reading is unavailable and no per-cell voltage is calculated
 
 #### Scenario: Connection becomes nonready
 
@@ -761,16 +681,17 @@ The live power widget and detailed view SHALL prefer the authoritative estimated
 
 ### Requirement: Saved board battery estimation controls
 
-The board editor and battery modal SHALL share a Basic/Advanced segmented control and revisioned saves. Basic SHALL offer searchable presets and summarize configured values. Advanced SHALL provide bounded cell profile, S/P counts, optional pack capacity, and display-empty voltage. It SHALL explain that the 3.0 V default and overrides affect the displayed estimate only. Both modes SHALL support keyboard and primary-pointer operation and retain saved settings across view recreation.
+[Board Profile](../app-navigation/spec.md#requirement-routed-saved-board-configuration) and Live battery setup SHALL share a Basic/Advanced segmented control, validation and revisioned saves. Basic SHALL offer searchable presets and summarize configured values. Advanced SHALL validate the cell profile, series and parallel counts, optional pack capacity and display-empty voltage. It SHALL explain that the 3.0 V default and overrides affect only the displayed estimate.
 
 #### Scenario: Configure a saved board
 
 - **WHEN** the user selects P45B, valid pack counts, and a valid empty voltage
-- **THEN** the configuration is saved through the existing profile request and both live views use the resulting shared estimate
+- **THEN** the existing profile request saves the settings and Live and Detailed use the resulting estimate
+- **AND** reopening either editor restores the saved values
 
 #### Scenario: Keyboard and touch configuration
 
-- **WHEN** the user activates or changes an estimation control with keyboard or primary touch input
+- **WHEN** the user activates or changes an estimation control in either mode with keyboard or a primary pointer
 - **THEN** the intended interaction occurs once without duplicate saves caused by synthesized clicks
 
 #### Scenario: Generic profile and incomplete setup
@@ -795,55 +716,58 @@ Basic SHALL group presets by manufacturer and show each pack's cell, series and 
 - **WHEN** search finds no match
 - **THEN** Basic displays an empty state and offers Custom / not listed, which opens Advanced without saving a preset
 
-### Requirement: Contextual battery configuration modal
+### Requirement: Live battery setup
 
-Both live views SHALL provide a small warning icon button next to the primary battery percentage when the saved board is missing estimation configuration. Its accessible name SHALL communicate that battery setup is required. Activating it SHALL open a modal explaining the board-reported fallback and presenting the same Basic/Advanced battery form as the full board editor: named preset selection and summary in Basic; cell profile, series count, parallel count, optional pack capacity, and display-empty voltage in Advanced, with identical validation and save semantics. The modal SHALL expose a title, focus containment, keyboard dismissal, and focus restoration. Only one board configuration modal SHALL be active at a time.
+When a saved board lacks estimation settings, Live and Detailed SHALL show a warning button labelled `Battery setup required` beside the primary percentage. The button SHALL open the [shared battery editor](#requirement-saved-board-battery-estimation-controls) in a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) for that board. Only one board configuration overlay SHALL be active at a time.
 
 #### Scenario: Open battery setup
 
-- **WHEN** the warning is activated by primary mouse, primary touch, keyboard, or assistive technology
-- **THEN** exactly one battery configuration modal opens for that saved board with existing values populated
-- **AND** unrelated board configuration controls are absent
+- **WHEN** the user activates the warning by primary pointer, keyboard or assistive technology
+- **THEN** the overlay shows the saved battery settings and omits unrelated Board Profile controls
+- **AND** it explains that Float View uses the [controller percentage when available](#requirement-shared-estimated-battery-percentage-in-live-views) until setup is complete and that configuration improves the estimate
 
 #### Scenario: Cancelled or non-primary activation
 
 - **WHEN** a pointer gesture is cancelled or a non-primary pointer activates the warning
-- **THEN** no modal opens
+- **THEN** no overlay opens
 
 #### Scenario: Configuration becomes complete
 
-- **WHEN** valid battery settings are saved and the authoritative state supplies an estimate
-- **THEN** both views switch to the estimate and remove the warning without reconnecting
-- **AND** an already open battery modal remains open until dismissed
+- **WHEN** the saved settings take effect and Float View supplies an estimate
+- **THEN** Live and Detailed switch to the estimate and remove the warning without reconnecting
+- **AND** the overlay stays open and removes the fallback explanation
+
+#### Scenario: Configuration conflict
+
+- **WHEN** the user opens battery settings to [resolve a series-count mismatch](#requirement-explain-battery-configuration-conflicts)
+- **THEN** the overlay explains the mismatch and omits the fallback explanation
 
 #### Scenario: Validation or persistence failure
 
-- **WHEN** entered values are invalid, a save fails, or a profile revision conflicts
-- **THEN** the user receives validation or save feedback and the UI does not claim those changes were saved
-- **AND** percentage and warning changes follow accepted authoritative state only
+- **WHEN** a battery edit fails validation or the save fails
+- **THEN** the editor shows the error and the percentage and warning continue to reflect only accepted settings
 
-#### Scenario: Close and reopen
+#### Scenario: Return to the dashboard
 
-- **WHEN** the user closes the modal after a valid edit
-- **THEN** the pending field edit participates in the existing serialized save flow before ordinary closure completes
-- **AND** focus returns to the warning or a stable Live control if the warning no longer exists
-- **AND** reopening or recreating the view reads persisted configuration
+- **WHEN** the overlay closes after the setup warning has disappeared
+- **THEN** focus returns to Board actions
 
 #### Scenario: Telemetry and board lifecycle
 
-- **WHEN** telemetry refreshes or the same saved board reconnects while the modal is open
-- **THEN** unrelated updates do not erase in-progress input or multiply open editors
-- **AND** if the active board identity changes or the edited board is removed, the editor is invalidated without applying its queued edits to another board
+- **WHEN** telemetry refreshes or the same saved board reconnects while the overlay is open
+- **THEN** in-progress input is preserved
+- **AND** if the active board changes or the edited board is removed, the editor closes without applying its queued edits to another board
 
 ### Requirement: Named presets and non-destructive setup modes
 
-An unconfigured battery or saved named preset SHALL open in Basic; an existing partial or custom battery without preset identity SHALL open in Advanced. Changing modes SHALL preserve drafts and saved values without issuing a save or resetting defaults, including preventing a toggle-induced blur from committing a field. Custom selection SHALL open Advanced without changing stored settings. An explicit named preset selection SHALL apply all battery defaults as one revisioned operation, preserve unrelated profile values, and retain its selected name across reopening and view recreation. The system SHALL NOT infer a branded preset from matching electrical settings or controller identity. Advanced S/P/profile changes departing from the preset SHALL clear the preset identity atomically; capacity and display-empty overrides SHALL retain it. Effective manual S/P changes SHALL clear prior capacity unless the same patch explicitly replaces it; curve-only changes SHALL retain capacity. Advanced SHALL offer an explicit reset to a named battery's defaults without relying on selecting an unchanged option. Basic SHALL summarize actual saved/draft values, including blank or overridden capacity, rather than silently restore nominal values. Failed saves SHALL remain visible as unsaved drafts; authoritative percentage changes SHALL use accepted state only.
+Unconfigured batteries and saved named presets SHALL open in Basic, partial or custom configurations without preset identity in Advanced. Saves SHALL follow the [atomic selection and override rules](../backend-contract/spec.md#requirement-atomic-battery-preset-selection-and-overrides). The system SHALL NOT infer a branded preset from matching electrical settings or controller identity. Advanced SHALL offer a separate action to reset named preset defaults.
 
 #### Scenario: One-step named setup
 
 - **WHEN** an unconfigured saved board selects Floatwheel ADV2
 - **THEN** one save applies its identity, 20S2P counts, Samsung 50S profile, 10 Ah nominal capacity, and 3.0 V display-empty default
 - **AND** both editors reopen with that name and the accepted values
+- **AND** the one revisioned operation preserves unrelated profile fields and the name survives view recreation
 
 #### Scenario: Preset without a dedicated curve
 
@@ -856,12 +780,14 @@ An unconfigured battery or saved named preset SHALL open in Basic; an existing p
 
 - **WHEN** a user switches modes after entering a valid or invalid Advanced draft
 - **THEN** the draft remains available, no field or preset is saved because of the switch, and switching back restores the same input
+- **AND** toggle-induced blur cannot commit a field or reset defaults
 
 #### Scenario: Custom battery and overrides
 
 - **WHEN** a user chooses Custom, edits S/P/profile, or overrides capacity or empty voltage
 - **THEN** choosing Custom alone saves nothing, departing S/P/profile clears identity with the edit, effective count changes clear capacity unless explicitly replaced, and capacity/empty overrides retain identity
 - **AND** returning to Basic preserves all values and never automatically selects a brand or restores defaults
+- **AND** Custom opens Advanced, curve-only changes preserve capacity and Basic summarizes actual saved or draft values including blank or overridden capacity
 
 #### Scenario: Equivalent packs and recreation
 
@@ -876,7 +802,14 @@ An unconfigured battery or saved named preset SHALL open in Basic; an existing p
 
 ### Requirement: Pack capacity and temporal estimate explanation
 
-Battery configuration SHALL offer optional full-pack capacity in Ah with validation from 0.1 through 200. Basic preset selection SHALL provide sourced nominal capacity when known and a summary of actual configured values; Basic SHALL NOT require capacity entry or expose a generic/approximation label or missing-curve warning. Advanced SHALL allow manual capacity entry, override, and clear, and explain that parallel cells multiply cell Ah while series cells do not. Advanced help or battery details SHALL explain that absent capacity uses a smoothed voltage estimate, while capacity enables charge tracking with gradual settled-voltage correction. Battery help or detailed presentation SHALL identify the current estimation method and provisional status without implying measured absolute accuracy. The full board editor and battery-only configuration surface SHALL use the same Basic/Advanced field semantics and revisioned persistence. Mode switches, reads, and reconnects SHALL NOT restore cleared or overridden capacity; explicit preset selection SHALL restore its defaults. Capacity SHALL NOT be inferred from a curve name or series count. Missing capacity SHALL NOT trigger the missing-configuration warning or controller-reported fallback. Both live views SHALL use the same authoritative temporal percentage, while raw voltage, raw controller percentage, charging state, and firmware alerts SHALL retain their existing responsiveness.
+The [shared battery editor](#requirement-saved-board-battery-estimation-controls) SHALL accept optional full-pack capacity from 0.1 to 200 Ah. Basic SHALL supply sourced nominal capacity when known and summarize actual settings without requiring manual entry. Advanced SHALL allow entering, overriding or clearing capacity. Capacity SHALL NOT be inferred from a curve name or series count.
+
+#### Scenario: Explain capacity and estimation
+
+- **WHEN** the rider opens Advanced in Board Profile or Live battery setup
+- **THEN** inline help directly below the optional pack capacity field explains that total Ah equals cell Ah multiplied by the parallel count, independent of series count. A 20S2P pack with 5 Ah cells has 10 Ah capacity
+- **AND** the help explains that Float View tracks charge using battery current and gradually corrects the estimate when voltage settles. Without capacity it uses smoothed voltage readings
+- **AND** the field exposes both explanations as its accessible description. Basic mode omits this help
 
 #### Scenario: Optional capacity entry
 
@@ -886,29 +819,26 @@ Battery configuration SHALL offer optional full-pack capacity in Ah with validat
 #### Scenario: No capacity supplied
 
 - **WHEN** an otherwise configured board has no capacity
-- **THEN** its voltage-smoothed estimate remains available and no missing-configuration warning is added because of capacity
+- **THEN** its voltage-smoothed estimate remains available without a setup warning or controller fallback
 
 #### Scenario: Provisional estimate
 
-- **WHEN** a connection starts under load or resumes after missing telemetry
-- **THEN** battery help or details identifies the estimate as provisional until settled convergence
+- **WHEN** Detailed view shows a charge estimate
+- **THEN** it identifies the current estimation method
+- **AND** when a connection starts under load or resumes after missing telemetry, it marks the estimate as provisional until it settles
 
 #### Scenario: Sudden voltage sag
 
 - **WHEN** load sharply reduces measured voltage while the tracked percentage changes slowly
-- **THEN** voltage and any firmware low-voltage alert update normally without waiting for percentage smoothing
-
-#### Scenario: Shared controls and input
-
-- **WHEN** capacity is edited from the full board editor or an available battery-only modal using primary pointer or keyboard
-- **THEN** validation and saving behave identically, occur without duplicate activation, and accepted values survive view recreation
+- **THEN** Live and Detailed share the same tracked percentage
+- **AND** raw voltage, controller percentage, charging state and firmware alerts update without waiting for percentage smoothing
 
 #### Scenario: Preset nominal capacity and override
 
 - **WHEN** a rider selects an ADV2 preset
 - **THEN** the saved pack capacity is 10 Ah and Basic summarizes nominal capacity without requiring manual cell calculations
 - **WHEN** the rider changes capacity to 8.7 Ah or clears it in Advanced and returns to Basic
-- **THEN** the entered value or absence remains through reconnect and view recreation, and no mode switch reapplies the nominal value
+- **THEN** the entered value or absence survives mode changes, profile reads, reconnects and view recreation without reapplying the nominal value
 
 #### Scenario: Generic curve with capacity
 
@@ -997,6 +927,22 @@ Firmware-fault and Refloat-disabled warnings SHALL appear above Live, Detailed a
 - **THEN** warning panels are concealed and inert behind the modal, remain outside it and reappear on the dashboard after dismissal
 - **WHEN** authoritative flywheel state requires its non-dismissible safety overlay
 - **THEN** that overlay retains its existing exclusive interaction policy
+
+### Requirement: Live charts overlay
+
+The Live action menu SHALL offer `Live charts…` on saved and guest board connections. It SHALL open a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) on Live using the [shared live trend history](#requirement-shared-bounded-live-trend-history). Opening and closing it SHALL preserve the active connection and recording state.
+
+#### Scenario: Saved recording
+
+- **WHEN** a rider opens `Live charts…` while recording
+- **THEN** the overlay shows rolling readings and directs the rider to [Current ride](../app-navigation/spec.md#requirement-current-ride-access) for the full recording
+- **AND** dismissing it returns to the same Live dashboard
+
+#### Scenario: Guest readings
+
+- **WHEN** a guest opens `Live charts…`
+- **THEN** the overlay shows rolling readings and explains that guest rides are not saved
+- **AND** opening it neither creates a recording nor offers recorded history
 
 ### Requirement: Shared bounded live trend history
 
@@ -1127,7 +1073,7 @@ The live dashboard SHALL identify an active IMU timeout as a Refloat error witho
 
 ### Requirement: Explain battery configuration conflicts
 
-For saved-board `series_mismatch` estimates, all live views SHALL explain that the selected battery's series count disagrees with the controller, the percentage is unavailable, and offer the battery configuration modal. Widgets SHALL identify the mismatch. The editor SHALL explain the conflict and show the controller count when known. Correcting configuration SHALL remove the warning without reconnecting.
+For saved-board `series_mismatch` estimates, all live views SHALL explain that the selected battery's series count disagrees with the controller, the percentage is unavailable, and offer [Live battery setup](#requirement-live-battery-setup). Widgets SHALL identify the mismatch. The editor SHALL explain the conflict and show the controller count when known. Correcting configuration SHALL remove the warning without reconnecting.
 
 #### Scenario: Wrong battery variant
 

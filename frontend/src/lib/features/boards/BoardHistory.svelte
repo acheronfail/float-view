@@ -16,7 +16,7 @@
   let actionError = $state<string | null>(null);
   let presentationReady = $state(false);
   let configureOpen = $state(false);
-  let forgetConfirmationOpen = $state(false);
+  let forgetPrompt = $state<{ savedDeviceId: string; pausedSessionId: string | null } | null>(null);
   let forgetting = $state(false);
   let editor = $state<BoardEditor>();
   const appHeader = getContext<AppHeaderContext>(APP_HEADER_CONTEXT);
@@ -38,6 +38,11 @@
 
   const board = $derived(backendState.savedDevices.find((value) => value.savedDeviceId === savedDeviceId));
   const active = $derived(backendState.snapshot?.activeConnection?.savedDeviceId === savedDeviceId);
+  const pausedRide = $derived(backendState.snapshot?.pausedRide);
+  const pausedSessionId = $derived(pausedRide?.savedDeviceId === savedDeviceId ? pausedRide.sessionId : null);
+  const promptCurrent = $derived(
+    !active && forgetPrompt?.savedDeviceId === savedDeviceId && forgetPrompt.pausedSessionId === pausedSessionId
+  );
   const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
   const dateFormatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
@@ -119,8 +124,12 @@
   function requestForget(closeMenu: () => void) {
     closeMenu();
     actionError = null;
-    if (!active) forgetConfirmationOpen = true;
+    if (!active) forgetPrompt = { savedDeviceId, pausedSessionId };
   }
+
+  $effect(() => {
+    if (forgetPrompt && !forgetting && !promptCurrent) void closeForget();
+  });
 
   async function closeConfigure() {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -131,22 +140,29 @@
     appHeader.focusMenu();
   }
 
-  async function forgetBoard() {
-    if (forgetting || active) return;
+  async function confirmForgetStep() {
+    if (forgetting || !forgetPrompt || !promptCurrent) return;
     forgetting = true;
     actionError = null;
+    if (forgetPrompt.pausedSessionId) {
+      const ended = await backendState.endRide(forgetPrompt.pausedSessionId);
+      forgetting = false;
+      if (ended) await closeForget();
+      else actionError = backendState.error ?? 'The ride could not be ended. Please try again.';
+      return;
+    }
     const deleted = await backendState.deleteSavedDevice(savedDeviceId);
     forgetting = false;
     if (!deleted) {
       actionError = backendState.error ?? 'The board could not be forgotten. Please try again.';
       return;
     }
-    forgetConfirmationOpen = false;
-    if (deleted) await goto('#/sessions', { replaceState: true });
+    forgetPrompt = null;
+    await goto('#/sessions', { replaceState: true });
   }
 
-  async function cancelForget() {
-    forgetConfirmationOpen = false;
+  async function closeForget() {
+    forgetPrompt = null;
     await tick();
     appHeader.focusMenu();
   }
@@ -195,16 +211,18 @@
 {/if}
 
 <ConfirmDialog
-  open={forgetConfirmationOpen}
+  open={forgetPrompt !== null}
   titleId="forget-board-confirmation-title"
-  title="Forget board?"
-  description="This will also remove all saved sessions from this board. This cannot be undone."
-  confirmLabel="Forget board"
+  title={forgetPrompt?.pausedSessionId ? 'End paused ride?' : 'Forget board?'}
+  description={forgetPrompt?.pausedSessionId
+    ? 'End this board’s paused ride before forgetting it. Reconnecting will start a new ride. To remove the board afterwards, choose Forget board again.'
+    : 'This will also remove all saved sessions from this board. This cannot be undone.'}
+  confirmLabel={forgetPrompt?.pausedSessionId ? 'End ride' : 'Forget board'}
   appearance="destructive"
   busy={forgetting}
   error={actionError}
-  onconfirm={forgetBoard}
-  oncancel={cancelForget}
+  onconfirm={confirmForgetStep}
+  oncancel={closeForget}
 />
 
 {#if configureOpen && board}

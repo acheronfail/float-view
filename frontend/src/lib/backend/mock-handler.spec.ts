@@ -143,7 +143,7 @@ describe('deterministic mock backend', () => {
         params: {
           savedDeviceId: 'saved-board',
           expectedRevision: 1,
-          patch: { appearance: { ...appearance, rail: 7 } },
+          patch: { appearance: { ...appearance, rail: -1 } },
         },
       })
     ).toMatchObject({ error: { code: 'invalid_request' } });
@@ -192,6 +192,26 @@ describe('deterministic mock backend', () => {
     expect(backend.handlePayload('😀'.repeat(16_385))).toMatchObject({
       error: { code: 'invalid_request', message: 'Message is too large' },
     });
+  });
+
+  it('keeps the recording cadence captured when a saved ride starts', () => {
+    const backend = new MockBackend();
+    const request = (method: string, params: object) => backend.handle({ id: 1, method, params });
+    const update = (expectedRevision: number, ridingPersistIntervalMs: number) => {
+      expect(
+        request('settings.update', {
+          expectedRevision,
+          patch: { ridingPersistIntervalMs, idlePersistIntervalMs: ridingPersistIntervalMs * 10 },
+        })
+      ).toHaveProperty('result');
+    };
+    update(0, 200);
+    request('bluetooth.scan', {});
+    request('device.connect', { deviceId: 'mock-board', trackingMode: 'saved' });
+    const state = (request('state.get', {}) as { result: AppState }).result;
+    const id = state.activeConnection!.activeSession!.sessionId;
+    update(1, 100);
+    expect(backend.historyTiming(id)).toMatchObject({ ridingPersistenceMs: 200, expectedPersistenceMs: 2000 });
   });
 
   it('accumulates ride time independently of idle time for saved and guest boards', () => {
@@ -299,27 +319,105 @@ describe('deterministic mock backend', () => {
     expect(() => backend.importSession(new Uint8Array([1, 2, 3]))).toThrow('valid board identity');
   });
 
-  it('forgets a board only after disconnect and removes its history', () => {
+  it('protects only the connected or paused board until its ride ends', () => {
     const backend = new MockBackend();
-    backend.handle({ id: 1, method: 'bluetooth.scan', params: {} });
-    backend.handle({ id: 2, method: 'device.connect', params: { deviceId: 'mock-board', trackingMode: 'saved' } });
-    expect(
-      backend.handle({ id: 3, method: 'savedDevice.delete', params: { savedDeviceId: 'saved-board' } })
-    ).toMatchObject({
-      error: { code: 'invalid_state' },
+    const request = (method: string, params: object) => backend.handle({ id: 1, method, params });
+    const state = () => (request('state.get', {}) as { result: AppState }).result;
+    const forget = (savedDeviceId: string) => request('savedDevice.delete', { savedDeviceId });
+    backend.importSession(
+      new TextEncoder().encode(
+        JSON.stringify({ sessionId: 'other-ride', deviceHistoryId: 'other', displayName: 'Other board' })
+      )
+    );
+    const other = state().savedDevices.find((device) => device.deviceHistoryId === 'other')!;
+    request('bluetooth.scan', {});
+    request('device.connect', { deviceId: 'mock-board', trackingMode: 'saved' });
+    expect(forget('saved-board')).toMatchObject({ error: { code: 'invalid_state' } });
+    request('device.disconnect', {});
+    const paused = state().pausedRide!;
+    expect(paused.savedDeviceId).toBe('saved-board');
+    expect(forget('saved-board')).toMatchObject({ error: { code: 'invalid_state' } });
+    expect(forget(other.savedDeviceId)).toMatchObject({ result: { accepted: true } });
+    expect(state().pausedRide).toEqual(paused);
+    expect(backend.hasSession('other-ride')).toBe(false);
+    request('session.end', { sessionId: paused.sessionId });
+    expect(state().savedDevices).toHaveLength(1);
+    expect(forget('saved-board')).toMatchObject({ result: { accepted: true } });
+    expect(state().savedDevices).toEqual([]);
+    expect(request('session.list', { savedDeviceId: 'saved-board', limit: 100 })).toMatchObject({
+      error: { code: 'not_found' },
     });
-    backend.handle({ id: 4, method: 'device.disconnect', params: {} });
-    expect(
-      backend.handle({ id: 5, method: 'savedDevice.delete', params: { savedDeviceId: 'saved-board' } })
-    ).toMatchObject({
-      result: { accepted: true },
-    });
-    expect(
-      (backend.handle({ id: 6, method: 'state.get', params: {} }) as { result: AppState }).result.savedDevices
-    ).toEqual([]);
-    expect(
-      backend.handle({ id: 7, method: 'session.list', params: { savedDeviceId: 'saved-board', limit: 100 } })
-    ).toMatchObject({ error: { code: 'not_found' } });
+  });
+
+  it('requires a fresh preview and asks to resume only while rides remain uncommitted', () => {
+    vi.useFakeTimers();
+    try {
+      const backend = new MockBackend();
+      const params = { scope: 'all', targetResolutionSeconds: 5 };
+      const request = (method: string, params: object) => backend.handle({ id: 1, method, params });
+      const state = () => (request('state.get', {}) as { result: AppState }).result;
+      const preview = () =>
+        (request('session.prune.preview', params) as { result: { operation: { operationId: string } } }).result
+          .operation.operationId;
+      const stale = preview();
+      const previewOperationId = preview();
+      expect(request('session.prune.start', params)).toMatchObject({ error: { code: 'invalid_request' } });
+      expect(request('session.prune.start', { ...params, previewOperationId: stale })).toMatchObject({
+        error: { code: 'invalid_state' },
+      });
+      const started = request('session.prune.start', { ...params, previewOperationId }) as {
+        result: { operationId: string };
+      };
+      const operationId = started.result.operationId;
+      backend.simulateInterruptedPrune();
+      vi.advanceTimersByTime(100);
+      expect(state().sessionOperation).toMatchObject({ status: 'awaitingResume', completedSessions: 0 });
+      expect(request('session.prune.resume', { operationId: stale })).toHaveProperty('error');
+      expect(request('session.prune.resume', { operationId })).toMatchObject({ result: { status: 'queued' } });
+      // Interrupt the last cleanup after both rides have committed.
+      vi.advanceTimersByTime(40);
+      const committed = state();
+      expect(committed.sessionOperation).toMatchObject({ status: 'reclaiming', completedSessions: 2 });
+      backend.simulateInterruptedPrune();
+      expect(state().sessionOperation).toMatchObject({
+        status: 'completed',
+        pruneOutcome: { prunedSessions: 2, unchangedSessions: 0, cleanupPending: true },
+      });
+      expect(request('session.prune.resume', { operationId })).toHaveProperty('error');
+      vi.runAllTimers();
+      expect(state().sessionOperation).toMatchObject({
+        status: 'completed',
+        completedSessions: 2,
+        pruneOutcome: { prunedSessions: 2, unchangedSessions: 0, cleanupPending: false },
+      });
+      expect(state().sessionCatalogRevision).toBe(committed.sessionCatalogRevision);
+      expect(backend.historyRevision('session-1')).toBe(1);
+      expect(backend.historyRevision('session-2')).toBe(1);
+      expect(backend.historyTiming('session-1').retainedResolutionSeconds).toBe(params.targetResolutionSeconds);
+      expect(request('session.prune.start', { ...params, previewOperationId })).toHaveProperty('error');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels a queued prune on deletion and drops its outcome on clear', () => {
+    vi.useFakeTimers();
+    try {
+      const states: AppState[] = [];
+      const backend = new MockBackend((event) => states.push(event.data));
+      const backup = backend.appManifest();
+      const params = { scope: 'one', sessionId: 'session-1', targetResolutionSeconds: 5 };
+      backend.handle({ id: 1, method: 'session.prune.start', params });
+      backend.handle({ id: 2, method: 'session.delete', params: { sessionId: params.sessionId } });
+      backend.importAppManifest(backup, false);
+      vi.runAllTimers();
+      expect(states.at(-1)?.sessionOperation).toMatchObject({ status: 'cancelled', completedSessions: 0 });
+      expect(backend.historyRevision(params.sessionId)).toBe(0);
+      backend.handle({ id: 3, method: 'app.clear', params: {} });
+      expect(states.at(-1)?.sessionOperation).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('publishes prune and reclamation phases and allows cancellation during cleanup', () => {
@@ -344,7 +442,15 @@ describe('deterministic mock backend', () => {
       const operationId = states.at(-1)!.sessionOperation!.operationId;
       backend.handle({ id: 2, method: 'session.prune.cancel', params: { operationId } });
       vi.runAllTimers();
-      expect(states.at(-1)?.sessionOperation?.status).toBe('cancelled');
+      expect(states.at(-1)?.sessionOperation).toMatchObject({
+        status: 'cancelled',
+        completedSessions: 1,
+        pruneOutcome: { prunedSessions: 1, unchangedSessions: 0, cleanupPending: true },
+      });
+      const cancelled = states.at(-1)!.sessionOperation;
+      expect(backend.handle({ id: 3, method: 'session.prune.cancel', params: { operationId } })).toMatchObject({
+        result: cancelled,
+      });
       expect(states.every((state, i) => i === 0 || state.revision > states[i - 1]!.revision)).toBe(true);
     } finally {
       vi.useRealTimers();
@@ -418,18 +524,11 @@ describe('deterministic mock backend', () => {
   it('pages one saved board beyond fifty sessions without offset state', () => {
     const backend = new MockBackend();
     for (let index = 0; index < 51; index += 1) {
-      backend.handle({ id: index * 3 + 1, method: 'bluetooth.scan', params: {} });
-      backend.handle({
-        id: index * 3 + 2,
-        method: 'device.connect',
-        params: { deviceId: 'mock-board', trackingMode: 'saved' },
-      });
-      const current = (backend.handle({ id: 999, method: 'state.get', params: {} }) as { result: AppState }).result;
-      backend.handle({
-        id: index * 3 + 3,
-        method: 'session.end',
-        params: { sessionId: current.activeConnection!.activeSession!.sessionId },
-      });
+      backend.importSession(
+        new TextEncoder().encode(
+          JSON.stringify({ sessionId: `page-${index}`, deviceHistoryId: 'history-board', displayName: 'Board' })
+        )
+      );
     }
     const items: string[] = [];
     const revisions = new Set<number>();
@@ -833,6 +932,7 @@ describe('deterministic mock backend', () => {
     backend.handle({ id: 1, method: 'bluetooth.scan', params: {} });
     backend.handle({ id: 2, method: 'device.connect', params: { deviceId: 'mock-board', trackingMode: 'guest' } });
 
+    backend.simulateRefloatControls({ fatalErrorLatched: true, fatalErrorClearable: true });
     for (const [id, control, enabled] of [
       [3, 'package', false],
       [4, 'package', true],

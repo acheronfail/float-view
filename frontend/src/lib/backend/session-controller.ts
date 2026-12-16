@@ -1,5 +1,7 @@
 import type { SessionMetadata } from './contract.ts';
 import type {
+  SessionTuneHistoryRequest,
+  SessionTuneHistoryResult,
   SessionConnectionContextsRequest,
   SessionConnectionContextsResult,
   SessionDataRequest,
@@ -9,10 +11,12 @@ import type {
   SessionEventsRequest,
   SessionSamplesRequest,
   SessionSeriesResult,
+  SessionSeriesRequest,
   SessionSamplesResult,
   SessionEventsResult,
   SessionLocationsRequest,
   SessionLocationsResult,
+  SessionRideTimeResult,
 } from './session-data.ts';
 import { sessionDataDecodedBytes } from './session-data.ts';
 import { SessionDataClient } from './session-data-client';
@@ -66,6 +70,41 @@ export class SessionReviewController {
     );
   }
 
+  async loadEnergy(
+    fields: string[],
+    energyIntervals: NonNullable<SessionSeriesRequest['energyIntervals']>,
+    thresholdSeconds: number | null
+  ): Promise<SessionSeriesResult> {
+    return this.load(
+      'energy',
+      {
+        kind: 'series',
+        sessionId: this.metadata.summary.sessionId,
+        snapshot: this.metadata.snapshot,
+        fields,
+        energyIntervals,
+        range: { startElapsedMs: energyIntervals[0]![0], endElapsedMs: energyIntervals.at(-1)![1] },
+        buckets: energyIntervals.reduce((total, r) => total + r[2], 0),
+        gapPolicy: { thresholdSeconds },
+      },
+      (result): result is SessionSeriesResult => result.kind === 'series' && !!result.energyResets
+    );
+  }
+
+  async loadRideTime(): Promise<SessionRideTimeResult> {
+    const { summary, snapshot } = this.metadata;
+    return this.load(
+      'rideTime',
+      {
+        kind: 'rideTime',
+        sessionId: summary.sessionId,
+        snapshot,
+        range: { startElapsedMs: 0, endElapsedMs: snapshot.committedElapsedMs },
+      },
+      (result): result is SessionRideTimeResult => result.kind === 'rideTime'
+    );
+  }
+
   async loadSamples(request: Omit<SessionSamplesRequest, 'sessionId' | 'snapshot'>): Promise<SessionSamplesResult> {
     return this.load(
       `samples:${request.fields.join('\u0000')}`,
@@ -79,6 +118,16 @@ export class SessionReviewController {
       'events',
       { ...request, sessionId: this.metadata.summary.sessionId, snapshot: this.metadata.snapshot },
       (result): result is SessionEventsResult => result.kind === 'events'
+    );
+  }
+
+  async loadTuneHistory(
+    request: Omit<SessionTuneHistoryRequest, 'sessionId' | 'snapshot'>
+  ): Promise<SessionTuneHistoryResult> {
+    return this.load(
+      'tuneHistory',
+      { ...request, sessionId: this.metadata.summary.sessionId, snapshot: this.metadata.snapshot },
+      (result): result is SessionTuneHistoryResult => result.kind === 'tuneHistory'
     );
   }
 

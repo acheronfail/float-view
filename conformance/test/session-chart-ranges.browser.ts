@@ -60,60 +60,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.goto(`${endpoint.origin}/#/sessions/session-1`);
       await page.getByRole('img', { name: 'Estimated battery level over elapsed time', exact: true }).waitFor();
       await page.getByRole('button', { name: 'Show/hide the map', exact: true }).click();
-      const mode = page.getByRole('button', { name: /^Chart mode:/ });
+      assert.equal(await page.getByRole('button', { name: /^Chart mode:/ }).count(), 0);
       const screenshots = process.env.FLOAT_VIEW_SCREENSHOTS;
       if (screenshots && name === 'chromium') await mkdir(screenshots, { recursive: true });
-      for (const theme of ['light', 'dark']) {
-        await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
-        const colours = new Set<string>();
-        for (const current of ['info', 'zoom', 'pan']) {
-          assert.equal(await mode.getAttribute('data-mode'), current);
-          const appearance = await mode.evaluate((node) => {
-            const style = getComputedStyle(node);
-            const canvas = document.createElement('canvas');
-            const context = canvas.getContext('2d')!;
-            const luminance = (colour: string) => {
-              context.fillStyle = colour;
-              context.fillRect(0, 0, 1, 1);
-              const rgb = Array.from(context.getImageData(0, 0, 1, 1).data)
-                .slice(0, 3)
-                .map((v) => {
-                  const s = v / 255;
-                  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-                });
-              return rgb[0]! * 0.2126 + rgb[1]! * 0.7152 + rgb[2]! * 0.0722;
-            };
-            const foreground = luminance(style.color);
-            const background = luminance(style.backgroundColor);
-            return {
-              colour: style.backgroundColor,
-              contrast: (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05),
-              icon: getComputedStyle(node.querySelector('span')!).maskImage,
-            };
-          });
-          assert.ok(appearance.contrast >= 4.5, `${theme} ${current} label has readable contrast`);
-          assert.notEqual(appearance.icon, 'none', `${current} has a visible mode icon`);
-          colours.add(appearance.colour);
-          if (screenshots && name === 'chromium') {
-            await page.screenshot({
-              path: `${screenshots}/chart-mode-${theme}-${current}.png`,
-              clip: { x: 270, y: 724, width: 120, height: 120 },
-            });
-            if (current === 'info') await page.screenshot({ path: `${screenshots}/chart-modes-${theme}.png` });
-          }
-          await mode.dispatchEvent('pointerdown', { button: 2, isPrimary: true, pointerId: 42 });
-          await mode.dispatchEvent('pointerup', { button: 2, isPrimary: true, pointerId: 42 });
-          assert.equal(await mode.getAttribute('data-mode'), current, 'secondary activation preserves mode');
-          if (current === 'zoom') {
-            await mode.focus();
-            await page.keyboard.press('Enter');
-          } else {
-            await mode.tap();
-          }
-        }
-        assert.equal(colours.size, 3, `${theme} modes have distinct colours`);
-        assert.equal(await mode.getAttribute('data-mode'), 'info', 'each activation changes mode exactly once');
-      }
       const battery = page.locator('[aria-label="Estimated battery level range"]');
       await battery.getByText('61%', { exact: true }).waitFor();
       assert.match(await battery.innerText(), /Min 55%\s+Max 61%/);
@@ -122,9 +71,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await temperature.getByText('50.0 °C', { exact: true }).waitFor();
       assert.match(await temperature.innerText(), /Min 20\.0 °C\s+Max 50\.0 °C/);
       const load = page.locator('[aria-label="Load range"]');
+      await load.scrollIntoViewIfNeeded();
+      await load.getByText('75%', { exact: true }).waitFor();
       assert.equal(await load.innerText(), 'Max 75%');
       const remote = page.getByRole('img', { name: 'Remote input over elapsed time', exact: true });
       await remote.scrollIntoViewIfNeeded();
+      await remote.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
       const remoteFrame = remote.locator('..').locator('..');
       await remoteFrame.getByText('-100%', { exact: true }).first().waitFor();
       await remoteFrame.getByText('0%', { exact: true }).waitFor();
@@ -178,12 +130,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.setViewportSize({ width: 1024, height: 900 });
       await assertChartLayout();
       await temperature.scrollIntoViewIfNeeded();
+      await page.locator('[aria-label="IMU range"]').scrollIntoViewIfNeeded();
       await page.locator('[aria-label="IMU range"]').getByText('1.4 deg', { exact: true }).waitFor();
       if (screenshots && name === 'chromium')
         await page.screenshot({ path: `${screenshots}/session-ranges-desktop.png` });
       dense = true;
       await page.setViewportSize({ width: 390, height: 844 });
       const loadChart = page.getByRole('img', { name: 'Load over elapsed time', exact: true });
+      await loadChart.scrollIntoViewIfNeeded();
       await loadChart.locator('[data-history-band]').waitFor({ state: 'attached' });
       assert.ok(
         await loadChart
@@ -229,6 +183,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         patch: { unitPreferences: { ...settings.unitPreferences, speed: 'imperial' } },
       });
       await speed.getByText('20.0 mph', { exact: true }).waitFor();
+      await temperature.scrollIntoViewIfNeeded();
+      await temperature.getByText('50.0 °C', { exact: true }).waitFor();
       assert.match(await temperature.innerText(), /Min 20\.0 °C\s+Max 50\.0 °C/);
       await client.request('settings.update', {
         expectedRevision: mixed.revision,
@@ -238,33 +194,44 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await temperature.getByText('122.0 °F', { exact: true }).waitFor();
       assert.match(await temperature.innerText(), /Min 68\.0 °F\s+Max 122\.0 °F/);
 
-      await page
-        .getByRole('button', { name: /Chart mode: info/ })
-        .last()
-        .click();
       await loadChart.scrollIntoViewIfNeeded();
       const bounds = (await loadChart.boundingBox())!;
-      const zoomResponse = page.waitForResponse((response) => {
-        if (!response.url().endsWith('/api/session-data')) return false;
-        const request = response.request().postDataJSON();
-        return request.kind === 'series' && request.range.startElapsedMs > 0 && request.range.endElapsedMs < 60000;
+      const revisit = page.waitForRequest((request) => {
+        if (!request.url().endsWith('/api/session-data')) return false;
+        const body = request.postDataJSON();
+        return body.kind === 'series' && body.fields.includes('estimatedBatteryLevel') && body.range.startElapsedMs > 0;
       });
-      for (const [type, ratio] of [
-        ['pointerdown', 0.1],
-        ['pointermove', 0.5],
-        ['pointerup', 0.5],
-      ] as const) {
-        await loadChart.dispatchEvent(type, {
+      const zoomRequest = page.waitForRequest((request) => {
+        if (!request.url().endsWith('/api/session-data')) return false;
+        const body = request.postDataJSON();
+        return body.kind === 'series' && body.range.startElapsedMs > 0 && body.range.endElapsedMs < 60000;
+      });
+      const pointer = (type: string, ratio: number, id = 1) =>
+        loadChart.dispatchEvent(type, {
           pointerType: 'touch',
-          pointerId: 1,
-          isPrimary: true,
+          pointerId: id,
+          isPrimary: id === 1,
           button: 0,
           clientX: bounds.x + bounds.width * ratio,
           clientY: bounds.y + bounds.height / 2,
         });
-      }
-      await zoomResponse;
+      await pointer('pointerdown', 0.4);
+      await pointer('pointerdown', 0.6, 2);
+      await pointer('pointermove', 0.2);
+      await pointer('pointermove', 0.8, 2);
+      await pointer('pointerup', 0.2);
+      await pointer('pointerup', 0.8, 2);
+      const zoom = await zoomRequest;
+      const first = zoom.postDataJSON();
+      assert.ok(first.fields.includes('motorLoad'), 'the chart under the pinch is requested first');
+      assert.ok(
+        !first.fields.includes('estimatedBatteryLevel'),
+        'distant charts wait until they approach the viewport'
+      );
+      assert.ok((await zoom.response())?.ok(), 'the zoomed chart received its series');
       await loadChart.locator('[data-history-band]').waitFor({ state: 'detached' });
+      await battery.scrollIntoViewIfNeeded();
+      assert.deepEqual((await revisit).postDataJSON().range, first.range, 'scrolling back loads the zoomed range');
     } finally {
       for (const context of browser.contexts()) {
         for (const page of context.pages()) await page.unrouteAll({ behavior: 'ignoreErrors' });

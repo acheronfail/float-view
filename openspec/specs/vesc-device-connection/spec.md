@@ -8,12 +8,19 @@ Define bounded BLE discovery, direct and CAN controller identification, exact co
 
 ### Requirement: Bounded VESC BLE discovery and stream setup
 
-The shared BLE transport policy selected by every native backend SHALL mirror VESC Tool's saved-device discovery rule: it MAY observe BLE advertisements without a service filter but SHALL publish a device only when the advertisement contains the Nordic UART service UUID or its exact Apple peripheral UUID or Android Bluetooth address already belongs to a saved board. Saved status SHALL bypass only the advertisement check. Every connection SHALL still boundedly discover the required UART service and characteristics, enable notifications, and segment outbound frames to the available BLE write payload. Operation at the default ATT MTU SHALL remain supported; an increased MTU MUST be an optimization rather than a connection prerequisite. Native adapters SHALL supply OS capabilities and execute GATT operations while shared policy owns filtering, write-mode selection, bounded segmentation and ordered write admission. Platform payload restrictions and notification interoperability SHALL be preserved.
+Shared native BLE policy MAY observe advertisements without a service filter. Following VESC Tool, it SHALL publish a device only if it advertises Nordic UART or its exact Apple peripheral UUID or Android Bluetooth address matches a saved board. Saved status SHALL bypass only the advertisement check. Every connection SHALL still boundedly discover the required UART service and characteristics, enable notifications, and segment outbound frames to the available BLE write payload.
+
+#### Scenario: Transport responsibilities
+
+- **WHEN** establishing and using a stream
+- **THEN** native adapters supply OS capabilities and execute GATT operations, while shared policy owns filtering, write-mode selection, bounded segmentation and ordered write admission
+- **AND** platform payload restrictions and notification interoperability are preserved
 
 #### Scenario: Default ATT MTU
 
 - **WHEN** a compatible VESC exposes only the default BLE write payload
 - **THEN** the backend segments complete VESC frames into safe chunks and completes identification and telemetry without requiring a larger MTU
+- **AND** increased MTU is optional
 
 #### Scenario: Setup element unavailable
 
@@ -56,12 +63,12 @@ After BLE UART setup, a structurally valid direct identity matching stock `HW_TY
 
 ### Requirement: Saved identity precedes application readiness
 
-After UART setup, the backend SHALL establish saved-device identity only for a connection explicitly chosen in saved mode, and only after a valid local VESC firmware response. In saved mode it SHALL derive or resolve the stable opaque `deviceHistoryId` from the meaningful board-level VESC identity when available, attach the local platform association to an existing matching imported board when possible, and load the Board Profile before choosing a controller route. Raw firmware identifiers SHALL remain native-private. It MUST NOT create a durable session until route, supported controller identity, Refloat compatibility, and telemetry setup reach application `ready`. A guest connection MAY reach `ready` without creating saved identity or loading a durable Board Profile, provided the same bounded identity and compatibility checks succeed.
+After UART setup, the backend SHALL establish saved identity only in saved mode after a valid local VESC firmware response. It SHALL load the Board Profile before route selection. No durable session SHALL start until the route, supported controller, Refloat compatibility and telemetry setup reach application `ready`. Guest mode SHALL use the same bounded identity and compatibility checks without saving the board or loading a durable profile.
 
 #### Scenario: First valid saved VESC transport
 
 - **WHEN** a first-time saved-mode BLE peer supplies a valid local VESC firmware response
-- **THEN** the backend resolves or creates the saved board by stable opaque logical identity, attaches the local platform association, publishes `savedDeviceId`, loads the default or imported Board Profile, and continues identification without creating a session
+- **THEN** the backend resolves or creates the saved board using a stable opaque `deviceHistoryId` derived from meaningful board-level VESC identity when available, attaches the local platform association, publishes `savedDeviceId`, loads the default or imported Board Profile, and continues identification without creating a session
 
 #### Scenario: Saved peer matches imported board
 
@@ -109,7 +116,13 @@ Every controller-bound firmware, Refloat, layout, telemetry, and adaptive-loggin
 
 ### Requirement: Gateway controller discovery
 
-When a valid local VESC-protocol endpoint is not a motor controller, the backend SHALL treat it as a potential gateway and prove that capability through a configured forwarded firmware probe or CAN discovery plus forwarded firmware probing. When no CAN preference is configured and no private automatic hint matches, it SHALL perform bounded CAN discovery, normalize at most 64 unique IDs in the supported range, sort them by CAN ID, sequentially probe their firmware, and retain devices whose parseable firmware hardware type is VESC.
+A valid local VESC-protocol endpoint other than a motor controller or [direct VBMS](#requirement-exact-direct-vbms-connection-classification) SHALL prove gateway capability via configured or discovered forwarded firmware probes.
+
+#### Scenario: Automatic gateway inventory
+
+- **WHEN** no CAN preference is configured and no private automatic hint matches
+- **THEN** the backend performs bounded CAN discovery, normalizes at most 64 valid unique IDs, sorts them by CAN ID and probes firmware sequentially
+- **AND** only devices with parseable VESC hardware type are retained as motor controllers
 
 #### Scenario: One VESC among mixed CAN devices
 
@@ -157,7 +170,7 @@ When a gateway-connected saved board has `preferredCanId`, the backend SHALL pro
 
 ### Requirement: Multiple-controller selection
 
-When discovery finds more than one VESC motor controller, the backend SHALL pause before Refloat negotiation and publish at most 16 candidates sorted by CAN ID. Each candidate SHALL contain CAN ID, hardware/model name when available, firmware name when available, VESC version, and `vescSupported`. It MUST NOT expose firmware UUIDs, hide unsupported motor controllers, or silently select a candidate. In saved mode, an accepted choice SHALL update the Board Profile; in guest mode, it SHALL update only the active in-memory route.
+When discovery finds more than one VESC motor controller, the backend SHALL pause before Refloat negotiation and publish at most 16 candidates sorted by CAN ID. Each candidate SHALL contain CAN ID, hardware/model name when available, firmware name when available, VESC version, and `vescSupported`. It MUST NOT expose firmware UUIDs, hide unsupported motor controllers, or silently select a candidate. Accepted choices SHALL update the saved Board Profile or only the guest's in-memory route.
 
 #### Scenario: Ambiguous gateway
 
@@ -228,26 +241,16 @@ The backends SHALL retain audited VESC and Refloat profiles and permit validated
 - **WHEN** a direct or CAN-routed controller returns legacy Refloat INFO wire byte `10` from an audited source-package-1.0.x protocol family
 - **THEN** the backend reports package version `1.0`, uses the fixed legacy telemetry and legacy lighting profile, and reaches `ready` without requesting dynamic layouts or claiming that the device reported patch `.0`
 
-#### Scenario: Dynamic Refloat sessions
+#### Scenario: Verified Refloat discovery
 
-- **WHEN** a direct or CAN-routed controller reports an audited Refloat 1.1.x or 1.2.x release
-- **THEN** the backend negotiates commands 31/32 and the exact control profile without inferring support from a broad version range
+- **WHEN** a direct or CAN-routed controller reports a valid Refloat identity in a verified minor
+- **THEN** the backend selects the [verified wire profile](#requirement-stable-refloat-minor-compatibility) and validates its required telemetry before reporting ready
+- **AND** an observed suffix survives discovery and session provenance, including the complete `beta2` suffix on `1.3.1-beta2`
 
-#### Scenario: Selectable Refloat 1.3.0 session
+#### Scenario: Invalid INFO or unusable public protocol
 
-- **WHEN** a direct or CAN-routed controller reports exact stable Refloat 1.3.0
-- **THEN** the backend selects command 33 and the exact stable control profile without sending command 32. Compatible prereleases select the same patch profile with their own identity
-
-#### Scenario: Audited Refloat 1.3.1-beta2 session
-
-- **WHEN** direct or CAN INFO reports numeric 1.3.1 with the complete bounded `beta2` suffix
-- **THEN** the backend reports `1.3.1-beta2`, selects the existing selectable telemetry and stable control families, and preserves the full identity in session provenance
-
-#### Scenario: Neighboring release rejected
-
-- **WHEN** an unknown release fails the validated public read protocol or INFO has a malformed suffix
-- **THEN** the backend rejects it without inferring beta2 compatibility from numeric 1.3.1 or recognizable command IDs
-- **AND** valid unknown identities with a successful public read probe instead receive limited support, while audited beta3 keeps its verified profile
+- **WHEN** INFO has a malformed suffix or a release outside the verified minors fails the public read probe
+- **THEN** the backend rejects discovery even if it recognizes individual command IDs
 
 #### Scenario: Unsupported identity
 
@@ -286,7 +289,7 @@ The backends SHALL retain audited VESC and Refloat profiles and permit validated
 
 ### Requirement: Route-correct telemetry lifecycle
 
-The backend SHALL serialize discovery and telemetry requests on the VESC stream, start polling only after the selected route and compatibility family are complete, and repeat route validation and layout negotiation after reconnect before resuming samples. Saved mode SHALL feed the durable session pipeline; guest mode SHALL feed only the bounded ephemeral live pipeline.
+The backend SHALL serialize discovery and telemetry requests on the VESC stream, start polling only after the selected route and compatibility family are complete, and repeat route validation and layout negotiation after reconnect before resuming samples. Saved mode SHALL feed the durable session pipeline. Guest mode SHALL provide bounded live samples without ride history. Diagnostic capture is independent of tracking mode.
 
 #### Scenario: Direct saved telemetry
 
@@ -306,7 +309,7 @@ The backend SHALL serialize discovery and telemetry requests on the VESC stream,
 #### Scenario: CAN guest telemetry
 
 - **WHEN** a supported guest-mode CAN controller completes Refloat negotiation
-- **THEN** polling remains forwarded to the selected CAN ID and samples remain ephemeral to the active guest connection
+- **THEN** polling remains forwarded to the selected CAN ID and live samples do not enter ride history
 
 #### Scenario: Reconnect changes discovery generation
 
@@ -320,7 +323,12 @@ The backend SHALL serialize discovery and telemetry requests on the VESC stream,
 
 ### Requirement: Private learned controller identity
 
-The backends SHALL parse and persist a meaningful VESC firmware UUID for reconnect validation only for saved connections. When public `preferredCanId` is null and exactly one supported controller is automatically discovered in saved mode, the backend SHALL persist its CAN ID and UUID as a private automatic hint. A public preference SHALL always take precedence. The UUID MUST NOT appear in frontend contract state, normal logs, exports, portable archives, controller-selection labels, or errors. A meaningful board-level firmware identity may feed the versioned one-way digest used for stable `deviceHistoryId`, but the raw value remains native-private and is never the archive identity. Guest connections SHALL never persist or update a learned hint or stable board identity.
+Only saved connections SHALL persist a meaningful controller UUID for reconnect validation. With no public `preferredCanId` and exactly one supported controller automatically discovered in saved mode, the backend SHALL store its CAN ID and UUID as a private hint. A public preference SHALL always take precedence. Guest connections SHALL never persist or update a learned hint or stable board identity.
+
+#### Scenario: Controller identity in discovery and exports
+
+- **WHEN** a firmware reply supplies a meaningful UUID
+- **THEN** [support diagnostics](../support-diagnostics/spec.md#requirement-privacy-by-construction) retain it in the classified discovery packet. Frontend state, ordinary logs, controller-selection labels, errors and portable exports exclude it. A board-level identity may feed the versioned one-way digest for `deviceHistoryId`, but the raw UUID is never the archive identity
 
 #### Scenario: Remembered saved controller still matches
 
@@ -350,7 +358,7 @@ The backends SHALL parse and persist a meaningful VESC firmware UUID for reconne
 #### Scenario: Guest controller route
 
 - **WHEN** a guest connection discovers or selects a controller route
-- **THEN** the route is held only for that connection generation and no UUID, CAN preference, or automatic hint is persisted
+- **THEN** the route is held only for that generation. No UUID, CAN preference or automatic hint is saved for reconnect. Guest discovery packets follow the same diagnostic policy as saved connections
 
 #### Scenario: UUID unavailable
 
@@ -359,12 +367,13 @@ The backends SHALL parse and persist a meaningful VESC firmware UUID for reconne
 
 ### Requirement: Bounded initial identification recovery
 
-After a native backend has successfully prepared BLE UART notifications, it SHALL recover from one missing response to the initial direct VESC firmware read by issuing that same idempotent read at most one additional time within the current connection and identification generation. The recovery attempt MUST remain within the bounded overall identification deadline, MUST NOT reconnect the BLE transport, and MUST NOT retry incompatible responses, configured-route failures, CAN inventory probes, or mutating commands. A late response MAY satisfy the identical retry, but an old connection generation MUST NOT mutate the new connection.
+After BLE UART notification setup, the native backend SHALL retry a missing initial direct VESC firmware response once with the identical idempotent read in the same connection and identification generation. The recovery attempt MUST remain within the bounded overall identification deadline, MUST NOT reconnect the BLE transport, and MUST NOT retry incompatible responses, configured-route failures, CAN inventory probes, or mutating commands.
 
 #### Scenario: First direct firmware response is lost
 
 - **WHEN** BLE UART setup succeeds, the first direct firmware request receives no response within its attempt window, and the same identification generation remains active
 - **THEN** the backend sends one additional direct firmware request without reconnecting and can continue to `ready` from its valid response
+- **AND** a late response may satisfy the identical retry, but older generations cannot mutate the new connection
 
 #### Scenario: Both direct firmware responses are lost
 
@@ -378,7 +387,7 @@ After a native backend has successfully prepared BLE UART notifications, it SHAL
 
 ### Requirement: Development connection diagnostics
 
-Native backends SHALL make privacy-safe development diagnostics available for BLE setup and controller identification with stable stage, attempt, outcome, and final issue-code context. These diagnostics MUST remain bounded and MUST NOT contain Bluetooth addresses, Apple peripheral UUIDs, launch tokens, raw packet contents, private controller UUIDs, or telemetry values. Routine connection diagnostics SHALL NOT be emitted to the console by production or non-debuggable application builds.
+Native backends SHALL provide bounded development console diagnostics for BLE setup and controller identification with stable stage, attempt, outcome, and final issue-code context. These diagnostics MUST NOT contain Bluetooth addresses, Apple peripheral UUIDs, launch tokens, raw packet contents, private controller UUIDs, or telemetry values. Routine connection diagnostics SHALL NOT be emitted to the console by production or non-debuggable application builds.
 
 #### Scenario: Identification timeout in a development build
 
@@ -392,7 +401,7 @@ Native backends SHALL make privacy-safe development diagnostics available for BL
 
 ### Requirement: Recoverable connection failure
 
-An asynchronous identification failure SHALL retain a failed active connection with a bounded stable `connectionIssue`, tracking mode, saved identity only when established in saved mode, and already verified route and firmware information. Polling and new session creation MUST remain stopped. `device.connect` for the same failed `deviceId` SHALL start a new generation using the latest Board Profile for saved mode or the retained guest intent for guest mode; a different active device SHALL remain invalid.
+An asynchronous identification failure SHALL retain a failed active connection with a bounded stable `connectionIssue`, tracking mode, saved identity only when established in saved mode, and already verified route and firmware information. Polling and new session creation MUST remain stopped. Retrying `device.connect` for the same failed `deviceId` SHALL start a new generation with the latest saved Board Profile or retained guest intent. A different active device remains invalid.
 
 #### Scenario: Preferred CAN ID corrected
 
@@ -416,7 +425,13 @@ An asynchronous identification failure SHALL retain a failed active connection w
 
 ### Requirement: Custom-configuration identity and routing
 
-For audited controller firmware, native identity decoding SHALL retain a bounded non-public custom-configuration count and nullable hardware-configuration CRC when present without exposing either as a compatibility shortcut or public raw identity. The selected supported Refloat controller SHALL require custom configuration index `0` before configuration becomes available. Commands 92–95 SHALL be encoded and decoded by matching Swift/Kotlin VESC protocol owners, routed directly or wrapped exactly once through the selected CAN controller, and submitted only through the connection-wide request scheduler with expected command, route, chunk, operation, and connection-generation context.
+For audited controller firmware, native identity decoding SHALL retain a bounded non-public custom-configuration count and nullable hardware-configuration CRC when present without exposing either as a compatibility shortcut or public raw identity. The selected supported Refloat controller SHALL require custom configuration index `0` before configuration becomes available.
+
+#### Scenario: Shared custom configuration protocol
+
+- **WHEN** processing commands 92–95
+- **THEN** shared Rust protocol code encodes and decodes each command for the direct route or exactly one selected CAN wrapper
+- **AND** only the connection-wide scheduler submits requests, correlating command, route, chunk, operation and connection generation
 
 #### Scenario: Direct custom configuration
 
@@ -537,14 +552,32 @@ The shared frontend SHALL show a specific unsupported-protocol explanation namin
 
 ### Requirement: Stable Refloat minor compatibility
 
-Stable and prerelease patches within Refloat 1.0.x, 1.1.x, 1.2.x and 1.3.x SHALL select their verified family profile and preserve known wire differences. Observed versions SHALL remain exact in live and saved provenance. Legacy INFO 1.0 retains its available major/minor identity.
+The shared backend and simulator SHALL select verified profiles by minor using the table and exceptions below for both stable and prerelease patches. Release examples in feature specs and fixtures illustrate this policy. Live and saved provenance SHALL preserve the observed identity, including any valid suffix. Legacy INFO `1.0` supplies only major and minor.
 
-#### Scenario: Later stable patches
+#### Scenario: Verified telemetry and control families
 
-- **WHEN** a supported VESC controller reports a stable or prerelease patch within a supported Refloat minor on a direct or CAN route
-- **THEN** it can reach ready using the minor's existing telemetry and control family
-- **AND** 1.3.0 retains its pre-IMU-timeout behavior while 1.3.1 and later use IMU-timeout handling
-- **AND** bounded packet validation, configuration schema validation and mutation safety remain required
+- **WHEN** a supported VESC controller reports a valid identity within a verified Refloat minor on a direct or CAN route
+- **THEN** the backend selects the matching profile below and retains package and flywheel controls subject to centralized access and safety checks
+- **AND** connection readiness still requires bounded packet validation. Configuration writes require separate schema validation and mutation authorization
+
+| Refloat minor | Telemetry                                    | Lighting command                    | Fatal clear |
+| ------------- | -------------------------------------------- | ----------------------------------- | ----------- |
+| 1.0.x         | Fixed legacy, command 10                     | 202                                 | Unavailable |
+| 1.1.x         | Dynamic, commands 31/32                      | 202                                 | Unavailable |
+| 1.2.x         | Dynamic, commands 31/32 with firmware alerts | 20 except for the early betas below | 36          |
+| 1.3.x         | Selectable, command 33 without command 32    | 20                                  | 36          |
+
+#### Scenario: Early 1.2.0 lighting
+
+- **WHEN** INFO reports `1.2.0-beta1`, `1.2.0-beta2` or `1.2.0-beta3`
+- **THEN** lighting uses command 202 while dynamic telemetry, firmware alerts and fatal clearing remain available
+- **AND** `1.2.0-beta4` uses command 20 with the same telemetry, alerts and fatal clearing
+
+#### Scenario: Selectable telemetry alert profiles
+
+- **WHEN** the selected minor is 1.3.x
+- **THEN** patch zero retains the command-10 mode-0 active firmware-fault probe without IMU-timeout handling
+- **AND** patches from 1.3.1 onward, including `1.3.1-beta2` and `1.3.1-beta3`, use command 35 for active alerts and IMU-timeout handling without a duplicate command-10 probe
 
 #### Scenario: Unknown family or prerelease
 
@@ -573,12 +606,7 @@ Audited profiles SHALL retain their existing VESC identity, telemetry, control a
 #### Scenario: Audited VESC semantics
 
 - **WHEN** the backend selects an audited compatibility profile
-- **THEN** the backends support audited VESC firmware 6.02, 6.05, 6.06, and 7.00 through an exact compatibility catalog mapped to one `vescCoreReadOnly` profile for the VESC-level commands Float View consumes, an exact shutdown capability for 6.05, 6.06, and 7.00, and exact Refloat control subprofiles for normal firmware. A VESC controller SHALL be supported only when `COMM_FW_VERSION` contains the complete bounded identity baseline, reports `HW_TYPE_VESC`, matches an exact catalog entry, and the selected route subsequently proves compatible Refloat INFO and release-selected telemetry behavior. Both zero and nonzero test-version markers on an audited version select read/write access. Unrecognized VESC versions SHALL remain ineligible for writes. Limited Refloat connections SHALL qualify each permitted write independently. Validated limited Refloat support does not broaden VESC admission. Read operations SHALL remain allowed on compatible connections, while Refloat writes and shutdown SHALL pass a centralized capability and safety check before encoding. A bounded four-byte hardware-CRC suffix MAY be absent or present according to the audited release fixture, but its value, the hardware or firmware display name, and the controller UUID MUST NOT broaden compatibility or shutdown availability.
-
-#### Scenario: Audited Refloat semantics
-
-- **WHEN** the backend selects an audited compatibility profile
-- **THEN** Refloat 1.0.x retains fixed legacy telemetry, lighting command 202, package and flywheel controls, and wire version `1.0` from INFO. Refloat 1.1.x retains dynamic commands 31/32 and the same controls. Refloat 1.2.x retains dynamic telemetry, bounded alert/fault data, package and flywheel controls, and clear-fatal command 36. Its lighting uses command 202 for 1.2.0-beta1 through beta3 and command 20 for the later profile. Refloat 1.3.x uses selectable command 33 without command-32 negotiation, lighting command 20, package and flywheel controls, and clear-fatal command 36. The 1.3.1-and-later profile retains IMU-timeout handling, including on audited beta2 and beta3.
+- **THEN** the backends support audited VESC firmware 6.02, 6.05, 6.06, and 7.00 through an exact compatibility catalog mapped to one `vescCoreReadOnly` profile for the VESC-level commands Float View consumes, an exact shutdown capability for 6.05, 6.06, and 7.00, and the selected Refloat control profile. A VESC controller SHALL be supported only when `COMM_FW_VERSION` contains the complete bounded identity baseline, reports `HW_TYPE_VESC`, matches an exact catalog entry, and the selected route subsequently proves compatible Refloat INFO and release-selected telemetry behavior. Both zero and nonzero test-version markers on an audited version select read/write access. Unrecognized VESC versions SHALL remain ineligible for writes. Limited Refloat connections SHALL qualify each permitted write independently. Validated limited Refloat support does not broaden VESC admission. Read operations SHALL remain allowed on compatible connections, while Refloat writes and shutdown SHALL pass a centralized capability and safety check before encoding. A bounded four-byte hardware-CRC suffix MAY be absent or present according to the audited release fixture, but its value, the hardware or firmware display name, and the controller UUID MUST NOT broaden compatibility or shutdown availability.
 
 #### Scenario: Audited mutation submission
 

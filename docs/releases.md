@@ -1,5 +1,11 @@
 # App releases
 
+Release commands, previews and CI require a stable `vX.Y.Z` tag reachable from
+the selected commit. Tagged builds need a lower stable version in that history.
+If the base is missing, fetch the tags with `git fetch origin --tags` or use
+`git fetch origin --unshallow --tags` for a shallow checkout. If no stable
+ancestor exists after fetching, check the selected ref before retrying.
+
 Stable and candidate commands list all numbered RC tags on the current history
 newer than the latest stable ancestor, across all version targets. They then show
 the proposed tag and source commit and ask for confirmation before creating or
@@ -11,14 +17,14 @@ Fetching and validation happen before the prompt. Preview commands do not prompt
 local stable ancestor tag through `HEAD`, including changes already published in RCs. Pass a ref, such as `just release preview master`,
 to inspect another commit. It uses the same note generator as publication, works offline
 and on dirty or unpushed branches, and does not create tags or publish anything.
-Only committed changes appear; fetch tags first if the local release history is stale.
+Only committed changes appear.
 
 `just release` defaults to the last candidate in the version-sorted list, with
 the `-rc.N` suffix removed. If the list is empty, it defaults to the next patch.
 `just release patch` fetches tags and creates/pushes the next annotated stable
 version on a clean `master` matching `origin/master`. Use `minor` or `major` to
 reset lower version components. The greatest numeric stable ancestor is the
-base, so `v0.1.49` advances to `v0.1.50`, `v0.2.0` or `v1.0.0` respectively.
+base, so `v1.2.3` advances to `v1.2.4`, `v1.3.0` or `v2.0.0` respectively.
 You can also push an explicit `vX.Y.Z` tag on master history. Published stable
 releases and their assets are retained on reruns; a failed draft can be resumed.
 If a helper push fails, its local tag remains for inspection and an explicit
@@ -26,17 +32,15 @@ If a helper push fails, its local tag remains for inspection and an explicit
 
 `just release candidate` fetches version tags and pushes the next annotated,
 immutable candidate tag from clean `master` matching `origin/master`.
-Before the first stable v1.0.0 it targets `v1.0.0-rc.N`; afterward it targets the next patch.
-Pass `patch`, `minor` or `major` explicitly to choose the bump from the latest
-stable ancestor: `just release candidate minor` after v1.0.0 creates
-`v1.1.0-rc.1`, then `v1.1.0-rc.2` on the next invocation.
+It targets the next patch by default. Pass `patch`, `minor` or `major` to choose
+the bump from the latest stable ancestor. After `v1.2.3`, `just release candidate minor`
+creates `v1.3.0-rc.1`, then `v1.3.0-rc.2` on the next invocation.
 Candidate tags select Release packages and protected iOS signing/delivery. They
 publish separate GitHub prereleases with the selected sideload downloads, without
 replacing Latest or the rolling Nightly. Apple marketing versions omit `-rc.N`;
 the shared native build number and source record identify the exact CI run/tag.
 Use another candidate for source fixes; never move an existing candidate tag.
-No candidate command invites testers or submits App Review. Stable v1.0.0 waits
-for candidate acceptance, including TestFlight-delivered checks.
+No candidate command invites testers or submits App Review.
 
 ## Skip individual platforms
 
@@ -54,11 +58,10 @@ tag a new commit whose message omits its marker.
 
 ## Build and publication behavior
 
-Master pushes and manual master builds produce Nightly
-prereleases targeting `v1.0.0-nightly.<count>.g<hash>` before the first stable
-v1.0.0 ancestor. The count includes all reachable repository commits, so deleting
-v0.x tags cannot renumber it. After v1.0.0, use the next patch and commit count
-since the greatest stable ancestor, plus the source hash. Nightlies update one rolling
+Master pushes and manual master builds produce prereleases named
+`vX.Y.Z-nightly.<count>.g<hash>`. The version is the next patch after the
+greatest stable ancestor. The count measures commits since that tag and the
+hash identifies the source commit. Nightlies update one rolling
 Nightly prerelease, attaching it to the full SemVer version tag so GitHub sorts it
 above older stable versions. After successful nightly publication, superseded nightly
 version tags are deleted; the current Nightly tag, release and asset set are retained.
@@ -86,13 +89,13 @@ changelog link. Stable releases compare against the greatest earlier stable ance
 so their notes include changes from every intervening RC. Candidate and nightly
 notes stay incremental from the newest stable or numbered candidate ancestor.
 The target release and later versions are excluded for stable/candidate publication;
-nightly tags never serve as a comparison base. A first stable release includes all
-reachable non-merge commits except `repo:` entries. Ranges with no included changes are stated explicitly.
+nightly tags never serve as a comparison base. Ranges with no included changes are stated explicitly.
 Nightly descriptions begin with a UTC date and time refreshed on each successful publication.
 Hidden source/version comments support nightly skip and asset verification.
 Stable and candidate tags select Release configuration, while nightlies use Debug for mobile.
-Current downloads remain AltStore IPAs, signed APKs and notarized Developer ID
-Mac ZIPs. Local iOS Release archive/export preparation is documented in the
+GitHub releases provide unsigned iOS IPAs, signed APKs and notarized Developer ID
+Mac ZIPs. See the [installation instructions](../README.md#how-to-install).
+Local iOS Release archive/export preparation is documented in the
 [Apple host guide](../backends/apple/README.md#ios-app-store-preparation); it neither
 uploads to a store nor changes the GitHub packages. Android App Bundles have an independent protected signing job and
 [Google Play internal delivery path](../docs/android-distribution.md#protected-google-play-delivery).

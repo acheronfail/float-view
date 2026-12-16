@@ -1,8 +1,8 @@
-//! Connection-wide VESC request arbitration decisions.
+//! Arbitrates VESC requests across one connection.
 //!
-//! This safe candidate returns ordered work for a future Rust runtime to apply.
-//! It owns no clock, timer, Bluetooth writer, callback, protocol codec, host ABI,
-//! persistence, transport, or OS behavior and remains unselected by every host.
+//! The scheduler matches responses, handles cancellation and returns ordered
+//! write, deadline and completion effects. The caller performs writes and
+//! manages timers.
 
 #![forbid(unsafe_code)]
 

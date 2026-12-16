@@ -3,6 +3,7 @@ import type { SessionExportProgress, ExportResult } from './contract';
 import { validateRideMarker } from './session-data';
 import type {
   AppState,
+  BackendParams,
   AppImportSummary,
   UiCheckpoint,
   PermissionRow,
@@ -967,14 +968,17 @@ export class BackendState {
     });
   }
 
-  async startSessionPrune(scope: 'one' | 'all', targetResolutionSeconds: number, sessionId?: string): Promise<boolean> {
+  async decideInterruptedPrune(operationId: string, resume: boolean): Promise<boolean> {
     return this.run(async (client) => {
-      const operation = await client.request('session.prune.start', {
-        scope,
-        ...(sessionId ? { sessionId } : {}),
-        targetResolutionSeconds,
-      });
-      if (scope === 'one' && sessionId && this.selectedSession?.sessionId === sessionId) {
+      await client.request(resume ? 'session.prune.resume' : 'session.prune.cancel', { operationId });
+    });
+  }
+
+  async startSessionPrune(params: BackendParams<'session.prune.start'>): Promise<boolean> {
+    return this.run(async (client) => {
+      const operation = await client.request('session.prune.start', params);
+      if (params.scope === 'one' && this.selectedSession?.sessionId === params.sessionId) {
+        const { sessionId } = params;
         if (operation.status === 'completed') {
           const metadata = await client.request('session.get', { sessionId });
           this.sessionMetadata = metadata;

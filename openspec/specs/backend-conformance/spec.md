@@ -13,9 +13,13 @@ acceptance are historical. Original requirements and evidence remain in
 
 ### Requirement: Verification follows change impact
 
-Ongoing changes SHALL run relevant checks for changed behavior and affected consumers, following the root [verification policy](../../../AGENTS.md#verification). Focused tests, type/lint checks, builds and integration scenarios SHALL be selected by dependency and behavioral impact. `just verify` and `just test all` SHALL remain available as comprehensive checks, but SHALL NOT be mandatory for every edit, commit, spec sync or archive. Broader checks SHALL be selected when cross-cutting impact, uncertainty or failures justify them, or when explicitly requested.
+Ongoing changes SHALL run relevant checks for changed behavior and affected consumers, following the root [verification policy](../../../AGENTS.md#verification). Broader checks SHALL be selected when cross-cutting impact, uncertainty or failures justify them, or when explicitly requested. Both `just verify` and `just test all` SHALL remain available as optional comprehensive checks.
 
-This requirement supersedes recurring full-suite, all-platform packaging and physical-gate interpretations elsewhere in the canonical specs. Acceptance gates for completed Rust extractions, refactors, host cutovers and other completed changes describe their original acceptance only; they SHALL NOT be replayed for subsequent maintenance. Archived plans and recorded evidence remain historical. Behavioral requirements and test coverage SHALL remain intact.
+#### Scenario: Historical acceptance gates
+
+- **WHEN** maintaining a completed change, including a Rust extraction, refactor or host cutover
+- **THEN** impact-based verification supersedes recurring full-suite, all-platform packaging and physical gates in other specifications
+- **AND** archived plans and evidence remain historical, with behavioral requirements and test coverage intact
 
 #### Scenario: Frontend-only edit
 
@@ -46,6 +50,48 @@ The repository SHALL contain one top-level `/conformance` TypeScript black-box s
 - **WHEN** conformance runs against mock, Android, iOS, or macOS
 - **THEN** the same scenario and assertion implementations are used
 
+### Requirement: Shared catalog ownership and coverage
+
+Each shared product catalog SHALL have one authoritative definition. Consumers SHALL derive supported choices and validation from it. Coverage SHALL check completeness, uniqueness, bounds and stable identities without pinning incidental catalog counts. Independent protocol examples, storage fixtures and numerical reference cases SHALL remain independent.
+
+#### Scenario: Add a supported choice
+
+- **WHEN** a contributor adds a battery preset, cell profile, board colour, accent or dashboard widget
+- **THEN** the relevant picker, service and development backend agree on its identity and constraints without editing a duplicate inventory or test count
+- **AND** existing saved choices retain their meaning
+
+#### Scenario: Rebuild after a data-only contribution
+
+- **WHEN** a change edits only an embedded catalog
+- **THEN** incremental native builds and CI caches account for the edit
+- **AND** pull request checks exercise the same product scenarios against the development backend and shared service
+
+#### Scenario: Record and query a field
+
+- **WHEN** a stable numeric reading is recorded
+- **THEN** recording, query admission and column selection use the same field definition
+- **AND** unknown names cannot select arbitrary columns
+
+#### Scenario: Interpret firmware faults
+
+- **WHEN** different supported telemetry families report the same firmware fault code
+- **THEN** they agree on its meaning and preserve existing handling of unknown codes
+- **AND** the simulator can check the mapping independently
+
+### Requirement: Settings and dashboard validation parity
+
+The development backend and shared service SHALL apply identical recording and reconnect defaults, numeric limits and rejection rules. Dashboard validation SHALL require the declared value types and use the same accepted fields and bounds on both targets. Invalid patches SHALL preserve the previous revision and values.
+
+#### Scenario: Clamp numeric settings
+
+- **WHEN** a rider submits a riding persistence interval of 1 ms and a history gap of zero seconds
+- **THEN** both targets return 50 ms and 0.1 seconds and accept null to restore automatic gap selection
+
+#### Scenario: Reject invalid types
+
+- **WHEN** a patch supplies a fractional probe interval or a single-element array for a dashboard visual, control, action or presentation
+- **THEN** both targets reject the entire patch
+
 ### Requirement: Initial identification recovery parity
 
 The canonical software suite SHALL verify that Apple and Android implement the same bounded recovery behavior for a missing initial direct firmware response, including generation cancellation and retry exhaustion.
@@ -62,27 +108,35 @@ The canonical software suite SHALL verify that Apple and Android implement the s
 
 ### Requirement: Complete contract coverage
 
-The canonical suite SHALL cover every mandatory WebSocket control method including standalone `session.list`, pending-delete cancel, and prune preview/start/cancel, session-data HTTP request kind, result shape, state event, stable error, authentication rule, ordering invariant, lifecycle behavior, persistence behavior, and resource bound visible to the frontend. A required scenario MUST create its prerequisite device, Board Profile, session, history revision, snapshot, cursor, prune job, or session-list page and MUST fail rather than silently skip its assertions when that state is absent. Historical assertions SHALL use `session.get` metadata plus `series`, `samples`, and `events`; `session.getDiagnostics`, embedded `SessionDetail`, and session-group assertions SHALL NOT remain.
+The canonical suite SHALL exercise the [mandatory operations](../backend-contract/spec.md#requirement-complete-mandatory-contract) and verify their results, state events, errors, authentication, ordering, lifecycle, persistence and frontend-visible bounds.
+
+#### Scenario: Required scenario setup
+
+- **WHEN** a scenario needs a device, Board Profile, session, history revision, snapshot, cursor, prune job or session-list page
+- **THEN** setup creates the prerequisite or fails with an actionable error. No missing resource may silently skip an assertion
+- **AND** historical assertions use [published metadata](../backend-contract/spec.md#scenario-published-historical-fields) and the `series`, `samples` and `events` request kinds without relying on embedded history or retired operations
 
 #### Scenario: Contract operation added
 
 - **WHEN** a new frontend-visible control method or session-data request kind is introduced
 - **THEN** the change is incomplete until canonical success and relevant authentication, failure, cancellation, and bound scenarios cover it
+- **AND** type checking SHALL reject an incomplete or obsolete mapping of contract operations to scenarios. The combined run SHALL fail if a mapped scenario never runs or lacks a successful response for any assigned operation
 
 #### Scenario: Backend drift
 
 - **WHEN** a backend returns a structurally or behaviorally incompatible WebSocket or HTTP result
 - **THEN** canonical conformance fails with the first actionable mismatch
 
-#### Scenario: Missing scenario resource
-
-- **WHEN** a success scenario requires a device, Board Profile, session, snapshot, cursor, or session-list page that setup did not create
-- **THEN** canonical conformance fails with an actionable setup error instead of omitting the operation
-
 #### Scenario: Standalone destructive product operations
 
 - **WHEN** canonical conformance creates disposable standalone sessions
 - **THEN** it exercises single/batch pruning and query/deletion coordination without creating or unlinking a session group
+- **AND** tests repeat [confirmed deletion](../backend-contract/spec.md#scenario-confirm-session-deletion) and check new reads, lists, board counts and visible storage totals after each attempt
+
+#### Scenario: Checkpoint round trips
+
+- **WHEN** the suite exercises the [checkpoint contract](../backend-contract/spec.md#requirement-closed-bounded-checkpoint-shape)
+- **THEN** it round-trips each session return destination and Live mode, submits malformed targets and checks that rejected updates preserve the last accepted record
 
 ### Requirement: Minimal target adapters
 
@@ -100,7 +154,12 @@ Each target adapter SHALL only build or locate its application, prepare isolated
 
 ### Requirement: Software and hardware execution
 
-The suite SHALL support deterministic software execution and physical execution through the programmable VESC fixture. Each change SHALL select software checks by affected behavior and consumers. Physical suites SHALL be required only for affected OS adapters, permissions, lifecycle/background behavior, radio timing, or firmware/wire interoperability that software coverage cannot establish. Physical coverage SHALL be scoped to relevant platforms, routes and scenarios; unrelated hardware matrices SHALL NOT be required. Results and missing required coverage SHALL be reported honestly; software/simulator evidence SHALL NOT be presented as physical evidence. Hardware scenarios SHALL exercise the production Bluetooth, protocol, application-service, and storage paths selected by each platform host. Component tests MUST NOT present an unselected candidate as a production path.
+The suite SHALL support deterministic software execution and physical execution through the programmable VESC fixture. Under [impact-based verification](#requirement-verification-follows-change-impact), physical suites SHALL cover only relevant platforms, routes and scenarios for OS adapters, permissions, lifecycle or background behavior, radio timing or firmware interoperability that software cannot establish.
+
+#### Scenario: Reporting evidence
+
+- **WHEN** reporting verification results
+- **THEN** reports distinguish physical evidence from software and simulator results, identify missing required coverage and never present a component candidate as a selected production path
 
 #### Scenario: Optional comprehensive software check
 
@@ -148,7 +207,7 @@ The shared conformance client SHALL wait for bounded predicates over monotonic a
 
 ### Requirement: Conformance-owned VESC simulation
 
-`/conformance` SHALL own the serial fixture client, VESC frame reassembly and classification, typed BLE-transport and one-or-more CAN-controller identity/topology/Refloat configurations, telemetry-layout fields and phases, fragmentation, cadence assertions, disconnect injection, CAN discovery omissions and failures, and bounded failure diagnostics. Exact response encoding SHALL be checked against immutable protocol fixtures. The ESP32 firmware MUST NOT duplicate those behaviors. Software-host VESC simulation SHALL also be owned by conformance and reused through thin test adapters; native hosts MUST NOT retain their own protocol response models. Software selection SHALL require an explicit conformance build and authenticated run configuration, and MUST remain unavailable in ordinary and physical builds.
+`/conformance` SHALL own the serial fixture client, VESC frame reassembly and classification, typed BLE-transport and one-or-more CAN-controller identity/topology/Refloat configurations, telemetry-layout fields and phases, fragmentation, cadence assertions, disconnect injection, CAN discovery omissions and failures, and bounded failure diagnostics. Exact response encoding SHALL be checked against immutable protocol fixtures. The ESP32 firmware MUST NOT duplicate those behaviors.
 
 #### Scenario: Real BLE request and deterministic response
 
@@ -174,11 +233,13 @@ The shared conformance client SHALL wait for bounded predicates over monotonic a
 
 - **WHEN** a software host runs canonical conformance
 - **THEN** it uses the shared independent simulation models while the selected production service and protocol implementation handle application requests
+- **AND** thin adapters reuse conformance-owned VESC simulation without native protocol response models
 
 #### Scenario: Explicit software build
 
 - **WHEN** an emulator or simulator launches an ordinary build without conformance authorization
 - **THEN** its device type alone cannot select a simulated peripheral
+- **AND** selection requires an explicit conformance build and authenticated run configuration and remains unavailable in ordinary and physical builds
 
 ### Requirement: Concurrent fixture orchestration
 
@@ -201,12 +262,13 @@ One bounded fixture runner SHALL own serial setup, the `RESET`/`READY` handshake
 
 ### Requirement: Read-only physical simulation
 
-Canonical physical conformance SHALL permit required VESC identity, discovery, telemetry, only the exact route-correct Refloat product-control requests defined by `refloat-live-controls`, and exact eligible VESC-core shutdown `[156, 0, 0]`. It SHALL reject unknown, forced-shutdown, restart, broadcast-shutdown, motor-control, firmware, arbitrary persistent-configuration, tuning, recording, history, Handtest, remote, and RC-move commands. Product controls SHALL mutate only disposable simulated Refloat runtime/configuration state; shutdown SHALL simulate target disappearance without powering off the ESP32; neither path may issue motor movement on the ESP32 or host.
+Canonical physical conformance SHALL permit required VESC identity, discovery, telemetry, only the exact route-correct Refloat product-control requests defined by `refloat-live-controls`, and exact eligible VESC-core shutdown `[156, 0, 0]`. It SHALL reject unknown, forced-shutdown, restart, broadcast-shutdown, motor-control, firmware, arbitrary persistent-configuration, tuning, recording, history, Handtest, remote, and RC-move commands. Neither host nor ESP32 SHALL issue motor movement.
 
 #### Scenario: Allowlisted Refloat control
 
 - **WHEN** a writable physical scenario receives a version-correct package, flywheel, lighting, or clear-fatal request through the selected route
 - **THEN** conformance applies the bounded simulated state transition and supplies the exact source-defined response or later confirmation
+- **AND** only disposable Refloat runtime or configuration state changes
 
 #### Scenario: Mutating VESC command
 
@@ -238,7 +300,7 @@ Android, iOS, and macOS SHALL NOT be considered supported unless their current b
 
 ### Requirement: Canonical physical scenario matrix
 
-Physical conformance SHALL run identity, ride, and unexpected-disconnect/reconnect scenarios on Android, iOS, and macOS. Android, iOS, and macOS SHALL each run the complete representative topology set: a direct dynamic controller, direct legacy controller, automatically discovered Express controller, explicitly configured Express controller whose ping does not identify it, and Express connection requiring user selection. Android and iOS SHALL also run mobile background continuity. macOS backgrounding SHALL NOT be required because mobile OS suspension is the behavior under test.
+Android, iOS and macOS physical conformance SHALL cover identity, ride and unexpected disconnect/reconnect. Each platform SHALL exercise direct dynamic and legacy controllers and three Express cases covering automatic discovery, explicit configuration when ping omits the controller, and user selection. Android and iOS SHALL also cover mobile background continuity.
 
 #### Scenario: Identity
 
@@ -283,7 +345,7 @@ Physical conformance SHALL run identity, ride, and unexpected-disconnect/reconne
 #### Scenario: iOS physical coverage
 
 - **WHEN** iOS physical conformance runs
-- **THEN** it runs identity, ride, reconnect, direct dynamic, Express discovery, and background continuity without repeating all macOS shared-backend topology cases
+- **THEN** it exercises the complete representative topology set through the shared Apple backend and CoreBluetooth, including explicit CAN and user selection, and verifies mobile background continuity
 
 ### Requirement: Bounded diagnostics
 
@@ -325,7 +387,7 @@ Canonical native target adapters SHALL discover the current process's assigned l
 
 ### Requirement: Exhaustive connection compatibility coverage
 
-Software conformance SHALL cover the Cartesian product of direct and Express topology, audited VESC 6.02/6.05/6.06/7.00, and representative Refloat 1.0.0/1.1.0/1.2.3. It SHALL additionally cover the complete VESC identity baseline, source-applicable CRC suffix, audited nonzero firmware test-version guarded writes, rejected unsupported-version writes, malformed and unknown identities, and configured, absent, invalid, duplicate, zero, one, and multiple CAN candidates without requiring a separate simulator implementation per combination.
+Software conformance SHALL cover the Cartesian product of direct and Express topology, audited VESC 6.02/6.05/6.06/7.00, and representative Refloat 1.0.0/1.1.0/1.2.3. Conformance SHALL cover configured, absent, invalid, duplicate, zero, one and multiple CAN candidates without requiring separate simulator implementations.
 
 #### Scenario: Supported version matrix
 
@@ -334,18 +396,21 @@ Software conformance SHALL cover the Cartesian product of direct and Express top
 
 #### Scenario: VESC identity profile fixtures
 
-- **WHEN** conformance supplies complete VESC 6.02 identity without a CRC and complete 6.05, 6.06, and 7.00 identities with their bounded source-defined CRC suffix
-- **THEN** both native backends derive the same stable version, hardware type, names, and private UUID and select the same `vescCoreReadOnly` profile
+- **WHEN** the matrix supplies a complete identity without a hardware CRC for VESC 6.02 or with the bounded, source-defined CRC suffix for the other audited versions
+- **THEN** Apple and Android derive the same stable version, hardware type, names and private UUID and select the same `vescCoreReadOnly` profile regardless of the CRC value
+- **AND** both proceed to route and Refloat capability validation
 
 #### Scenario: Audited test-version access
 
-- **WHEN** conformance supplies a known 6.02/6.05/6.06/7.00 identity with a nonzero test-version marker
-- **THEN** both backends reach ready after route and Refloat validation, permit read requests, and permit writes through the same capability and safety checks as release firmware
+- **WHEN** an audited VESC identity carries a nonzero test-version marker
+- **THEN** Apple and Android reach `ready` after route validation and Refloat negotiation, permit reads and apply the same capability and safety checks to writes as for release firmware
+- **AND** the frontend shows read/write access alongside the VESC and Refloat versions
 
 #### Scenario: Unsupported VESC release evidence
 
-- **WHEN** conformance supplies VESC 7.01 test identity, an unknown major/minor pair, truncated baseline, unterminated name, or unexpected remainder
-- **THEN** both backends fail closed consistently, do not request Refloat telemetry, and do not create a durable session
+- **WHEN** conformance supplies a VESC 7.01 test build, another unknown major/minor pair or a malformed identity such as a truncated baseline, unterminated name or unexpected remainder
+- **THEN** Apple and Android reject the identity with `unsupported_controller` within the identification deadline
+- **AND** neither starts Refloat negotiation, requests Refloat telemetry, creates a durable session or permits writes
 
 #### Scenario: Wrong configured ID
 
@@ -418,27 +483,14 @@ Software backend tests SHALL cover VESC Tool-style saved-identifier advertisemen
 
 ### Requirement: Detailed telemetry compatibility matrix
 
-Software conformance SHALL exercise complete detailed telemetry for every audited stable Refloat release in 1.0.0–1.0.1, 1.1.0–1.1.2, and 1.2.0–1.2.3 through direct and CAN routes and across audited VESC 6.02, 6.05, 6.06, and 7.00. It SHALL verify the complete VESC identity baseline, audited nonzero test-version guarded write access, source-applicable bounded hardware-CRC suffix, exact command 1 fixture compatibility, command 10 detail levels and metres/second conversion, command 31/32 bytes and native kilometres/hour values, route wrapping, required-field negotiation, version-applicable active state and tails, normalization, nullability, unknown bounded extensions, and bounded source-correct command-35 alert reads while excluding data-recorder and unsupported write requests from either backend.
+Software conformance SHALL exercise complete detailed telemetry for every retained stable legacy and dynamic Refloat fixture over direct and CAN routes with each VESC version in the [connection compatibility matrix](#requirement-exhaustive-connection-compatibility-coverage). It SHALL verify required fields, route wrapping, normalization, nullability and bounded extensions.
 
 #### Scenario: Audited route and package combinations
 
 - **WHEN** the detailed telemetry matrix runs
 - **THEN** each audited stable VESC/controller-package pair through direct and CAN routing produces its exact protocol profiles and equivalent normalized semantic values where the source carries them
-
-#### Scenario: Stable VESC identity families
-
-- **WHEN** the matrix supplies 6.02 without a CRC suffix and 6.05, 6.06, or 7.00 with the source-defined bounded suffix
-- **THEN** Apple and Android select the same `vescCoreReadOnly` profile, ignore CRC value for compatibility, and proceed to route and Refloat capability validation
-
-#### Scenario: Audited test-version write access
-
-- **WHEN** conformance supplies a known 6.02/6.05/6.06/7.00 identity with a nonzero test-version marker
-- **THEN** Apple and Android complete Refloat negotiation, allow read requests and guarded writes, and expose read/write access beside the VESC and Refloat versions
-
-#### Scenario: Controller compatibility rejection
-
-- **WHEN** conformance supplies VESC 7.01 with a nonzero test-version marker, another unknown release, or a malformed identity baseline
-- **THEN** Apple and Android reject the identity with `unsupported_controller`, reject malformed identity within the bounded identification deadline, and never begin Refloat negotiation or durable session creation
+- **AND** checks cover exact command 1 fixture compatibility, command 10 detail levels and metres/second conversion, command 31/32 bytes and native kilometres/hour values, applicable active state and tails, and bounded command-35 alert reads
+- **AND** neither backend requests data-recorder commands or unsupported writes
 
 #### Scenario: Compatibility rejection
 
@@ -453,7 +505,13 @@ Software conformance SHALL exercise complete detailed telemetry for every audite
 
 ### Requirement: Detailed persistence and contract coverage
 
-Canonical conformance SHALL verify that both backends commit, recover, publish, serialize, range-query, page, diagnose through exact retained samples, prune, and export every typed detailed field, observed discrete transition, and representative bounded extension with stable names, units, nullability, continuity, revision, and privacy. It SHALL cover dedicated stable columns, write-time field presence, authoritative sample/event and recovery-summary markers, recorded/stored counts, source evidence, catalog reconciliation, storage failure, frontend recreation, reconnect, selected-controller change, active snapshot growth, session interruption, decreasing device counters, and unknown future enum values.
+Canonical conformance SHALL verify that both backends commit, recover, publish, serialize, range-query, page, diagnose through exact retained samples, prune, and export every typed detailed field, observed discrete transition, and representative bounded extension with stable names, units, nullability, continuity, revision, and privacy.
+
+#### Scenario: Persistence and recovery matrix
+
+- **WHEN** testing detailed data through persistence, publication and recovery
+- **THEN** coverage includes dedicated stable columns, write-time presence, authoritative sample/event and recovery-summary markers, recorded and stored counts, source evidence, catalog reconciliation and storage failure
+- **AND** cases include frontend recreation, reconnect, selected-controller changes, active snapshot growth, session interruption, decreasing device counters and unknown future enum values
 
 #### Scenario: End-to-end detailed sample
 
@@ -503,24 +561,35 @@ The physical BLE checkpoint SHALL exercise detailed telemetry on Android and mac
 - **WHEN** a developer selects a detailed riding or warning scene in `just fixture dev` and operates the native product
 - **THEN** the platform reaches ready, displays and persists the expected normalized fields, survives the required lifecycle event, and retrieves them after disconnect
 
-### Requirement: Standalone session catalog conformance
+### Requirement: Board-scoped session catalog conformance
 
-The canonical suite SHALL exercise `session.list` against the mock, Apple, Android, iOS, and macOS targets. It SHALL verify bounded first pages, deterministic `(startedAt, sessionId)` ordering, duplicate-free keyset continuation beyond 50 sessions, catalog-revision cursor conflicts, bounded complete state snapshots without recent-session or group collections, and unchanged catalog revision across telemetry-only state events. It SHALL also verify that automatic-linking settings and session-group methods, payloads, tables, and fixtures are absent.
+The canonical suite SHALL exercise the [standalone session catalog](../backend-contract/spec.md#requirement-bounded-pageable-standalone-session-catalog) on the mock, Android, iOS and macOS. Tests SHALL verify [board history](../saved-board-session-history/spec.md#requirement-saved-board-history-route) inputs for local-date grouping and session-detail return without depending on a global session list.
 
-#### Scenario: Page continuation beyond fifty sessions
+#### Scenario: Board filter and continuation
 
-- **WHEN** a disposable catalog contains more than one bounded session-list page
-- **THEN** every target returns identical standalone summaries in deterministic order and reaches all rows through continuation without offset pagination or a total-history cap of 50
+- **WHEN** a disposable catalog contains sessions for at least two boards, including more than 50 sessions across multiple pages for one board
+- **THEN** tests compare bounded first pages and all continuations against the selected board’s ordered summaries, checking ties, omissions, duplicates and keyset pagination
+- **AND** a request without a board filter is rejected
 
-#### Scenario: Stale catalog cursor
+#### Scenario: Stale board cursor
 
-- **WHEN** a catalog-visible session mutation occurs after a cursor is issued
-- **THEN** every target rejects continuation with the same bounded conflict and the next first-page request succeeds
+- **WHEN** a cursor is reused after a catalog mutation or with another board filter
+- **THEN** every target reports the same bounded conflict and accepts a fresh first-page request
+
+#### Scenario: Board summary projection
+
+- **WHEN** tests query boards with retained sessions, deleted sessions or no sessions
+- **THEN** tests compare each target’s [board summary](../saved-board-session-history/spec.md#scenario-board-summary-remains-bounded) against the fixture totals, including unavailable values and excluded fields
+
+#### Scenario: Guest absent from history
+
+- **WHEN** a guest fixture produces the same telemetry as a saved fixture
+- **THEN** board summaries, board-scoped session pages, and catalog revisions are unchanged by guest activity
 
 #### Scenario: Telemetry-only state change
 
 - **WHEN** a persisted telemetry sample publishes a newer complete state snapshot without changing catalog-visible metadata
-- **THEN** the snapshot remains bounded, contains no session collection or group payload, and leaves `sessionCatalogRevision` unchanged
+- **THEN** tests check the [independent catalog revision](../backend-contract/spec.md#scenario-catalog-revision-is-independent) and verify that complete snapshots stay bounded and omit session and group collections
 
 #### Scenario: Grouping surfaces are removed
 
@@ -529,12 +598,12 @@ The canonical suite SHALL exercise `session.list` against the mock, Apple, Andro
 
 ### Requirement: Canonical session-data conformance
 
-The canonical black-box suite SHALL exercise the same session-data HTTP requests against the mock, Apple, Android, iOS, and macOS targets. It SHALL verify bootstrap discovery and development URL resolution, token and exact-Origin authentication before body/session processing, no-store responses, gzip decoding, explicit columnar shapes and parallel-array lengths, field/range minimization, published boundaries, stable error mappings, cursors, request/decoded-response bounds, cancellation cleanup, and the continued 65,536-byte WebSocket limit without duplicating assertions in target adapters.
+The canonical suite SHALL run the same [session-data](../backend-contract/spec.md#requirement-bounded-compressed-session-data-protocol) requests on the mock, Android, iOS and macOS. Shared assertions SHALL verify bootstrap and development URLs, authentication, no-store responses, gzip decoding, error mappings, cursors, request and decoded-response bounds, the [WebSocket limit](../backend-contract/spec.md#requirement-bounded-telemetry-serialization) and cancellation cleanup.
 
 #### Scenario: Cross-platform data response
 
-- **WHEN** canonical conformance sends one valid series, samples, or events request to any supported target
-- **THEN** the decoded response satisfies the same hand-written contract and immutable expected result
+- **WHEN** conformance submits a valid series, samples or events request
+- **THEN** tests compare each decoded result with the hand-written contract and immutable expected data, checking column shapes, parallel-array lengths, field and range selection and published boundaries
 
 #### Scenario: Unauthenticated HTTP query
 
@@ -587,7 +656,12 @@ The mock, shared Rust history owner and canonical conformance SHALL consume one 
 
 ### Requirement: Canonical SQLite storage and reader verification
 
-Native verification SHALL create the shared current schema verbatim and SHALL inspect representative query plans and lifecycle behavior for both hosts. It SHALL verify dedicated stable-column persistence, bounded extension decoding, field-presence discovery after late samples, marker/catalog publication order, in-process and restart reconciliation, history/prune metadata, incremental auto-vacuum, read-only WAL snapshots, writer non-obstruction, cancellability, two-read concurrency, cancellation-release and ordinary-completion target measurements, and reader coordination with deletion/export/pruning/recovery. Series and sample-page query plans MUST use an elapsed index without avoidable full-range sorting or temporary ordering.
+Native verification SHALL create the shared current schema verbatim and SHALL inspect representative query plans and lifecycle behavior for both hosts.
+
+#### Scenario: Verify native storage
+
+- **WHEN** the native storage suite runs
+- **THEN** it SHALL verify dedicated stable-column persistence, bounded extension decoding, field-presence discovery after late samples, marker/catalog publication order, in-process and restart reconciliation, history/prune metadata, incremental auto-vacuum, read-only WAL snapshots, writer non-obstruction, cancellability, two-read concurrency, cancellation-release and ordinary-completion target measurements, and reader coordination with deletion/export/pruning/recovery. Series and sample-page query plans MUST use an elapsed index without avoidable full-range sorting or temporary ordering.
 
 #### Scenario: Requested stable columns only
 
@@ -601,8 +675,9 @@ Native verification SHALL create the shared current schema verbatim and SHALL in
 
 #### Scenario: Delete with an open lease
 
-- **WHEN** deletion races a completed-session query
-- **THEN** no session files are removed beneath an open connection and no new reader starts after pending deletion
+- **WHEN** deletion races a completed-session query or export
+- **THEN** existing readers finish safely, new readers are refused and source files disappear automatically after the last lease closes
+- **AND** restart completes interrupted removal without restoring the deleted session
 
 #### Scenario: Slow cancellation
 
@@ -611,7 +686,7 @@ Native verification SHALL create the shared current schema verbatim and SHALL in
 
 ### Requirement: Cross-input chart and tooltip conformance
 
-Frontend verification SHALL exercise the shared chart viewport and synchronous per-chart tooltip model with mouse, touch, pen, keyboard, and assistive-technology inputs. It SHALL cover hover, synchronized chart inspection, background pan threshold, two-touch pinch where only one contact is primary, vertical page scrolling, pointer cancellation/lost capture, visible controls, edge positioning, and guarded activation without double action.
+Frontend verification SHALL exercise [chart navigation](../session-telemetry-review/spec.md#requirement-chart-navigation) and [synchronized tooltips](../session-telemetry-review/spec.md#requirement-synchronous-crosshair-tooltip-presentation) across mouse, touch, pen, keyboard and assistive inputs. Checks SHALL cover tooltip placement at edges, visible controls and single activation.
 
 #### Scenario: Desktop hover and mobile touch equivalence
 
@@ -620,17 +695,27 @@ Frontend verification SHALL exercise the shared chart viewport and synchronous p
 
 #### Scenario: Gesture arbitration
 
-- **WHEN** tests distinguish plot tap, background horizontal drag, crosshair-handle drag, two-touch pinch, non-primary one-pointer input, and browser-owned vertical scroll
-- **THEN** each input produces only its specified selection, pan, inspection, zoom, no-op, or cancellation behavior
+- **WHEN** tests exercise taps, drags around the selection threshold, two-touch pinch with one primary contact, isolated non-primary input, vertical scrolling, cancellation and lost capture
+- **THEN** they verify the requested range and inspection state, including absence of unintended viewport changes
+
+#### Scenario: Keyboard focus and ownership
+
+- **WHEN** tests navigate a focused plot, move focus to another control or enable map filtering
+- **THEN** they verify focus and shortcut availability and check which ranges the viewer requests
 
 ### Requirement: Representative long-session performance gate
 
-Verification SHALL include a deterministic 150,000-sample complete-catalog session, a larger pathological resource-bound session, and physical checkpoints on an iPhone 12 and Samsung Galaxy S9. Each checkpoint SHALL record exact OS/WebView versions, cache state, native query/reduction/gzip time, cancellation-release time, response bytes, frontend decode/path/render time, SVG path/observation counts, and interaction long tasks. With an empty session-feature cache, metadata to first useful visible-group SVG SHALL target one second in each of at least three recorded runs. An uncached settled zoom or pan SHALL target 250 milliseconds. Current bounded paths SHALL provide gesture feedback before that settled fetch, active persistence cadence SHALL remain within its existing bound, and every measured operation SHALL remain cancellable. A target miss SHALL produce retained stage diagnostics rather than a correctness timeout.
+Verification SHALL include a deterministic 150,000-sample complete-catalog session, a larger pathological resource-bound session, and physical checkpoints on an iPhone 12 and Samsung Galaxy S9. Current bounded paths SHALL provide gesture feedback before that settled fetch, active persistence cadence SHALL remain within its existing bound, and every measured operation SHALL remain cancellable. A missed target SHALL retain stage diagnostics without timing out correctness checks.
+
+#### Scenario: Checkpoint measurements
+
+- **WHEN** each performance checkpoint runs
+- **THEN** it records exact OS/WebView versions, cache state, native query/reduction/gzip time, cancellation-release time, response bytes, frontend decode/path/render time, SVG path/observation counts and interaction long tasks
 
 #### Scenario: Mobile overview budget
 
 - **WHEN** each reference device opens the deterministic long session with an empty feature cache
-- **THEN** it reports whether a useful first visible SVG met the one-second target plus bounded response, cache, path, observation, and stage measurements
+- **THEN** at least three runs each report whether the first useful visible-group SVG appeared within one second of metadata, alongside bounded response, cache, path, observation and stage measurements
 
 #### Scenario: Mobile zoom budget
 
@@ -649,37 +734,34 @@ Verification SHALL include a deterministic 150,000-sample complete-catalog sessi
 
 ### Requirement: Canonical pruning conformance
 
-The mock, shared Rust pruner and canonical black-box targets SHALL consume immutable pruning vectors covering exact retained sequences, protected evidence, counts, revisions, cancellation and recovery.
+Rust tests SHALL verify the [pruning algorithm and transaction guarantees](../backend-contract/spec.md#requirement-irreversible-bounded-ride-pruning) against the shared implementation. Black-box tests SHALL verify the public protocol. Mock and frontend tests SHALL verify the states and decisions visible to riders.
 
-#### Scenario: Apply immutable pruning vectors
+#### Scenario: Selection and storage
 
-- **WHEN** canonical prune vectors run
-- **THEN** conformance SHALL apply immutable pruning vectors to the mock, shared Rust and decoded black-box targets. Vectors SHALL define elapsed-zero bucket alignment, first/last rows, first non-null field sources, per-field minimum/maximum roles, greedy maximum-coverage selection, stable field and extension ordering, nulls, multi-role rows, phase-boundary pairs, event sources, earliest-tied summary sources, the eight ordinary-row cap, aligned coarser re-pruning, recorded/stored counts, and expected history revisions. Canonical scenarios SHALL cover preview, one ride, all rides with a captured upper session key, rides completed after batch start, ineligible skips, cancellation before commit, cancellation between rides, crash recovery, stale snapshots/cursors, exports, bounded selector/temp-file resources, WAL checkpoint, and interrupted incremental compaction.
+- **WHEN** Rust runs immutable pruning fixtures through the selector and SQLite store
+- **THEN** it checks exact retained sequences, protected evidence, uncovered roles at the row cap, recorded and stored counts and revisions across initial and coarser pruning
 
-#### Scenario: Deterministic capped selection
+#### Scenario: Interruption and reclamation
 
-- **WHEN** a bucket offers more than eight ordinary source candidates across many numeric fields
-- **THEN** every implementation retains the same at-most-eight rows after protected evidence and reports the same uncovered roles
+- **WHEN** Rust tests interrupt work before and after commit, between rides, at WAL checkpoint and during incremental vacuum
+- **THEN** they check atomic recovery, the [restart decision](../backend-contract/spec.md#requirement-explicit-batch-restart-decision) and [cleanup retries](../backend-contract/spec.md#requirement-prune-completion-and-deferred-space-recovery) without repeating committed work
+- **AND** native tests measure [resource bounds](../platform-hosts/spec.md#requirement-shared-ride-pruning) on large rides, check staging cleanup and distinguish measured savings from estimates
 
-#### Scenario: Atomic cancellation and batch progress
+#### Scenario: Public pruning results
 
-- **WHEN** cancellation or process interruption occurs at each transaction and between-ride seam
-- **THEN** every ride is either wholly old or wholly revised, completed batch work is not repeated, and bounded progress reaches the same recoverable state
+- **WHEN** black-box tests preview and start a single ride or a [preview-bound batch](../backend-contract/spec.md#requirement-preview-determines-batch-membership)
+- **THEN** they check stale confirmation rejection, [eligibility and skips](../backend-contract/spec.md#requirement-batch-pruning-eligibility-and-savings), published progress and outcomes, stale snapshot and cursor rejection after revision changes, and retained evidence in fresh reads and exports
 
-#### Scenario: Logical prune before compaction
+#### Scenario: Cancellation before and after completion
 
-- **WHEN** pruning commits and incremental vacuum is interrupted
-- **THEN** exact retained history, revision, events, summaries, and export disclosure remain correct while reclaimable pages stay resumable
+- **WHEN** the mock holds an eligible ride in the running phase and the client cancels over the socket
+- **THEN** tests verify the cancellation event, unchanged catalog revision and unchanged ride history on readback
+- **AND** each target separately checks the [completed operation](../backend-contract/spec.md#scenario-cancellation-after-a-terminal-result) by comparing the cancellation response and state snapshot with the original result
 
-#### Scenario: Bounded pruning resources
+#### Scenario: Frontend recovery
 
-- **WHEN** preview and pruning process a pathological raw ride and are cancelled at selection, checkpoint, and vacuum seams
-- **THEN** measured native memory remains independent of raw sequence count, temporary keep storage is removed, and actual file reclamation remains distinguishable from its preview estimate
-
-#### Scenario: Stale consumer after prune
-
-- **WHEN** a frontend uses a pre-prune snapshot, cursor, cache response, or export read after the history revision advances
-- **THEN** every target rejects or discards it and requires refreshed metadata without mixing removed and retained rows
+- **WHEN** the mock supplies empty and mixed previews, progress, a restart decision or deferred cleanup
+- **THEN** frontend tests verify the [pruning controls and outcomes](../saved-board-session-history/spec.md#requirement-session-pruning-controls-and-outcomes) and check that responses from older history revisions are discarded
 
 ### Requirement: Location contract coverage
 
@@ -761,30 +843,6 @@ The canonical suite SHALL exercise explicit saved and guest connection choices a
 - **WHEN** the frontend cancels the unknown-board choice before `device.connect`
 - **THEN** no native connection generation starts and the fixture remains discoverable
 
-### Requirement: Board-scoped session catalog conformance
-
-The canonical suite SHALL verify the required saved-device filter on `session.list`, deterministic board-scoped keyset continuation, bounded per-board summary projection, stale filter/cursor conflicts, missing-filter rejection, local-date grouping inputs, and session-detail return metadata. It SHALL verify that global `All sessions` UI data and an unfiltered backend query are not required and that guest activity never appears in any board-scoped result.
-
-#### Scenario: Board filter and continuation
-
-- **WHEN** conformance creates sessions for at least two saved boards and requests successive pages for one board
-- **THEN** every target returns only that board's sessions in deterministic order, continues without duplicates, and keeps the cursor bound to the board filter and catalog revision
-
-#### Scenario: Board summary projection
-
-- **WHEN** conformance queries a board with retained sessions, deleted sessions, and no sessions
-- **THEN** each target returns equivalent bounded count, riding-time, distance, and most-recent-session values with defined unavailable handling and no maximum-speed or active/in-progress count
-
-#### Scenario: Guest absent from history
-
-- **WHEN** a guest fixture produces the same telemetry as a saved fixture
-- **THEN** board summaries, board-scoped session pages, and catalog revisions are unchanged by guest activity
-
-#### Scenario: Stale board cursor
-
-- **WHEN** a board-scoped cursor is reused after catalog mutation or with another board identifier
-- **THEN** every target returns the same bounded conflict and the next first-page request succeeds
-
 ### Requirement: Archive identity and board lifecycle conformance
 
 The canonical suite SHALL verify stable opaque board identity, archive import association, configurable undiscovered boards, Home-only connection initiation, and irreversible board forgetting across the mock and native targets. It SHALL verify that portable archives omit raw VESC firmware identifiers, Apple UUIDs, Android addresses, and private controller-route UUIDs.
@@ -812,11 +870,11 @@ The canonical suite SHALL verify stable opaque board identity, archive import as
 #### Scenario: Forget board cleanup
 
 - **WHEN** conformance confirms Forget board for an inactive board
-- **THEN** every target removes that board's profile, private routing metadata, and all owned session files/catalog rows while preserving other boards
+- **THEN** every target hides the board and its history immediately, preserves other boards and accepts a repeat request without advancing the catalog revision
 
 #### Scenario: Active board cannot be forgotten
 
-- **WHEN** conformance requests Forget board while the board is actively connected
+- **WHEN** conformance requests Forget board while that board is connected or has a paused ride
 - **THEN** every target returns `invalid_state` and preserves the board and all sessions
 
 ### Requirement: Canonical VBMS simulation ownership
@@ -902,22 +960,29 @@ Conformance SHALL cover maximum and excessive cell and temperature counts, inval
 
 #### Scenario: Live-only verification
 
-- **WHEN** multiple BMS snapshots occur during a ride followed by review, diagnostics, export, and deletion
-- **THEN** conformance verifies state revisions and latest live replacement while session sample shapes, counts, aggregates, stored rows, diagnostics, and export contents contain no BMS additions
+- **WHEN** multiple BMS snapshots occur during a ride followed by review, session export and deletion
+- **THEN** conformance verifies state revisions and latest live replacement while session sample shapes, counts, aggregates, stored rows, session diagnostics and ride exports contain no BMS additions
 
 #### Scenario: Privacy verification
 
 - **WHEN** a VBMS identity contains a meaningful UUID
-- **THEN** canonical state, errors, bounded diagnostics, ordinary logs, and exports contain no UUID bytes or textual encoding
+- **THEN** the captured discovery reply in the diagnostic ZIP matches the wire payload including its UUID. Canonical state, errors, ordinary logs and ride exports contain no UUID bytes or textual encoding
 
 ### Requirement: Canonical Refloat control coverage
 
-Canonical conformance SHALL cover `refloat.control.set`, `refloat.fatalError.clear`, and every `RefloatControls` field against mock, Apple, and Android. Software scenarios SHALL exercise representative Refloat 1.0.0, 1.1.0, and 1.2.3 profiles across direct and CAN routes; ready and reconnecting lifecycle; saved and guest tracking; normal, flywheel, and read-only modes; idle and riding state; capability absence; idempotence; competing requests; timeouts; malformed responses; stale generations; frontend recreation; and exact state revisions. The flywheel matrix SHALL prove that every device mutation except exact flywheel disable emits no packet and that flywheel disable remains reachable while active flywheel run state is normalized as riding. Physical coverage SHALL include one direct and one CAN-routed writable control sequence per native backend without requiring motor movement.
+Canonical conformance SHALL cover `refloat.control.set`, `refloat.fatalError.clear`, and every `RefloatControls` field against mock, Apple, and Android. Physical coverage SHALL include one direct and one CAN-routed writable control sequence per native backend without requiring motor movement.
+
+#### Scenario: Lighting changes independently of fatal clearing
+
+- **WHEN** the software simulator exercises Refloat 1.2.0-beta3 and beta4 on direct and CAN routes
+- **THEN** both report their exact INFO suffix, accept only the lighting format selected by the [Refloat compatibility policy](../vesc-device-connection/spec.md#requirement-stable-refloat-minor-compatibility) for queries and changes, and retain dynamic firmware alerts
+- **AND** each accepts an eligible fatal clear and confirms it through subsequent telemetry
 
 #### Scenario: Versioned software matrix
 
 - **WHEN** the Refloat control matrix runs across representative audited packages and routes
 - **THEN** both native backends emit the exact package, flywheel, legacy-or-stable lighting, and version-applicable fatal command bytes and publish equivalent confirmed state
+- **AND** software cases cover Refloat 1.0.0, 1.1.0 and 1.2.3 over direct and CAN routes, saved and guest tracking, ready and reconnecting states, normal, flywheel and read-only modes, idle and riding states, idempotence and exact revisions
 
 #### Scenario: Safety rejection matrix
 
@@ -941,22 +1006,25 @@ Canonical conformance SHALL cover `refloat.control.set`, `refloat.fatalError.cle
 
 ### Requirement: Canonical controller shutdown coverage
 
-Canonical conformance SHALL cover `controller.shutdown` and complete controller-action state against mock, Apple, and Android. It SHALL exercise VESC 6.02 exclusion; stable writable 6.05, 6.06, and 7.00 acceptance; test-build rejection; idle and non-idle state; normal and flywheel mode; direct and CAN routes; exact payload bounds; a competing Refloat mutation; controller or transport loss; continued connectivity after an unsupported-hardware no-op; stale generations; and exact state revisions. Physical validation SHALL separately verify actual shutdown and manual power recovery on supported controller hardware.
+Canonical conformance SHALL cover `controller.shutdown` and complete controller-action state against mock, Apple, and Android. Physical validation SHALL separately verify actual shutdown and manual power recovery on supported controller hardware.
 
 #### Scenario: Versioned shutdown matrix
 
 - **WHEN** the shutdown matrix runs across audited VESC versions and direct or CAN routes
 - **THEN** only eligible 6.05, 6.06, and 7.00 scenarios emit exactly one `[156, 0, 0]` payload through the selected route
+- **AND** the matrix verifies idle, writable release and audited test builds of those versions and checks that 6.02 and unsupported builds cannot issue shutdown
 
 #### Scenario: Shutdown safety matrix
 
 - **WHEN** conformance requests shutdown while non-idle, read-only, reconnecting, in flywheel mode, stale, or competing with another mutation
 - **THEN** mock, Apple, Android, and the fixture reject it equivalently without transmission
+- **AND** competing requests include a Refloat mutation
 
 #### Scenario: Shutdown lifecycle matrix
 
 - **WHEN** an accepted shutdown is followed either by target loss or continued connectivity
 - **THEN** target loss suppresses automatic reconnect while continued connectivity clears pending intent without claiming power-off
+- **AND** cases cover controller and transport loss, unsupported hardware remaining connected, stale generations and exact state revisions
 
 ### Requirement: Canonical Refloat configuration coverage
 
@@ -1186,17 +1254,19 @@ Affected browser/native checks SHALL cover themed startup, real failure visibili
 
 ### Requirement: Dynamic battery estimation conformance
 
-Canonical conformance SHALL cover temporal battery estimation and the preset/optional-capacity contract across the shared server, Apple and Android host integrations, and frontend mock. Deterministic telemetry sequences SHALL exercise known charge consumption, load/recovery steps, regeneration, charging, settled correction, missing current/voltage, profile changes, duplicate samples, persistence rejection, gaps, reconnect, atomic preset selection, generic-profile mappings, and capacity overrides. Oracles SHALL use independently calculated charge and observable temporal bounds rather than reproduce the estimator implementation. Recording/export assertions SHALL establish unchanged raw telemetry semantics. Scenario orchestration SHALL remain in conformance rather than device firmware.
+Canonical conformance SHALL cover temporal battery estimation and the preset/optional-capacity contract across the shared server, Apple and Android host integrations, and frontend mock. Oracles SHALL use independently calculated charge and observable temporal bounds rather than reproduce the estimator implementation. Recording/export assertions SHALL establish unchanged raw telemetry semantics. Scenario orchestration SHALL remain in conformance rather than device firmware.
 
 #### Scenario: Dynamic load sequence
 
 - **WHEN** a fixture applies acceleration, sustained load, release, regeneration, and stable rest at known timestamps
 - **THEN** assertions verify charge accounting, absence of instantaneous percentage jumps, rest qualification, and gradual correction
+- **AND** deterministic cases include known consumption, charging and settled correction
 
 #### Scenario: Failure and lifecycle sequence
 
 - **WHEN** telemetry is duplicated, reordered, rejected, interrupted, or resumed, or the WebView is recreated
 - **THEN** charge is counted only once for accepted observed intervals and provisional/method state matches lifecycle rules
+- **AND** cases include missing current or voltage, profile changes, persistence rejection, gaps and reconnect
 
 #### Scenario: Host and mock parity
 
@@ -1213,6 +1283,7 @@ Canonical conformance SHALL cover temporal battery estimation and the preset/opt
 - **WHEN** known-curve and generic-curve presets are selected through the supported hosts and mock
 - **THEN** catalog fields, complete selection defaults, identity, nominal capacity, invalid mixed requests, and conflict/failure behavior agree
 - **AND** persistence and archive round trips preserve manual overrides without reapplying defaults
+- **AND** cases exercise atomic selection, generic-profile mappings and capacity overrides
 
 #### Scenario: Preset charge and configuration lifecycle
 
@@ -1389,7 +1460,7 @@ Conformance SHALL preserve beta2/beta3 live capabilities and stored-data access 
 
 - **WHEN** stable 1.3.1 uses the shared verified profiles alongside the two audited betas
 - **THEN** beta2 and beta3 retain exact discovery, telemetry, alert safety, configuration write/readback and same-version Tune behavior
-- **AND** the audited 1.3.1 Tune family stays shared while other versions remain isolated and supported beta-created sessions, events and archives remain readable
+- **AND** Tune sharing follows the [bounded family policy](../refloat-configuration/spec.md#requirement-bounded-tune-family-compatibility) and supported beta-created sessions, events and archives remain readable
 
 #### Scenario: Maintenance follows protocol changes
 
@@ -1414,7 +1485,7 @@ Canonical conformance SHALL verify direct BMS configuration on both native hosts
 #### Scenario: Attached BMS configuration guidance
 
 - **WHEN** the user opens BMS details on a board connection
-- **THEN** browser conformance verifies the sheet ends with guidance to connect directly and offers no configuration control
+- **THEN** browser conformance verifies the [auxiliary BMS overlay](../live-board-dashboard/spec.md#requirement-auxiliary-bms-overlay) ends with guidance to connect directly and offers no configuration control
 
 #### Scenario: Board, malformed response, or unconfirmed write
 

@@ -1,8 +1,8 @@
-//! Connection-scoped Refloat configuration lifecycle decisions.
+//! Coordinates configuration reads, writes and readback for Refloat and
+//! VESC BMS devices within a connection.
 //!
-//! This safe candidate emits work for a host to execute. It owns no transport,
-//! cache storage, scheduler, application publication, host ABI, or OS behavior,
-//! and remains unselected until explicit host-cutover changes.
+//! The service tracks schema identity and pending operations. It returns
+//! request and cache effects for the caller to execute.
 
 #![forbid(unsafe_code)]
 

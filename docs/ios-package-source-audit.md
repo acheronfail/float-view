@@ -69,7 +69,7 @@ reviewed replacement notices. Full toolchain/compiler tools are not shipped.
 For each release candidate, compare the anonymous exact-commit source archive
 against all tracked Git blob identities, including licence files, build inputs,
 lockfiles, assets and toolchain pins. Build 77 passed this check; its brief
-result is in the [verification summary](../openspec/changes/prepare-public-distribution/verification.md).
+result is in the [verification summary](../openspec/changes/archive/2026-11-25-prepare-public-distribution/verification.md).
 Keep download/digest comparison logs local.
 
 [Exact source tree](https://github.com/acheronfail/float-view/tree/fae17d3206174adfd1c432bb64d7df370e9a005f)

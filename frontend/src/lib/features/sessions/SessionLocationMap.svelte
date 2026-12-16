@@ -25,10 +25,12 @@
   import Spinner from '../../ui/Spinner.svelte';
   import ToggleIndicator from '$lib/ui/ToggleIndicator.svelte';
 
+  const ROUTE_SETTLE_MS = 60;
   const locationMarkerHtml = `<span class="rider-symbol">${riderSymbol}</span>`;
 
   let {
     oninspect = () => {},
+    deferTrack = false,
     liveVersion = 0,
     following = false,
     live = false,
@@ -49,6 +51,7 @@
     height = $bindable(0),
   }: {
     oninspect?: () => void;
+    deferTrack?: boolean;
     liveVersion?: number;
     following?: boolean;
     live?: boolean;
@@ -78,13 +81,18 @@
   let locationMarker: Leaflet.Marker | null = null;
   let rideLayers: Leaflet.Marker[] = [];
   let faultLayers: Leaflet.Marker[] = [];
-  let faults = $state<FootpadFault[]>([]);
+  let faults = $state.raw<FootpadFault[]>([]);
   let faultsLoading = $state(false);
   let faultsError = $state<string | null>(null);
   const displayOptions = $derived(backendState.settings?.sessionDisplayOptions);
   const showFaults = $derived(!!(displayOptions?.bothFootpadsOff || displayOptions?.oneFootpadOff));
+  // Each read replaces the track. Avoid tracking individual coordinates during chart zooms.
+  let points = $state.raw<SessionLocationPoint[]>([]);
+  const hasTrack = $derived(points.length > 0);
   $effect(() => {
-    if (!showFaults) return;
+    // Fault markers require a route. Give the first chart and track read
+    // both slots before paging through every sample of a long recording.
+    if (!showFaults || !hasTrack) return;
     const review = backendState.createSessionReviewController(metadata);
     let current = true;
     faultsLoading = true;
@@ -110,9 +118,8 @@
   let mapLayoutReady = $state(false);
   let mapRefreshFrame: number | null = null;
 
-  let points = $state<SessionLocationPoint[]>([]);
-  let gaps = $state<SessionLocationGap[]>([]);
-  let loading = $state(false);
+  let gaps = $state.raw<SessionLocationGap[]>([]);
+  let loading = $state(true);
   let error = $state<string | null>(null);
   let hidden = $state(false);
 
@@ -147,7 +154,7 @@
 
   $effect(() => {
     const currentMetadata = metadata;
-    if (!active) return;
+    if (!active || deferTrack) return;
     untrack(() => void loadLocations(currentMetadata));
   });
 
@@ -276,6 +283,15 @@
     void mapLayoutReady;
     if (!map || hidden || !mapLayoutReady) return;
     const shouldRecenter = lastViewportKey !== viewportKey;
+    if (shouldRecenter && !filterByMap && !live) {
+      // Let chart navigation paint first. Consecutive range changes share a
+      // single route rebuild and fit instead of animating through every range.
+      const timer = setTimeout(() => {
+        updateMap(true);
+        lastViewportKey = viewportKey;
+      }, ROUTE_SETTLE_MS);
+      return () => clearTimeout(timer);
+    }
     updateMap(shouldRecenter);
     lastViewportKey = viewportKey;
   });
@@ -558,7 +574,7 @@
   style="top: var(--app-header-bottom, 0px)"
 >
   <div class="mb-2 flex items-center justify-between">
-    {#if loading}
+    {#if loading && !hidden}
       <span class="flex flex-row items-center gap-2 text-xs text-muted">
         <Spinner />
         Loading track…
@@ -566,7 +582,9 @@
     {/if}
   </div>
 
-  {#if showFaults && faultsLoading}<p role="status" class="text-xs text-muted">Loading footpad faults…</p>{/if}
+  {#if !hidden && showFaults && faultsLoading}<p role="status" class="text-xs text-muted">
+      Loading footpad faults…
+    </p>{/if}
   {#if showFaults && faultsError}<p role="alert" class="text-sm text-warning">
       Footpad faults could not be loaded: {faultsError}
     </p>{/if}

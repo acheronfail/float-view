@@ -122,7 +122,7 @@ Location rows SHALL participate in the same provisional-session retention, inter
 
 #### Scenario: Rejected provisional session
 
-- **WHEN** a provisional session closes without satisfying the existing minimum ride retention rule
+- **WHEN** the [final retention decision](../backend-contract/spec.md#scenario-final-retention-decision) discards a provisional session
 - **THEN** its location rows and catalog entry are deleted together with its board rows
 
 #### Scenario: Recovered active session

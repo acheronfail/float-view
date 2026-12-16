@@ -1,14 +1,17 @@
 use crate::{
     Error, ProductStore, Result, Session,
     boards::{timestamp, validate_id},
-    limits, root,
+    limits,
     sessions::remove_session_files,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use std::{
     collections::BTreeMap,
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 pub(crate) type Leases = Arc<Mutex<BTreeMap<String, LeaseCount>>>;
@@ -17,6 +20,7 @@ pub(crate) struct LeaseCount {
     pub readers: usize,
     pub bulk_readers: usize,
     pub exclusive: bool,
+    notify_delete: Option<Arc<AtomicBool>>,
 }
 /// A worker retains this lease until its file access has actually ended.
 pub struct SessionLease {
@@ -24,9 +28,14 @@ pub struct SessionLease {
     bulk: bool,
     path: PathBuf,
     leases: Leases,
+    read_cache: float_view_session_sqlite::ReadCache,
     _root_lock: crate::root::RootLock,
 }
 impl SessionLease {
+    pub fn read_cache(&self) -> &float_view_session_sqlite::ReadCache {
+        &self.read_cache
+    }
+
     pub fn path(&self) -> &std::path::Path {
         &self.path
     }
@@ -41,6 +50,9 @@ impl Drop for SessionLease {
                 n.bulk_readers -= 1;
             }
             if n.readers == 0 {
+                if let Some(ready) = &n.notify_delete {
+                    ready.store(true, Ordering::Release);
+                }
                 leases.remove(&self.id);
             }
         }
@@ -97,6 +109,7 @@ impl ProductStore {
             id: id.into(),
             path,
             leases: self.leases.clone(),
+            read_cache: self.read_cache.clone(),
             _root_lock: self.root_lock.clone(),
         })
     }
@@ -126,9 +139,16 @@ impl ProductStore {
         if retain {
             Ok(Some(self.session(id)?))
         } else {
-            self.delete_session(id)?;
+            self.discard_unretained_session(id)?;
             Ok(None)
         }
+    }
+    // Automatic retention decisions finish reclaiming provisional files
+    // before close or startup returns. Explicit deletion acknowledges the
+    // catalog change immediately and leaves reclamation to the process owner.
+    fn discard_unretained_session(&mut self, id: &str) -> Result<()> {
+        self.delete_session(id)?;
+        self.cleanup_released_deletes()
     }
     fn should_retain(&self, id: &str) -> Result<bool> {
         let session = self.session(id)?;
@@ -178,36 +198,18 @@ impl ProductStore {
             )?;
             self.catalog_revision = revision;
         }
-        self.cleanup_deletes()
+        // Deletion is final once the row is hidden. File removal can fail
+        // independently and is retried by the same worker as board removal.
+        self.deletes_ready.store(true, Ordering::Release);
+        Ok(())
     }
-    pub fn cancel_pending_delete(&mut self, id: &str) -> Result<bool> {
-        validate_id(id)?;
-        let filename: Option<String> = self
-            .catalog
-            .query_row(
-                "SELECT file_name FROM session_catalog WHERE session_id=? AND pending_delete=1 AND EXISTS(SELECT 1 FROM saved_device WHERE saved_device.device_history_id=session_catalog.device_history_id)",
-                [id],
-                |r| r.get(0),
-            )
-            .optional()?;
-        let Some(filename) = filename else {
-            return Ok(false);
+    /// Returns whether this request committed a new removal.
+    pub fn forget_board(&mut self, id: &str) -> Result<bool> {
+        let board = match self.board(id) {
+            Ok(board) => board,
+            Err(Error::NotFound) => return Ok(false),
+            Err(error) => return Err(error),
         };
-        let path = self.owned_session_path(id, &filename)?;
-        if !path.try_exists()? {
-            return Ok(false);
-        }
-        root::require_kind(&path, false)?;
-        let revision = crate::next_revision(self.catalog_revision)?;
-        self.catalog.execute(
-            "UPDATE session_catalog SET pending_delete=0 WHERE session_id=? AND pending_delete=1",
-            [id],
-        )?;
-        self.catalog_revision = revision;
-        Ok(true)
-    }
-    pub fn forget_board(&mut self, id: &str) -> Result<()> {
-        let board = self.board(id)?;
         let leases = self.leases.lock().map_err(|_| Error::Database)?;
         for (session, _) in leases.iter().filter(|(_, lease)| lease.exclusive) {
             if self.session(session)?.device_history_id == board.device_history_id {
@@ -242,11 +244,26 @@ impl ProductStore {
         tx.execute("DELETE FROM saved_device WHERE saved_device_id=?", [id])?;
         tx.commit()?;
         self.catalog_revision = revision;
-        self.cleanup_deletes()
+        // The transaction is final. Let the process owner reclaim files and
+        // report cleanup failures independently of the request.
+        self.deletes_ready.store(true, Ordering::Release);
+        Ok(true)
     }
+    /// The process owner polls this signal. The catalog remains authoritative
+    /// across shutdown, missed ticks and interrupted file removal.
+    pub fn cleanup_released_deletes(&mut self) -> Result<()> {
+        if self.deletes_ready.swap(false, Ordering::AcqRel)
+            && let Err(error) = self.cleanup_deletes()
+        {
+            self.deletes_ready.store(true, Ordering::Release);
+            return Err(error);
+        }
+        Ok(())
+    }
+
     /// Repeatable bounded keyset batches. Leases prevent deleting files being
     /// read/exported; no reader or OS presentation callback owns catalog mutation.
-    pub fn cleanup_deletes(&mut self) -> Result<()> {
+    pub(crate) fn cleanup_deletes(&mut self) -> Result<()> {
         let mut after = String::new();
         loop {
             let rows = {
@@ -261,12 +278,15 @@ impl ProductStore {
             }
             for (id, file) in rows {
                 after = id.clone();
-                if self
+                // Register under the same lock as final release. Either the
+                // last reader signals us, or it already left and we can unlink.
+                if let Some(lease) = self
                     .leases
                     .lock()
                     .map_err(|_| Error::Database)?
-                    .contains_key(&id)
+                    .get_mut(&id)
                 {
+                    lease.notify_delete = Some(self.deletes_ready.clone());
                     continue;
                 }
                 let path = self.owned_session_path(&id, &file)?;
@@ -301,17 +321,33 @@ impl ProductStore {
             }
             for (id, state) in rows {
                 after = id.clone();
-                self.reconcile_session(&id)?;
+                // The store starts with an empty cache. Keep the successful
+                // integrity stamps for subsequent read-only history leases.
+                let mut reader = float_view_session_sqlite::SessionReader::open_for_review(
+                    self.session_path(&id)?,
+                    Default::default(),
+                    &self.read_cache,
+                )?;
+                self.apply_session_marker(&id, &reader.marker()?)?;
+                drop(reader);
                 if state == "active" && !self.recover_ride(&id)? {
                     let retain = self.should_retain(&id)?;
                     self.catalog.execute("UPDATE session_catalog SET state='interrupted',integrity='recovered',close_reason='process_interruption' WHERE session_id=? AND state='active'",[&id])?;
                     if !retain {
-                        self.delete_session(&id)?;
+                        self.discard_unretained_session(&id)?;
                     }
                 }
             }
         }
-        self.catalog.execute("UPDATE session_maintenance_job SET state=CASE state WHEN 'cancel_requested' THEN 'cancelled' ELSE 'pending' END WHERE singleton=1 AND state IN ('running','cancel_requested')",[])?;
+        self.recover_prune_progress()?;
+        // A preview has no remaining requester after process death. Confirmed
+        // batches stay pending on disk so another crash also requires consent.
+        self.catalog.execute("UPDATE session_maintenance_job SET state=CASE
+            WHEN state='cancel_requested' OR kind='prune_preview' THEN 'cancelled'
+            ELSE 'pending' END WHERE singleton=1 AND state IN ('pending','running','cancel_requested')",[])?;
+        self.awaiting_prune_resume = self
+            .maintenance()?
+            .is_some_and(|j| j.scope == "all" && j.kind == "prune" && j.state == "pending");
         Ok(())
     }
 }

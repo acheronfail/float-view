@@ -36,35 +36,38 @@ export type AlertReason =
   | 'bmsOverTemperature'
   | 'firmwareFault'
   | 'unknown';
-export type FirmwareFault =
-  | 'overVoltage'
-  | 'underVoltage'
-  | 'driver'
-  | 'absoluteOverCurrent'
-  | 'controllerOverTemperature'
-  | 'motorOverTemperature'
-  | 'gateDriverOverVoltage'
-  | 'gateDriverUnderVoltage'
-  | 'mcuUnderVoltage'
-  | 'watchdogReset'
-  | 'encoderSpi'
-  | 'encoderSinCosBelowMinimum'
-  | 'encoderSinCosAboveMaximum'
-  | 'flashCorruption'
-  | 'currentSensorOffset1'
-  | 'currentSensorOffset2'
-  | 'currentSensorOffset3'
-  | 'unbalancedCurrents'
-  | 'brake'
-  | 'resolverLossOfTracking'
-  | 'resolverDegradationOfSignal'
-  | 'resolverLossOfSignal'
-  | 'appConfigFlashCorruption'
-  | 'motorConfigFlashCorruption'
-  | 'encoderNoMagnet'
-  | 'encoderMagnetTooStrong'
-  | 'phaseFilter'
-  | 'unknown';
+// Simulator values are explicit protocol bytes, independent of the Rust decoder.
+export const firmwareFaultCodes = {
+  overVoltage: 1,
+  underVoltage: 2,
+  driver: 3,
+  absoluteOverCurrent: 4,
+  controllerOverTemperature: 5,
+  motorOverTemperature: 6,
+  gateDriverOverVoltage: 7,
+  gateDriverUnderVoltage: 8,
+  mcuUnderVoltage: 9,
+  watchdogReset: 10,
+  encoderSpi: 11,
+  encoderSinCosBelowMinimum: 12,
+  encoderSinCosAboveMaximum: 13,
+  flashCorruption: 14,
+  currentSensorOffset1: 15,
+  currentSensorOffset2: 16,
+  currentSensorOffset3: 17,
+  unbalancedCurrents: 18,
+  brake: 19,
+  resolverLossOfTracking: 20,
+  resolverDegradationOfSignal: 21,
+  resolverLossOfSignal: 22,
+  appConfigFlashCorruption: 23,
+  motorConfigFlashCorruption: 24,
+  encoderNoMagnet: 25,
+  encoderMagnetTooStrong: 26,
+  phaseFilter: 27,
+  unknown: 255,
+} as const;
+export type FirmwareFault = keyof typeof firmwareFaultCodes;
 
 /**
  * Version-independent semantic board state. Protocol codecs project this state
@@ -566,7 +569,7 @@ function validateState(state: TelemetrySample): void {
 function validateField(field: keyof TelemetrySample, value: unknown): void {
   const baseline = sceneBaselines.idle[field];
   if (field === 'firmwareFault') {
-    if (value !== null && (typeof value !== 'string' || !firmwareFaultValues.has(value))) {
+    if (value !== null && (typeof value !== 'string' || !Object.hasOwn(firmwareFaultCodes, value))) {
       throw new Error(`${field} must be a known firmware fault or null`);
     }
     return;
@@ -629,37 +632,6 @@ const telemetryEnumValues: Partial<Record<keyof TelemetrySample, ReadonlySet<str
     'unknown',
   ]),
 };
-
-const firmwareFaultValues = new Set<string>([
-  'overVoltage',
-  'underVoltage',
-  'driver',
-  'absoluteOverCurrent',
-  'controllerOverTemperature',
-  'motorOverTemperature',
-  'gateDriverOverVoltage',
-  'gateDriverUnderVoltage',
-  'mcuUnderVoltage',
-  'watchdogReset',
-  'encoderSpi',
-  'encoderSinCosBelowMinimum',
-  'encoderSinCosAboveMaximum',
-  'flashCorruption',
-  'currentSensorOffset1',
-  'currentSensorOffset2',
-  'currentSensorOffset3',
-  'unbalancedCurrents',
-  'brake',
-  'resolverLossOfTracking',
-  'resolverDegradationOfSignal',
-  'resolverLossOfSignal',
-  'appConfigFlashCorruption',
-  'motorConfigFlashCorruption',
-  'encoderNoMagnet',
-  'encoderMagnetTooStrong',
-  'phaseFilter',
-  'unknown',
-]);
 
 function jitter(seed: number, index: number): number {
   let value = (seed + Math.imul(index + 1, 0x9e3779b1)) >>> 0;

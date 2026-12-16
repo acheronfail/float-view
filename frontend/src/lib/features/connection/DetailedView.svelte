@@ -6,28 +6,58 @@
   import { beepReasonLabel, stopReasonLabel } from './live-status';
   import BatteryConfigurationDetails from './BatteryConfigurationDetails.svelte';
   import BatterySetupWarning from './BatterySetupWarning.svelte';
-  let { onconfigure, charging = false }: { onconfigure?: (trigger: HTMLButtonElement) => void; charging?: boolean } =
-    $props();
+  let {
+    onconfigure,
+    charging = false,
+    nowMs = Date.now(),
+  }: {
+    onconfigure?: (trigger: HTMLButtonElement) => void;
+    charging?: boolean;
+    nowMs?: number;
+  } = $props();
   import TelemetrySection from './TelemetrySection.svelte';
   import { controllerRouteDescription, firmwareAccessDescription, readingsAreDimmed } from './live';
   import {
     currentTelemetryFields,
     extensionTelemetry,
+    realtimeSampleTime,
     slowTelemetryAge,
     telemetryFlag,
     telemetryState,
   } from './telemetry';
 
   const connection = $derived(backendState.snapshot?.activeConnection);
+  const sample = $derived(connection?.latestSample);
+  const batteryEstimate = $derived(connection?.batteryEstimate);
   const battery = $derived(
     batteryPresentation(
-      connection?.batteryEstimate,
-      connection?.latestSample?.batteryLevel,
+      batteryEstimate,
+      sample?.batteryLevel,
       !!connection?.savedDeviceId && connection?.deviceKind === 'board'
     )
   );
-  const batteryPercent = $derived(battery.percent);
-  const sample = $derived(connection?.latestSample);
+  const batteryRows = $derived.by(() => {
+    let estimateDetail: string | undefined;
+    if (!battery.needsSetup && batteryEstimate?.method) {
+      estimateDetail =
+        batteryEstimate.method === 'charge_integrated'
+          ? 'Tracks charge using battery current.'
+          : 'Uses smoothed voltage readings.';
+      if (batteryEstimate.provisional) {
+        estimateDetail +=
+          ' Provisional. Leave the board idle and off the charger. The estimate needs at least 30 seconds of steady voltage and may take longer to settle.';
+      }
+    }
+    const rows: [string, string, string?][] = [[battery.label, percentage(battery.percent), estimateDetail]];
+    if (!battery.needsSetup) {
+      const reported = sample?.batteryLevel;
+      rows.push([
+        'Controller-reported battery level',
+        percentage(reported == null ? null : Math.round(reported * 100)),
+      ]);
+    }
+    return rows;
+  });
   const session = $derived(connection?.activeSession);
   const location = $derived(connection?.latestLocation);
   const units = $derived(backendState.settings?.unitPreferences ?? defaultUnitPreferences);
@@ -36,6 +66,10 @@
 
   function number(value: number | null | undefined, digits = 1) {
     return value == null ? '—' : value.toFixed(digits);
+  }
+
+  function percentage(value: number | null) {
+    return value == null ? 'Unavailable' : `${value}%`;
   }
 
   function measured(value: number | null | undefined, unit: string, digits = 1) {
@@ -166,19 +200,10 @@
       ] as [string, string][]}
     />
     <BatteryConfigurationDetails {connection} />
-    <TelemetrySection
-      title="Battery charge"
-      items={[[battery.label, batteryPercent == null ? 'Unavailable' : `${batteryPercent}%`]]}
-    >
+    <TelemetrySection title="Battery charge" items={batteryRows}>
       {#snippet accessory()}
         {#if battery.needsSetup && onconfigure}<BatterySetupWarning {onconfigure} />{/if}
       {/snippet}
-      {#if connection.batteryEstimate.method}
-        <p class="px-2 text-xs leading-5 text-muted" aria-label="Battery estimation method">
-          Estimated battery charge.
-          {#if connection.batteryEstimate.provisional}Waiting for stable readings…{/if}
-        </p>
-      {/if}
     </TelemetrySection>
     <TelemetrySection
       title="Accumulated and charging"
@@ -189,10 +214,6 @@
         ['Amp-hours charged', measured(sample?.ampHoursChargedAh, 'Ah', 2)],
         ['Watt-hours drawn', measured(sample?.wattHoursDrawnWh, 'Wh', 1)],
         ['Watt-hours charged', measured(sample?.wattHoursChargedWh, 'Wh', 1)],
-        [
-          'Controller-reported battery level',
-          sample?.batteryLevel == null ? 'Unavailable' : `${number(sample.batteryLevel * 100, 0)}%`,
-        ],
         ['Charging current', measured(sample?.chargingCurrentA, 'A')],
         ['Charging voltage', measured(sample?.chargingVoltageV, 'V', 2)],
       ] as [string, string][]}
@@ -200,23 +221,25 @@
     <TelemetrySection
       title="Source availability"
       items={[
-        ['Realtime sample', sample?.observedAt ?? 'Unavailable'],
-        ['Compact values', slowTelemetryAge(sample)],
+        ['Realtime sample', realtimeSampleTime(sample?.observedAt)],
+        ['Slow sample', slowTelemetryAge(sample?.slowObservedAt, Math.max(nowMs, Date.now()))],
         ['Negotiated extensions', sample ? Object.keys(sample.extensions).length.toString() : 'Unavailable'],
         ...extensionTelemetry(sample),
       ] as [string, string][]}
     />
-    <TelemetrySection
-      title="Active session"
-      items={[
-        ['Samples', session?.sampleCount.toLocaleString() ?? '—'],
-        ['Ride time', duration(session?.ridingElapsedMs)],
-        ['Total time', duration(session?.totalElapsedMs)],
-        ['Distance', distance(session?.distanceM)],
-        ['Max speed', session?.maxSpeedMps == null ? '—' : speed(session.maxSpeedMps * 3.6)],
-        ['Max duty', session?.maxDutyCycle == null ? '—' : `${number(session.maxDutyCycle * 100)}%`],
-      ] as [string, string][]}
-    />
+    {#if connection.trackingMode === 'saved'}
+      <TelemetrySection
+        title="Active session"
+        items={[
+          ['Samples', session?.sampleCount.toLocaleString() ?? '—'],
+          ['Ride time', duration(session?.ridingElapsedMs)],
+          ['Total time', duration(session?.totalElapsedMs)],
+          ['Distance', distance(session?.distanceM)],
+          ['Max speed', session?.maxSpeedMps == null ? '—' : speed(session.maxSpeedMps * 3.6)],
+          ['Max duty', session?.maxDutyCycle == null ? '—' : `${number(session.maxDutyCycle * 100)}%`],
+        ] as [string, string][]}
+      />
+    {/if}
     <TelemetrySection
       title={connection.controllerConnection?.kind === 'can' ? 'Motor controller firmware' : 'Firmware'}
       items={[

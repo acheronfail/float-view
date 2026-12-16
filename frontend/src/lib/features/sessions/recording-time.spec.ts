@@ -9,7 +9,7 @@ import {
 import { buildPathSegments, pointAtElapsed } from './history-geometry';
 import { historyTrend } from './history-trend';
 import { chartMarkerGroups } from './marker-groups';
-import { panViewport, pinchViewport } from './viewport';
+import { paddedViewport, panViewport, pinchViewport } from './viewport';
 import type { SessionRecordingBreak } from '$lib/backend/contract';
 
 const breaks: SessionRecordingBreak[] = [[2000, 8000, 'pause']];
@@ -102,6 +102,10 @@ describe('confirmed recording time', () => {
     const compact = compactViewport(viewport, breaks);
     const zoomed = pinchViewport(compact, 100, 200, 0.75, 4000);
     expect(originalViewport(zoomed, breaks)).toEqual({ startElapsedMs: 1500, endElapsedMs: 9500 });
+    expect(originalViewport(paddedViewport(zoomed, 4000), breaks)).toEqual({
+      startElapsedMs: 500,
+      endElapsedMs: 10000,
+    });
     expect(originalViewport(panViewport(zoomed, -1000, 4000), breaks)).toEqual({
       startElapsedMs: 500,
       endElapsedMs: 8500,

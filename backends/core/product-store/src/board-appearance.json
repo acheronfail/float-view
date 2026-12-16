@@ -1,0 +1,64 @@
+{
+  "styles": {
+    "rail": {
+      "1": "Flat",
+      "2": "Angled",
+      "3": "Steep",
+      "4": "Offset",
+      "5": "Raised tail",
+      "6": "Kicktail"
+    },
+    "tyre": {
+      "1": "Smooth",
+      "2": "Treaded"
+    },
+    "fender": {
+      "1": "None",
+      "2": "Split",
+      "3": "Full"
+    },
+    "hooks": {
+      "1": "None",
+      "2": "Fender-mounted",
+      "3": "Inward-facing tips"
+    }
+  },
+  "colours": {
+    "#17191d": "Black",
+    "#59616b": "Graphite",
+    "#a9afb8": "Silver",
+    "#e4e7eb": "Chalk",
+    "#ffffff": "White",
+    "#ed5555": "Red",
+    "#db8a57": "Orange",
+    "#f4d84d": "Yellow",
+    "#d4b45f": "Gold",
+    "#b4d94e": "Lime",
+    "#4dbb75": "Green",
+    "#307653": "Forest",
+    "#38a59c": "Teal",
+    "#a2d4d8": "Seafoam",
+    "#4ccfe0": "Cyan",
+    "#82aee0": "Blue",
+    "#4778e8": "Royal blue",
+    "#7866d8": "Indigo",
+    "#b49bd4": "Purple",
+    "#e780b1": "Pink",
+    "#9b6d4b": "Brown",
+    "#d9c1a5": "Sand"
+  },
+  "defaults": {
+    "rail": 1,
+    "tyre": 1,
+    "fender": 1,
+    "hooks": 1,
+    "leftTop": "#a9afb8",
+    "leftBottom": "#a9afb8",
+    "rightTop": "#a9afb8",
+    "rightBottom": "#a9afb8",
+    "rubber": "#59616b",
+    "rim": "#17191d",
+    "fenders": "#a9afb8",
+    "hookColour": "#ffffff"
+  }
+}

@@ -98,6 +98,7 @@
   scope="all"
   error={backendState.error}
   onpreview={(resolution) => backendState.previewSessionPrune('all', resolution)}
-  onprune={(resolution) => backendState.startSessionPrune('all', resolution)}
+  onprune={(targetResolutionSeconds, previewOperationId) =>
+    backendState.startSessionPrune({ scope: 'all', targetResolutionSeconds, previewOperationId })}
   oncancel={closePrune}
 />

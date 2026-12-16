@@ -15,7 +15,7 @@ import { idleTelemetry, type TelemetrySource } from './telemetry.ts';
 import { directTopology, expressTopology, type FixtureTopology, type TopologyStrategy } from './topology.ts';
 import type { BmsConfiguration } from './bms.ts';
 import { ControllerShutdownModel, type ControllerShutdownBehavior } from './controller-shutdown.ts';
-import { RefloatConfigurationModel, type StableRefloatConfigurationVersion } from './refloat-configuration.ts';
+import { RefloatConfigurationModel } from './refloat-configuration.ts';
 
 export interface FirmwareIdentity {
   major: number;
@@ -73,7 +73,7 @@ export interface ComposedBoardConfiguration {
   refloat: RefloatCodec;
   limitedRefloat?: boolean;
   refloatControls: RefloatControlModel;
-  refloatConfiguration: RefloatConfigurationModel;
+  refloatConfiguration?: RefloatConfigurationModel;
   topology: TopologyStrategy;
   telemetry: TelemetrySource;
   requestPolicy: 'strict' | 'interactive';
@@ -271,7 +271,7 @@ export function composeBoard(selection: BoardSelection): ComposedBoardConfigurat
     firmware,
     refloat: refloatCodecs[selection.refloat],
     refloatControls: new RefloatControlModel(selection.refloat),
-    refloatConfiguration: new RefloatConfigurationModel(selection.refloat),
+    refloatConfiguration: RefloatConfigurationModel.forVersion(selection.refloat),
     shutdown: new ControllerShutdownModel(selection.shutdownBehavior),
     topology: selection.topology === 'express' ? expressTopology(selection.canId ?? 1) : directTopology,
     telemetry: selection.telemetry ?? {
@@ -315,7 +315,7 @@ export function composeInteractiveBoard(selection: InteractiveBoardSelection): B
       telemetryPhases: [],
       refloat: codec,
       refloatControls: new RefloatControlModel(item.refloat, { fatalErrorLatched: false }),
-      refloatConfiguration: new RefloatConfigurationModel(item.refloat as StableRefloatConfigurationVersion),
+      refloatConfiguration: RefloatConfigurationModel.forVersion(item.refloat),
       telemetry: selection.telemetry,
       shutdown: new ControllerShutdownModel(),
     };

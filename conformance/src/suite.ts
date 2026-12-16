@@ -1,15 +1,18 @@
 import { validatePermissions } from '../../frontend/src/lib/backend/permissions.ts';
-import { tunePackageVersion, tuneCompatibilityVersion } from '../../frontend/backend-mock/refloat-tune-policy.ts';
+import { batteryCellProfiles, batteryCellCatalogVersion } from '../../frontend/backend-mock/battery.ts';
+import { batteryPresetCatalogVersion, batteryPresets } from '../../frontend/backend-mock/battery-presets.ts';
+import { tunePackageVersion, tuneCompatibilityVersion } from '../../frontend/src/lib/backend/refloat-tune-version.ts';
 import assert from 'node:assert/strict';
 import {
+  ENERGY_COUNTERS,
   liveWidgetFields,
   defaultBoardAppearance,
+  isAccentPreference,
   MAX_SESSION_DATA_FIELDS,
 } from '../../frontend/src/lib/backend/contract.ts';
 import { validBoardAppearance } from '../../frontend/src/lib/backend/board-appearance.ts';
 import type {
   AppState,
-  BackendMethod,
   ConnectionIssueCode,
   RefloatConfigurationField,
   RefloatEditorDraft,
@@ -17,7 +20,9 @@ import type {
   RefloatConfigurationSummary,
   RefloatConfigurationSchemaPage,
 } from '../../frontend/src/lib/backend/contract.ts';
+import type { SessionDataRequest, SessionDataRequestBase } from '../../frontend/src/lib/backend/session-data.ts';
 import { ConformanceClient, ConformanceError } from './client.ts';
+import { assertMethodCoverage } from './method-coverage.ts';
 import { exerciseTransport, exerciseBoardExports, exerciseAppTransfer } from './transport.ts';
 
 export interface Target {
@@ -42,7 +47,12 @@ export interface PhysicalTarget extends Target {
 }
 
 /** Focused board export coverage through each production host without unrelated permission flows. */
-export async function runBoardExportConformance(target: Target) {
+export async function runBoardExportConformance(
+  target: Target,
+  scenario: 'appTransfer' | 'boardExport' = process.env.FLOAT_VIEW_CONFORMANCE_SCENARIOS === 'app-transfer'
+    ? 'appTransfer'
+    : 'boardExport'
+) {
   let client: ConformanceClient | undefined;
   try {
     const endpoint = await target.start();
@@ -65,9 +75,10 @@ export async function runBoardExportConformance(target: Target) {
     const board = ready.activeConnection!.savedDeviceId!;
     await client.request('session.end', { sessionId: ready.activeConnection!.activeSession!.sessionId });
     await client.waitForState((state) => !state.activeConnection && !state.pausedRide);
-    if (process.env.FLOAT_VIEW_CONFORMANCE_SCENARIOS === 'app-transfer')
+    if (scenario === 'appTransfer')
       await exerciseAppTransfer(endpoint, client, target.verifyFilePresentation?.bind(target));
     else await exerciseBoardExports(endpoint, client, board, target.verifyFilePresentation?.bind(target));
+    assertMethodCoverage(scenario, client);
     return { target: target.name, revision: (await client.request('state.get', {})).revision };
   } finally {
     client?.close();
@@ -437,6 +448,7 @@ export async function runConformance(target: Target) {
     assertState(scanned);
     assert.ok(scanned.revision >= initial.revision);
 
+    assertMethodCoverage('initialConnection', client);
     client.close();
     const replacementEndpoint = await target.endpoint();
     client = await ConformanceClient.open(replacementEndpoint.url, replacementEndpoint.origin);
@@ -459,6 +471,7 @@ export async function runConformance(target: Target) {
       target.recreateFrontend,
       target.name === 'direct'
     );
+    assertMethodCoverage('productMethods', client);
     if (['android', 'ios', 'macos', 'direct'].includes(target.name)) {
       await exerciseTransport(await target.endpoint(), target.verifyFilePresentation?.bind(target));
     }
@@ -572,9 +585,35 @@ async function exerciseProductMethods(
   verifyRouteAltitude = false
 ) {
   const device = required(state.discoveredDevices[0], 'scan did not create a discovered device');
-  const settings = await client.request('settings.update', {
+  for (const invalid of [{ idleProbeIntervalMs: 0.5 }, { reconnectDurationMs: '0' }, { rideResumeWindowMinutes: 0 }]) {
+    await expectError(
+      client.request('settings.update', {
+        expectedRevision: state.settings.revision,
+        patch: { minimumSessionDistance: 999, ...invalid },
+      } as never),
+      'invalid_request'
+    );
+  }
+  assert.deepEqual((await client.request('state.get', {})).settings, state.settings);
+  const bounded = await client.request('settings.update', {
     expectedRevision: state.settings.revision,
     patch: {
+      ridingPersistIntervalMs: 1,
+      historyGapThresholdSeconds: 0,
+      minimumSessionDistance: -1,
+      reconnectDurationMs: 4_000_000,
+    },
+  });
+  assert.equal(bounded.ridingPersistIntervalMs, 50);
+  assert.equal(bounded.historyGapThresholdSeconds, 0.1);
+  assert.equal(bounded.minimumSessionDistance, 0);
+  assert.equal(bounded.reconnectDurationMs, 3_600_000);
+  const settings = await client.request('settings.update', {
+    expectedRevision: bounded.revision,
+    patch: {
+      ridingPersistIntervalMs: state.settings.ridingPersistIntervalMs,
+      reconnectDurationMs: state.settings.reconnectDurationMs,
+      historyGapThresholdSeconds: null,
       minimumSessionDistance: 100,
       themePreference: 'dark',
       accentPreference: 'teal',
@@ -608,6 +647,7 @@ async function exerciseProductMethods(
     );
   }
   assert.equal(settings.minimumSessionDistance, 100);
+  assert.equal(settings.historyGapThresholdSeconds, null);
   assert.equal(settings.themePreference, 'dark');
   assert.equal(settings.accentPreference, 'teal');
   assert.equal(settings.remoteTiltDirectionReversed, true);
@@ -618,7 +658,7 @@ async function exerciseProductMethods(
     } as never),
     'invalid_request'
   );
-  for (const accentPreference of ['orange', '', null, 1]) {
+  for (const accentPreference of ['invalid-accent', 'constructor', '', null, 1]) {
     await expectError(
       client.request('settings.update', { expectedRevision: settings.revision, patch: { accentPreference } } as never),
       'invalid_request'
@@ -809,7 +849,7 @@ async function exerciseProductMethods(
     layoutProfile.values.appearance
   );
   for (const appearance of [
-    { ...defaultBoardAppearance, rail: 7 },
+    { ...defaultBoardAppearance, rail: -1 },
     { ...defaultBoardAppearance, rubber: 'red' },
     { ...defaultBoardAppearance, hooks: 2 },
     { rail: 1 },
@@ -855,6 +895,12 @@ async function exerciseProductMethods(
   assert.equal(layoutProfile.values.customDashboard?.widgets.length, 7);
   assert.deepEqual(layoutProfile.values.customDashboard?.widgets[1]?.size, { columns: 4, rows: 1 });
   for (const customDashboard of [
+    ...[
+      { kind: 'visual', visual: ['battery'] },
+      { kind: 'action', action: ['rideMarker'] },
+      { kind: 'control', control: ['leds'] },
+      { kind: 'reading', field: 'speedKph', presentation: ['number'] },
+    ].map((widget) => ({ version: 1, widgets: [{ id: 'invalid', size: 'compact', ...widget }] })),
     { version: 1, widgets: [{ id: 'mark', kind: 'action', action: 'unknown', size: 'compact' }] },
     {
       version: 1,
@@ -951,6 +997,16 @@ async function exerciseProductMethods(
     limit: 256,
   });
   assert.equal(detail.markerCount, 2);
+  assert.ok(Number.isSafeInteger(detail.tuneCount));
+  const originalTunes = await client.sessionData({
+    kind: 'tuneHistory',
+    sessionId: session.sessionId,
+    snapshot: detail.snapshot,
+    range: historyRange,
+    limit: 3,
+  });
+  assert.equal(originalTunes.kind, 'tuneHistory');
+  if (originalTunes.kind === 'tuneHistory') assert.equal(originalTunes.tunes.length, Math.min(detail.tuneCount, 3));
   assert.ok(Number.isSafeInteger(detail.connectionContextCount));
   assert.ok(Array.isArray(detail.recordingBreaks) && detail.recordingBreaks.length <= 1000);
   const originalContexts = await client.sessionData({
@@ -978,6 +1034,31 @@ async function exerciseProductMethods(
     gapPolicy: { thresholdSeconds: null },
   });
   assert.equal(overview.kind, 'series');
+  const counters = ENERGY_COUNTERS.filter((name) => detail.fields.some((field) => field.name === name));
+  if (counters.length) {
+    const request: SessionDataRequest = {
+      kind: 'series',
+      sessionId: session.sessionId,
+      snapshot: detail.snapshot,
+      range: historyRange,
+      fields: counters,
+      buckets: 16,
+      gapPolicy: { thresholdSeconds: null },
+      energyIntervals: [[historyRange.startElapsedMs, historyRange.endElapsedMs, 16]],
+    };
+    const energy = await client.sessionData(request);
+    assert.ok(energy.kind === 'series');
+    assert.ok(Array.isArray(energy.energyResets));
+    assert.deepEqual(
+      energy.fields.map((f) => f.name),
+      counters.length === 2 ? [...counters, 'netEnergyWh'] : counters
+    );
+    for (const column of Object.values(energy.columns)) {
+      assert.ok(column.values.length <= 64);
+      if (column.values.length) assert.equal(column.values[0], 0);
+    }
+    await assert.rejects(client.sessionData({ ...request, buckets: 15 }), /Invalid energy intervals/);
+  }
   // Every advertised numeric field must be readable alongside its neighbours.
   // A missing transport allowlist entry (such as recorded BMS temperatures)
   // otherwise rejects a whole chart batch, including voltage and speed.
@@ -1009,6 +1090,22 @@ async function exerciseProductMethods(
     limit: 100,
   });
   assert.equal(samples.kind, 'samples');
+  assert.equal(samples.automaticGapAfter.length, samples.sequence.length);
+  if (!samples.nextCursor) assert.equal(samples.automaticGapAfter.at(-1), false);
+  if (samples.sequence.length > 1) {
+    const head = await client.sessionData({
+      kind: 'samples',
+      sessionId: session.sessionId,
+      snapshot: detail.snapshot,
+      range: historyRange,
+      fields: [field],
+      mode: 'window',
+      limit: 1,
+    });
+    assert.equal(head.kind, 'samples');
+    assert.ok(head.nextCursor);
+    assert.deepEqual(head.automaticGapAfter, samples.automaticGapAfter.slice(0, 1));
+  }
   if (samples.nextCursor) {
     const continuation = await client.sessionData({
       kind: 'samples',
@@ -1071,52 +1168,52 @@ async function exerciseProductMethods(
     },
     'stale revision'
   );
-  const prunePreview = await client.request('session.prune.preview', {
-    scope: 'one',
-    sessionId: session.sessionId,
-    targetResolutionSeconds: 5,
-  });
+  const single = { scope: 'one' as const, sessionId: session.sessionId, targetResolutionSeconds: 5 };
+  const prunePreview = await client.request('session.prune.preview', single);
   assert.equal(prunePreview.operation.kind, 'prunePreview');
   assert.equal(prunePreview.operation.status, 'completed');
-  assert.ok(prunePreview.estimatedStoredSampleCount <= prunePreview.recordedSampleCount);
-  const prune = await client.request('session.prune.start', {
-    scope: 'one',
-    sessionId: session.sessionId,
-    targetResolutionSeconds: 5,
-  });
-  assert.equal(prune.kind, 'prune');
-  assert.ok(['queued', 'running', 'reclaiming', 'completed'].includes(prune.status));
-  if (prune.status !== 'completed') {
-    const observed = await client.request('state.get', {});
-    if (
-      !observed.sessionOperation ||
-      observed.sessionOperation.operationId !== prune.operationId ||
-      !['completed', 'cancelled', 'failed'].includes(observed.sessionOperation.status)
-    ) {
-      const terminal = await client.waitForState(
-        (value) => {
-          const operation = value.sessionOperation;
-          return (
-            operation?.operationId === prune.operationId &&
-            ['completed', 'cancelled', 'failed'].includes(operation.status)
-          );
-        },
-        { afterRevision: observed.revision }
+  assert.ok(prunePreview.estimatedStoredSampleCount < prunePreview.recordedSampleCount);
+  const pruneOne = async () => {
+    const started = await client.request('session.prune.start', single);
+    assert.equal(started.kind, 'prune');
+    assert.ok(['queued', 'running', 'reclaiming', 'completed'].includes(started.status));
+    if (started.status === 'completed') return started;
+    await client.request('state.get', {});
+    const terminal = await client.waitForState((state) => {
+      const operation = state.sessionOperation;
+      return (
+        operation?.operationId === started.operationId &&
+        ['completed', 'cancelled', 'failed'].includes(operation.status)
       );
-      assert.ok(terminal.sessionOperation);
-    }
-  }
-  assert.ok(Number.isSafeInteger(prune.completedSessions));
+    });
+    assert.equal(terminal.sessionOperation?.status, 'completed');
+    return terminal.sessionOperation;
+  };
+  const finished = await pruneOne();
+  assert.equal(finished.completedSessions, 1);
+  assert.equal(finished.pruneOutcome?.prunedSessions, 1);
   const afterPrune = await client.request('session.get', { sessionId: session.sessionId });
-  assert.ok(afterPrune.snapshot.historyRevision >= detail.snapshot.historyRevision);
-  const prunedMarkers = await client.sessionData({
-    kind: 'markers',
+  assert.equal(afterPrune.prune.targetResolutionSeconds, single.targetResolutionSeconds);
+  assert.equal(afterPrune.snapshot.historyRevision, detail.snapshot.historyRevision + 1);
+  const prunedMarkerRequest = {
+    kind: 'markers' as const,
     sessionId: session.sessionId,
     snapshot: afterPrune.snapshot,
     range: historyRange,
     limit: 256,
-  });
+  };
+  const prunedMarkers = await client.sessionData(prunedMarkerRequest);
   assert.equal(afterPrune.markerCount, detail.markerCount);
+  assert.equal(afterPrune.tuneCount, detail.tuneCount);
+  const prunedTunes = await client.sessionData({
+    kind: 'tuneHistory',
+    sessionId: session.sessionId,
+    snapshot: afterPrune.snapshot,
+    range: historyRange,
+    limit: 3,
+  });
+  if (originalTunes.kind === 'tuneHistory' && prunedTunes.kind === 'tuneHistory')
+    assert.deepEqual(prunedTunes.tunes, originalTunes.tunes);
   assert.equal(afterPrune.connectionContextCount, detail.connectionContextCount);
   assert.deepEqual(afterPrune.recordingBreaks, detail.recordingBreaks);
   const prunedContexts = await client.sessionData({
@@ -1132,8 +1229,32 @@ async function exerciseProductMethods(
   if (originalMarkers.kind === 'markers' && prunedMarkers.kind === 'markers')
     assert.deepEqual(prunedMarkers.markers, originalMarkers.markers);
 
-  const cancelledPrune = await client.request('session.prune.cancel', { operationId: prune.operationId });
-  assert.ok(['completed', 'cancelled'].includes(cancelledPrune.status));
+  const lateCancel = await client.request('session.prune.cancel', { operationId: finished.operationId });
+  assert.deepEqual(lateCancel, finished);
+  assert.deepEqual((await client.request('state.get', {})).sessionOperation, finished);
+  const revision = (await client.request('state.get', {})).sessionCatalogRevision;
+  const same = await client.request('session.prune.preview', single);
+  assert.equal(same.skipped, true);
+  assert.equal(same.operation.eligibleSessions, 0);
+  assert.equal(same.skipReason, 'already_at_or_below_target');
+  assert.equal(same.estimatedStoredSampleCount, afterPrune.storedSampleCount);
+  assert.equal(same.estimatedReclaimableBytes, 0);
+  const unchanged = await pruneOne();
+  assert.equal(unchanged.completedSessions, 1);
+  assert.equal(unchanged.pruneOutcome?.prunedSessions, 0);
+  assert.equal(unchanged.pruneOutcome?.unchangedSessions, 1);
+  assert.deepEqual(await client.request('session.get', { sessionId: single.sessionId }), afterPrune);
+  assert.equal((await client.request('state.get', {})).sessionCatalogRevision, revision);
+  for (const targetResolutionSeconds of [2, 7]) {
+    await expectError(client.request('session.prune.preview', { ...single, targetResolutionSeconds }), 'invalid_state');
+  }
+
+  // The same target cannot remove any more rows from the ride just processed.
+  const repeat = await client.request('session.prune.preview', { scope: 'all', targetResolutionSeconds: 5 });
+  const { eligibleSessions, completedSessions } = repeat.operation;
+  assert.ok(eligibleSessions !== null && eligibleSessions >= 0 && eligibleSessions < completedSessions);
+  assert.equal(repeat.skipped, eligibleSessions === 0);
+  if (repeat.skipped) assert.equal(repeat.estimatedReclaimableBytes, 0);
   const csvExport = await client.request('session.export', {
     sessionId: session.sessionId,
     format: 'csv',
@@ -1152,18 +1273,40 @@ async function exerciseProductMethods(
   await expectError(client.request('session.get', { sessionId: 'missing-session' }), 'not_found');
 
   const beforeDelete = await client.request('state.get', {});
-  const storageBeforeDelete = beforeDelete.savedDevices.find(
+  const summaryBeforeDelete = beforeDelete.savedDevices.find(
     (board) => board.savedDeviceId === profileDevice.savedDeviceId
-  )!.summary.totalStorageBytes;
+  )!.summary;
+  const storageBeforeDelete = summaryBeforeDelete.totalStorageBytes;
   assert.ok(storageBeforeDelete !== null && storageBeforeDelete > 0);
   await client.request('session.delete', { sessionId: session.sessionId });
   const deleted = await client.request('session.list', { savedDeviceId: profileDevice.savedDeviceId, limit: 100 });
   assert.ok(!deleted.items.some((item) => item.sessionId === session.sessionId));
   const afterDelete = await client.request('state.get', {});
-  const storageAfterDelete = afterDelete.savedDevices.find(
+  const summaryAfterDelete = afterDelete.savedDevices.find(
     (board) => board.savedDeviceId === profileDevice.savedDeviceId
-  )!.summary.totalStorageBytes;
+  )!.summary;
+  assert.equal(summaryAfterDelete.sessionCount, summaryBeforeDelete.sessionCount - 1);
+  const storageAfterDelete = summaryAfterDelete.totalStorageBytes;
   assert.ok(storageAfterDelete !== null && storageAfterDelete < storageBeforeDelete);
+  await expectError(
+    // @ts-expect-error Confirmed deletion has no cancellation method.
+    client.request('session.delete.cancel', { operationId: session.sessionId }),
+    'invalid_request'
+  );
+  await expectError(client.request('session.get', { sessionId: session.sessionId }), 'not_found');
+  await expectSessionDataFailure(client, prunedMarkerRequest, 'deleted session at its last revision');
+  // Replay the original snapshot too. Revision zero is valid only for an existing session.
+  const original = { sessionId: session.sessionId, snapshot: detail.snapshot, range: historyRange };
+  for (const request of historyRequests(original)) {
+    await expectSessionDataFailure(client, request, `deleted session: ${request.kind}`);
+    await expectSessionDataFailure(
+      client,
+      { ...request, sessionId: 'missing-session' },
+      `unknown session: ${request.kind}`
+    );
+  }
+  await client.request('session.delete', { sessionId: session.sessionId });
+  assert.equal((await client.request('state.get', {})).sessionCatalogRevision, afterDelete.sessionCatalogRevision);
   await client.request('device.connect', { deviceId: device.deviceId, trackingMode: 'saved' });
   const withLayout = await client.waitForState((s) => s.activeConnection?.state === 'ready');
   assert.deepEqual(withLayout.activeConnection!.liveWidgetSlots, layoutProfile.values.liveWidgetSlots);
@@ -1178,12 +1321,25 @@ async function exerciseProductMethods(
   );
 }
 
-async function expectSessionDataFailure(
-  client: ConformanceClient,
-  request: Parameters<ConformanceClient['sessionData']>[0],
-  label: string
-) {
-  await assert.rejects(client.sessionData(request), () => true, label);
+function historyRequests(prefix: Omit<SessionDataRequestBase, 'kind'>): SessionDataRequest[] {
+  return [
+    { ...prefix, kind: 'series', fields: ['speedKph'], buckets: 16, gapPolicy: { thresholdSeconds: null } },
+    { ...prefix, kind: 'samples', fields: ['speedKph'], mode: 'window', limit: 100 },
+    { ...prefix, kind: 'events', limit: 100 },
+    { ...prefix, kind: 'markers', limit: 256 },
+    { ...prefix, kind: 'tuneHistory', limit: 3 },
+    { ...prefix, kind: 'connectionContexts', limit: 64 },
+    { ...prefix, kind: 'locations', limit: 100 },
+    {
+      ...prefix,
+      kind: 'rideTime',
+      range: { startElapsedMs: 0, endElapsedMs: prefix.snapshot.committedElapsedMs },
+    },
+  ];
+}
+
+async function expectSessionDataFailure(client: ConformanceClient, request: SessionDataRequest, label: string) {
+  await assert.rejects(client.sessionData(request), /HTTP 400/, label);
 }
 
 async function createCompletedSession(
@@ -1429,14 +1585,7 @@ async function createCompletedSession(
     snapshot: savedMarker.snapshot,
     range: { startElapsedMs: 0, endElapsedMs: secondMarker.snapshot.committedElapsedMs },
   };
-  for (const request of [
-    { ...prefix, kind: 'series' as const, fields: ['speedKph'], buckets: 16, gapPolicy: { thresholdSeconds: null } },
-    { ...prefix, kind: 'samples' as const, fields: ['speedKph'], mode: 'window' as const, limit: 100 },
-    { ...prefix, kind: 'events' as const, limit: 100 },
-    { ...prefix, kind: 'markers' as const, limit: 256 },
-    { ...prefix, kind: 'connectionContexts' as const, limit: 64 },
-    { ...prefix, kind: 'locations' as const, limit: 100 },
-  ]) {
+  for (const request of historyRequests(prefix)) {
     const result = await client.sessionData(request);
     assert.deepEqual(result.snapshot, savedMarker.snapshot);
     if (result.kind === 'samples')
@@ -1454,6 +1603,22 @@ async function createCompletedSession(
       if (verifyRouteAltitude) assert.ok(result.points.some((point) => point.altitudeM === -12));
     }
   }
+  const ridingClock = {
+    kind: 'rideTime' as const,
+    sessionId: markerSession.sessionId,
+    snapshot: secondMarker.snapshot,
+    range: { startElapsedMs: 0, endElapsedMs: secondMarker.snapshot.committedElapsedMs },
+  };
+  const ridingTime = await client.sessionData(ridingClock);
+  assert.equal(ridingTime.kind, 'rideTime');
+  assert.ok(ridingTime.kind === 'rideTime' && ridingTime.intervals.length > 0);
+  await assert.rejects(
+    client.sessionData({
+      ...ridingClock,
+      snapshot: { ...ridingClock.snapshot, historyRevision: ridingClock.snapshot.historyRevision + 1 },
+    }),
+    /HTTP 400/
+  );
   await assert.rejects(
     client.sessionData({
       ...prefix,
@@ -1463,6 +1628,8 @@ async function createCompletedSession(
     }),
     /HTTP 400/
   );
+  // Keep enough samples for the first prune to remove rows before testing an equal-resolution retry.
+  await client.waitForState((state) => (state.activeConnection?.activeSession?.sampleCount ?? 0) >= 16);
   await client.request('session.end', { sessionId: markerSession.sessionId });
   await client.waitForState((value) => value.activeConnection === null, {
     afterRevision: ridingState.revision,
@@ -1742,6 +1909,36 @@ export async function exerciseRefloatConfiguration(
     'conflict'
   );
 
+  const ride = connected.activeConnection?.activeSession;
+  async function recordedTunes() {
+    const metadata = await client.request('session.get', { sessionId: ride!.sessionId });
+    const request = {
+      kind: 'tuneHistory' as const,
+      sessionId: ride!.sessionId,
+      snapshot: metadata.snapshot,
+      range: { startElapsedMs: 0, endElapsedMs: metadata.snapshot.committedElapsedMs },
+      limit: 1,
+    };
+    const rows = [];
+    let cursor: string | null = null;
+    do {
+      const page = await client.sessionData({ ...request, cursor });
+      if (page.kind !== 'tuneHistory') throw new Error('Wrong tune history kind');
+      rows.push(...page.tunes);
+      assert.ok(rows.length <= metadata.tuneCount);
+      cursor = page.nextCursor;
+    } while (cursor);
+    assert.equal(rows.length, metadata.tuneCount);
+    return rows;
+  }
+  if (ride) {
+    const rows = await recordedTunes();
+    assert.ok(rows.length > 0, 'Missing initial Tune');
+    assert.deepEqual(
+      Object.fromEntries(rows.at(-1)!.settings.map((s) => [s.name, s.value])),
+      Object.fromEntries(Object.entries(tuneValues).map(([k, v]) => [k, v.value]))
+    );
+  }
   const idle = client.currentState()?.activeConnection?.latestSample?.rideState === 'idle';
   if (idle && ready.writable) {
     try {
@@ -1763,6 +1960,13 @@ export async function exerciseRefloatConfiguration(
       assert.deepEqual(applied.values, expectedApplied, 'Tune application must replace only portable Tune fields');
       const readback = await client.request('refloat.configuration.read', { source: 'current' });
       assert.deepEqual(readback.values, expectedApplied, 'Applied Tune must persist on the controller');
+      if (ride && currentKp && tuneValues.kp && written.values.kp?.value !== currentKp.value) {
+        const rows = await recordedTunes();
+        assert.deepEqual(
+          rows.slice(-3).map((t) => t.settings.find((s) => s.name === 'kp')?.value),
+          [currentKp.value, written.values.kp!.value, currentKp.value]
+        );
+      }
     } finally {
       if (requireAvailable) {
         // Physical writes must leave the fixture's complete original configuration restored,
@@ -1883,12 +2087,13 @@ export function assertState(state: AppState) {
     }
   }
   validatePermissions(state.permissions);
-  assert.equal(state.batteryCellProfiles.length, 8);
-  assert.equal(new Set(state.batteryCellProfiles.map((p) => p.id)).size, 8);
+  assert.deepEqual(state.batteryCellProfiles, batteryCellProfiles);
+  assert.equal(new Set(state.batteryCellProfiles.map((p) => p.id)).size, batteryCellProfiles.length);
   assert.ok(state.batteryCellProfiles.every((p) => p.id.length > 0 && p.label.length > 0));
-  assert.equal(state.batteryPresetCatalogVersion, 'packs-2026-11-30-v1');
-  assert.equal(state.batteryPresets.length, 55);
-  assert.equal(new Set(state.batteryPresets.map((p) => p.id)).size, 55);
+  assert.equal(state.batteryPresetCatalogVersion, batteryPresetCatalogVersion);
+  assert.deepEqual(state.batteryPresets, batteryPresets);
+  assert.ok(state.batteryPresets.length > 0 && state.batteryPresets.length <= 128);
+  assert.equal(new Set(state.batteryPresets.map((p) => p.id)).size, state.batteryPresets.length);
   for (const p of state.batteryPresets) {
     assert.ok(p.id.length > 0 && p.id.length <= 64);
     assert.ok([p.label, p.manufacturer, p.cellLabel].every((v) => v.length > 0 && v.length <= 128));
@@ -1899,7 +2104,7 @@ export function assertState(state: AppState) {
   const active = state.activeConnection;
   if (active) {
     const estimate = active.batteryEstimate;
-    assert.equal(estimate.catalogVersion, 'cell-curves-v2');
+    assert.equal(estimate.catalogVersion, batteryCellCatalogVersion);
     assert.equal(estimate.sampleSequence, active.latestSample?.sequence ?? null);
     assert.ok(['load_compensated', 'load_clamped', 'voltage_only', 'unavailable'].includes(estimate.mode));
     assert.equal(typeof estimate.provisional, 'boolean');
@@ -1986,7 +2191,7 @@ export function assertState(state: AppState) {
   );
   assert.ok(['available', 'foregroundOnly', 'unavailable'].includes(state.location.backgroundCapture));
   assert.ok(['system', 'light', 'dark'].includes(state.settings.themePreference));
-  assert.ok(['purple', 'blue', 'teal', 'amber', 'rose'].includes(state.settings.accentPreference));
+  assert.ok(isAccentPreference(state.settings.accentPreference));
   assert.equal(typeof state.settings.remoteTiltDirectionReversed, 'boolean');
   assert.deepEqual(Object.keys(state.settings.unitPreferences).sort(), [
     'distance',
@@ -2331,63 +2536,6 @@ async function exerciseDiagnostics(client: ConformanceClient) {
   await client.request('diagnostics.clear', {});
 }
 
-export const mandatoryMethods: BackendMethod[] = [
-  'permissions.recover',
-  'state.get',
-  'uiState.get',
-  'uiState.set',
-  'diagnostics.report',
-  'diagnostics.list',
-  'diagnostics.capture',
-  'diagnostics.prepare',
-  'diagnostics.export',
-  'diagnostics.clear',
-  'diagnostics.uiError',
-  'bluetooth.requestPermission',
-  'location.requestPermission',
-  'location.openSettings',
-  'bluetooth.scan',
-  'device.connect',
-  'device.selectController',
-  'device.disconnect',
-  'session.end',
-  'session.extendPause',
-  'refloat.control.set',
-  'refloat.fatalError.clear',
-  'refloat.remoteTilt.input',
-  'controller.shutdown',
-  'refloat.configuration.draft.get',
-  'refloat.configuration.draft.set',
-  'refloat.configuration.open',
-  'refloat.configuration.schema',
-  'refloat.configuration.read',
-  'refloat.configuration.write',
-  'refloat.tune.list',
-  'refloat.tune.get',
-  'refloat.tune.create',
-  'refloat.tune.update',
-  'refloat.tune.delete',
-  'refloat.tune.apply',
-  'savedDevice.update',
-  'savedDevice.delete',
-  'settings.update',
-  'announcements.test',
-  'announcements.openVoiceSettings',
-  'boardProfile.get',
-  'boardProfile.update',
-  'session.list',
-  'session.get',
-  'session.marker.add',
-  'session.export',
-  'session.export.status',
-  'session.export.cancel',
-  'session.delete',
-  'session.delete.cancel',
-  'session.prune.preview',
-  'session.prune.start',
-  'session.prune.cancel',
-];
-
 async function exerciseBatteryEstimate(client: ConformanceClient, state: AppState) {
   const id = state.activeConnection!.savedDeviceId!;
   await exerciseBatteryPresets(client, id);
@@ -2640,11 +2788,19 @@ export async function runRideContinuityConformance(target: Target) {
     assert.ok(Math.abs(distance - travelled.activeConnection!.activeSession!.distanceM!) < 1e-8);
     await client.request('session.marker.add', { sessionId, operationId: '00000000-0000-4000-8000-000000000099' });
     await expectError(client.request('session.extendPause', { sessionId }), 'invalid_state');
+    const batch = { scope: 'all' as const, targetResolutionSeconds: 10 };
+    const activePreview = await client.request('session.prune.preview', batch);
     await client.request('device.disconnect', {});
     const paused = await client.request('state.get', {});
     assert.equal(paused.activeConnection, null);
     assert.equal(paused.pausedRide?.sessionId, sessionId);
     assert.ok(Date.parse(paused.pausedRide!.resumeUntil) > Date.now() + 59 * 60_000);
+    const savedDeviceId = paused.pausedRide!.savedDeviceId;
+    await expectError(client.request('savedDevice.delete', { savedDeviceId }), 'invalid_state');
+    const preserved = await client.request('state.get', {});
+    assert.deepEqual(preserved.pausedRide, paused.pausedRide);
+    assert.deepEqual(preserved.savedDevices, paused.savedDevices);
+    assert.equal(preserved.sessionCatalogRevision, paused.sessionCatalogRevision);
     await expectError(client.request('session.extendPause', { sessionId: 'stale' }), 'invalid_state');
     await expectError(client.request('session.extendPause', { sessionId, extra: true } as never), 'invalid_request');
     const settings = paused.settings;
@@ -2661,12 +2817,26 @@ export async function runRideContinuityConformance(target: Target) {
     assert.ok(Date.parse(extended.pausedRide!.resumeUntil) > Date.now() + 119 * 60_000);
     await client.request('session.extendPause', { sessionId });
     const repeated = await client.request('state.get', {});
+    assertMethodCoverage('rideContinuity', client);
     assert.ok(Date.parse(repeated.pausedRide!.resumeUntil) >= Date.parse(extended.pausedRide!.resumeUntil));
     client.close();
     client = await ConformanceClient.open(endpoint.url, endpoint.origin);
     const replaced = await client.request('state.get', {});
     assert.equal(replaced.pausedRide?.sessionId, sessionId);
     assert.equal(replaced.pausedRide?.resumeUntil, repeated.pausedRide?.resumeUntil);
+    const pausedPreview = await client.request('session.prune.preview', batch);
+    assert.equal(pausedPreview.operation.eligibleSessions, activePreview.operation.eligibleSessions);
+    assert.equal(pausedPreview.skipped, pausedPreview.operation.eligibleSessions === 0);
+    assert.equal(pausedPreview.operation.completedSessions, activePreview.operation.completedSessions);
+    await expectError(client.request('session.prune.start', batch as never), 'invalid_request');
+    await expectError(
+      client.request('session.prune.start', { ...batch, previewOperationId: activePreview.operation.operationId }),
+      'invalid_state'
+    );
+    await expectError(
+      client.request('session.prune.resume', { operationId: pausedPreview.operation.operationId }),
+      'invalid_state'
+    );
     await client.request('bluetooth.scan', { timeoutMs: 10000 });
     await client.waitForState((s) => s.discoveredDevices.some((d) => d.deviceId === deviceId));
     await client.request('device.connect', { deviceId, trackingMode: 'saved' });
@@ -2686,7 +2856,44 @@ export async function runRideContinuityConformance(target: Target) {
     assert.equal(ended.pausedRide, null);
     assert.equal((await client.request('session.get', { sessionId })).summary.state, 'completed');
     await expectError(client.request('session.extendPause', { sessionId }), 'invalid_state');
-    return { target: target.name, revision: ended.revision };
+    const beforePrune = await client.request('session.get', { sessionId });
+    const confirmation = { ...batch, previewOperationId: pausedPreview.operation.operationId };
+    const started = await client.request('session.prune.start', confirmation);
+    const complete = (s: AppState) =>
+      s.sessionOperation?.operationId === started.operationId && s.sessionOperation?.status === 'completed';
+    const current = await client.request('state.get', {});
+    const final = complete(current)
+      ? current
+      : await client.waitForState(complete, { afterRevision: current.revision });
+    assert.equal(final.sessionOperation?.completedSessions, pausedPreview.operation.eligibleSessions);
+    const outcome = final.sessionOperation?.pruneOutcome;
+    assert.ok(outcome);
+    assert.equal(outcome.prunedSessions, pausedPreview.operation.eligibleSessions);
+    assert.equal(outcome.unchangedSessions, 0);
+    assert.equal(outcome.cleanupPending, false);
+    assert.equal(outcome.cleanupIncomplete, false);
+    assert.ok(
+      outcome.recoveredBytes === null || (Number.isSafeInteger(outcome.recoveredBytes) && outcome.recoveredBytes >= 0)
+    );
+    assert.deepEqual((await client.request('session.get', { sessionId })).snapshot, beforePrune.snapshot);
+    await expectError(client.request('session.prune.start', confirmation), 'invalid_state');
+    await expectError(client.request('savedDevice.delete', { savedDeviceId: '' }), 'invalid_request');
+    const forget = () => client!.request('savedDevice.delete', { savedDeviceId });
+    assert.deepEqual(await forget(), { accepted: true });
+    const removed = await client.request('state.get', {});
+    assert.equal(removed.sessionCatalogRevision, final.sessionCatalogRevision + 1);
+    assert.deepEqual(
+      removed.savedDevices,
+      final.savedDevices.filter((board) => board.savedDeviceId !== savedDeviceId)
+    );
+    await expectError(client.request('boardProfile.get', { savedDeviceId }), 'not_found');
+    await expectError(client.request('session.get', { sessionId }), 'not_found');
+    await expectError(client.request('session.list', { savedDeviceId, limit: 1 }), 'not_found');
+    assert.deepEqual(await forget(), { accepted: true });
+    const repeatedDeletion = await client.request('state.get', {});
+    assert.equal(repeatedDeletion.sessionCatalogRevision, removed.sessionCatalogRevision);
+    assert.deepEqual(repeatedDeletion.settings, removed.settings);
+    return { target: target.name, revision: repeatedDeletion.revision };
   } finally {
     client?.close();
     await target.stop();

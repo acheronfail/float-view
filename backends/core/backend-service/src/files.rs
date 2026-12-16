@@ -796,11 +796,21 @@ impl BackendService {
     }
     pub fn next_maintenance_work(&mut self, at_ms: i64) -> Result<Option<MaintenanceJobWork>> {
         let permit = self.files.permit()?;
-        let previous = self.store.maintenance()?;
-        let work = self.store.next_maintenance_work(at_ms)?;
-        if previous != self.store.maintenance()? {
-            self.changed().map_err(|_| Error::Capacity)?;
+        if self.maintenance_worker.is_some() {
+            return Err(Error::Busy);
         }
+        let Some(job) = self.store.maintenance()? else {
+            return Ok(None);
+        };
+        let work = if job.state == "pending" {
+            // Admission advances the job or records a terminal state. Do not
+            // discard an admitted worker if another catalog read would fail.
+            let work = self.store.next_maintenance_work(at_ms)?;
+            self.changed().map_err(|_| Error::Capacity)?;
+            work
+        } else {
+            self.store.next_cleanup_work(at_ms)?
+        };
         self.maintenance_worker = work.as_ref().map(MaintenanceWork::cancellation);
         Ok(work.map(|work| MaintenanceJobWork { work, permit }))
     }
@@ -809,10 +819,20 @@ impl BackendService {
         completion: MaintenanceJobCompletion,
         at_ms: i64,
     ) -> Result<Maintenance> {
+        if let Some(detail) = completion.work.cleanup_failure() {
+            self.diagnostics.event(
+                self.monotonic_ms(),
+                at_ms,
+                "prune_cleanup",
+                serde_json::json!({"detail":detail}),
+                true,
+            );
+        }
         let job = self.store.complete_maintenance_work(completion.work, at_ms);
         self.maintenance_worker = None;
-        self.refresh_boards()?;
+        let refresh = self.refresh_boards();
         self.changed().map_err(|_| Error::Capacity)?;
+        refresh?;
         job
     }
 }
@@ -829,6 +849,9 @@ mod tests {
         ));
     }
     fn setup() -> (support::TestDirectory, BackendService, String) {
+        setup_with_samples(1)
+    }
+    fn setup_with_samples(count: u64) -> (support::TestDirectory, BackendService, String) {
         let dir = support::TestDirectory::new();
         let mut service = BackendService::open(dir.path()).unwrap();
         service
@@ -845,9 +868,14 @@ mod tests {
             .unwrap();
         let mut writer =
             SessionWriter::open(service.store.session_path(&session.session_id).unwrap()).unwrap();
-        let mut sample = support::sample(1, 0);
-        sample.ride_state = RideState::Riding;
-        writer.append_samples(&[sample]).unwrap();
+        let samples: Vec<_> = (1..=count)
+            .map(|i| {
+                let mut sample = support::sample(i, i - 1);
+                sample.ride_state = RideState::Riding;
+                sample
+            })
+            .collect();
+        writer.append_samples(&samples).unwrap();
         writer.close().unwrap();
         service
             .store
@@ -915,8 +943,38 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_batch_is_published_before_work_is_admitted() {
+        use crate::operations::Operation;
+        let (dir, mut service, _) = setup_with_samples(10);
+        let preview = service.begin_maintenance(None, 10, true, 1).unwrap();
+        while let Some(work) = service.next_maintenance_work(2).unwrap() {
+            service.complete_maintenance_work(work.run(3), 4).unwrap();
+        }
+        let job = service.confirm_batch(&preview.operation_id, 10, 5).unwrap();
+        drop(service);
+        let mut service = BackendService::open(dir.path()).unwrap();
+        let interrupted = service.published_snapshot().maintenance.unwrap();
+        assert_eq!(interrupted.state, "awaitingResume");
+        assert_eq!(interrupted.operation_id, job.operation_id);
+        assert!(service.next_maintenance_work(6).unwrap().is_none());
+        service
+            .dispatch(
+                1,
+                Operation::ResumeMaintenance {
+                    id: job.operation_id,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            service.published_snapshot().maintenance.unwrap().state,
+            "pending"
+        );
+        assert!(service.next_maintenance_work(7).unwrap().is_some());
+    }
+
+    #[test]
     fn reclaiming_is_published_and_cancellation_takes_precedence() {
-        let (_dir, mut service, id) = setup();
+        let (_dir, mut service, id) = setup_with_samples(10);
         service.begin_maintenance(Some(&id), 10, false, 1).unwrap();
         let work = service.next_maintenance_work(2).unwrap().unwrap();
         let changes = service.subscribe();
@@ -930,6 +988,7 @@ mod tests {
             );
             let job = service.maintenance().unwrap().unwrap();
             service.cancel_maintenance(&job.operation_id, 4).unwrap();
+            service.cancel_maintenance(&job.operation_id, 4).unwrap();
             assert_eq!(
                 service.published_snapshot().maintenance.unwrap().state,
                 "cancel_requested"
@@ -937,11 +996,72 @@ mod tests {
         });
         let job = service.complete_maintenance_work(completion, 5).unwrap();
         assert_eq!(job.state, "cancelled");
+        assert_eq!(job.completed_sessions, 1);
+        assert_eq!(job.skipped_sessions, 0);
+        assert!(job.cleanup_pending);
+        let retry = service.next_maintenance_work(6000).unwrap().unwrap();
+        let done = service
+            .complete_maintenance_work(retry.run(6001), 6002)
+            .unwrap();
+        assert!(!done.cleanup_pending);
+        assert_eq!(service.store.session(&id).unwrap().history_revision, 1);
         assert_eq!(
             service.published_snapshot().maintenance.unwrap().state,
             "cancelled"
         );
     }
+    #[test]
+    fn confirmed_deletion_hides_a_session_and_the_process_reclaims_it_after_export() {
+        use std::time::{Duration, Instant};
+        let (dir, service, id) = setup();
+        drop(service);
+        let process = crate::Process::open(dir.path()).unwrap();
+        let (source, transfer, work, revision) = {
+            let mut service = process.service.lock().unwrap();
+            assert_eq!(
+                service.published_snapshot().saved_boards[0]
+                    .summary
+                    .session_count,
+                1
+            );
+            let path = service.store.session_path(&id).unwrap();
+            let (transfer, work) = service
+                .begin_export(1, &id, ExportFormat::Archive, 0)
+                .unwrap();
+            service
+                .dispatch(
+                    2,
+                    crate::operations::Operation::DeleteSession { id: id.clone() },
+                )
+                .unwrap();
+            let summary = &service.published_snapshot().saved_boards[0].summary;
+            assert_eq!(summary.session_count, 0);
+            assert_eq!(summary.total_storage_bytes, Some(0));
+            assert!(matches!(
+                service.begin_export(2, &id, ExportFormat::Archive, 0),
+                Err(Error::NotFound)
+            ));
+            (path, transfer, work, service.catalog_revision())
+        };
+        assert!(source.exists());
+        let completion = work.run();
+        let mut service = process.service.lock().unwrap();
+        assert!(matches!(
+            service.complete_file_work(completion, 1).unwrap(),
+            FileResult::Exported { .. }
+        ));
+        let archive = service.present_export(1, transfer, 2).unwrap();
+        drop(service);
+        let until = Instant::now() + Duration::from_secs(5);
+        while source.exists() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(!source.exists());
+        assert!(archive.exists());
+        assert_eq!(process.service.lock().unwrap().catalog_revision(), revision);
+        process.shutdown().unwrap();
+    }
+
     #[test]
     fn csv_zip_presentation_uses_service_filename_and_preserves_lease() {
         let (_dir, mut service, id) = setup();

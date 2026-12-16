@@ -15,6 +15,7 @@ describe('PruneDialog', () => {
     });
 
     expect(body).toContain('Prune all sessions?');
+    expect(body).toContain('Active and paused rides are excluded');
     expect(body).toContain('Target resolution');
     expect(body).toContain('minimum and maximum values');
     expect(body).toContain('ride-state transitions');

@@ -1,47 +1,4 @@
-export type KnownSessionFieldName =
-  | 'refloat.data_recording'
-  | 'packVoltageV'
-  | 'dutyCycle'
-  | 'motorLoad'
-  | 'batteryLoad'
-  | 'controllerTempC'
-  | 'motorTempC'
-  | 'bmsCircuitryTempC'
-  | 'bmsHighestCellTempC'
-  | 'motorCurrentA'
-  | 'batteryCurrentA'
-  | 'erpm'
-  | 'speedKph'
-  | 'pitchDeg'
-  | 'balancePitchDeg'
-  | 'rollDeg'
-  | 'directionalMotorCurrentA'
-  | 'filteredMotorCurrentA'
-  | 'requestedBalanceCurrentA'
-  | 'boosterCurrentA'
-  | 'fieldWeakeningCurrentA'
-  | 'footpadAdc1V'
-  | 'footpadAdc2V'
-  | 'remoteInput'
-  | 'setpointDeg'
-  | 'atrSetpointDeg'
-  | 'brakeTiltSetpointDeg'
-  | 'torqueTiltSetpointDeg'
-  | 'turnTiltSetpointDeg'
-  | 'remoteSetpointDeg'
-  | 'atrAccelerationDifferenceErpmPerSecond'
-  | 'atrSpeedBoost'
-  | 'distanceM'
-  | 'odometerM'
-  | 'ampHoursDrawnAh'
-  | 'ampHoursChargedAh'
-  | 'wattHoursDrawnWh'
-  | 'wattHoursChargedWh'
-  | 'netEnergyWh'
-  | 'batteryLevel'
-  | 'estimatedBatteryLevel'
-  | 'chargingCurrentA'
-  | 'chargingVoltageV';
+export type KnownSessionFieldName = keyof typeof sessionFieldMetadata;
 
 export type SessionAxisPolicy =
   | { readonly kind: 'auto' }
@@ -475,7 +432,7 @@ export const sessionFieldMetadata = {
       precision: 2,
     },
   },
-} satisfies Record<KnownSessionFieldName, SessionFieldDefinition>;
+} satisfies Record<string, SessionFieldDefinition>;
 
 const sessionFieldMetadataOrder = new Map(Object.keys(sessionFieldMetadata).map((name, index) => [name, index]));
 
@@ -485,7 +442,7 @@ const DEFAULT_PRECISION = 2;
 const MAX_PRECISION = 6;
 
 function definitionFor(name: string): SessionFieldDefinition | null {
-  return name in sessionFieldMetadata ? sessionFieldMetadata[name as KnownSessionFieldName] : null;
+  return Object.hasOwn(sessionFieldMetadata, name) ? sessionFieldMetadata[name as KnownSessionFieldName] : null;
 }
 
 export function sessionFieldIsChartable(name: string): boolean {
@@ -579,6 +536,7 @@ export function formatSessionFieldValue(name: string, value: number): string {
   if (!Number.isFinite(value)) return '';
   const precision = sessionChartField(name).precision;
   const scaled = sessionFieldValueFormat(name) === 'percent' ? value * 100 : value;
-  const compact = scaled.toFixed(precision);
+  const rounded = scaled.toFixed(precision);
+  const compact = Number(rounded) === 0 ? (0).toFixed(precision) : rounded;
   return sessionFieldValueFormat(name) === 'percent' ? `${compact}%` : compact;
 }

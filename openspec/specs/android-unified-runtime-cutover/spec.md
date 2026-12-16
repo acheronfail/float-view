@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define Android’s current shared-service selection, native OS boundary and runtime packaging.
+Define how Kotlin integrates the shared Rust service and how Gradle packages its JNI library.
 
 Original cutover requirements and evidence remain in [archived changes](../../changes/archive/).
 Ongoing checks follow the [verification policy](../../../AGENTS.md#verification).
@@ -10,20 +10,19 @@ The capability identifier remains stable for historical references.
 
 ## Requirements
 
-### Requirement: Android selects one unified Rust service
+### Requirement: Android service integration
 
-Android SHALL use one process-owned shared Rust service through the bounded callback-free JNI boundary specified by [rust-android-jni-support](../rust-android-jni-support/spec.md). Kotlin SHALL execute OS capabilities without protocol, product, persistence, dispatch or snapshot fallback implementations.
+Kotlin SHALL use the [Android JNI binding](../rust-android-jni-support/spec.md#requirement-coarse-android-runtime-jni-safety) for the [process-owned service](../shared-rust-backend-service/spec.md#requirement-one-portable-backend-service-per-process) and implement the [native OS operations](../shared-rust-backend-service/spec.md#requirement-hosts-execute-os-capabilities-only).
 
 #### Scenario: Execute an ordered result
 
-- **WHEN** Android supplies a platform fact or frontend operation
-- **THEN** shared code owns loopback authentication, dispatch, serialization, product/catalog storage, archives and portable policy
-- **AND** Kotlin validates complete results and executes ordered Bluetooth, clock/timer, lifecycle/background, permission, location, protected-root, external-file and theme/UI effects without duplicating domain records
+- **WHEN** Kotlin submits a platform fact through JNI
+- **THEN** it checks the status and result length, copies the complete result and executes the returned OS effects in order for the reported service lifetime
 
 #### Scenario: Inspect production and build inputs
 
 - **WHEN** Kotlin/Rust, Gradle, root recipes, symbols and packaged libraries are audited
-- **THEN** no retired native decision owner, protocol JNI adapter/crate, support crate, fallback import, per-protocol task/property/source set, bridge catalog/helper or generated protocol artifact remains
+- **THEN** the [shared service](../shared-rust-backend-service/spec.md#requirement-existing-hosts-preserve-complete-portable-ownership) is selected without a separate support crate, fallback import, bridge catalog or helper, or any protocol-specific JNI adapter, crate, Gradle task, property, source set or generated artifact
 
 ### Requirement: Android packages one coarse runtime library
 

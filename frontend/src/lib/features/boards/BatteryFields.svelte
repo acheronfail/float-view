@@ -251,8 +251,15 @@
         else if (validCapacity(batteryCapacityAh)) saveManual({ batteryCapacityAh });
       }}
     />
-    <span id="battery-capacity-help" class="mt-1 block text-xs text-muted">
-      Total battery capacity in Ah. Leave blank if unknown.
+    <span id="battery-capacity-help" class="mt-1 grid gap-1 text-xs text-muted">
+      <span>
+        Enter the total pack capacity. Multiply cell capacity by the number of parallel cells. For example, 20S2P with 5
+        Ah cells is 10 Ah. Leave blank if unknown.
+      </span>
+      <span>
+        With capacity configured, Float View tracks charge using battery current and gradually corrects the estimate
+        when voltage settles. Otherwise, it uses smoothed voltage readings.
+      </span>
     </span>
     {#if batteryCapacityAh != null && !validCapacity(batteryCapacityAh)}
       <span role="alert" class="mt-1 block text-xs text-warning">Enter a capacity from 0.1 to 200 Ah.</span>

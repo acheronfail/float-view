@@ -38,12 +38,13 @@ pub use cache::SchemaIdentity;
 pub use refloat_drafts::{RefloatEditorDraft, RefloatEditorPosition};
 pub use settings::{
     AnnouncementSettings, SessionDisplayOptions, Settings, UnitPreference, UnitPreferences,
+    valid_accent,
 };
 pub use tunes::{
     Tune, TuneIdentity, TunePage, TuneValue, TuneValues, is_tune_field, validate_tune_values,
 };
 
-pub const STORAGE_VERSION: &str = "102";
+pub const STORAGE_VERSION: &str = "104";
 pub const CATALOG_SCHEMA: &str = include_str!("../../../sql/catalog.sql");
 
 /// Errors intentionally exclude SQL, paths, identifiers and other private data.
@@ -101,8 +102,12 @@ pub struct ProductStore {
     root_lock: crate::root::RootLock,
     catalog: Connection,
     catalog_revision: u64,
+    awaiting_prune_resume: bool,
+    maintenance_failure: Option<Maintenance>,
     cursor_epoch: String,
     leases: lifecycle::Leases,
+    read_cache: float_view_session_sqlite::ReadCache,
+    deletes_ready: std::sync::Arc<std::sync::atomic::AtomicBool>,
     file_budget: files::FileBudgets,
 }
 impl ProductStore {
@@ -112,19 +117,23 @@ impl ProductStore {
         let catalog = Connection::open(root.join("catalog.sqlite"))?;
         catalog.busy_timeout(std::time::Duration::from_millis(limits::SQLITE_BUSY_MS))?;
         catalog.pragma_update(None, "trusted_schema", false)?;
-        root::upgrade_baseline(&root, &catalog, fresh)?;
+        root::upgrade_catalog(&root, &catalog, fresh)?;
         // Validate existing storage before CREATE IF NOT EXISTS can mask drift.
         root::validate_catalog(&catalog, fresh)?;
         catalog.execute_batch(CATALOG_SCHEMA)?;
         root::validate_catalog(&catalog, false)?;
-        root::publish_altitude_storage_version(&root)?;
+        root::publish_storage_version(&root)?;
         let mut store = Self {
             root,
             root_lock,
             catalog,
             catalog_revision: 0,
+            awaiting_prune_resume: false,
+            maintenance_failure: None,
             cursor_epoch: identifier()?,
             leases: std::sync::Arc::default(),
+            read_cache: Default::default(),
+            deletes_ready: std::sync::Arc::default(),
             file_budget: std::sync::Arc::default(),
         };
         store.cleanup_staging()?;

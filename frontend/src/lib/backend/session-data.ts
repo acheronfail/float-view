@@ -1,14 +1,19 @@
 import {
   type ConnectionContextEvent,
+  type RecordedTune,
+  MAX_TUNE_PAGE,
   MAX_SESSION_CURSOR_BYTES,
   MAX_SESSION_MARKER_ROWS,
   type SessionRideMarker,
   MAX_SESSION_DATA_FIELDS,
+  MAX_MAP_INTERVALS,
+  ENERGY_COUNTERS,
   MAX_SESSION_DATA_REQUEST_BYTES,
   MAX_SESSION_DATA_RESPONSE_BYTES,
   MAX_SESSION_EVENT_ROWS,
   MAX_SESSION_LOCATION_GAPS,
   MAX_SESSION_LOCATION_ROWS,
+  MAX_SESSION_RIDE_TIME_INTERVALS,
   MAX_SESSION_SAMPLE_ROWS,
   MAX_SESSION_SERIES_BUCKETS,
   MAX_SESSION_SERIES_OBSERVATIONS,
@@ -17,7 +22,15 @@ import {
   type SessionPublishedSnapshot,
 } from './contract.ts';
 
-export type SessionDataKind = 'series' | 'samples' | 'events' | 'locations' | 'markers' | 'connectionContexts';
+export type SessionDataKind =
+  | 'series'
+  | 'samples'
+  | 'events'
+  | 'locations'
+  | 'markers'
+  | 'tuneHistory'
+  | 'connectionContexts'
+  | 'rideTime';
 export type SessionDataRange = { startElapsedMs: number; endElapsedMs: number };
 export type SessionGapPolicy = { thresholdSeconds: number | null };
 
@@ -32,6 +45,8 @@ export interface SessionSeriesRequest extends SessionDataRequestBase {
   kind: 'series';
   fields: string[];
   buckets: number;
+  /** Inclusive start, end and bucket allocation. Enables cumulative Wh reduction. */
+  energyIntervals?: [number, number, number][];
   gapPolicy: SessionGapPolicy;
 }
 
@@ -47,6 +62,17 @@ export interface SessionEventsRequest extends SessionDataRequestBase {
   kind: 'events';
   limit: number;
   cursor?: string | null;
+}
+
+export interface SessionTuneHistoryRequest extends SessionDataRequestBase {
+  kind: 'tuneHistory';
+  limit: number;
+  cursor?: string | null;
+}
+export interface SessionTuneHistoryResult extends SessionDataRequestBase {
+  kind: 'tuneHistory';
+  tunes: RecordedTune[];
+  nextCursor: string | null;
 }
 
 export interface SessionConnectionContextsRequest extends SessionDataRequestBase {
@@ -83,13 +109,23 @@ export interface SessionLocationsRequest extends SessionDataRequestBase {
   cursor?: string | null;
 }
 
+export interface SessionRideTimeRequest extends SessionDataRequestBase {
+  kind: 'rideTime';
+}
+
+export interface SessionRideTimeResult extends SessionRideTimeRequest {
+  intervals: [startElapsedMs: number, endElapsedMs: number][];
+}
+
 export type SessionDataRequest =
   | SessionSeriesRequest
   | SessionSamplesRequest
   | SessionEventsRequest
   | SessionLocationsRequest
   | SessionMarkersRequest
-  | SessionConnectionContextsRequest;
+  | SessionTuneHistoryRequest
+  | SessionConnectionContextsRequest
+  | SessionRideTimeRequest;
 
 export interface SessionSeriesColumn {
   elapsedMs: number[];
@@ -106,6 +142,7 @@ export interface SessionSeriesResult {
   gapPolicy: SessionGapPolicy;
   fields: SessionFieldDescriptor[];
   columns: Record<string, SessionSeriesColumn>;
+  energyResets?: { elapsedMs: number; sequence: number }[];
 }
 
 export interface SessionSamplesResult {
@@ -117,6 +154,8 @@ export interface SessionSamplesResult {
   fields: SessionFieldDescriptor[];
   elapsedMs: number[];
   sequence: number[];
+  /** Automatic elapsed gap to the next row in this window, including across pages. */
+  automaticGapAfter: boolean[];
   values: Record<string, (number | null)[]>;
   nextCursor: string | null;
 }
@@ -174,7 +213,9 @@ export type SessionDataResult =
   | SessionEventsResult
   | SessionLocationsResult
   | SessionMarkersResult
-  | SessionConnectionContextsResult;
+  | SessionTuneHistoryResult
+  | SessionConnectionContextsResult
+  | SessionRideTimeResult;
 
 export class SessionDataProtocolError extends Error {
   constructor(message: string) {
@@ -219,6 +260,7 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
     range?: unknown;
     fields?: unknown;
     buckets?: unknown;
+    energyIntervals?: unknown;
     gapPolicy?: SessionGapPolicy;
     mode?: unknown;
     limit?: unknown;
@@ -230,7 +272,9 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
     request.kind !== 'events' &&
     request.kind !== 'locations' &&
     request.kind !== 'markers' &&
-    request.kind !== 'connectionContexts'
+    request.kind !== 'tuneHistory' &&
+    request.kind !== 'connectionContexts' &&
+    request.kind !== 'rideTime'
   ) {
     throw new SessionDataProtocolError('Unsupported session-data request kind');
   }
@@ -239,6 +283,18 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
   }
   validateSnapshot(request.snapshot);
   validateRange(request.range);
+  if (request.energyIntervals !== undefined && request.kind !== 'series')
+    throw new SessionDataProtocolError('Energy requires a series request');
+  if (request.kind === 'rideTime') {
+    if (
+      Object.keys(request).some((key) => !['kind', 'sessionId', 'snapshot', 'range'].includes(key)) ||
+      request.range.startElapsedMs !== 0 ||
+      request.range.endElapsedMs !== request.snapshot.committedElapsedMs
+    ) {
+      throw new SessionDataProtocolError('Ride time requires the complete published range');
+    }
+    return request as SessionRideTimeRequest;
+  }
   if (request.kind === 'series') {
     const fields = validateFields(request.fields);
     const buckets = request.buckets;
@@ -255,6 +311,29 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
     ) {
       throw new SessionDataProtocolError('Invalid history-gap policy');
     }
+    const ranges = request.energyIntervals;
+    if (ranges !== undefined) {
+      const counters = ENERGY_COUNTERS.filter((name) => fields.includes(name));
+      if (
+        !Array.isArray(ranges) ||
+        !ranges.length ||
+        ranges.length > MAX_MAP_INTERVALS ||
+        fields.some((field, i) => field !== counters[i]) ||
+        ranges.some(
+          (r, i) =>
+            !Array.isArray(r) ||
+            r.length !== 3 ||
+            !r.every(finiteInteger) ||
+            r[1]! < r[0]! ||
+            r[2]! < 1 ||
+            (i > 0 && r[0]! <= ranges[i - 1][1])
+        ) ||
+        ranges[0][0] !== request.range.startElapsedMs ||
+        ranges.at(-1)[1] !== request.range.endElapsedMs ||
+        ranges.reduce((n, r) => n + r[2], 0) !== buckets
+      )
+        throw new SessionDataProtocolError('Invalid energy intervals or counters');
+    }
     return { ...request, fields, buckets } as SessionSeriesRequest;
   }
   if (request.kind === 'samples') {
@@ -266,6 +345,16 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
     }
     if (request.cursor !== undefined && request.cursor !== null) validateCursor(request.cursor);
     return { ...request, fields, limit } as SessionSamplesRequest;
+  }
+  if (request.kind === 'tuneHistory') {
+    if (
+      Object.keys(request).some((key) => !['kind', 'sessionId', 'snapshot', 'range', 'limit', 'cursor'].includes(key))
+    )
+      throw new SessionDataProtocolError('Unexpected tune history parameters');
+    if (!finiteInteger(request.limit) || request.limit < 1 || request.limit > MAX_TUNE_PAGE)
+      throw new SessionDataProtocolError('Tune page size is out of bounds');
+    if (request.cursor != null) validateCursor(request.cursor);
+    return request as SessionTuneHistoryRequest;
   }
   if (request.kind === 'connectionContexts') {
     if (!finiteInteger(request.limit) || request.limit < 1 || request.limit > 64)
@@ -311,6 +400,86 @@ export function validateSessionDataResult(value: unknown, request: SessionDataRe
     result.range.endElapsedMs !== request.range.endElapsedMs
   ) {
     throw new SessionDataProtocolError('Session-data range does not match the request');
+  }
+  if (result.kind === 'rideTime') {
+    if (!Array.isArray(result.intervals) || result.intervals.length > MAX_SESSION_RIDE_TIME_INTERVALS) {
+      throw new SessionDataProtocolError('Invalid ride time intervals');
+    }
+    let previousEnd = -1;
+    for (const interval of result.intervals) {
+      if (
+        !Array.isArray(interval) ||
+        interval.length !== 2 ||
+        !finiteInteger(interval[0]) ||
+        !finiteInteger(interval[1]) ||
+        interval[0] <= previousEnd ||
+        interval[1] <= interval[0] ||
+        interval[1] > result.range.endElapsedMs
+      ) {
+        throw new SessionDataProtocolError('Invalid ride time interval');
+      }
+      previousEnd = interval[1];
+    }
+    return result as SessionRideTimeResult;
+  }
+  if (result.kind === 'tuneHistory') {
+    if (
+      request.kind !== 'tuneHistory' ||
+      !Array.isArray(result.tunes) ||
+      result.tunes.length > request.limit ||
+      new TextEncoder().encode(JSON.stringify(value)).length > 262_144
+    )
+      throw new SessionDataProtocolError('Invalid tune page');
+    let sequence = 0;
+    let elapsed = request.range.startElapsedMs;
+    for (const tune of result.tunes) {
+      if (
+        !tune ||
+        Object.keys(tune).length !== 3 ||
+        !finiteInteger(tune.sequence) ||
+        tune.sequence <= sequence ||
+        tune.sequence > request.snapshot.committedEventSequence ||
+        !finiteInteger(tune.elapsedMs) ||
+        tune.elapsedMs < elapsed ||
+        tune.elapsedMs > request.range.endElapsedMs ||
+        tune.elapsedMs > request.snapshot.committedElapsedMs ||
+        !Array.isArray(tune.settings) ||
+        !tune.settings.length ||
+        tune.settings.length > 512
+      )
+        throw new SessionDataProtocolError('Invalid tune observation');
+      sequence = tune.sequence;
+      elapsed = tune.elapsedMs;
+      const names = new Set<string>();
+      for (const field of tune.settings) {
+        if (
+          !field ||
+          Object.keys(field).length !== 7 ||
+          typeof field.name !== 'string' ||
+          !field.name ||
+          names.has(field.name) ||
+          typeof field.label !== 'string' ||
+          typeof field.suffix !== 'string' ||
+          !(field.choice === null || typeof field.choice === 'string') ||
+          !(
+            field.precision === null ||
+            (finiteInteger(field.precision) && field.precision >= 0 && field.precision <= 20)
+          ) ||
+          !Number.isFinite(field.scale) ||
+          field.scale <= 0 ||
+          !(
+            typeof field.value === 'boolean' ||
+            typeof field.value === 'string' ||
+            (typeof field.value === 'number' && Number.isFinite(field.value * field.scale))
+          )
+        )
+          throw new SessionDataProtocolError('Invalid recorded setting');
+        names.add(field.name);
+      }
+    }
+    if (result.nextCursor !== null) validateCursor(result.nextCursor);
+    if (result.nextCursor && !result.tunes.length) throw new SessionDataProtocolError('Empty continuing tune page');
+    return result as SessionTuneHistoryResult;
   }
   if (result.kind === 'connectionContexts') {
     if (
@@ -474,13 +643,32 @@ function validateCursor(value: unknown): asserts value is string {
 }
 
 function validateSeriesResult(value: Partial<SessionSeriesResult>, request: SessionSeriesRequest): SessionSeriesResult {
-  validateFieldDescriptors(value.fields, request.fields);
+  const intervals = request.energyIntervals;
+  const fields = intervals && request.fields.length === 2 ? [...request.fields, 'netEnergyWh'] : request.fields;
+  validateFieldDescriptors(value.fields, fields);
+  if (intervals) {
+    const resets = value.energyResets;
+    if (
+      !Array.isArray(resets) ||
+      resets.length > request.buckets ||
+      resets.some(
+        (r, i) =>
+          !r ||
+          !finiteInteger(r.elapsedMs) ||
+          !finiteInteger(r.sequence) ||
+          r.sequence > request.snapshot.committedSampleSequence ||
+          (i > 0 && r.elapsedMs < resets[i - 1]!.elapsedMs) ||
+          !intervals.some(([a, b]) => r.elapsedMs >= a && r.elapsedMs <= b)
+      )
+    )
+      throw new SessionDataProtocolError('Invalid energy resets');
+  } else if (value.energyResets !== undefined) throw new SessionDataProtocolError('Unexpected energy resets');
   if (!value.columns) throw new SessionDataProtocolError('Invalid series columns');
   if (value.gapPolicy?.thresholdSeconds !== request.gapPolicy.thresholdSeconds)
     throw new SessionDataProtocolError('Series gap policy changed');
   let observations = 0;
   const columns: Record<string, SessionSeriesColumn> = {};
-  for (const field of request.fields) {
+  for (const field of fields) {
     const column = value.columns[field];
     if (
       !column ||
@@ -494,6 +682,7 @@ function validateSeriesResult(value: Partial<SessionSeriesResult>, request: Sess
     const length = column.elapsedMs.length;
     if (column.sequence.length !== length || column.values.length !== length || column.generations.length !== length)
       throw new SessionDataProtocolError('Mismatched series arrays');
+    if (intervals && length > 4 * request.buckets) throw new SessionDataProtocolError('Excessive energy readings');
     observations += length;
     if (observations > MAX_SESSION_SERIES_OBSERVATIONS)
       throw new SessionDataProtocolError('Series observation bound exceeded');
@@ -502,6 +691,9 @@ function validateSeriesResult(value: Partial<SessionSeriesResult>, request: Sess
         !finiteInteger(column.elapsedMs[i]) ||
         !finiteInteger(column.sequence[i]) ||
         !finiteInteger(column.generations[i]) ||
+        (intervals &&
+          (column.sequence[i]! > request.snapshot.committedSampleSequence ||
+            !intervals.some(([a, b]) => column.elapsedMs[i]! >= a && column.elapsedMs[i]! <= b))) ||
         (column.values[i] !== null && !finiteNumber(column.values[i]))
       )
         throw new SessionDataProtocolError('Invalid series value');
@@ -518,6 +710,10 @@ function validateSamplesResult(
   if (
     !Array.isArray(value.elapsedMs) ||
     !Array.isArray(value.sequence) ||
+    !Array.isArray(value.automaticGapAfter) ||
+    value.automaticGapAfter.length !== value.elapsedMs.length ||
+    value.automaticGapAfter.some((gap) => typeof gap !== 'boolean') ||
+    (!value.nextCursor && value.automaticGapAfter.at(-1)) ||
     !value.values ||
     value.elapsedMs.length !== value.sequence.length ||
     value.elapsedMs.length > MAX_SESSION_SAMPLE_ROWS

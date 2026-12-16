@@ -99,9 +99,9 @@
     <div
       class={`pointer-events-none absolute inset-y-0 z-10 flex flex-col items-start justify-between font-mono ${inheritColor ? '' : 'text-muted'} ${compact ? 'left-0 text-[7px]' : 'left-3 text-[10px]'}`}
     >
-      <span class="bg-surface/80 px-1">{geometry.high.toFixed(digits)}</span>{#if !compact}<span
-          class="bg-surface/80 px-1">{((geometry.high + geometry.low) / 2).toFixed(digits)}</span
-        ><span class="bg-surface/80 px-1">{geometry.low.toFixed(digits)}</span>{/if}
+      <span class="bg-surface/80 px-1">{axisLabel(geometry.high)}</span>{#if !compact}<span class="bg-surface/80 px-1"
+          >{axisLabel((geometry.high + geometry.low) / 2)}</span
+        ><span class="bg-surface/80 px-1">{axisLabel(geometry.low)}</span>{/if}
     </div>
     {@render plot()}
   </div>

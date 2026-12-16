@@ -27,6 +27,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
       let frozen = false;
+      let idle = true;
       let lastSample: unknown;
       await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
       await page.route(`${endpoint.origin}/api/bootstrap`, (route) =>
@@ -45,7 +46,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               const sample = state.activeConnection.latestSample;
               const phase = sample.sequence / 8;
               Object.assign(sample, {
-                speedKph: 22 + Math.sin(phase) * 5,
+                speedKph: idle ? 0 : 22 + Math.sin(phase) * 5,
                 dutyCycle: 0.42 + Math.sin(phase) * 0.12,
                 motorCurrentA: 18 + Math.sin(phase * 1.3) * 14,
                 batteryCurrentA: 8 + Math.sin(phase * 1.3) * 7,
@@ -67,14 +68,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const menu = page.getByRole('button', { name: 'Board actions', exact: true });
       await menu.tap();
       const option = page.getByRole('button', { name: 'Live charts…', exact: true });
+      await option.waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Current ride', exact: true }).count(), 0);
       await option.click({ button: 'right' });
       await option.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 2 });
       await option.dispatchEvent('pointerup', { button: 0, isPrimary: false, pointerId: 2 });
       assert.equal(await menu.getAttribute('aria-expanded'), 'true');
       await option.tap();
       const charts = page.getByRole('dialog', { name: 'Live charts', exact: true });
-      await charts.waitFor();
+      await charts.getByText('Guest rides aren’t saved', { exact: true }).waitFor();
+      assert.match(page.url(), /#\/live$/);
+      assert.equal((await client.request('state.get', {})).activeConnection?.activeSession, null);
       assert.equal(await charts.getByRole('img').count(), 7);
+      const speed = charts.getByRole('region', { name: 'Speed', exact: true });
+      const ticks = await speed.locator('.telemetry-chart-frame span').allTextContents();
+      assert.deepEqual(ticks, ['1.1', '0.5', '0'], 'idle speed has three distinct axis labels');
+      idle = false;
       const remote = charts.getByRole('region', { name: 'Remote input', exact: true });
       assert.equal(
         await remote.getByRole('img', { name: 'Remote input, rolling 30-second chart', exact: true }).count(),

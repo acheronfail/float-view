@@ -139,6 +139,47 @@ fn sink(store: &ProductStore, path: &std::path::Path) -> ImportSink {
     sink
 }
 
+#[test]
+fn restoring_a_deleted_ride_never_reauthorizes_its_queued_prune() {
+    for forget_board in [false, true] {
+        let (dir, mut store, id) = setup();
+        let cancel = FileCancellation::default();
+        let export = store
+            .prepare_export(&id, ExportFormat::Archive)
+            .unwrap()
+            .run(&cancel)
+            .unwrap();
+        let archive = sink(&store, export.path()).validate(&cancel).unwrap();
+        drop(export);
+        let reader = store.lease_session(&id).unwrap();
+        store.begin_maintenance(Some(&id), 10, false, 1).unwrap();
+        assert!(matches!(store.next_maintenance_work(2), Err(Error::Busy)));
+        if forget_board {
+            let board = store.boards().unwrap().remove(0);
+            assert!(store.forget_board(&board.saved_device_id).unwrap());
+            // A hidden recording cannot be admitted even while a reader keeps its file.
+            assert!(store.next_maintenance_work(3).unwrap().is_none());
+            assert_eq!(store.maintenance().unwrap().unwrap().state, "cancelled");
+        } else {
+            store.delete_session(&id).unwrap();
+        }
+        drop(reader);
+        store.cleanup_released_deletes().unwrap();
+        let restored = store.attach_import(archive).unwrap();
+        assert_eq!(restored.session_id, id);
+        drop(store);
+
+        let mut store = ProductStore::open(dir.path()).unwrap();
+        assert!(store.next_maintenance_work(4).unwrap().is_none());
+        assert_eq!(store.maintenance().unwrap().unwrap().state, "cancelled");
+        assert_eq!(
+            store.session(&id).unwrap().history_revision,
+            restored.history_revision
+        );
+        store.begin_maintenance(Some(&id), 10, true, 5).unwrap();
+    }
+}
+
 fn location_altitudes(store: &ProductStore, id: &str) -> Vec<Option<f64>> {
     let mut reader = SessionReader::open(store.session_path(id).unwrap()).unwrap();
     let boundary = reader.marker().unwrap();
@@ -583,7 +624,7 @@ fn source_delete_waits_for_export_while_another_session_keeps_recording() {
     writer.close().unwrap();
     let export = thread.join().unwrap();
     assert!(export.path().exists());
-    store.cleanup_deletes().unwrap();
+    store.cleanup_released_deletes().unwrap();
     assert!(!path.exists());
     drop(export);
 }
@@ -796,6 +837,58 @@ fn archive_roundtrip_preserves_recording_boundaries_and_gap_safe_summary() {
         let session = again.attach_import(checked).unwrap();
         assert_reason(&again, &session.session_id);
     }
+}
+
+#[test]
+fn tune_snapshots_survive_pruning_and_archive_import() {
+    use float_view_session_sqlite::{RecordedSetting, RecordedValue, SessionPruner};
+    let (_dir, mut store, id) = setup();
+    let path = store.session_path(&id).unwrap();
+    let mut writer = SessionWriter::open(&path).unwrap();
+    for (ms, value) in [(100, 3.5), (200, 4.25)] {
+        writer
+            .append_tune(
+                ms,
+                1_000_000 + ms as i64,
+                vec![RecordedSetting {
+                    name: "kp".into(),
+                    label: "Gain".into(),
+                    value: RecordedValue::Number(value),
+                    scale: 1.,
+                    precision: Some(2),
+                    suffix: String::new(),
+                    choice: None,
+                }],
+            )
+            .unwrap();
+    }
+    writer.close().unwrap();
+    let mut pruner = SessionPruner::open(&path).unwrap();
+    let plan = pruner.preview(5).unwrap();
+    pruner.commit(plan, 1_040_000).unwrap();
+    pruner.close().unwrap();
+    store.reconcile_session(&id).unwrap();
+    let cancel = FileCancellation::default();
+    let file = store
+        .prepare_export(&id, ExportFormat::Archive)
+        .unwrap()
+        .run(&cancel)
+        .unwrap();
+    let target = TestDirectory::new();
+    let mut target_store = ProductStore::open(target.path()).unwrap();
+    let imported = target_store
+        .attach_import(sink(&target_store, file.path()).validate(&cancel).unwrap())
+        .unwrap();
+    let mut reader =
+        SessionReader::open(target_store.session_path(&imported.session_id).unwrap()).unwrap();
+    let boundary = reader.marker().unwrap();
+    let (rows, more) = reader
+        .tune_page((&boundary).into(), 0, 30000, None, 3)
+        .unwrap();
+    assert!(!more);
+    assert_eq!(rows.len(), 2);
+    assert!(rows[0].settings[0].value == RecordedValue::Number(3.5));
+    assert!(rows[1].settings[0].value == RecordedValue::Number(4.25));
 }
 
 #[test]
@@ -1213,6 +1306,12 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
     assert!(!text.contains("PRIVATE-ID"));
     assert!(!text.contains("PRIVATE-LOCAL-ID"));
     assert!(!text.contains(&first.saved_device_id));
+    assert!(manifest.get("autoConnectHistoryId").is_none());
+    assert!(
+        manifest["settings"]
+            .get("autoConnectSavedDeviceId")
+            .is_none()
+    );
     assert_eq!(manifest["settings"]["safetyDisclaimerAccepted"], false);
     assert_eq!(manifest["tunes"][0]["identity"]["packageVersion"], "1.3.1");
     // Existing supported archives can still carry the old beta identity.
@@ -1286,10 +1385,7 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
         }
     );
     assert!(settings.safety_disclaimer_accepted);
-    assert_eq!(
-        settings.auto_connect_saved_device_id.as_deref(),
-        Some(target_first.saved_device_id.as_str())
-    );
+    assert_eq!(settings.auto_connect_saved_device_id, None);
     destination
         .update_profile(
             &target_first.saved_device_id,
@@ -1374,6 +1470,74 @@ fn app_transfer_merges_empty_boards_current_profiles_settings_and_stable_session
         1
     );
 }
+#[test]
+fn app_import_keeps_the_local_auto_connect_choice_even_for_older_transfers() {
+    let root = TestDirectory::new();
+    let mut store = ProductStore::open(root.path()).unwrap();
+    let a = store
+        .ensure_board("local-a", Some("A"), Some(&[1; 12]), 1)
+        .unwrap();
+    let b = store
+        .ensure_board("local-b", Some("B"), Some(&[2; 12]), 2)
+        .unwrap();
+    let export = store
+        .prepare_app_export()
+        .unwrap()
+        .run(&FileCancellation::default())
+        .unwrap();
+    let mut entries = app_entries(export.path());
+    drop(export);
+    let path = root.file("transfer.zip");
+    write_app(&path, &entries);
+    let selected = store
+        .update_settings(
+            0,
+            &serde_json::json!({
+                "autoConnectSavedDeviceId": a.saved_device_id
+            })
+            .to_string(),
+        )
+        .unwrap();
+    assert!(import_app(&mut store, &path, true).settings_imported);
+    assert_eq!(
+        store.settings().unwrap().auto_connect_saved_device_id,
+        selected.auto_connect_saved_device_id
+    );
+
+    let mut manifest: serde_json::Value = serde_json::from_slice(&entries[0].1).unwrap();
+    manifest["settings"]["autoConnectSavedDeviceId"] = serde_json::Value::Null;
+    manifest["autoConnectHistoryId"] = b.device_history_id.into();
+    entries[0].1 = serde_json::to_vec(&manifest).unwrap();
+    write_app(&path, &entries);
+    for apply in [false, true] {
+        assert_eq!(
+            import_app(&mut store, &path, apply).settings_imported,
+            apply
+        );
+        assert_eq!(
+            store.settings().unwrap().auto_connect_saved_device_id,
+            selected.auto_connect_saved_device_id
+        );
+    }
+    let fresh = TestDirectory::new();
+    let mut other = ProductStore::open(fresh.path()).unwrap();
+    assert_eq!(import_app(&mut other, &path, true).boards_added, 2);
+    assert_eq!(other.settings().unwrap().auto_connect_saved_device_id, None);
+
+    let mut dangling = manifest.clone();
+    dangling["autoConnectHistoryId"] = "missing".into();
+    manifest["settings"]["autoConnectSavedDeviceId"] = "local-a".into();
+    for invalid in [dangling, manifest] {
+        entries[0].1 = serde_json::to_vec(&invalid).unwrap();
+        write_app(&path, &entries);
+        assert!(
+            app_sink(&store, &path)
+                .validate_app(&FileCancellation::default(), true)
+                .is_err()
+        );
+    }
+}
+
 #[test]
 fn app_import_rejects_bad_packages_and_rolls_back_all_catalog_changes() {
     let (_source, source, _) = setup();

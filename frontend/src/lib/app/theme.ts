@@ -1,16 +1,5 @@
-import type { AccentPreference, ThemePreference } from '$lib/backend/contract';
-
-export const accentPresets: { value: AccentPreference; label: string }[] = [
-  { value: 'purple', label: 'Purple' },
-  { value: 'blue', label: 'Blue' },
-  { value: 'teal', label: 'Teal' },
-  { value: 'amber', label: 'Amber' },
-  { value: 'rose', label: 'Rose' },
-];
-
-export function isAccentPreference(value: unknown): value is AccentPreference {
-  return accentPresets.some((preset) => preset.value === value);
-}
+import { defaultAccent, isAccentPreference, type AccentPreference, type ThemePreference } from '$lib/backend/contract';
+export { accentPresets, isAccentPreference } from '$lib/backend/contract';
 
 export type EffectiveTheme = 'light' | 'dark';
 
@@ -33,7 +22,7 @@ export interface ThemeEnvironment {
 
 export class ThemeController {
   private preference: ThemePreference = 'system';
-  private accent: AccentPreference = 'teal';
+  private accent: AccentPreference = defaultAccent;
   private systemDark = false;
   private unsubscribe: (() => void) | null = null;
 
@@ -43,7 +32,7 @@ export class ThemeController {
     const hint = this.environment.readHint();
     this.preference = isThemePreference(hint) ? hint : 'system';
     const accentHint = this.environment.readAccentHint();
-    this.accent = isAccentPreference(accentHint) ? accentHint : 'teal';
+    this.accent = isAccentPreference(accentHint) ? accentHint : defaultAccent;
     this.systemDark = this.environment.systemDark();
     this.apply();
     this.unsubscribe = this.environment.subscribe((systemDark) => {
@@ -56,7 +45,7 @@ export class ThemeController {
     };
   }
 
-  reconcile(preference: ThemePreference, accent: AccentPreference = 'teal') {
+  reconcile(preference: ThemePreference, accent: AccentPreference = defaultAccent) {
     this.preference = preference;
     this.accent = accent;
     this.environment.writeHint(preference, accent);

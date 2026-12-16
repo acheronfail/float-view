@@ -12,6 +12,7 @@ import {
   readBoundedJson,
   validateSessionDataRequest,
   validateSessionDataResult,
+  type SessionDataKind,
   type SessionDataRequest,
   type SessionDataResult,
 } from '../../frontend/src/lib/backend/session-data.ts';
@@ -29,6 +30,7 @@ export class ConformanceClient {
   private readonly socket: WebSocket;
   private readonly origin: string;
   private nextId = 1;
+  private readonly successful = new Set<BackendMethod | SessionDataKind>();
   private state?: AppState;
   private readonly stateWaiters = new Set<{
     predicate: (state: AppState) => boolean;
@@ -39,7 +41,7 @@ export class ConformanceClient {
   private readonly pending = new Map<
     number,
     {
-      method: string;
+      method: BackendMethod;
       resolve: (value: unknown) => void;
       reject: (error: Error) => void;
       timer: NodeJS.Timeout;
@@ -53,6 +55,10 @@ export class ConformanceClient {
     socket.on('close', (code, reason) =>
       this.rejectAll(new Error(`Backend closed the socket (code=${code}, reason=${reason.toString() || 'none'})`))
     );
+  }
+
+  hasSuccessfulResponse(method: BackendMethod | SessionDataKind): boolean {
+    return this.successful.has(method);
   }
 
   private dataEndpoint(): { url: string; token: string } {
@@ -82,7 +88,9 @@ export class ConformanceClient {
       },
     });
     if (!response.ok) throw new Error(`Session-data request failed: HTTP ${response.status}`);
-    return validateSessionDataResult(await readBoundedJson(response), validated);
+    const result = validateSessionDataResult(await readBoundedJson(response), validated);
+    this.successful.add(result.kind);
+    return result;
   }
 
   static open(url: string, origin: string, timeoutMs = 5_000): Promise<ConformanceClient> {
@@ -175,6 +183,7 @@ export class ConformanceClient {
           this.resolveStateWaiters(state);
         }
       }
+      this.successful.add(pending.method);
       pending.resolve(message.result);
     } else pending.reject(new Error('Response has no result or error'));
   }

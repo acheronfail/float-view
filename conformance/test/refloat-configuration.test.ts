@@ -6,9 +6,9 @@ import { encodeFrame, FrameAssembler } from '../fixture/frame.ts';
 import { RefloatConfigurationModel, type StableRefloatConfigurationVersion } from '../fixture/refloat-configuration.ts';
 import { VescSimulator } from '../fixture/simulator.ts';
 import { fixtureScenarios } from '../fixture/scenarios.ts';
-import { refloatCodecs } from '../fixture/refloat.ts';
+import { configuredRefloatCodecs } from '../fixture/refloat.ts';
 
-const versions = Object.keys(refloatCodecs) as StableRefloatConfigurationVersion[];
+const versions = Object.keys(configuredRefloatCodecs) as StableRefloatConfigurationVersion[];
 const fixtureRoot = new URL('../../backends/fixtures/refloat-configuration/', import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('manifest.json', fixtureRoot), 'utf8')) as {
   releases: Array<{

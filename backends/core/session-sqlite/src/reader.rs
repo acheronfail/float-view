@@ -1,3 +1,7 @@
+mod cache;
+mod energy;
+mod series;
+pub use cache::ReadCache;
 use rusqlite::OptionalExtension;
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Display, Formatter};
@@ -9,7 +13,8 @@ use std::sync::{
 use std::time::Duration;
 
 use float_view_session_history_kernel::{
-    GapPolicy, PersistenceCadence, RidePhase, SeriesAccumulator, SeriesColumn, SeriesConfig,
+    AutomaticGaps, GapPolicy, MAX_BUCKETS as MAX_SERIES_BUCKETS, MAX_FIELDS as MAX_QUERY_FIELDS,
+    PersistenceCadence, RidePhase, SeriesAccumulator, SeriesColumn, SeriesConfig,
     SeriesObservation,
 };
 use rusqlite::ffi::ErrorCode;
@@ -18,16 +23,16 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, params_f
 
 use super::{
     CommitMarker, MAX_EXTENSION_NAME_BYTES, MAX_EXTENSIONS, MAX_PERSISTENCE_CADENCE_MS,
-    WriterError, has_location_altitude, read_marker, validate_database,
+    WriterError, has_location_altitude, read_marker, stable_column, validate_database,
 };
 
-pub const MAX_QUERY_FIELDS: usize = 16;
 pub const MAX_SAMPLE_PAGE: usize = 2_000;
 pub const MAX_EVENT_PAGE: usize = 500;
 pub const MAX_LOCATION_PAGE: usize = 2_000;
-pub const MAX_SERIES_BUCKETS: usize = 1_024;
 pub const MAX_SERIES_SOURCE_ROWS: usize = 200_000;
 pub const MAX_RECORDING_BREAKS: usize = 1_000;
+const MAX_RIDE_TIME_SOURCE_ROWS: usize = 1_000_000;
+const MAX_RIDE_TIME_INTERVALS: usize = 4_096;
 const LOCATION_GAP_MS: u64 = 10_000;
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -80,6 +85,17 @@ pub struct ReaderMetadata {
     pub pruned_at_epoch_ms: Option<i64>,
     pub retained_resolution_seconds: u64,
     pub prune_policy: Option<String>,
+}
+
+impl ReaderMetadata {
+    fn cadence(&self) -> PersistenceCadence {
+        PersistenceCadence {
+            default_ms: self.expected_idle_persistence_ms,
+            riding_ms: Some(self.expected_riding_persistence_ms),
+            idle_ms: Some(self.expected_idle_persistence_ms),
+            retained_resolution_seconds: self.retained_resolution_seconds,
+        }
+    }
 }
 
 impl Debug for ReaderMetadata {
@@ -139,6 +155,7 @@ pub struct SampleKey {
 pub struct SampleRecord {
     pub key: SampleKey,
     pub ride_state: String,
+    pub automatic_gap_after: bool,
     pub values: Vec<Option<f64>>,
 }
 
@@ -240,6 +257,8 @@ impl ReadInterrupter {
 }
 
 pub struct SessionReader {
+    validated: Option<Arc<cache::Validated>>,
+    cancelled: Arc<AtomicBool>,
     connection: Connection,
     interrupter: ReadInterrupter,
 }
@@ -260,13 +279,29 @@ impl SessionReader {
         path: impl AsRef<Path>,
         cancelled: Arc<AtomicBool>,
     ) -> Result<Self, ReaderError> {
+        Self::open_reader(path.as_ref(), cancelled, None)
+    }
+
+    pub fn open_for_review(
+        path: impl AsRef<Path>,
+        cancelled: Arc<AtomicBool>,
+        cache: &ReadCache,
+    ) -> Result<Self, ReaderError> {
+        Self::open_reader(path.as_ref(), cancelled, Some(cache))
+    }
+
+    fn open_reader(
+        path: &Path,
+        cancelled: Arc<AtomicBool>,
+        cache: Option<&ReadCache>,
+    ) -> Result<Self, ReaderError> {
         if cancelled.load(Ordering::Acquire) {
             return Err(ReaderError::Cancelled);
         }
-        let path = path.as_ref();
         if !path.is_file() {
             return Err(ReaderError::NotFound);
         }
+        let before = cache.and_then(|_| cache::Files::read(path));
         let connection = Connection::open_with_flags(
             path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -275,11 +310,32 @@ impl SessionReader {
         connection
             .busy_timeout(Duration::from_millis(250))
             .map_err(map_sqlite)?;
-        connection.progress_handler(1000, Some(move || cancelled.load(Ordering::Acquire)));
-        validate_database(&connection).map_err(map_writer)?;
-        validate_reader_state(&connection)?;
+        let flag = cancelled.clone();
+        connection.progress_handler(1000, Some(move || flag.load(Ordering::Acquire)));
+        // Pin the SQLite snapshot before accepting a cache hit. Opening a WAL
+        // database can create sidecars, in which case the next open rechecks it.
+        let transaction = connection.unchecked_transaction().map_err(map_sqlite)?;
+        let candidate = before.as_ref().and_then(|files| cache?.find(files));
+        let validated = if let Some(entry) = candidate {
+            super::validate_schema(&transaction).map_err(map_writer)?;
+            if entry.unchanged() {
+                Some(entry)
+            } else {
+                validate_database(&transaction).map_err(map_writer)?;
+                None
+            }
+        } else {
+            validate_database(&transaction).map_err(map_writer)?;
+            before
+                .filter(|files| cache::Files::read(path).as_ref() == Some(files))
+                .and_then(|files| cache?.publish(files))
+        };
+        validate_reader_state(&transaction)?;
+        transaction.commit().map_err(map_sqlite)?;
         let interrupter = ReadInterrupter(Arc::new(connection.get_interrupt_handle()));
         Ok(Self {
+            validated,
+            cancelled,
             connection,
             interrupter,
         })
@@ -380,6 +436,44 @@ impl SessionReader {
         Ok(breaks)
     }
 
+    pub fn tune_count(&mut self, boundary: PublishedBoundary) -> Result<usize, ReaderError> {
+        let tx = self.deferred()?;
+        validate_boundary(&tx, boundary)?;
+        super::tunes::count(&tx, boundary.event_sequence).map_err(map_writer)
+    }
+
+    pub fn tune_page(
+        &mut self,
+        boundary: PublishedBoundary,
+        start: u64,
+        end: u64,
+        after: Option<SampleKey>,
+        limit: usize,
+    ) -> Result<(Vec<super::RecordedTune>, bool), ReaderError> {
+        if !(1..=super::MAX_TUNE_PAGE).contains(&limit)
+            || start > end
+            || after.is_some_and(|key| {
+                !(start..=end).contains(&key.elapsed_ms) || key.sequence > boundary.event_sequence
+            })
+        {
+            return Err(ReaderError::InvalidInput);
+        }
+        let tx = self.deferred()?;
+        validate_boundary(&tx, boundary)?;
+        let mut rows = super::tunes::read_tunes(
+            &tx,
+            boundary.event_sequence,
+            start,
+            end,
+            after.map_or(0, |key| key.sequence),
+            limit + 1,
+        )
+        .map_err(map_writer)?;
+        let more = rows.len() > limit;
+        rows.truncate(limit);
+        Ok((rows, more))
+    }
+
     pub fn connection_contexts(
         &mut self,
         boundary: PublishedBoundary,
@@ -411,6 +505,65 @@ impl SessionReader {
         Ok(value)
     }
 
+    /// Reconstruct the live timer from the retained observations in a published prefix.
+    pub fn ride_time_intervals(
+        &mut self,
+        end_elapsed_ms: u64,
+        boundary: PublishedBoundary,
+    ) -> Result<Vec<[u64; 2]>, ReaderError> {
+        let tx = self.deferred()?;
+        validate_boundary(&tx, boundary)?;
+        let mut statement = tx
+            .prepare(
+                "SELECT monotonic_elapsed_ms, ride_state, EXISTS(
+                    SELECT 1 FROM session_event e WHERE e.source_sample_sequence=sample.sequence
+                    AND e.kind='recordingBoundary' AND e.sequence<=?1
+                ) FROM sample WHERE sequence<=?2 AND monotonic_elapsed_ms BETWEEN 0 AND ?3
+                ORDER BY monotonic_elapsed_ms, sequence LIMIT ?4",
+            )
+            .map_err(map_sqlite)?;
+        let mut rows = statement
+            .query([
+                to_i64(boundary.event_sequence)?,
+                to_i64(boundary.sample_sequence)?,
+                to_i64(end_elapsed_ms)?,
+                to_i64((MAX_RIDE_TIME_SOURCE_ROWS + 1) as u64)?,
+            ])
+            .map_err(map_sqlite)?;
+        let mut intervals: Vec<[u64; 2]> = Vec::new();
+        let mut previous_riding = None;
+        let mut count = 0;
+        while let Some(row) = rows.next().map_err(map_sqlite)? {
+            count += 1;
+            if count > MAX_RIDE_TIME_SOURCE_ROWS {
+                return Err(ReaderError::InvalidInput);
+            }
+            let elapsed: u64 = row.get(0).map_err(map_sqlite)?;
+            let riding = match row.get_ref(1).map_err(map_sqlite)?.as_str() {
+                Ok("riding") => true,
+                Ok("idle" | "unknown") => false,
+                _ => return Err(ReaderError::Corrupt),
+            };
+            let resumed: bool = row.get(2).map_err(map_sqlite)?;
+            if let Some(start) = previous_riding
+                && riding
+                && !resumed
+                && start < elapsed
+            {
+                if let Some(last) = intervals.last_mut().filter(|last| last[1] == start) {
+                    last[1] = elapsed;
+                } else {
+                    if intervals.len() == MAX_RIDE_TIME_INTERVALS {
+                        return Err(ReaderError::InvalidInput);
+                    }
+                    intervals.push([start, elapsed]);
+                }
+            }
+            previous_riding = riding.then_some(elapsed);
+        }
+        Ok(intervals)
+    }
+
     pub fn sample_page(
         &mut self,
         fields: &[String],
@@ -430,7 +583,9 @@ impl SessionReader {
         let transaction = self.deferred()?;
         validate_boundary(&transaction, boundary)?;
         let resolved = resolve_fields(&transaction, fields)?;
-        let rows = query_samples(
+        let gaps = AutomaticGaps::new(read_metadata(&transaction)?.cadence())
+            .map_err(|_| ReaderError::Incompatible)?;
+        let mut rows = query_samples(
             &transaction,
             &resolved,
             start_elapsed_ms,
@@ -439,8 +594,15 @@ impl SessionReader {
             after,
             boundary.sample_sequence,
         )?;
+        // Compare against the lookahead before truncation so page cuts never hide a gap.
+        for index in 1..rows.len() {
+            let next_ms = rows[index].key.elapsed_ms;
+            let row = &mut rows[index - 1];
+            row.automatic_gap_after =
+                gaps.exceeded(ride_phase(&row.ride_state)?, next_ms - row.key.elapsed_ms);
+        }
         let has_more = rows.len() > limit;
-        let rows = rows.into_iter().take(limit).collect::<Vec<_>>();
+        rows.truncate(limit);
         let next = has_more.then(|| rows.last().expect("nonempty bounded page").key);
         transaction.commit().map_err(map_sqlite)?;
         Ok(SamplePage { rows, next })
@@ -460,37 +622,66 @@ impl SessionReader {
         if !(1..=MAX_SERIES_BUCKETS).contains(&buckets) {
             return Err(ReaderError::InvalidInput);
         }
+        let validated = self.validated.clone();
+        let cancelled = self.cancelled.clone();
         let transaction = self.deferred()?;
         validate_boundary(&transaction, boundary)?;
-        let metadata = read_metadata(&transaction)?;
-        let resolved = resolve_fields(&transaction, fields)?;
         let config = SeriesConfig {
             fields: fields.to_vec(),
             start_elapsed_ms,
             end_elapsed_ms,
             buckets,
             gap_policy,
-            cadence: PersistenceCadence {
-                default_ms: metadata.expected_idle_persistence_ms,
-                riding_ms: Some(metadata.expected_riding_persistence_ms),
-                idle_ms: Some(metadata.expected_idle_persistence_ms),
-                retained_resolution_seconds: metadata.retained_resolution_seconds,
-            },
+            cadence: read_metadata(&transaction)?.cadence(),
         };
         let mut accumulator =
             SeriesAccumulator::new(config).map_err(|_| ReaderError::InvalidInput)?;
-        let source_rows = stream_series(
-            &transaction,
-            &resolved,
-            start_elapsed_ms,
-            end_elapsed_ms,
-            boundary.sample_sequence,
-            &mut accumulator,
-        )?;
+        let validated = validated.filter(|entry| entry.unchanged());
+        let cached = validated.as_ref().and_then(|entry| {
+            entry
+                .series
+                .lock()
+                .ok()?
+                .find(boundary, fields, start_elapsed_ms, end_elapsed_ms)
+        });
+        let mut window = None;
+        let source_rows = if let Some(cached) = cached {
+            cached.reduce(
+                start_elapsed_ms,
+                end_elapsed_ms,
+                &cancelled,
+                &mut accumulator,
+            )?
+        } else {
+            let resolved = resolve_fields(&transaction, fields)?;
+            if validated.is_some() {
+                window = Some(series::Window::new(
+                    boundary,
+                    fields,
+                    start_elapsed_ms,
+                    end_elapsed_ms,
+                ));
+            }
+            stream_series(
+                &transaction,
+                &resolved,
+                start_elapsed_ms,
+                end_elapsed_ms,
+                boundary.sample_sequence,
+                &mut accumulator,
+                &mut window,
+            )?
+        };
         let columns = accumulator
             .finish()
             .map_err(|_| ReaderError::Incompatible)?;
         transaction.commit().map_err(map_sqlite)?;
+        if let (Some(entry), Some(window)) = (validated, window)
+            && entry.unchanged()
+            && let Ok(mut windows) = entry.series.lock()
+        {
+            windows.insert(window);
+        }
         Ok(SeriesReduction {
             columns,
             source_rows,
@@ -763,6 +954,7 @@ fn stream_series(
     end_elapsed_ms: u64,
     published_sequence: u64,
     accumulator: &mut SeriesAccumulator,
+    window: &mut Option<series::Window>,
 ) -> Result<usize, ReaderError> {
     let mut values = Vec::new();
     let expressions = field_expressions(fields, &mut values)?;
@@ -773,7 +965,7 @@ fn stream_series(
         Value::Integer(to_i64((MAX_SERIES_SOURCE_ROWS + 1) as u64)?),
     ]);
     let sql = format!(
-        "SELECT sequence, monotonic_elapsed_ms, ride_state, {}, EXISTS(SELECT 1 FROM session_event e WHERE e.kind='recordingBoundary' AND e.source_sample_sequence=sample.sequence) FROM sample WHERE monotonic_elapsed_ms BETWEEN ? AND ? AND sequence <= ? ORDER BY monotonic_elapsed_ms, sequence LIMIT ?",
+        "SELECT sequence, monotonic_elapsed_ms, ride_state, {}, sequence IN (SELECT source_sample_sequence FROM session_event WHERE kind='recordingBoundary' AND source_sample_sequence IS NOT NULL) FROM sample WHERE monotonic_elapsed_ms BETWEEN ? AND ? AND sequence <= ? ORDER BY monotonic_elapsed_ms, sequence LIMIT ?",
         expressions.join(", ")
     );
     let mut statement = transaction.prepare(&sql).map_err(map_sqlite)?;
@@ -788,36 +980,33 @@ fn stream_series(
         }
         let sequence = from_i64(row.get::<_, i64>(0).map_err(map_sqlite)?)?;
         let elapsed_ms = from_i64(row.get::<_, i64>(1).map_err(map_sqlite)?)?;
-        let ride_state = row.get::<_, String>(2).map_err(map_sqlite)?;
-        let ride_phase = match ride_state.as_str() {
-            "riding" => RidePhase::Riding,
-            "idle" | "unknown" => RidePhase::Other,
-            _ => return Err(ReaderError::Incompatible),
-        };
-        let mut row_values = Vec::with_capacity(fields.len());
-        for index in 0..fields.len() {
+        let phase = ride_phase(
+            row.get_ref(2)
+                .map_err(map_sqlite)?
+                .as_str()
+                .map_err(|_| ReaderError::Corrupt)?,
+        )?;
+        let mut values = [None; MAX_QUERY_FIELDS];
+        let row_values = &mut values[..fields.len()];
+        for (index, slot) in row_values.iter_mut().enumerate() {
             let value = row.get::<_, Option<f64>>(index + 3).map_err(map_sqlite)?;
             if value.is_some_and(|number| !number.is_finite()) {
                 return Err(ReaderError::Incompatible);
             }
-            row_values.push(value);
+            *slot = value;
         }
-        if row
-            .get::<_, bool>(expressions.len() + 3)
-            .map_err(map_sqlite)?
+        let sample = series::Row {
+            elapsed_ms,
+            sequence,
+            phase,
+            boundary: row.get(expressions.len() + 3).map_err(map_sqlite)?,
+        };
+        sample.append(row_values, accumulator)?;
+        if let Some(active) = window
+            && !active.push(sample, row_values)
         {
-            accumulator
-                .break_segment()
-                .map_err(|_| ReaderError::Incompatible)?;
+            *window = None;
         }
-        accumulator
-            .append(SeriesObservation {
-                elapsed_ms,
-                sequence,
-                ride_phase,
-                values: &row_values,
-            })
-            .map_err(|_| ReaderError::Incompatible)?;
     }
     Ok(source_rows)
 }
@@ -859,6 +1048,14 @@ fn resolve_fields(
             }
         })
         .collect()
+}
+
+fn ride_phase(state: &str) -> Result<RidePhase, ReaderError> {
+    match state {
+        "riding" => Ok(RidePhase::Riding),
+        "idle" | "unknown" => Ok(RidePhase::Other),
+        _ => Err(ReaderError::Incompatible),
+    }
 }
 
 fn query_samples(
@@ -916,9 +1113,8 @@ fn query_samples(
     let mut result = Vec::new();
     for row in mapped {
         let (sequence, elapsed, ride_state, values) = row.map_err(map_sqlite)?;
-        if !matches!(ride_state.as_str(), "idle" | "riding" | "unknown")
-            || values.iter().flatten().any(|value| !value.is_finite())
-        {
+        ride_phase(&ride_state)?;
+        if values.iter().flatten().any(|value| !value.is_finite()) {
             return Err(ReaderError::Incompatible);
         }
         result.push(SampleRecord {
@@ -927,6 +1123,7 @@ fn query_samples(
                 sequence: from_i64(sequence)?,
             },
             ride_state,
+            automatic_gap_after: false,
             values,
         });
     }
@@ -1074,50 +1271,6 @@ fn validate_range(start: u64, end: u64) -> Result<(), ReaderError> {
     }
 }
 
-fn stable_column(name: &str) -> Option<&'static str> {
-    Some(match name {
-        "packVoltageV" => "raw_pack_voltage_v",
-        "dutyCycle" => "duty_cycle",
-        "controllerTempC" => "controller_temp_c",
-        "motorTempC" => "motor_temp_c",
-        "bmsCircuitryTempC" => "bms_circuitry_temp_c",
-        "bmsHighestCellTempC" => "bms_highest_cell_temp_c",
-        "motorCurrentA" => "motor_current_a",
-        "batteryCurrentA" => "battery_current_a",
-        "erpm" => "erpm",
-        "speedKph" => "speed_kph",
-        "pitchDeg" => "pitch_deg",
-        "balancePitchDeg" => "balance_pitch_deg",
-        "rollDeg" => "roll_deg",
-        "directionalMotorCurrentA" => "directional_motor_current_a",
-        "filteredMotorCurrentA" => "filtered_motor_current_a",
-        "requestedBalanceCurrentA" => "requested_balance_current_a",
-        "boosterCurrentA" => "booster_current_a",
-        "fieldWeakeningCurrentA" => "field_weakening_current_a",
-        "footpadAdc1V" => "footpad_adc_1_v",
-        "footpadAdc2V" => "footpad_adc_2_v",
-        "remoteInput" => "remote_input",
-        "setpointDeg" => "setpoint_deg",
-        "atrSetpointDeg" => "atr_setpoint_deg",
-        "brakeTiltSetpointDeg" => "brake_tilt_setpoint_deg",
-        "torqueTiltSetpointDeg" => "torque_tilt_setpoint_deg",
-        "turnTiltSetpointDeg" => "turn_tilt_setpoint_deg",
-        "remoteSetpointDeg" => "remote_setpoint_deg",
-        "atrAccelerationDifferenceErpmPerSecond" => "atr_acceleration_difference_erpm_per_second",
-        "atrSpeedBoost" => "atr_speed_boost",
-        "distanceM" => "distance_m",
-        "odometerM" => "odometer_m",
-        "ampHoursDrawnAh" => "amp_hours_drawn_ah",
-        "ampHoursChargedAh" => "amp_hours_charged_ah",
-        "wattHoursDrawnWh" => "watt_hours_drawn_wh",
-        "wattHoursChargedWh" => "watt_hours_charged_wh",
-        "batteryLevel" => "battery_level",
-        "chargingCurrentA" => "charging_current_a",
-        "chargingVoltageV" => "charging_voltage_v",
-        _ => return None,
-    })
-}
-
 fn from_i64(value: i64) -> Result<u64, ReaderError> {
     u64::try_from(value).map_err(|_| ReaderError::Incompatible)
 }
@@ -1162,53 +1315,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stable_catalogue_has_exact_closed_surface() {
-        let fields = [
-            "packVoltageV",
-            "dutyCycle",
-            "controllerTempC",
-            "motorTempC",
-            "bmsCircuitryTempC",
-            "bmsHighestCellTempC",
-            "motorCurrentA",
-            "batteryCurrentA",
-            "erpm",
-            "speedKph",
-            "pitchDeg",
-            "balancePitchDeg",
-            "rollDeg",
-            "directionalMotorCurrentA",
-            "filteredMotorCurrentA",
-            "requestedBalanceCurrentA",
-            "boosterCurrentA",
-            "fieldWeakeningCurrentA",
-            "footpadAdc1V",
-            "footpadAdc2V",
-            "remoteInput",
-            "setpointDeg",
-            "atrSetpointDeg",
-            "brakeTiltSetpointDeg",
-            "torqueTiltSetpointDeg",
-            "turnTiltSetpointDeg",
-            "remoteSetpointDeg",
-            "atrAccelerationDifferenceErpmPerSecond",
-            "atrSpeedBoost",
-            "distanceM",
-            "odometerM",
-            "ampHoursDrawnAh",
-            "ampHoursChargedAh",
-            "wattHoursDrawnWh",
-            "wattHoursChargedWh",
-            "batteryLevel",
-            "chargingCurrentA",
-            "chargingVoltageV",
-        ];
-        assert_eq!(fields.len(), 38);
-        assert!(
-            fields
-                .into_iter()
-                .all(|field| stable_column(field).is_some())
-        );
+    fn stable_fields_resolve_to_distinct_sample_columns() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(crate::SESSION_SCHEMA).unwrap();
+        let mut names = BTreeSet::new();
+        let mut columns = BTreeSet::new();
+        for &(name, column) in crate::STABLE_FIELDS {
+            assert!(
+                names.insert(name) && columns.insert(column),
+                "{name}: {column}"
+            );
+            assert_eq!(stable_column(name), Some(column));
+        }
+        let actual = db
+            .prepare("SELECT name FROM pragma_table_info('sample') WHERE type='REAL'")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<Result<BTreeSet<_>, _>>()
+            .unwrap();
+        assert_eq!(columns, actual.iter().map(String::as_str).collect());
         assert_eq!(stable_column("extension"), None);
     }
 
@@ -1219,6 +1345,8 @@ mod tests {
             format!(
                 "{:?}",
                 SessionReader {
+                    validated: None,
+                    cancelled: Default::default(),
                     connection: Connection::open_in_memory().unwrap(),
                     interrupter: ReadInterrupter(Arc::new(
                         Connection::open_in_memory().unwrap().get_interrupt_handle()

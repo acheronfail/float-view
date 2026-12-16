@@ -9,6 +9,7 @@
   "scripts": {
     "check": "tsc --noEmit && npm run fixture:check",
     "test": "node --strip-types --test test/**/*.test.ts fixture-dev/src/lib/*.spec.ts fixture-dev/src/lib/coordinator/*.spec.ts fixture-dev/src/lib/control/*.spec.ts",
+    "test:methods": "tsc --noEmit && node --strip-types --test test/all-methods.ts",
     "fixture:dev": "cd fixture-dev && vite dev",
     "fixture:check": "cd fixture-dev && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "direct": "node --strip-types src/run.ts direct",

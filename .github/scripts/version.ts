@@ -81,14 +81,6 @@ function compareStable(left: string, right: string): number {
   return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
 }
 
-export function latestStable(commit: string, cwd = process.cwd(), before?: string): string | null {
-  const candidates = git(['tag', '--list'], cwd)
-    .split('\n')
-    .filter((tag) => stablePattern.test(tag) && (!before || compareStable(tag, before) < 0));
-  candidates.sort((a, b) => compareStable(b, a));
-  return candidates.find((tag) => isAncestor(tag, commit, cwd)) ?? null;
-}
-
 // Incremental RC/nightly notes advance through milestones; nightly tags are not milestones.
 export function compareRelease(left: string, right: string): number {
   const version = compareStable(left, right);
@@ -99,33 +91,52 @@ export function compareRelease(left: string, right: string): number {
   return Number(a[4]) - Number(b[4]);
 }
 
-export function latestRelease(commit: string, cwd = process.cwd(), before?: string): string | null {
-  const candidates = git(['tag', '--list'], cwd).split('\n')
-    .filter(tag => (stablePattern.test(tag) || isCandidateVersion(tag)) &&
-      (!before || compareRelease(tag, before) < 0));
-  candidates.sort((a, b) => compareRelease(b, a));
-  return candidates.find(tag => isAncestor(tag, commit, cwd)) ?? null;
+function releaseBase(commit: string, cwd: string, before: string | undefined, includeCandidates: boolean): string {
+  const tags = git(['tag', '--list', '--merged', commit], cwd)
+    .split('\n')
+    .filter(
+      (tag) =>
+        (stablePattern.test(tag) || (includeCandidates && isCandidateVersion(tag))) &&
+        (!before || compareRelease(tag, before) < 0)
+    );
+  if (!tags.some((tag) => stablePattern.test(tag))) {
+    const limit = before ? ` before ${before}` : '';
+    throw new Error(
+      `No stable ancestor tag (vX.Y.Z) found${limit} for ${commit}. Fetch complete Git history and tags, then retry.`
+    );
+  }
+  return tags.sort(compareRelease).at(-1)!;
 }
 
-export function resolveVersion(commit: string, tag: string | null, cwd = process.cwd(), launchTarget?: string) {
+export function latestStable(commit: string, cwd = process.cwd(), before?: string): string {
+  return releaseBase(commit, cwd, before, false);
+}
+
+export function latestRelease(commit: string, cwd = process.cwd(), before?: string): string {
+  return releaseBase(commit, cwd, before, true);
+}
+
+export function resolveVersion(commit: string, tag: string | null, cwd = process.cwd()) {
   if (tag !== null) {
     if (!stablePattern.test(tag) && !isCandidateVersion(tag))
       throw new Error('Release tags must match vX.Y.Z or vX.Y.Z-rc.N exactly');
-    parseVersion(tag);
+    const { appVersion } = parseVersion(tag);
     if (git(['rev-parse', `${tag}^{commit}`], cwd) !== commit)
       throw new Error('Release tag does not match the build commit');
     if (!isAncestor(commit, 'origin/master', cwd)) throw new Error('Release commit must be in origin/master history');
-    return { version: tag, appVersion: parseVersion(tag).appVersion,
-      channel: isCandidateVersion(tag) ? 'candidate' : 'stable', tag, configuration: 'Release' };
+    latestStable(commit, cwd, tag);
+    return {
+      version: tag,
+      appVersion,
+      channel: isCandidateVersion(tag) ? 'candidate' : 'stable',
+      tag,
+      configuration: 'Release',
+    };
   }
   const base = latestStable(commit, cwd);
-  if (launchTarget && !stablePattern.test(launchTarget)) throw new Error('Launch target must be a stable version');
-  const preparingLaunch = launchTarget && (!base || compareStable(base, launchTarget) < 0);
-  // Count all reachable commits before launch, so removing old v0.x tags cannot
-  // renumber the preparation channel. After launch use the stable ancestor.
-  const count = git(['rev-list', '--count', ...(base && !preparingLaunch ? [`${base}..${commit}`] : [commit])], cwd);
+  const count = git(['rev-list', '--count', `${base}..${commit}`], cwd);
   const sha = git(['rev-parse', '--short=12', commit], cwd);
-  const next = preparingLaunch ? launchTarget : bumpVersion(base ?? 'v0.0.0', 'patch');
+  const next = bumpVersion(base, 'patch');
   const version = `${next}-nightly.${count}.g${sha}`;
   return {
     version,

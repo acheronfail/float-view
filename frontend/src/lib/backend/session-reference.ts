@@ -1,4 +1,9 @@
-import { type SessionDataRange, type SessionGapPolicy, type SessionSeriesColumn } from './session-data.ts';
+import {
+  type SessionDataRange,
+  type SessionGapPolicy,
+  type SessionSeriesColumn,
+  type SessionSeriesRequest,
+} from './session-data.ts';
 import {
   MAX_SESSION_CURSOR_BYTES,
   MAX_SESSION_EVENT_ROWS,
@@ -12,6 +17,7 @@ export interface ReferenceSample {
   sequence: number;
   elapsedMs: number;
   rideState?: string;
+  resetFields?: string[];
   values: Record<string, number | null>;
 }
 
@@ -25,7 +31,17 @@ export interface ReferenceEvent {
 
 export interface ReferenceReducerOptions {
   expectedPersistenceMs?: number;
+  ridingPersistenceMs?: number;
   retainedResolutionSeconds?: number;
+}
+
+function automaticGap(previous: ReferenceSample, next: ReferenceSample, options: ReferenceReducerOptions): boolean {
+  const idle = options.expectedPersistenceMs ?? 1_000;
+  const interval = previous.rideState === 'riding' ? (options.ridingPersistenceMs ?? idle) : idle;
+  return (
+    next.elapsedMs - previous.elapsedMs >
+    Math.max(1_000, 3 * interval, (options.retainedResolutionSeconds ?? 0) * 3_000)
+  );
 }
 
 export function reduceSeries(
@@ -50,14 +66,7 @@ export function reduceSeries(
     .slice()
     .sort((left, right) => left.elapsedMs - right.elapsedMs || left.sequence - right.sequence);
   const span = BigInt(range.endElapsedMs - range.startElapsedMs) + 1n;
-  const thresholdMs =
-    gapPolicy.thresholdSeconds === null
-      ? Math.max(
-          1_000,
-          3 * (options.expectedPersistenceMs ?? 1_000),
-          3 * ((options.retainedResolutionSeconds ?? 0) * 1_000)
-        )
-      : Math.round(gapPolicy.thresholdSeconds * 1_000);
+  const thresholdMs = gapPolicy.thresholdSeconds === null ? null : Math.round(gapPolicy.thresholdSeconds * 1_000);
   const generations = new Map<string, number>();
   const selected = new Map<string, Map<number, { row: ReferenceSample; value: number; generation: number }>>();
   const byBucket = new Map<
@@ -68,13 +77,16 @@ export function reduceSeries(
     selected.set(field, new Map());
     byBucket.set(field, new Map());
   }
-  let lastElapsed: number | undefined;
+  let previous: ReferenceSample | undefined;
   for (const row of rows) {
-    const hasTimeGap = lastElapsed !== undefined && row.elapsedMs - lastElapsed > thresholdMs;
+    const hasTimeGap =
+      previous &&
+      (thresholdMs === null ? automaticGap(previous, row, options) : row.elapsedMs - previous.elapsedMs > thresholdMs);
     if (hasTimeGap) fields.forEach((field) => generations.set(field, (generations.get(field) ?? 0) + 1));
-    lastElapsed = row.elapsedMs;
+    previous = row;
     for (const field of fields) {
       const value = row.values[field] ?? null;
+      if (row.resetFields?.includes(field)) generations.set(field, (generations.get(field) ?? 0) + 1);
       if (value === null) {
         generations.set(field, (generations.get(field) ?? 0) + 1);
         continue;
@@ -114,77 +126,69 @@ export function reduceSeries(
   return result;
 }
 
-export function selectPruneRows(
+/** Software fixture for the cumulative series mode. */
+export function reduceEnergy(
   input: readonly ReferenceSample[],
-  fields: readonly string[],
-  targetResolutionSeconds: number,
-  protectedSequences: ReadonlySet<number> = new Set(),
-  eventSourceSequences: ReadonlySet<number> = new Set()
-): number[] {
-  if (!Number.isSafeInteger(targetResolutionSeconds) || targetResolutionSeconds < 1 || targetResolutionSeconds > 300)
-    throw new RangeError('Invalid prune resolution');
-  const rows = input.slice().sort(compareKey);
-  if (!rows.length) return [];
-  const keep = new Set<number>([
-    rows[0]!.sequence,
-    rows.at(-1)!.sequence,
-    ...protectedSequences,
-    ...eventSourceSequences,
-  ]);
-  for (const field of fields) {
-    const first = rows.find((row) => row.values[field] !== null && row.values[field] !== undefined);
-    if (first) keep.add(first.sequence);
-  }
-  const buckets = new Map<number, ReferenceSample[]>();
-  const width = targetResolutionSeconds * 1_000;
-  for (const row of rows) {
-    const bucket = Math.floor(row.elapsedMs / width);
-    const list = buckets.get(bucket) ?? [];
-    list.push(row);
-    buckets.set(bucket, list);
-  }
-  for (const bucketRows of buckets.values()) {
-    const roles = new Map<string, ReferenceSample>();
-    const first = bucketRows[0]!;
-    const last = bucketRows.at(-1)!;
-    roles.set(`first`, first);
-    roles.set(`last`, last);
+  request: SessionSeriesRequest,
+  options: ReferenceReducerOptions = {}
+) {
+  const fields = request.fields;
+  const names = fields.length === 2 ? [...fields, 'netEnergyWh'] : fields;
+  const previous = new Map<string, number>(),
+    totals = new Map<string, number>();
+  const rows: ReferenceSample[] = [];
+  for (const row of input) {
+    if (row.sequence > request.snapshot.committedSampleSequence || row.elapsedMs > request.range.endElapsedMs) continue;
+    const valid = (v: number | null | undefined): v is number => v != null && Number.isFinite(v) && v >= 0;
+    if (!previous.size && !fields.every((f) => valid(row.values[f]))) continue;
+    const values: Record<string, number | null> = {},
+      resetFields: string[] = [];
     for (const field of fields) {
-      const values = bucketRows.filter((row) => row.values[field] !== null && row.values[field] !== undefined);
-      if (!values.length) continue;
-      roles.set(
-        `${field}:min`,
-        values.reduce((a, b) => (b.values[field]! < a.values[field]! ? b : a))
-      );
-      roles.set(
-        `${field}:max`,
-        values.reduce((a, b) => (b.values[field]! > a.values[field]! ? b : a))
-      );
+      const v = row.values[field];
+      if (!valid(v)) {
+        values[field] = null;
+        continue;
+      }
+      const delta = v - (previous.get(field) ?? v);
+      if (delta < 0) resetFields.push(field);
+      previous.set(field, v);
+      values[field] = (totals.get(field) ?? 0) + Math.max(0, delta);
+      totals.set(field, values[field]);
     }
-    keep.add(first.sequence);
-    keep.add(last.sequence);
-    const candidates = [...new Set(roles.values())].filter((row) => !keep.has(row.sequence));
-    const selected: ReferenceSample[] = [];
-    const uncovered = new Set(roles.keys());
-    while (selected.length < 8 && uncovered.size && candidates.length) {
-      candidates.sort((left, right) => {
-        const leftCoverage = [...roles.entries()].filter(
-          ([role, row]) => row.sequence === left.sequence && uncovered.has(role)
-        ).length;
-        const rightCoverage = [...roles.entries()].filter(
-          ([role, row]) => row.sequence === right.sequence && uncovered.has(role)
-        ).length;
-        return rightCoverage - leftCoverage || compareKey(left, right);
+    if (fields.length === 2) {
+      const { wattHoursDrawnWh: a, wattHoursChargedWh: b } = values;
+      values.netEnergyWh = a != null && b != null ? a - b : null;
+      if (resetFields.length) resetFields.push('netEnergyWh');
+    }
+    rows.push({ ...row, values, resetFields });
+  }
+  const columns: Record<string, SessionSeriesColumn> = {};
+  const energyResets: { elapsedMs: number; sequence: number }[] = [];
+  for (const [startElapsedMs, endElapsedMs, buckets] of request.energyIntervals!) {
+    const range = { startElapsedMs, endElapsedMs };
+    const reduced = reduceSeries(rows, names, range, buckets, request.gapPolicy, options);
+    let last = -1;
+    for (const { elapsedMs, sequence, resetFields } of rows) {
+      if (!resetFields?.length || elapsedMs < startElapsedMs || elapsedMs > endElapsedMs) continue;
+      const bucket = bucketIndex(elapsedMs, range, buckets, BigInt(endElapsedMs - startElapsedMs) + 1n);
+      if (bucket !== last) energyResets.push({ elapsedMs, sequence });
+      last = bucket;
+    }
+    for (const [field, col] of Object.entries(reduced)) {
+      const out: SessionSeriesColumn = (columns[field] ??= {
+        values: [],
+        generations: [],
+        elapsedMs: [],
+        sequence: [],
       });
-      const choice = candidates.shift()!;
-      selected.push(choice);
-      keep.add(choice.sequence);
-      for (const [role, row] of roles) if (row.sequence === choice.sequence) uncovered.delete(role);
+      const offset = (out.generations.at(-1) ?? -1) + 1;
+      out.values.push(...col.values);
+      out.generations.push(...col.generations.map((g) => g + offset));
+      out.elapsedMs.push(...col.elapsedMs);
+      out.sequence.push(...col.sequence);
     }
   }
-  return [...keep].sort((left, right) =>
-    compareKey(rows.find((row) => row.sequence === left)!, rows.find((row) => row.sequence === right)!)
-  );
+  return { columns, energyResets, fields: names.map((name) => ({ name, source: 'stable' as const })) };
 }
 
 export interface CursorState {
@@ -227,8 +231,9 @@ export function decodeCursor(value: string): CursorState {
 export function paginateSamples(
   rows: readonly ReferenceSample[],
   limit: number,
-  cursor: CursorState | null
-): { rows: ReferenceSample[]; nextCursor: CursorState | null } {
+  cursor: CursorState | null,
+  options: ReferenceReducerOptions = {}
+) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_SESSION_SAMPLE_ROWS)
     throw new RangeError('Invalid sample page size');
   const sorted = rows.slice().sort(compareKey);
@@ -238,12 +243,12 @@ export function paginateSamples(
   const last = page.at(-1);
   return {
     rows: page,
-    nextCursor:
-      last && offset + page.length < sorted.length && cursor
-        ? { ...cursor, elapsedMs: last.elapsedMs, sequence: last.sequence }
-        : last && offset + page.length < sorted.length
-          ? null
-          : null,
+    automaticGapAfter: page.map((row, i) => {
+      const next = sorted[offset + i + 1];
+      return next ? automaticGap(row, next, options) : false;
+    }),
+    nextKey:
+      last && offset + page.length < sorted.length ? { elapsedMs: last.elapsedMs, sequence: last.sequence } : null,
   };
 }
 

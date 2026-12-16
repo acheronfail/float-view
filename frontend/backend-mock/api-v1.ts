@@ -1,8 +1,9 @@
 import { defaultUnitPreferences, emptySpeedCalibration, measurementKinds } from '../src/lib/backend/contract.ts';
 import type { SessionExportProgress } from '../src/lib/backend/contract.ts';
-import type { ConnectionContextEvent } from '../src/lib/backend/contract.ts';
+import { type ConnectionContextEvent, type RecordedTune, MAX_RECORDED_TUNES } from '../src/lib/backend/contract.ts';
 import { MockDiagnostics } from './diagnostics.ts';
-import { supportsRidingTuneApply, sameRefloatTuneIdentity, tunePackageVersion } from './refloat-tune-policy.ts';
+import { supportsRidingTuneApply, sameRefloatTuneIdentity } from './refloat-tune-policy.ts';
+import { tunePackageVersion } from '../src/lib/backend/refloat-tune-version.ts';
 import { validBoardAppearance } from '../src/lib/backend/board-appearance.ts';
 import { validRefloatEditorDraft } from '../src/lib/backend/refloat-editor-draft.ts';
 import type { RefloatEditorDraft } from '../src/lib/backend/contract.ts';
@@ -15,6 +16,9 @@ import { validCustomDashboard } from '../src/lib/backend/custom-dashboard.ts';
 import { bmsConfigurationFixtures } from '../../conformance/fixture/bms-configuration.ts';
 import {
   defaultAnnouncements,
+  recordingSettings,
+  defaultAccent,
+  isAccentPreference,
   announcementTemperatureRanges,
   defaultBoardAppearance,
   defaultLiveWidgetSlots,
@@ -28,9 +32,11 @@ import {
   MAX_REFLOAT_TUNE_NAME_BYTES,
   MAX_SESSION_LIST_CURSOR_BYTES,
   MAX_SESSION_LIST_PAGE,
+  MAX_SESSION_RIDE_TIME_INTERVALS,
   type AppState,
   type DiscoveredDevice,
   type ActiveConnection,
+  type LiveSample,
   type LiveWidgetSlots,
   type BoardHistorySummary,
   type BackendError,
@@ -59,6 +65,7 @@ import {
   type SessionListPage,
   type SessionOperationState,
   type SessionPrunePreview,
+  type SessionPublishedSnapshot,
   type SessionSummary,
   type StateChanged,
 } from '../src/lib/backend/contract.ts';
@@ -217,9 +224,9 @@ const readyRefloatControls = (overrides: Partial<RefloatControls> = {}): Refloat
   headlightsEnabled: true,
   fatalErrorClearAvailable: true,
   imuTimeoutAvailable: false,
-  fatalErrorLatched: true,
+  fatalErrorLatched: false,
   fatalErrorActive: false,
-  fatalErrorClearable: true,
+  fatalErrorClearable: false,
   pendingAction: null,
   ...overrides,
 });
@@ -269,6 +276,11 @@ const savedBoard = {
   } satisfies BoardHistorySummary,
 };
 
+const defaultCadence = {
+  expectedPersistenceMs: recordingSettings.idlePersistIntervalMs.default,
+  ridingPersistenceMs: recordingSettings.ridingPersistIntervalMs.default,
+};
+
 const session: SessionSummary = {
   sessionId: 'session-1',
   deviceHistoryId: 'history-board',
@@ -303,25 +315,33 @@ const sessionFields = Object.entries(detailedSeriesValues({}))
         : ('stable' as const),
   }));
 
-function sessionMetadata(summary: SessionSummary): SessionMetadata {
+interface MockPrune {
+  resolution: number;
+  stored: number;
+  revision: number;
+}
+
+function sessionMetadata(summary: SessionSummary, pruned?: MockPrune): SessionMetadata {
+  const storedSampleCount = pruned?.stored ?? summary.sampleCount;
   const hasLocation = summary.sessionId === 'session-1';
   return {
     summary,
+    tuneCount: 0,
     connectionContextCount: 0,
     markerCount: 0,
     recordingBreaks: [],
     fields: summary.sampleCount > 0 ? sessionFields : [],
     eventCount: summary.eventCount,
     recordedSampleCount: summary.sampleCount,
-    storedSampleCount: summary.sampleCount,
+    storedSampleCount,
     prune: {
-      targetResolutionSeconds: null,
+      targetResolutionSeconds: pruned?.resolution ?? null,
       recordedSampleCount: summary.sampleCount,
-      storedSampleCount: summary.sampleCount,
+      storedSampleCount,
       policy: null,
     },
     snapshot: {
-      historyRevision: 0,
+      historyRevision: pruned?.revision ?? 0,
       committedSampleSequence: Math.max(0, summary.sampleCount - 1),
       committedEventSequence: Math.max(0, summary.eventCount - 1),
       committedElapsedMs: summary.totalElapsedMs,
@@ -418,11 +438,62 @@ export class MockBackend {
   private readonly diagnostics = new MockDiagnostics();
   private refloatDrafts = new Map<string, RefloatEditorDraft>();
   private uiCheckpoint: UiCheckpoint | null = null;
+  private tuneHistory = new Map<string, RecordedTune[]>();
+  tuneRows(sessionId: string) {
+    return structuredClone(this.tuneHistory.get(sessionId) ?? []);
+  }
+  private captureTune(active: ActiveConnection) {
+    const session = active.activeSession;
+    if (!session || active.trackingMode !== 'saved' || !active.refloatConfiguration?.currentLoaded) return;
+    const rows = this.tuneHistory.get(session.sessionId) ?? [];
+    if (rows.length >= MAX_RECORDED_TUNES) return;
+    const settings = this.configurationFields
+      .filter((f) => f.tunable)
+      .map((f) => {
+        const value = this.refloatCurrentValues[f.name]!.value;
+        return {
+          name: f.name,
+          label: f.label,
+          value,
+          choice: f.type === 'enum' && typeof value === 'number' ? (f.choices[value] ?? null) : null,
+          scale: f.editAsPercentage
+            ? 100 / Math.max(Math.abs(f.minimum ?? 0), Math.abs(f.maximum ?? 0))
+            : f.editorScale,
+          precision: f.editAsPercentage ? 0 : f.precision,
+          suffix: f.editAsPercentage ? '%' : f.suffix.trim(),
+        };
+      });
+    if (!settings.length || JSON.stringify(settings) === JSON.stringify(rows.at(-1)?.settings)) return;
+    rows.push({ sequence: session.eventCount++, elapsedMs: session.totalElapsedMs, settings });
+    this.tuneHistory.set(session.sessionId, rows);
+  }
   private connectionContexts = new Map<string, ConnectionContextEvent[]>();
   private recordingBreaks = new Map<string, SessionRecordingBreak[]>();
+  private sessionCadence = new Map<string, typeof defaultCadence>();
+  private ridingIntervals = new Map<string, [number, number][]>();
   private interruptionReasons = new Map<string, SessionInterruptionReason>();
   contextRows(sessionId: string) {
     return structuredClone(this.connectionContexts.get(sessionId) ?? []);
+  }
+
+  rideTimeIntervals(sessionId: string, snapshot: SessionPublishedSnapshot): [number, number][] {
+    const summary = this.findSession({ sessionId });
+    if (
+      !summary ||
+      snapshot.committedSampleSequence > sessionMetadata(summary).snapshot.committedSampleSequence ||
+      snapshot.committedElapsedMs > summary.totalElapsedMs
+    ) {
+      throw new Error('Unknown riding clock snapshot');
+    }
+    const { ridingElapsedMs, totalElapsedMs } = summary;
+    const intervals =
+      this.ridingIntervals.get(sessionId) ??
+      (ridingElapsedMs > 0 ? [[totalElapsedMs - ridingElapsedMs, totalElapsedMs] as [number, number]] : []);
+    const visible: [number, number][] = intervals
+      .filter(([start]) => start < snapshot.committedElapsedMs)
+      .map(([start, end]) => [start, Math.min(end, snapshot.committedElapsedMs)]);
+    if (visible.length > MAX_SESSION_RIDE_TIME_INTERVALS) throw new Error('Too many riding intervals');
+    return visible;
   }
   private captureConnectionContext(active: ActiveConnection, resumed: boolean) {
     const session = active?.activeSession;
@@ -494,6 +565,9 @@ export class MockBackend {
   private nextSession = 3;
   private sessionCatalog: SessionSummary[] = [secondSession, session];
   private activeSessionId?: string;
+  // A single saved ride owns these observations across pauses and reconnects.
+  private observedRiding = false;
+  private recordedFault = false;
   private pendingCandidates: ControllerCandidate[] = [];
   private advertising = true;
   private foreground = true;
@@ -532,20 +606,20 @@ export class MockBackend {
     settings: {
       announcements: { ...defaultAnnouncements },
       revision: 0,
-      idleProbeIntervalMs: 500,
-      idlePersistIntervalMs: 1_000,
-      ridingPersistIntervalMs: 100,
-      postRideTailMs: 5_000,
-      reconnectDurationMs: 300_000,
-      rideResumeWindowMinutes: 60,
-      minimumSessionDistance: 100,
+      idleProbeIntervalMs: recordingSettings.idleProbeIntervalMs.default,
+      idlePersistIntervalMs: recordingSettings.idlePersistIntervalMs.default,
+      ridingPersistIntervalMs: recordingSettings.ridingPersistIntervalMs.default,
+      postRideTailMs: recordingSettings.postRideTailMs.default,
+      reconnectDurationMs: recordingSettings.reconnectDurationMs.default,
+      rideResumeWindowMinutes: recordingSettings.rideResumeWindowMinutes.default,
+      minimumSessionDistance: recordingSettings.minimumSessionDistance.default,
       themePreference: 'system',
-      accentPreference: 'teal',
+      accentPreference: defaultAccent,
       remoteTiltDirectionReversed: false,
       unitPreferences: { ...defaultUnitPreferences },
       sessionDisplayOptions: { bothFootpadsOff: false, oneFootpadOff: false },
       liveWidgetSlots: [...defaultLiveWidgetSlots],
-      historyGapThresholdSeconds: null,
+      historyGapThresholdSeconds: recordingSettings.historyGapThresholdSeconds.default,
       locationRecordingEnabled: false,
       autoConnectSavedDeviceId: null,
       safetyDisclaimerAccepted: false,
@@ -562,7 +636,10 @@ export class MockBackend {
   };
 
   private operation?: SessionOperationState;
+  private pruneMembers = new Map<SessionSummary, number>();
+  private pruned = new WeakMap<SessionSummary, MockPrune>();
   private operationTimer?: ReturnType<typeof setTimeout>;
+  private heldPrunePhase?: 'running' | 'reclaiming';
 
   constructor(
     publish: (event: StateChanged) => void = () => {},
@@ -626,13 +703,75 @@ export class MockBackend {
     return result;
   }
 
-  private finishRide(sessionId: string) {
+  private disconnect(reason: SessionInterruptionReason) {
+    this.cancelAutoConnect();
+    const deviceId = this.state.activeConnection?.deviceId;
+    if (deviceId) this.refloatDrafts.delete(deviceId);
+    if (deviceId && this.uiCheckpoint?.live?.deviceId === deviceId) this.uiCheckpoint = null;
+    const activeSessionId = this.activeSessionId;
+    if (activeSessionId) this.interruptionReasons.set(activeSessionId, reason);
+    this.activeSessionId = undefined;
+    const pausedRide =
+      activeSessionId && this.state.activeConnection?.savedDeviceId
+        ? {
+            sessionId: activeSessionId,
+            savedDeviceId: this.state.activeConnection.savedDeviceId,
+            displayName: this.state.activeConnection.displayName ?? 'Board',
+            resumeUntil: new Date(Date.now() + this.state.settings.rideResumeWindowMinutes * 60_000).toISOString(),
+          }
+        : this.state.pausedRide;
+    this.change(
+      {
+        ...this.state,
+        activeConnection: null,
+        pausedRide,
+      },
+      Boolean(activeSessionId)
+    );
+    this.scheduleRideExpiry();
+  }
+
+  private removeSession(sessionId: string) {
+    this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== sessionId);
+    this.clearSessionDetails(sessionId);
+  }
+
+  private clearSessionDetails(sessionId: string) {
+    if (this.operation?.sessionId === sessionId && this.operation.status === 'queued') this.cancelOperation();
+    this.rideMarkers.delete(sessionId);
+    this.sessionCadence.delete(sessionId);
+    this.ridingIntervals.delete(sessionId);
+    this.tuneHistory.delete(sessionId);
+    this.connectionContexts.delete(sessionId);
+    this.recordingBreaks.delete(sessionId);
     this.interruptionReasons.delete(sessionId);
+  }
+
+  private finalizeSession(sessionId: string, state: 'completed' | 'interrupted') {
+    const session = this.findSession({ sessionId });
+    if (!session) return;
+    const meetsMinimum = this.observedRiding && (session.distanceM ?? 0) >= this.state.settings.minimumSessionDistance;
+    if (!meetsMinimum && !this.recordedFault && !this.rideMarkers.has(sessionId)) {
+      this.removeSession(sessionId);
+      return;
+    }
+    this.interruptionReasons.delete(sessionId);
+    this.sessionCatalog = this.sessionCatalog.map((item) =>
+      item.sessionId === sessionId
+        ? {
+            ...item,
+            endedAt: new Date().toISOString(),
+            state,
+            integrity: state === 'interrupted' ? 'gaps' : item.integrity,
+          }
+        : item
+    );
+  }
+
+  private finishRide(sessionId: string) {
     if (this.rideExpiryTimer) clearTimeout(this.rideExpiryTimer);
     this.rideExpiryTimer = undefined;
-    this.sessionCatalog = this.sessionCatalog.map((s) =>
-      s.sessionId === sessionId ? { ...s, endedAt: new Date().toISOString(), state: 'completed' } : s
-    );
+    this.finalizeSession(sessionId, 'completed');
     this.activeSessionId = undefined;
     this.change(
       {
@@ -826,7 +965,15 @@ export class MockBackend {
                 totalElapsedMs: 0,
               }
             : null);
-        if (activeSession && !resumable) this.sessionCatalog = [activeSession, ...this.sessionCatalog];
+        if (activeSession && !resumable) {
+          this.observedRiding = false;
+          this.recordedFault = false;
+          this.sessionCadence.set(activeSession.sessionId, {
+            expectedPersistenceMs: this.state.settings.idlePersistIntervalMs,
+            ridingPersistenceMs: this.state.settings.ridingPersistIntervalMs,
+          });
+          this.sessionCatalog = [activeSession, ...this.sessionCatalog];
+        }
         this.change(
           {
             ...this.state,
@@ -969,14 +1116,26 @@ export class MockBackend {
       }
       case 'savedDevice.delete': {
         const savedDeviceId = string(params.savedDeviceId);
-        const current = savedDeviceId
-          ? this.state.savedDevices.find((device) => device.savedDeviceId === savedDeviceId)
-          : undefined;
+        if (
+          Object.keys(params).length !== 1 ||
+          !savedDeviceId ||
+          savedDeviceId.includes('\0') ||
+          Buffer.byteLength(savedDeviceId) > 128
+        )
+          return failure(id, 'invalid_request', 'A valid saved board ID is required');
+        const current = this.state.savedDevices.find((device) => device.savedDeviceId === savedDeviceId);
         if (!current) return accepted(id);
         if (this.state.activeConnection?.savedDeviceId === savedDeviceId) {
           return failure(id, 'invalid_state', 'Disconnect the board before forgetting it');
         }
-        this.sessionCatalog = this.sessionCatalog.filter((item) => item.deviceHistoryId !== current.deviceHistoryId);
+        if (this.state.pausedRide?.savedDeviceId === savedDeviceId) {
+          return failure(id, 'invalid_state', 'End the paused ride before forgetting this board');
+        }
+        this.sessionCatalog = this.sessionCatalog.filter((item) => {
+          if (item.deviceHistoryId !== current.deviceHistoryId) return true;
+          this.clearSessionDetails(item.sessionId);
+          return false;
+        });
         this.profiles.delete(current.savedDeviceId);
         this.change(
           {
@@ -1016,36 +1175,9 @@ export class MockBackend {
         this.finishRide(params.sessionId);
         return accepted(id);
       }
-      case 'device.disconnect': {
-        this.cancelAutoConnect();
-        const deviceId = this.state.activeConnection?.deviceId;
-        if (deviceId) this.refloatDrafts.delete(deviceId);
-        if (deviceId && this.uiCheckpoint?.live?.deviceId === deviceId) this.uiCheckpoint = null;
-        const activeSessionId = this.activeSessionId;
-        if (activeSessionId) this.interruptionReasons.set(activeSessionId, 'pause');
-        this.activeSessionId = undefined;
-        const pausedRide =
-          activeSessionId && this.state.activeConnection?.savedDeviceId
-            ? {
-                sessionId: activeSessionId,
-                savedDeviceId: this.state.activeConnection.savedDeviceId,
-                displayName: this.state.activeConnection.displayName ?? 'Board',
-                resumeUntil: new Date(Date.now() + this.state.settings.rideResumeWindowMinutes * 60_000).toISOString(),
-              }
-            : this.state.activeConnection?.deviceKind === 'bms'
-              ? this.state.pausedRide
-              : null;
-        this.change(
-          {
-            ...this.state,
-            activeConnection: null,
-            pausedRide,
-          },
-          Boolean(activeSessionId)
-        );
-        this.scheduleRideExpiry();
+      case 'device.disconnect':
+        this.disconnect('pause');
         return accepted(id);
-      }
       case 'controller.shutdown':
         if (Object.keys(params).length !== 0) {
           return failure(id, 'invalid_request', 'Controller shutdown takes no parameters');
@@ -1346,22 +1478,15 @@ export class MockBackend {
           return failure(id, 'conflict', 'Settings revision changed');
         }
         const allowed = new Set([
+          ...Object.keys(recordingSettings),
           'autoConnectSavedDeviceId',
           'announcements',
-          'idleProbeIntervalMs',
-          'idlePersistIntervalMs',
-          'ridingPersistIntervalMs',
-          'postRideTailMs',
-          'reconnectDurationMs',
-          'rideResumeWindowMinutes',
-          'minimumSessionDistance',
           'themePreference',
           'accentPreference',
           'remoteTiltDirectionReversed',
           'unitPreferences',
           'liveWidgetSlots',
           'sessionDisplayOptions',
-          'historyGapThresholdSeconds',
           'locationRecordingEnabled',
           'safetyDisclaimerAccepted',
           'includeGpsLocationWhenExporting',
@@ -1412,20 +1537,25 @@ export class MockBackend {
           if (!a.lowerOtherAudio && this.state.announcementAudio.loweringControl !== 'adjustable')
             return failure(id, 'unavailable', 'Audio lowering is automatic');
         }
-        if (
-          'rideResumeWindowMinutes' in patch &&
-          (!Number.isInteger(patch.rideResumeWindowMinutes) ||
-            (patch.rideResumeWindowMinutes as number) < 1 ||
-            (patch.rideResumeWindowMinutes as number) > 1440)
-        )
-          return failure(id, 'invalid_request', 'Resume window must be 1–1440 whole minutes');
+        const normalized = { ...patch };
+        for (const [key, rule] of Object.entries(recordingSettings)) {
+          if (!Object.hasOwn(patch, key)) continue;
+          const value = patch[key];
+          if (value === null && rule.default === null) continue;
+          if (
+            typeof value !== 'number' ||
+            !Number.isFinite(value) ||
+            (rule.integer && !Number.isInteger(value)) ||
+            (!rule.clamp && (value < rule.min || value > rule.max))
+          )
+            return failure(id, 'invalid_request', 'Invalid recording setting');
+          normalized[key] = Math.min(rule.max, Math.max(rule.min, value));
+        }
         const preferences = asObject(patch.unitPreferences);
-        const historyGap = patch.historyGapThresholdSeconds;
         if (
           !Object.keys(patch).length ||
           Object.keys(patch).some((key) => !allowed.has(key)) ||
-          ('accentPreference' in patch &&
-            !['purple', 'blue', 'teal', 'amber', 'rose'].includes(patch.accentPreference as string)) ||
+          ('accentPreference' in patch && !isAccentPreference(patch.accentPreference)) ||
           ('themePreference' in patch && !['system', 'light', 'dark'].includes(String(patch.themePreference))) ||
           ('remoteTiltDirectionReversed' in patch && typeof patch.remoteTiltDirectionReversed !== 'boolean') ||
           ('sessionDisplayOptions' in patch &&
@@ -1441,12 +1571,6 @@ export class MockBackend {
             (!preferences ||
               Object.keys(preferences).length !== measurementKinds.length ||
               !measurementKinds.every((kind) => preferences[kind] === 'metric' || preferences[kind] === 'imperial'))) ||
-          ('historyGapThresholdSeconds' in patch &&
-            historyGap !== null &&
-            (typeof historyGap !== 'number' ||
-              !Number.isFinite(historyGap) ||
-              historyGap < 0.1 ||
-              historyGap > 3_600)) ||
           ('locationRecordingEnabled' in patch && typeof patch.locationRecordingEnabled !== 'boolean') ||
           ('safetyDisclaimerAccepted' in patch && typeof patch.safetyDisclaimerAccepted !== 'boolean') ||
           ('includeGpsLocationWhenExporting' in patch && typeof patch.includeGpsLocationWhenExporting !== 'boolean')
@@ -1455,7 +1579,7 @@ export class MockBackend {
         }
         const settings = {
           ...this.state.settings,
-          ...patch,
+          ...normalized,
           revision: this.state.settings.revision + 1,
         };
         const location = locationSummary(this.state.permissions, settings.locationRecordingEnabled);
@@ -1576,14 +1700,15 @@ export class MockBackend {
               : null,
           });
         }
-        return success(id, { marker, snapshot: sessionMetadata(found).snapshot });
+        return success(id, { marker, snapshot: sessionMetadata(found, this.pruned.get(found)).snapshot });
       }
       case 'session.get': {
         const found = this.findSession(params);
         return found
           ? success(id, {
-              ...sessionMetadata(found),
+              ...sessionMetadata(found, this.pruned.get(found)),
               recordingBreaks: structuredClone(this.recordingBreaks.get(found.sessionId) ?? []),
+              tuneCount: this.tuneHistory.get(found.sessionId)?.length ?? 0,
               connectionContextCount: this.connectionContexts.get(found.sessionId)?.length ?? 0,
               markerCount: this.rideMarkers.get(found.sessionId)?.length ?? 0,
             })
@@ -1621,11 +1746,17 @@ export class MockBackend {
         if (Object.keys(params).length) return failure(id, 'invalid_request', 'Unexpected parameters');
         if (!this.appIdle()) return failure(id, 'invalid_state', 'Disconnect and end any paused ride first');
         if (this.exportProgress?.phase === 'exporting') return failure(id, 'unavailable', 'An export is running');
+        this.stopPruneTimer();
+        this.operation = undefined;
+        this.pruneMembers.clear();
         this.sessionCatalog = [];
         this.profiles.clear();
         this.tunes.clear();
         this.refloatDrafts.clear();
         this.rideMarkers.clear();
+        this.sessionCadence.clear();
+        this.ridingIntervals.clear();
+        this.tuneHistory.clear();
         this.connectionContexts.clear();
         this.recordingBreaks.clear();
         this.interruptionReasons.clear();
@@ -1636,6 +1767,7 @@ export class MockBackend {
           {
             ...this.state,
             savedDevices: [],
+            sessionOperation: null,
             settings: {
               ...defaults,
               revision: this.state.settings.revision + 1,
@@ -1694,58 +1826,95 @@ export class MockBackend {
       case 'session.delete': {
         const found = this.findSession(params);
         if (!found) return accepted(id);
-        this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== found.sessionId);
-        this.rideMarkers.delete(found.sessionId);
-        this.connectionContexts.delete(found.sessionId);
-        this.recordingBreaks.delete(found.sessionId);
-        this.interruptionReasons.delete(found.sessionId);
-        this.change(
-          {
-            ...this.state,
-          },
-          true
-        );
+        this.removeSession(found.sessionId);
+        this.change(this.state, true);
         return accepted(id);
       }
-      case 'session.delete.cancel':
-        return this.operation?.operationId === string(params.operationId)
-          ? success(id, this.operation)
-          : failure(id, 'not_found', 'Deletion operation was not found');
-      case 'session.prune.preview': {
-        const target = integer(params.targetResolutionSeconds);
-        if (!target || target < 1 || target > 300)
-          return failure(id, 'invalid_request', 'Prune resolution must be 1 through 300 seconds');
-        const found = params.scope === 'one' ? this.findSession(params) : undefined;
-        if (params.scope === 'one' && !found) return failure(id, 'not_found', 'Session was not found');
-        const operation = this.startOperation(
-          'prunePreview',
-          found?.sessionId ?? null,
-          params.scope === 'all' ? 'all' : 'one',
-          target
-        );
-        const preview: SessionPrunePreview = {
-          operation,
-          recordedSampleCount:
-            found?.sampleCount ?? this.sessionCatalog.reduce((sum, item) => sum + item.sampleCount, 0),
-          estimatedStoredSampleCount: found
-            ? Math.min(found.sampleCount, Math.ceil(found.totalElapsedMs / (target * 1000)) * 8 + 2)
-            : 0,
-          estimatedReclaimableBytes: found ? Math.max(0, found.sampleCount - 2) * 256 : null,
-          skipped: false,
-          skipReason: null,
-        };
-        return success(id, preview);
-      }
+      case 'session.prune.preview':
       case 'session.prune.start': {
+        const preview = request.method === 'session.prune.preview';
+        const all = params.scope === 'all';
+        const keys = [
+          'scope',
+          'targetResolutionSeconds',
+          ...(all ? (preview ? [] : ['previewOperationId']) : ['sessionId']),
+        ];
         const target = integer(params.targetResolutionSeconds);
-        if (!target || target < 1 || target > 300)
-          return failure(id, 'invalid_request', 'Prune resolution must be 1 through 300 seconds');
-        const found = params.scope === 'one' ? this.findSession(params) : undefined;
-        if (params.scope === 'one' && !found) return failure(id, 'not_found', 'Session was not found');
-        return success(
-          id,
-          this.startOperation('prune', found?.sessionId ?? null, params.scope === 'all' ? 'all' : 'one', target)
+        if (
+          (!all && params.scope !== 'one') ||
+          !target ||
+          target < 1 ||
+          target > 300 ||
+          Object.keys(params).some((k) => !keys.includes(k)) ||
+          (all && !preview && !string(params.previewOperationId))
+        )
+          return failure(id, 'invalid_request', 'Invalid prune request');
+        const prior = this.operation;
+        if (this.pruneInProgress()) return failure(id, 'invalid_state', 'Pruning already in progress');
+        const found = all ? undefined : this.findSession(params);
+        if (!all && !found) return failure(id, 'not_found', 'Session was not found');
+        if (found?.state === 'active') return failure(id, 'invalid_state', 'Ride still active');
+        if (
+          all &&
+          !preview &&
+          (prior?.operationId !== params.previewOperationId ||
+            prior?.kind !== 'prunePreview' ||
+            prior.scope !== 'all' ||
+            prior.status !== 'completed' ||
+            prior.targetResolutionSeconds !== target)
+        )
+          return failure(id, 'invalid_state', 'Preview again before pruning');
+        const members = found
+          ? [found]
+          : this.sessionCatalog.filter(
+              (item) =>
+                item.state !== 'active' &&
+                item.sessionId !== this.state.pausedRide?.sessionId &&
+                (preview || this.pruneMembers.has(item))
+            );
+        const eligible = new Map<SessionSummary, number>();
+        let estimatedStoredSampleCount = 0;
+        let estimatedReclaimableBytes = 0;
+        for (const item of members) {
+          const current = this.pruned.get(item);
+          const stored = current?.stored ?? item.sampleCount;
+          const compatible = !current || (target > current.resolution && target % current.resolution === 0);
+          if (!compatible && !all && current?.resolution !== target)
+            return failure(id, 'invalid_state', 'Choose a coarser multiple of the current resolution');
+          const retained = compatible
+            ? Math.min(stored, Math.ceil(item.totalElapsedMs / (target * 1000)) * 8 + 2)
+            : stored;
+          if (retained < stored) eligible.set(item, retained);
+          estimatedStoredSampleCount += retained;
+          estimatedReclaimableBytes += (stored - retained) * 256;
+        }
+        this.pruneMembers = eligible;
+        const operation = this.startOperation(
+          preview ? 'prunePreview' : 'prune',
+          found?.sessionId ?? null,
+          all ? 'all' : 'one',
+          target,
+          members.length
         );
+        if (!preview) return success(id, operation);
+        const estimate: SessionPrunePreview = {
+          operation,
+          recordedSampleCount: members.reduce((sum, item) => sum + item.sampleCount, 0),
+          estimatedStoredSampleCount,
+          estimatedReclaimableBytes,
+          skipped: eligible.size === 0,
+          skipReason: eligible.size ? null : all ? 'no_eligible_sessions' : 'already_at_or_below_target',
+        };
+        return success(id, estimate);
+      }
+      case 'session.prune.resume': {
+        if (this.operation?.status !== 'awaitingResume' || this.operation.operationId !== params.operationId)
+          return failure(id, 'invalid_state', 'No matching interrupted batch');
+        const operation = { ...this.operation, status: 'queued' as const };
+        this.operation = operation;
+        this.change({ ...this.state, sessionOperation: operation });
+        this.advancePrune(operation);
+        return success(id, operation);
       }
       case 'session.prune.cancel':
         return this.operation?.operationId === string(params.operationId)
@@ -1802,7 +1971,11 @@ export class MockBackend {
     });
   }
 
-  publishTelemetry(): void {
+  publishTelemetry(
+    observation: Partial<
+      Pick<LiveSample, 'rideState' | 'firmwareFault' | 'stopCondition' | 'faultHistory' | 'imuTimeoutHistory'>
+    > = {}
+  ): void {
     const active = this.state.activeConnection;
     if (!active || active.state !== 'ready') return;
     if (active.deviceKind === 'bms') {
@@ -1843,6 +2016,7 @@ export class MockBackend {
       fatalErrorLatched: active.refloatControls?.fatalErrorLatched ?? null,
       lastFirmwareFault: null,
       faultHistory: [],
+      ...observation,
       packVoltageV: 58.4 - sequence * 0.002,
       load: { duty: 0.42, motor: 0.2, battery: 0.18, winner: { source: 'duty' as const, fraction: 0.42 } },
       dutyCycle: 0.42,
@@ -1900,6 +2074,14 @@ export class MockBackend {
         }
       : null;
     if (activeSession) {
+      const intervals = this.ridingIntervals.get(activeSession.sessionId) ?? [];
+      if (active.latestSample?.rideState === 'riding' && intervals.length <= MAX_SESSION_RIDE_TIME_INTERVALS) {
+        const start = active.latestSample.elapsedMs;
+        const last = intervals.at(-1);
+        if (last && last[1] === start) last[1] = elapsedMs;
+        else intervals.push([start, elapsedMs]);
+      }
+      this.ridingIntervals.set(activeSession.sessionId, intervals);
       this.sessionCatalog = this.sessionCatalog.map((item) =>
         item.sessionId === activeSession.sessionId ? activeSession : item
       );
@@ -2296,7 +2478,7 @@ export class MockBackend {
     if (!active) return;
     const activeSessionId = active.activeSession?.sessionId;
     this.activeSessionId = undefined;
-    if (activeSessionId) this.sessionCatalog = this.sessionCatalog.filter((item) => item.sessionId !== activeSessionId);
+    if (activeSessionId) this.removeSession(activeSessionId);
     this.change(
       {
         ...this.state,
@@ -2383,15 +2565,7 @@ export class MockBackend {
     if (!active) return;
     const activeSessionId = active.activeSession?.sessionId;
     this.activeSessionId = undefined;
-    if (activeSessionId) {
-      this.sessionCatalog = this.sessionCatalog
-        .map((item) =>
-          item.sessionId === activeSessionId
-            ? { ...item, endedAt: new Date().toISOString(), state: 'interrupted' as const, integrity: 'gaps' as const }
-            : item
-        )
-        .filter((item) => code === 'controller_changed' || item.sessionId !== activeSessionId);
-    }
+    if (activeSessionId) this.finalizeSession(activeSessionId, 'interrupted');
     this.change(
       {
         ...this.state,
@@ -2473,6 +2647,7 @@ export class MockBackend {
       ...(values as Record<string, RefloatConfigurationValue>),
       'meta.is_default': { type: 'boolean', value: false },
     };
+    this.captureTune(active);
     const tiltLimit = this.refloatCurrentValues.inputtilt_angle_limit;
     if (
       this.remoteTiltBlocked === 'configurationRequired' &&
@@ -2719,7 +2894,7 @@ export class MockBackend {
     });
     if (this.shutdownOutcome === 'disconnect') {
       this.shutdownOutcome = 'no-op';
-      this.change({ ...this.state, activeConnection: null });
+      this.disconnect('unknown');
       return accepted(id);
     }
     const pending = this.state.activeConnection!;
@@ -2763,26 +2938,24 @@ export class MockBackend {
     return success(id, complete);
   }
 
+  private pruneInProgress(): boolean {
+    return !!this.operation && !['completed', 'cancelled', 'failed'].includes(this.operation.status);
+  }
+
   appIdle(): boolean {
-    return !this.state.activeConnection && !this.state.pausedRide && !this.operation;
+    return !this.state.activeConnection && !this.state.pausedRide && !this.pruneInProgress();
   }
   appSessionIds(): string[] {
     return this.sessionCatalog.map((s) => s.sessionId);
   }
   appManifest() {
     if (!this.appIdle()) throw new Error('Disconnect and end any paused ride first');
+    const { autoConnectSavedDeviceId, ...portable } = this.state.settings;
+    void autoConnectSavedDeviceId;
     return structuredClone({
       format: 'float-view-app-transfer',
       version: 1,
-      settings: {
-        ...this.state.settings,
-        revision: 0,
-        safetyDisclaimerAccepted: false,
-        autoConnectSavedDeviceId: null,
-      },
-      autoConnectHistoryId:
-        this.state.savedDevices.find((b) => b.savedDeviceId === this.state.settings.autoConnectSavedDeviceId)
-          ?.deviceHistoryId ?? null,
+      settings: { ...portable, revision: 0, safetyDisclaimerAccepted: false },
       boards: this.state.savedDevices.map((b) => ({
         deviceHistoryId: b.deviceHistoryId,
         name: b.displayName,
@@ -2793,7 +2966,13 @@ export class MockBackend {
       sessions: this.sessionCatalog,
     });
   }
-  importAppManifest(value: ReturnType<MockBackend['appManifest']>, applySettings: boolean) {
+  importAppManifest(
+    value: ReturnType<MockBackend['appManifest']> & {
+      autoConnectHistoryId?: string | null;
+      settings: { autoConnectSavedDeviceId?: string | null };
+    },
+    applySettings: boolean
+  ) {
     if (
       !this.appIdle() ||
       value.format !== 'float-view-app-transfer' ||
@@ -2815,6 +2994,11 @@ export class MockBackend {
       settingsImported: applySettings,
     };
     const histories = new Set(value.boards.map((b) => b.deviceHistoryId));
+    if (
+      value.settings.autoConnectSavedDeviceId != null ||
+      (value.autoConnectHistoryId != null && !histories.has(value.autoConnectHistoryId))
+    )
+      throw new Error('Invalid app transfer');
     if (
       histories.size !== value.boards.length ||
       new Set(value.sessions.map((s) => s.sessionId)).size !== value.sessions.length
@@ -2878,8 +3062,7 @@ export class MockBackend {
           remoteTiltDirectionReversed: direction ?? false,
           revision: this.state.settings.revision + 1,
           safetyDisclaimerAccepted: this.state.settings.safetyDisclaimerAccepted,
-          autoConnectSavedDeviceId:
-            boards.find((b) => b.deviceHistoryId === value.autoConnectHistoryId)?.savedDeviceId ?? null,
+          autoConnectSavedDeviceId: this.state.settings.autoConnectSavedDeviceId,
         }
       : this.state.settings;
     this.autoConnect = 'closed';
@@ -2893,6 +3076,19 @@ export class MockBackend {
     return this.sessionCatalog
       .filter((session) => session.deviceHistoryId === board.deviceHistoryId && session.state !== 'active')
       .map((session) => session.sessionId);
+  }
+
+  historyTiming(sessionId: string) {
+    const session = this.findSession({ sessionId });
+    return {
+      ...(this.sessionCadence.get(sessionId) ?? defaultCadence),
+      retainedResolutionSeconds: session ? this.pruned.get(session)?.resolution : undefined,
+    };
+  }
+
+  historyRevision(sessionId: string): number | null {
+    const session = this.findSession({ sessionId });
+    return session ? (this.pruned.get(session)?.revision ?? 0) : null;
   }
 
   hasSession(sessionId: string): boolean {
@@ -3018,11 +3214,33 @@ export class MockBackend {
     return { value: { items, catalogRevision: this.state.sessionCatalogRevision, nextCursor } };
   }
 
+  /** Keep one operation in a real, cancellable phase until cancellation or interruption. */
+  holdNextPruneAt(phase: 'running' | 'reclaiming'): void {
+    this.heldPrunePhase = phase;
+  }
+
+  simulateInterruptedPrune(): void {
+    if (
+      this.operation?.kind !== 'prune' ||
+      this.operation.scope !== 'all' ||
+      !['queued', 'running', 'reclaiming'].includes(this.operation.status)
+    )
+      return;
+    this.stopPruneTimer();
+    if (!this.nextPruneMember()) {
+      this.finishPrune(this.operation, this.operation.status === 'reclaiming');
+      return;
+    }
+    this.operation = { ...this.operation, status: 'awaitingResume' };
+    this.change({ ...this.state, sessionOperation: this.operation });
+  }
+
   private startOperation(
     kind: SessionOperationState['kind'],
     sessionId: string | null,
     scope: SessionOperationState['scope'],
-    targetResolutionSeconds: number
+    targetResolutionSeconds: number,
+    reviewed: number
   ): SessionOperationState {
     const operation: SessionOperationState = {
       operationId: `${kind}-${this.state.revision + 1}`,
@@ -3031,43 +3249,101 @@ export class MockBackend {
       sessionId,
       scope,
       targetResolutionSeconds,
-      completedSessions: kind === 'prunePreview' ? (scope === 'one' ? 1 : this.sessionCatalog.length) : 0,
-      eligibleSessions: scope === 'one' ? 1 : this.sessionCatalog.length,
+      completedSessions: kind === 'prunePreview' ? reviewed : 0,
+      eligibleSessions: kind === 'prune' && scope === 'one' ? 1 : this.pruneMembers.size,
       error: null,
     };
     this.operation = operation;
     this.change({ ...this.state, sessionOperation: operation });
     if (kind === 'prune') {
-      this.advancePrune(operation, 'running');
+      this.advancePrune(operation);
     }
     return operation;
   }
 
-  private advancePrune(operation: SessionOperationState, status: 'running' | 'reclaiming' | 'completed') {
+  private nextPruneMember() {
+    // Membership follows the previewed object, even if an ID is later reused.
+    for (const member of this.pruneMembers) {
+      if (this.sessionCatalog.includes(member[0])) return member;
+      this.pruneMembers.delete(member[0]);
+    }
+  }
+
+  private advancePrune(operation: SessionOperationState) {
     this.operationTimer = setTimeout(() => {
       this.operationTimer = undefined;
-      if (this.operation?.operationId !== operation.operationId || this.operation.status === 'cancelled') return;
+      if (this.operation !== operation) return;
+      const member = this.nextPruneMember();
+      if (!member) {
+        this.finishPrune(operation, false);
+        return;
+      }
+      const commit = operation.status === 'running';
+      if (commit) {
+        const [item, stored] = member;
+        this.pruned.set(item, {
+          resolution: operation.targetResolutionSeconds!,
+          stored,
+          revision: (this.pruned.get(item)?.revision ?? 0) + 1,
+        });
+        this.pruneMembers.delete(item);
+      }
+      const status = commit ? 'reclaiming' : 'running';
       const next: SessionOperationState = {
         ...operation,
         status,
-        completedSessions: status === 'completed' ? (operation.eligibleSessions ?? 0) : 0,
+        completedSessions: operation.completedSessions + (commit ? 1 : 0),
       };
       this.operation = next;
-      this.change({
-        ...this.state,
-        sessionCatalogRevision: this.state.sessionCatalogRevision + (status === 'completed' ? 1 : 0),
-        sessionOperation: next,
-      });
-      if (status !== 'completed') this.advancePrune(operation, status === 'running' ? 'reclaiming' : 'completed');
+      this.change({ ...this.state, sessionOperation: next }, commit);
+      if (this.operation === next && status !== this.heldPrunePhase) this.advancePrune(next);
     }, 10);
     this.operationTimer.unref?.();
   }
 
-  private cancelOperation(): SessionOperationState {
-    const operation = this.operation!;
+  private finishPrune(operation: SessionOperationState, cleanupPending: boolean) {
+    const completed: SessionOperationState = {
+      ...operation,
+      status: 'completed',
+      // A single skipped ride completes its job without committing a prune.
+      completedSessions: operation.scope === 'one' ? 1 : operation.completedSessions,
+      pruneOutcome: this.pruneOutcome(operation, operation.completedSessions, cleanupPending),
+    };
+    this.operation = completed;
+    this.change({ ...this.state, sessionOperation: completed });
+    if (cleanupPending) {
+      // Simulate deferred space recovery without restarting the batch or replacing a newer job.
+      setTimeout(() => {
+        if (this.operation === completed) this.finishPrune(completed, false);
+      }, 10).unref?.();
+    }
+  }
+
+  private pruneOutcome(operation: SessionOperationState, prunedSessions: number, cleanupPending: boolean) {
+    return {
+      prunedSessions,
+      unchangedSessions: Math.max(0, (operation.eligibleSessions ?? 0) - prunedSessions),
+      recoveredBytes: null,
+      cleanupPending,
+      cleanupIncomplete: false,
+    };
+  }
+
+  private stopPruneTimer() {
     if (this.operationTimer) clearTimeout(this.operationTimer);
     this.operationTimer = undefined;
-    const cancelled = { ...operation, status: 'cancelled' as const };
+    this.heldPrunePhase = undefined;
+  }
+
+  private cancelOperation(): SessionOperationState {
+    const operation = this.operation!;
+    if (!this.pruneInProgress()) return operation;
+    this.stopPruneTimer();
+    const cancelled = {
+      ...operation,
+      status: 'cancelled' as const,
+      pruneOutcome: this.pruneOutcome(operation, operation.completedSessions, operation.status === 'reclaiming'),
+    };
     this.operation = cancelled;
     this.change({ ...this.state, sessionOperation: cancelled });
     return cancelled;
@@ -3220,6 +3496,14 @@ export class MockBackend {
         JSON.stringify(previous.controllerConnection) !== JSON.stringify(active.controllerConnection))
     )
       this.captureConnectionContext(active, previous?.state !== 'ready');
+    if (
+      active?.state === 'ready' &&
+      active.refloatConfiguration?.currentLoaded &&
+      (!previous?.refloatConfiguration?.currentLoaded ||
+        previous.state !== 'ready' ||
+        previous.activeSession?.sessionId !== active.activeSession?.sessionId)
+    )
+      this.captureTune(active);
     const estimate = this.battery.update(
       next.activeConnection,
       this.profiles.get(next.activeConnection?.savedDeviceId ?? '')
@@ -3318,6 +3602,16 @@ export class MockBackend {
                 ? 'notReady'
                 : null;
       next = { ...next, speedCalibration: { ...c, applyAvailable: reason === null, applyBlockReason: reason } };
+    }
+    const sample = next.activeConnection?.latestSample;
+    if (next.activeConnection?.activeSession && sample && sample.sequence !== previous?.latestSample?.sequence) {
+      this.observedRiding ||= sample.rideState === 'riding';
+      this.recordedFault ||=
+        sample.firmwareFault !== null ||
+        sample.stopCondition === 'imuTimeout' ||
+        sample.fatalErrorLatched === true ||
+        sample.faultHistory.length > 0 ||
+        sample.imuTimeoutHistory.length > 0;
     }
     this.state = {
       ...next,

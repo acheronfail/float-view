@@ -20,6 +20,7 @@ import {
   paginateEvents,
   paginateSamples,
   reduceSeries,
+  reduceEnergy,
   type ReferenceEvent,
   type ReferenceSample,
 } from '../src/lib/backend/session-reference.ts';
@@ -366,14 +367,13 @@ function createWebSocketServer(
 }
 
 function mockSessionDataResult(request: SessionDataRequest): Record<string, unknown> {
-  if (request.snapshot.historyRevision !== 0) {
-    throw new Error('Published session history revision is stale');
+  if (!activeMockBackend || request.snapshot.historyRevision !== activeMockBackend.historyRevision(request.sessionId)) {
+    throw new Error('Session history is missing or stale');
   }
-  const source: ReferenceSample[] = [
-    { elapsedMs: 0, sequence: 0, values: detailedSeriesValues({ packVoltageV: 60, speedKph: 0 }) },
-    { elapsedMs: 60_000, sequence: 1, values: detailedSeriesValues({ packVoltageV: 55, speedKph: 20 }) },
-  ].filter((row) => row.elapsedMs >= request.range.startElapsedMs && row.elapsedMs <= request.range.endElapsedMs);
-  if (request.kind === 'markers' || request.kind === 'connectionContexts') {
+  if (request.kind === 'rideTime') {
+    return { ...request, intervals: activeMockBackend?.rideTimeIntervals(request.sessionId, request.snapshot) ?? [] };
+  }
+  if (request.kind === 'markers' || request.kind === 'connectionContexts' || request.kind === 'tuneHistory') {
     const key = JSON.stringify([request.kind, request.sessionId, request.snapshot, request.range]);
     const cursor = request.cursor ? JSON.parse(Buffer.from(request.cursor, 'base64url').toString()) : null;
     if (
@@ -384,7 +384,9 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
     const rows = (
       request.kind === 'markers'
         ? (activeMockBackend?.markerRows(request.sessionId) ?? [])
-        : (activeMockBackend?.contextRows(request.sessionId) ?? [])
+        : request.kind === 'tuneHistory'
+          ? activeMockBackend.tuneRows(request.sessionId)
+          : (activeMockBackend?.contextRows(request.sessionId) ?? [])
     ).filter(
       (m) =>
         m.sequence <= request.snapshot.committedEventSequence &&
@@ -394,14 +396,42 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
     const offset = cursor?.offset ?? 0;
     return {
       ...request,
-      [request.kind === 'markers' ? 'markers' : 'contexts']: rows.slice(offset, offset + request.limit),
+      [request.kind === 'markers' ? 'markers' : request.kind === 'tuneHistory' ? 'tunes' : 'contexts']: rows.slice(
+        offset,
+        offset + request.limit
+      ),
       nextCursor:
         offset + request.limit < rows.length
           ? Buffer.from(JSON.stringify({ key, offset: offset + request.limit })).toString('base64url')
           : null,
     };
   }
+  const source: ReferenceSample[] = [
+    { elapsedMs: 0, sequence: 0, values: detailedSeriesValues({ packVoltageV: 60, speedKph: 0 }) },
+    { elapsedMs: 60_000, sequence: 1, values: detailedSeriesValues({ packVoltageV: 55, speedKph: 20 }) },
+  ].filter(
+    (row) =>
+      ((request.kind === 'series' && request.energyIntervals) || row.elapsedMs >= request.range.startElapsedMs) &&
+      row.elapsedMs <= request.range.endElapsedMs
+  );
+  const timing = activeMockBackend.historyTiming(request.sessionId);
+  if (request.kind === 'series' || request.kind === 'samples') {
+    const intervals = activeMockBackend.rideTimeIntervals(request.sessionId, request.snapshot);
+    for (const row of source)
+      row.rideState = intervals.some(([start, end]) => start <= row.elapsedMs && row.elapsedMs < end)
+        ? 'riding'
+        : 'idle';
+  }
   if (request.kind === 'series') {
+    if (request.energyIntervals)
+      return {
+        kind: 'series',
+        sessionId: request.sessionId,
+        snapshot: request.snapshot,
+        range: request.range,
+        gapPolicy: request.gapPolicy,
+        ...reduceEnergy(source, request, timing),
+      };
     return {
       kind: 'series',
       sessionId: request.sessionId,
@@ -413,7 +443,7 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
         source:
           name === 'motorLoad' || name === 'batteryLoad' || name === 'estimatedBatteryLevel' ? 'extension' : 'stable',
       })),
-      columns: reduceSeries(source, request.fields, request.range, request.buckets, request.gapPolicy),
+      columns: reduceSeries(source, request.fields, request.range, request.buckets, request.gapPolicy, timing),
     };
   }
   if (request.kind === 'samples') {
@@ -427,16 +457,14 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
     ) {
       throw new Error('Cursor does not match the requested snapshot');
     }
-    const page = paginateSamples(source, request.limit, cursor);
+    const page = paginateSamples(source, request.limit, cursor, timing);
     const rows = page.rows;
-    if (rows.length && rows.length < source.length) {
-      const last = rows.at(-1)!;
+    if (page.nextKey) {
       nextCursor = encodeCursor({
         sessionId: request.sessionId,
         snapshot: request.snapshot,
         range: request.range,
-        elapsedMs: last.elapsedMs,
-        sequence: last.sequence,
+        ...page.nextKey,
       });
     }
     return {
@@ -450,6 +478,7 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
         source:
           name === 'motorLoad' || name === 'batteryLoad' || name === 'estimatedBatteryLevel' ? 'extension' : 'stable',
       })),
+      automaticGapAfter: page.automaticGapAfter,
       elapsedMs: rows.map((row) => row.elapsedMs),
       sequence: rows.map((row) => row.sequence),
       values: Object.fromEntries(
@@ -603,7 +632,15 @@ export function simulateMockSpeedCalibrationResult(mm: number, supported = true)
   activeMockBackend?.simulateSpeedCalibrationResult(mm, supported);
 }
 
+export function holdNextPruneAt(phase: 'running' | 'reclaiming'): void {
+  activeMockBackend?.holdNextPruneAt(phase);
+}
+
 /** Native lifecycle stand-in for deterministic integration tests, independent of sockets. */
+export function simulateInterruptedPrune(): void {
+  activeMockBackend?.simulateInterruptedPrune();
+}
+
 export function simulateMockForeground(foreground: boolean): void {
   activeMockBackend?.simulateForeground(foreground);
 }

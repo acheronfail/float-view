@@ -7,7 +7,7 @@ import { ConformanceClient } from '../src/client.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
-  test(`${name}: fault banner, contextual clear and conditional danger menu`, { timeout: 90_000 }, async () => {
+  test(`${name}: fault banner, contextual clear and neutral history menu`, { timeout: 90_000 }, async () => {
     const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
     const endpoint = getMockBootstrap(port);
     const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
@@ -80,14 +80,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         });
       });
       await page.goto(`${endpoint.origin}/#/live`);
-      const banner = page.getByRole('button', { name: /Open fault history:/ });
+      const banner = page.getByRole('button', { name: /Open faults and errors:/ });
       await banner.waitFor();
       await banner.click({ button: 'right' });
-      const dialog = page.getByRole('dialog', { name: 'Fault history', exact: true });
+      const dialog = page.getByRole('dialog', { name: 'Faults and errors', exact: true });
       assert.equal(await dialog.count(), 0);
       await banner.tap();
       await dialog.getByText(/check the fault log in VESC Tool/).waitFor();
-      await dialog.getByText('No fault details recorded for this ride.', { exact: true }).waitFor();
+      await dialog.getByText('No details recorded for this ride.', { exact: true }).waitFor();
       const clear = dialog.getByRole('button', { name: 'Clear fatal error', exact: true });
       assert.equal(await clear.isEnabled(), true);
       for (const width of [320, 390]) {
@@ -117,14 +117,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await banner.waitFor({ state: 'hidden' });
       const menu = page.getByRole('button', { name: 'Board actions', exact: true });
       await menu.tap();
-      assert.equal(await page.getByRole('button', { name: 'Fault history…', exact: true }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Faults and errors…', exact: true }).count(), 0);
       assert.equal(await page.getByRole('button', { name: 'Clear fatal error', exact: true }).count(), 0);
       await page.keyboard.press('Escape');
       phase = 'history';
       await menu.tap();
-      const history = page.getByRole('button', { name: 'Fault history…', exact: true });
+      const history = page.getByRole('button', { name: 'Faults and errors…', exact: true });
       await history.waitFor();
-      assert.equal(await history.evaluate((el) => el.classList.contains('text-danger')), true);
+      assert.equal(await history.getAttribute('data-action-appearance'), 'normal');
       await history.focus();
       await page.keyboard.press('Enter');
       await dialog.getByText('Overvoltage', { exact: true }).waitFor();

@@ -3,14 +3,6 @@ import type { TelemetrySample } from './telemetry.ts';
 
 export type RefloatBooleanControl = 'package' | 'flywheel' | 'leds' | 'headlights';
 export type RefloatProductControl = RefloatBooleanControl | 'lightingQuery' | 'clearFatalError';
-export type RefloatControlFamily = 'legacy' | 'stable';
-
-export interface RefloatControlProfile {
-  version: RefloatVersion;
-  family: RefloatControlFamily;
-  fatalClearAvailable: boolean;
-}
-
 export interface RefloatControlRouteContext {
   selectedCanId?: number;
   requestCanId?: number;
@@ -29,11 +21,6 @@ export type RefloatControlRejection = 'malformed' | 'wrong_route' | 'read_only' 
 export type RefloatControlDecodeResult =
   { accepted: true; value: DecodedRefloatControl } | { accepted: false; reason: RefloatControlRejection };
 
-export function refloatControlProfile(version: RefloatVersion): RefloatControlProfile {
-  const family = refloatCodecs[version].controlFamily;
-  return { version, family, fatalClearAvailable: family === 'stable' };
-}
-
 export function decodeRefloatProductControl(
   version: RefloatVersion,
   payload: Uint8Array,
@@ -50,7 +37,7 @@ export function decodeRefloatProductControl(
     return { accepted: false, reason: 'malformed' };
   }
 
-  const profile = refloatControlProfile(version);
+  const profile = refloatCodecs[version];
   switch (payload[2]) {
     case 12:
       if (payload.length !== 4 || (payload[3] !== 0 && payload[3] !== 1)) return malformed();
@@ -69,11 +56,11 @@ export function decodeRefloatProductControl(
       }
       return { accepted: true, value: { control: 'flywheel', enabled: payload[3] === 0x81 } };
     case 202:
-      if (profile.family !== 'legacy') return unsupported();
+      if (profile.lightingCommand !== 202) return unsupported();
       if (payload.length !== 5 || !validLighting(payload[3], payload[4])) return malformed();
       return lighting(payload[3]!, payload[4]!);
     case 20:
-      if (profile.family !== 'stable') return unsupported();
+      if (profile.lightingCommand !== 20) return unsupported();
       if (
         payload.length !== 8 ||
         payload[3] !== 0 ||
@@ -223,7 +210,7 @@ export class RefloatControlModel {
       ledsEnabled: true,
       headlightsEnabled: true,
       fatalErrorActive: false,
-      fatalErrorLatched: refloatControlProfile(version).fatalClearAvailable,
+      fatalErrorLatched: refloatCodecs[version].fatalClearAvailable,
       ...initial,
     };
   }
@@ -236,7 +223,7 @@ export class RefloatControlModel {
     if (!decoded.accepted) return decoded;
     const value = decoded.value;
     if (value.control === 'lightingQuery') {
-      const command = refloatControlProfile(this.version).family === 'legacy' ? 202 : 20;
+      const command = refloatCodecs[this.version].lightingCommand;
       return {
         accepted: true,
         response: Uint8Array.of(
@@ -273,7 +260,7 @@ export class RefloatControlModel {
         const flags = value.lightingFlags ?? 0;
         if (mask & 1) this.state.ledsEnabled = flags & 1 ? true : false;
         if (mask & 2) this.state.headlightsEnabled = flags & 2 ? true : false;
-        const command = refloatControlProfile(this.version).family === 'legacy' ? 202 : 20;
+        const command = refloatCodecs[this.version].lightingCommand;
         return {
           accepted: true,
           response: Uint8Array.of(
@@ -334,7 +321,12 @@ export class RefloatControlModel {
       }
       return result;
     }
-    if (!this.version.startsWith('1.2.') || payload[0] !== 36 || payload[2] !== 31 || payload.length < 9)
+    if (
+      refloatCodecs[this.version].alertProfile === 'none' ||
+      payload[0] !== 36 ||
+      payload[2] !== 31 ||
+      payload.length < 9
+    )
       return payload;
     const result = payload.slice();
     new DataView(result.buffer).setUint32(5, this.clockTicks(), false);

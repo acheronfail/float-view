@@ -4,6 +4,7 @@ import { BmsConfigurationModel, bmsConfigurationFixtures } from '../fixture/bms-
 import { FrameAssembler } from '../fixture/frame.ts';
 import { canonicalCanBms, canonicalDirectBms, softwareBmsScenarios } from '../fixture/scenarios.ts';
 import { ConformanceClient, ConformanceError } from '../src/client.ts';
+import { assertMethodCoverage } from '../src/method-coverage.ts';
 import { makeDirectTarget } from '../targets/direct.ts';
 import type { BackendResult } from '../../frontend/src/lib/backend/contract.ts';
 
@@ -87,6 +88,7 @@ for (const version of ['6.00', '6.06'] as const) {
       }
       assert.equal(model.writes, 0);
       const written = await client.request('bms.configuration.write', request);
+      assertMethodCoverage('bmsConfiguration', client);
       assert.equal(written.matches, true);
       assert.deepEqual(written.values, request.values);
       assert.equal(

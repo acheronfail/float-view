@@ -178,14 +178,16 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             }
         }
       }
-      const fields = liveWidgetFields.filter((field) => !['empty', 'headlights', 'leds'].includes(field));
+      const fields = liveWidgetFields.filter(
+        (field) => field !== 'empty' && field !== 'headlights' && field !== 'leds' && field !== 'themeToggle'
+      );
       await page.setViewportSize({ width: 390, height: 900 });
       for (let offset = 0; offset < fields.length; offset += 24) {
         await show(
           fields.slice(offset, offset + 24).map((field): DashboardWidget => ({
             id: field,
             kind: 'reading',
-            field: field as Extract<DashboardWidget, { kind: 'reading' }>['field'],
+            field,
             presentation: 'number',
             size: { columns: 1, rows: 1 },
           }))

@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { chromium, webkit } from 'playwright';
-// This frontend module is checked by Svelte/Vite's resolver, not NodeNext.
-const { buildPathSegments } = await import(
-  new URL('../../frontend/src/lib/features/sessions/history-geometry.ts', import.meta.url).href
+import { runnerImport } from 'vite';
+
+// Resolve the same extensionless imports and $lib alias as the frontend.
+const lib = fileURLToPath(new URL('../../frontend/src/lib', import.meta.url));
+const {
+  module: { buildPathSegments },
+} = await runnerImport<{ buildPathSegments: (series: unknown, options: unknown) => string[] }>(
+  `${lib}/features/sessions/history-geometry.ts`,
+  { configFile: false, resolve: { alias: { $lib: lib } } }
 );
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {

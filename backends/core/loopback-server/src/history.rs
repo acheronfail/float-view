@@ -22,6 +22,7 @@ impl Backend {
             "range",
             "fields",
             "buckets",
+            "energyIntervals",
             "gapPolicy",
             "mode",
             "limit",
@@ -34,11 +35,16 @@ impl Backend {
             "events",
             "locations",
             "markers",
+            "tuneHistory",
             "connectionContexts",
+            "rideTime",
         ]
         .contains(&kind.as_str())
         {
             return Err(Failure::InvalidRequest);
+        }
+        if kind == "tuneHistory" {
+            p.only(&["kind", "sessionId", "snapshot", "range", "limit", "cursor"])?;
         }
         let id = p.text("sessionId")?;
         let snapshot: PublishedBoundary = serde_json::from_value(request["snapshot"].clone())
@@ -60,6 +66,13 @@ impl Backend {
             .any(|n| *n > max)
         {
             return Err(Failure::InvalidRequest);
+        }
+        if kind == "rideTime" {
+            p.only(&["kind", "sessionId", "snapshot", "range"])?;
+            if range.start_elapsed_ms != 0 || range.end_elapsed_ms != snapshot.committed_elapsed_ms
+            {
+                return Err(Failure::InvalidRequest);
+            }
         }
         let fields = if kind == "series" || kind == "samples" {
             let fields: Vec<String> = serde_json::from_value(request["fields"].clone())
@@ -98,9 +111,11 @@ impl Backend {
                     .ok_or(Failure::InvalidRequest)?;
                 gap_seconds = Some(gap);
             }
-        } else {
+        } else if kind != "rideTime" {
             limit = p.number("limit")? as usize;
-            let maximum = if kind == "connectionContexts" {
+            let maximum = if kind == "tuneHistory" {
+                float_view_application_runtime::session::MAX_TUNE_PAGE
+            } else if kind == "connectionContexts" {
                 float_view_application_runtime::session::MAX_CONTEXT_PAGE
             } else if kind == "markers" {
                 256
@@ -116,6 +131,42 @@ impl Backend {
                 return Err(Failure::InvalidRequest);
             }
         }
+        let energy_intervals = if let Some(raw) = request.get("energyIntervals") {
+            p.only(&[
+                "kind",
+                "sessionId",
+                "snapshot",
+                "range",
+                "fields",
+                "gapPolicy",
+                "buckets",
+                "energyIntervals",
+            ])?;
+            let intervals: Vec<[u64; 3]> =
+                serde_json::from_value(raw.clone()).map_err(|_| Failure::InvalidRequest)?;
+            let valid_fields = match fields.as_slice() {
+                [a] => matches!(a.as_str(), "wattHoursDrawnWh" | "wattHoursChargedWh"),
+                [a, b] => a == "wattHoursDrawnWh" && b == "wattHoursChargedWh",
+                _ => false,
+            };
+            if kind != "series"
+                || !valid_fields
+                || intervals.is_empty()
+                || intervals.len() > 128
+                || intervals[0][0] != range.start_elapsed_ms
+                || intervals.last().unwrap()[1] != range.end_elapsed_ms
+                || intervals
+                    .iter()
+                    .any(|[a, b, n]| a > b || !(1..=1024).contains(n))
+                || intervals.windows(2).any(|pair| pair[0][1] >= pair[1][0])
+                || intervals.iter().map(|w| w[2]).sum::<u64>() != buckets as u64
+            {
+                return Err(Failure::InvalidRequest);
+            }
+            Some(intervals)
+        } else {
+            None
+        };
         let raw_cursor = p.nullable("cursor")?;
         if raw_cursor.as_ref().is_some_and(|c| c.len() > 512) {
             return Err(Failure::InvalidRequest);
@@ -126,7 +177,9 @@ impl Backend {
             && let Some(raw) = &raw_cursor
         {
             let c = decode_cursor(raw, 512)?;
-            if (["markers", "connectionContexts"].contains(&kind.as_str()) && c["k"] != kind)
+            if ((["markers", "connectionContexts", "tuneHistory"].contains(&kind.as_str())
+                || c["k"] == "tuneHistory")
+                && c["k"] != kind)
                 || c["v"] != 1
                 || c["s"] != id
                 || c["b"] != request["snapshot"]
@@ -179,6 +232,7 @@ impl Backend {
             limit,
             buckets,
             gap_seconds,
+            energy_intervals,
             after_elapsed_ms,
             after_sequence,
             location_cursor: if kind == "locations" {
@@ -200,7 +254,17 @@ impl Backend {
             Ok(encoded)
         };
         match (kind.as_str(), result) {
-            ("series", HistoryResult::SeriesColumns(columns)) => {
+            ("rideTime", HistoryResult::RideTime(intervals)) => {
+                response["intervals"] = json!(intervals);
+            }
+            ("series", HistoryResult::SeriesColumns(columns, resets)) => {
+                let mut fields = fields;
+                if let Some(resets) = resets {
+                    if fields.len() == 2 {
+                        fields.push("netEnergyWh".into());
+                    }
+                    response["energyResets"]=json!(resets.into_iter().map(|[elapsed,sequence]|json!({"elapsedMs":elapsed,"sequence":sequence})).collect::<Vec<_>>());
+                }
                 let mut count = 0;
                 for field in &fields {
                     let column = columns.get(field).ok_or(Failure::Internal)?;
@@ -226,6 +290,12 @@ impl Backend {
                 response["fields"] = projection::descriptors(&fields, &metadata.extension_fields);
                 response["elapsedMs"] =
                     json!(points.iter().map(|p| p.elapsed_ms).collect::<Vec<_>>());
+                response["automaticGapAfter"] = json!(
+                    points
+                        .iter()
+                        .map(|p| p.automatic_gap_after)
+                        .collect::<Vec<_>>()
+                );
                 response["sequence"] = json!(points.iter().map(|p| p.sequence).collect::<Vec<_>>());
                 response["values"] = json!(
                     fields
@@ -245,6 +315,15 @@ impl Backend {
                 } else {
                     Value::Null
                 };
+            }
+            ("tuneHistory", HistoryResult::TuneHistory(rows)) => {
+                response["nextCursor"] = if more {
+                    let last = rows.last().ok_or(Failure::Internal)?;
+                    json!(make_cursor(last.elapsed_ms, last.sequence)?)
+                } else {
+                    Value::Null
+                };
+                response["tunes"] = json!(rows);
             }
             ("connectionContexts", HistoryResult::ConnectionContexts(rows)) => {
                 response["contexts"] = json!(

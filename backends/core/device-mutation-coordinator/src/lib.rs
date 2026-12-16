@@ -1,9 +1,7 @@
-//! Connection-scoped device-mutation authorization and serialization.
+//! Authorizes and serializes device mutations within a connection.
 //!
-//! This safe candidate retains only bounded semantic state and returns exact
-//! scheduler facts for a future Rust application coordinator to execute. It
-//! owns no scheduler, transport, frame stream, clock, callback, persistence,
-//! host ABI, or OS behavior and remains unselected by every production host.
+//! The coordinator tracks pending mutations and returns request details for
+//! the connection's shared scheduler. The caller handles framing and writes.
 
 #![forbid(unsafe_code)]
 

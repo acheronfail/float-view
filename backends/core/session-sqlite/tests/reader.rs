@@ -290,6 +290,68 @@ fn fixture(directory: &TestDirectory, name: &str) -> (std::path::PathBuf, Publis
 }
 
 #[test]
+fn exact_pages_and_series_share_phase_and_resolution_gaps() {
+    let directory = TestDirectory::new();
+    let path = directory.file("gaps.sqlite3");
+    let mut writer = SessionWriter::create(&path, metadata()).unwrap();
+    let mut rows = [
+        sample(1, 0),
+        sample(2, 2_000),
+        sample(3, 4_000),
+        sample(4, 5_000),
+    ];
+    for row in &mut rows {
+        row.speed_kph = Some(10.0);
+    }
+    rows[1].ride_state = RideState::Riding;
+    rows[3].ride_state = RideState::Riding;
+    writer.append_samples(&rows).unwrap();
+    // The phase boundaries above are protected. Give pruning removable rows outside the window.
+    let tail: Vec<_> = (5..40)
+        .map(|i| {
+            let mut row = sample(i, 6000 + i * 10);
+            row.ride_state = RideState::Riding;
+            row
+        })
+        .collect();
+    writer.append_samples(&tail).unwrap();
+    writer.close().unwrap();
+    let fields = ["speedKph".to_owned()];
+    for pruned in [false, true] {
+        if pruned {
+            let mut pruner = float_view_session_sqlite::SessionPruner::open(&path).unwrap();
+            let plan = pruner.preview(2).unwrap();
+            pruner.commit(plan, 1_010_000).unwrap();
+            pruner.close().unwrap();
+        }
+        let mut reader = SessionReader::open(&path).unwrap();
+        let boundary = PublishedBoundary::from(&reader.marker().unwrap());
+        assert_eq!(
+            reader.metadata().unwrap().retained_resolution_seconds,
+            if pruned { 2 } else { 0 }
+        );
+        let page = reader
+            .sample_page(&fields, 0, 5000, 2, None, boundary)
+            .unwrap();
+        assert!(!page.rows[0].automatic_gap_after);
+        assert_eq!(page.rows[1].automatic_gap_after, !pruned);
+        let end = reader
+            .sample_page(&fields, 0, 5000, 2, page.next, boundary)
+            .unwrap();
+        assert!(end.rows.iter().all(|r| !r.automatic_gap_after));
+        let clipped = reader
+            .sample_page(&fields, 0, 2000, 2, None, boundary)
+            .unwrap();
+        assert!(!clipped.rows[1].automatic_gap_after);
+        let series = reader
+            .reduce_series(&fields, 0, 5000, 8, GapPolicy::Automatic, boundary)
+            .unwrap();
+        let after = u32::from(!pruned);
+        assert_eq!(series.columns[0].generations, [0, 0, after, after]);
+    }
+}
+
+#[test]
 fn literal_requests_project_metadata_fields_pages_and_reduction() {
     assert_eq!(data_lines(REQUESTS).len(), 8);
     assert_eq!(data_lines(EXPECTED).len(), 8);
@@ -871,4 +933,170 @@ fn recorded_fields_include_zero_and_track_first_value_without_registering_nulls(
     assert_eq!(fields[0].first_sequence, 1);
     assert_eq!(fields[1].name, "atrSpeedBoost");
     assert_eq!(fields[1].first_sequence, 2);
+}
+
+#[test]
+fn review_energy_preserves_resets_and_gaps_across_cached_ranges_and_replacements() {
+    use float_view_session_sqlite::ReadCache;
+    let dir = TestDirectory::new();
+    let path = dir.file("energy.sqlite3");
+    let mut writer = recording_break_fixture(&path);
+    let rows = [
+        (80., 30.),
+        (90., 34.),
+        (5., 2.),
+        (25., 8.),
+        (0., 0.),
+        (7., 1.),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, (d, r))| {
+        let mut row = sample(i as u64 + 1, i as u64 * 1000);
+        row.watt_hours_drawn_wh = Some(d);
+        row.watt_hours_charged_wh = Some(r);
+        row
+    })
+    .collect::<Vec<_>>();
+    writer.append_samples(&rows).unwrap();
+    let boundary = PublishedBoundary::from(&writer.marker().unwrap());
+    let cache = ReadCache::default();
+    let open = || SessionReader::open_for_review(&path, Default::default(), &cache).unwrap();
+    let fields = [
+        "wattHoursDrawnWh".to_owned(),
+        "wattHoursChargedWh".to_owned(),
+    ];
+    let full = open()
+        .reduce_energy(&fields, &[[0, 5000, 16]], GapPolicy::Automatic, boundary)
+        .unwrap();
+    assert_eq!(full.resets, [[2000, 3], [4000, 5]]);
+    assert_eq!(full.columns[0].values, [0., 10., 10., 30., 30., 37.]);
+    assert_eq!(full.columns[2].values, [0., 6., 6., 20., 20., 26.]);
+    let filtered = open()
+        .reduce_energy(
+            &fields,
+            &[[2900, 3100, 1], [4900, 5000, 1]],
+            GapPolicy::Automatic,
+            boundary,
+        )
+        .unwrap();
+    assert_eq!(filtered.columns[2].values, [20., 26.]);
+    assert_ne!(
+        filtered.columns[2].generations[0],
+        filtered.columns[2].generations[1]
+    );
+    assert!(filtered.resets.is_empty());
+    let prefix = open()
+        .reduce_energy(
+            &fields,
+            &[[0, 5000, 16]],
+            GapPolicy::Automatic,
+            PublishedBoundary {
+                sample_sequence: 3,
+                ..boundary
+            },
+        )
+        .unwrap();
+    assert_eq!(prefix.columns[0].values, [0., 10., 10.]);
+    let lone = open()
+        .reduce_energy(
+            &fields[1..],
+            &[[0, 5000, 16]],
+            GapPolicy::ExplicitMilliseconds(200),
+            boundary,
+        )
+        .unwrap();
+    assert_eq!(lone.columns.len(), 1);
+    assert_eq!(lone.columns[0].values, [0., 4., 4., 10., 10., 11.]);
+    assert!(lone.columns[0].generations.windows(2).all(|g| g[0] != g[1]));
+    // Same published boundary, changed WAL. A stale index would return 11 Wh.
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "UPDATE sample SET watt_hours_charged_wh=4 WHERE sequence=6",
+            [],
+        )
+        .unwrap();
+    let updated = open()
+        .reduce_energy(
+            &fields[1..],
+            &[[0, 5000, 16]],
+            GapPolicy::Automatic,
+            boundary,
+        )
+        .unwrap();
+    assert_eq!(updated.columns[0].values.last(), Some(&14.));
+    writer.close().unwrap();
+    open().close().unwrap();
+    fs::write(&path, b"invalid").unwrap();
+    assert!(SessionReader::open_for_review(&path, Default::default(), &cache).is_err());
+    assert_eq!(fs::read(&path).unwrap(), b"invalid");
+}
+
+#[test]
+fn cached_windows_match_fresh_reads_across_ranges_policies_and_file_changes() {
+    use float_view_session_sqlite::{InterruptionReason, ReadCache};
+    let directory = TestDirectory::new();
+    let path = directory.file("windows.sqlite3");
+    let mut writer = recording_break_fixture(&path);
+    let mut samples = [
+        sample(1, 0),
+        sample(2, 500),
+        sample(3, 500),
+        sample(4, 700),
+        sample(5, 8000),
+        sample(6, 8001),
+    ];
+    for (i, row) in samples.iter_mut().enumerate() {
+        row.speed_kph = (i != 2).then_some([1., 100., 0., -2., 3., 4.][i]);
+        row.extensions.push(extension("fixtureValue", i as f64));
+    }
+    writer.append_samples(&samples[..3]).unwrap();
+    let prefix = PublishedBoundary::from(&writer.marker().unwrap());
+    writer
+        .interrupt_recording(InterruptionReason::Pause, 1_001_000)
+        .unwrap();
+    writer.append_samples(&samples[3..]).unwrap();
+    let boundary = PublishedBoundary::from(&writer.marker().unwrap());
+    let cache = ReadCache::default();
+    let open = || SessionReader::open_for_review(&path, Default::default(), &cache).unwrap();
+    let fields = ["speedKph".to_owned(), "fixtureValue".to_owned()];
+    let all = open()
+        .reduce_series(&fields, 0, 9000, 1, GapPolicy::Automatic, boundary)
+        .unwrap();
+    assert!(all.columns[0].values.contains(&100.));
+    for (start, end, buckets) in [
+        (0, 9000, 32),
+        (500, 500, 3),
+        (501, 699, 2),
+        (500, 8000, 1),
+        (700, 8001, 4),
+    ] {
+        for policy in [GapPolicy::Automatic, GapPolicy::ExplicitMilliseconds(9000)] {
+            let result = open()
+                .reduce_series(&fields, start, end, buckets, policy, boundary)
+                .unwrap();
+            let fresh = SessionReader::open(&path)
+                .unwrap()
+                .reduce_series(&fields, start, end, buckets, policy, boundary)
+                .unwrap();
+            assert_eq!(result, fresh);
+        }
+    }
+    let old = open()
+        .reduce_series(&fields, 0, 9000, 8, GapPolicy::Automatic, prefix)
+        .unwrap();
+    assert_eq!(old.source_rows, 3);
+    let full = open()
+        .reduce_series(&fields, 0, 9000, 8, GapPolicy::Automatic, boundary)
+        .unwrap();
+    assert_eq!(full.source_rows, 6);
+    Connection::open(&path)
+        .unwrap()
+        .execute("UPDATE sample SET speed_kph=42 WHERE sequence=2", [])
+        .unwrap();
+    let changed = open()
+        .reduce_series(&fields, 500, 500, 1, GapPolicy::Automatic, boundary)
+        .unwrap();
+    assert_eq!(changed.columns[0].values, [42.]);
 }

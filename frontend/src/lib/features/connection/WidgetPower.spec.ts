@@ -8,8 +8,8 @@ import GaugePower from './WidgetPower.svelte';
 describe('battery power gauge', () => {
   it('rounds one estimate for text, gauge fill, color and accessibility', () => {
     const estimate = { ...emptyEstimate(), level: 0.1949, seriesCount: 20 };
-    const sample = { packVoltageV: 72, batteryLevel: 0.8, charging: true } as LiveSample;
-    const { body } = render(GaugePower, { props: { sample, estimate } });
+    const sample = { packVoltageV: 72, batteryLevel: 0.8, charging: false } as LiveSample;
+    const { body } = render(GaugePower, { props: { sample, estimate, charging: true } });
     expect(estimatedBatteryPercent(estimate)).toBe(19);
     expect(body).toContain('19%');
     expect(body).toContain('aria-valuenow="19"');
@@ -23,7 +23,7 @@ describe('battery power gauge', () => {
   });
   it('does not substitute controller charge when the estimate is unavailable', () => {
     const sample = { packVoltageV: 72, batteryLevel: 0.8, charging: false } as LiveSample;
-    const { body } = render(GaugePower, { props: { sample, estimate: emptyEstimate() } });
+    const { body } = render(GaugePower, { props: { sample, charging: false, estimate: emptyEstimate() } });
     expect(body).not.toMatch(/<output[^>]*>80%<\/output>/);
     expect(body).toContain('72.0 V');
     expect(body).toContain('width: 0%');
@@ -31,18 +31,17 @@ describe('battery power gauge', () => {
     expect(body).not.toContain('aria-valuenow=');
   });
 
-  it('shows pack and per-cell voltage when the configured series count is available', () => {
-    const sample = {
-      packVoltageV: 75.6,
-      batteryLevel: 0.64,
-      charging: false,
-    } as LiveSample;
-    const { body } = render(GaugePower, {
-      props: { sample, estimate: { ...emptyEstimate(), level: 0.5, seriesCount: 18 } },
-    });
-
-    expect(body).toContain('75.6 V');
-    expect(body).toContain('4.20 V');
+  it.each([
+    { packVoltageV: 75.6, seriesCount: 18, pack: '75.6 V', cell: '4.20 V' },
+    { packVoltageV: 0, seriesCount: 18, pack: '0.0 V', cell: '0.00 V' },
+    { packVoltageV: 0, seriesCount: null, pack: '0.0 V', cell: null },
+  ])('shows $pack with series count $seriesCount', ({ packVoltageV, seriesCount, pack, cell }) => {
+    const sample = { packVoltageV } as LiveSample;
+    const estimate = { ...emptyEstimate(), level: 0.5, seriesCount };
+    const { body } = render(GaugePower, { props: { sample, charging: false, estimate } });
+    expect(body).toContain(pack);
+    if (cell) expect(body).toContain(cell);
+    else expect(body).not.toContain('>Cell<');
     expect(body).toContain('50%');
   });
 
@@ -53,9 +52,11 @@ describe('battery power gauge', () => {
       charging: false,
     } as LiveSample;
     const { body } = render(GaugePower, {
-      props: { sample, estimate: emptyEstimate() },
+      props: { sample, charging: false, estimate: emptyEstimate() },
     });
 
+    expect(body).not.toContain('0.0 V');
+    expect(body).not.toContain('0.00 V');
     expect(body.match(/text-muted/g)).toHaveLength(4);
     expect(body.match(/>—<\/span>|>—<\/output>/g)).toHaveLength(1);
   });
@@ -64,6 +65,7 @@ describe('battery power gauge', () => {
 it('renders reported fill and an actionable warning for missing configuration', () => {
   const { body } = render(GaugePower, {
     props: {
+      charging: false,
       sample: { packVoltageV: 72, batteryLevel: 0.8 } as LiveSample,
       estimate: { ...emptyEstimate(), unavailableReason: 'not_configured', seriesCount: 20 },
       savedBoard: true,
@@ -82,8 +84,9 @@ for (const dashboard of [false, true]) {
     const { body } = render(GaugePower, {
       props: {
         dashboard,
+        charging: true,
         warning: 'low',
-        sample: { packVoltageV: 60.1, charging: true } as LiveSample,
+        sample: { packVoltageV: 60.1 } as LiveSample,
         estimate: { ...emptyEstimate(), level: 0.01, seriesCount: 20 },
       },
     });
@@ -99,8 +102,9 @@ for (const dashboard of [false, true]) {
     const { body } = render(GaugePower, {
       props: {
         dashboard,
+        charging: true,
         warning: 'overVoltage',
-        sample: { packVoltageV: 85, charging: true } as LiveSample,
+        sample: { packVoltageV: 85 } as LiveSample,
         estimate: { ...emptyEstimate(), level: 1, seriesCount: 20 },
       },
     });
@@ -112,7 +116,9 @@ for (const dashboard of [false, true]) {
   });
 }
 it('does not invent charge when a voltage warning has no charge estimate', () => {
-  const { body } = render(GaugePower, { props: { warning: 'low', sample: null, estimate: emptyEstimate() } });
+  const { body } = render(GaugePower, {
+    props: { warning: 'low', charging: false, sample: null, estimate: emptyEstimate() },
+  });
   expect(body).toContain('Battery low');
   expect(body).toContain('aria-valuetext="Unavailable"');
   expect(body).not.toContain('aria-valuenow=');
@@ -123,6 +129,7 @@ for (const dashboard of [false, true]) {
     const { body } = render(GaugePower, {
       props: {
         dashboard,
+        charging: false,
         savedBoard: true,
         sample: { packVoltageV: 57.7, batteryLevel: 0.55 } as LiveSample,
         estimate: { ...emptyEstimate(), unavailableReason: 'series_mismatch' },

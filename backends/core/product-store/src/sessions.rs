@@ -340,9 +340,13 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Session> {
 pub(crate) fn remove_session_files(path: &std::path::Path) -> Result<()> {
     for suffix in ["-wal", "-shm", "-journal", ""] {
         let p = PathBuf::from(format!("{}{suffix}", path.display()));
-        if p.symlink_metadata().is_ok() {
-            root::require_kind(&p, false)?;
-            std::fs::remove_file(p)?;
+        match p.symlink_metadata() {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+            Ok(_) => {
+                root::require_kind(&p, false)?;
+                std::fs::remove_file(p)?;
+            }
         }
     }
     Ok(())

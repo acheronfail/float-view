@@ -124,7 +124,7 @@ Each preference SHALL apply to its measurement in live and recorded views, dashb
 
 ### Requirement: Continuous startup appearance
 
-Across iOS, macOS and Android, app-controlled launch surfaces, native backgrounds and the initial web canvas SHALL use the application palette for the best theme available at that stage. The transition SHALL NOT introduce an intermediate default-colored surface or transient loading message. OS-owned launch presentation before application preferences are available SHALL follow system appearance; a later deliberate transition to a saved or authoritative preference SHALL be distinguished from an unintended flash.
+Across iOS, macOS and Android, app-controlled launch surfaces, native backgrounds and the initial web canvas SHALL use the application palette for the best theme available at that stage. The transition SHALL NOT introduce an intermediate default-colored surface or transient loading message. OS-owned launch surfaces SHALL follow system appearance until preferences are available. A deliberate switch to a saved or authoritative theme is allowed.
 
 #### Scenario: Matching system and application appearance
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { reduceEnergy } from '../../frontend/src/lib/backend/session-reference.ts';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 
@@ -23,16 +24,30 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
         await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
         await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
+        let withReset = false;
         const energyRequests: string[][] = [];
         await page.route('**/api/session-data', async (route) => {
           const response = await route.fetch();
           const value = await response.json();
-          if (value.kind === 'samples' && value.values.wattHoursDrawnWh) {
-            energyRequests.push(value.fields.map((field: { name: string }) => field.name));
-            // Keep the mock's two samples inside the ordinary continuity threshold.
-            value.elapsedMs = value.elapsedMs.map((ms: number) => ms / 60);
-            value.values.wattHoursDrawnWh = value.elapsedMs.map((ms: number) => 800 + ms / 20);
-            value.values.wattHoursChargedWh = value.elapsedMs.map((ms: number) => 100 + ms / 50);
+          const request = route.request().postDataJSON();
+          assert.ok(!(request.kind === 'samples' && request.fields.includes('wattHoursDrawnWh')));
+          if (value.kind === 'series' && request.energyIntervals) {
+            energyRequests.push(request.fields);
+            const drawn = withReset ? [800, 850, 5, 15, 35] : [800, 850];
+            const recovered = withReset ? [100, 120, 1, 3, 6] : [100, 120];
+            const times = withReset ? [0, 10000, 20000, 30000, 60000] : [0, 1000];
+            Object.assign(
+              value,
+              reduceEnergy(
+                times.map((elapsedMs, sequence) => ({
+                  elapsedMs,
+                  sequence,
+                  values: { wattHoursDrawnWh: drawn[sequence]!, wattHoursChargedWh: recovered[sequence]! },
+                })),
+                request,
+                { expectedPersistenceMs: 60_000 }
+              )
+            );
           }
           await route.fulfill({ response, json: value });
         });
@@ -62,6 +77,26 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(await energy.locator('.telemetry-chart-trace').count(), 0);
         await page.getByRole('button', { name: 'Show Net consumed line', exact: true }).tap();
         await range.getByText('30.0 Wh', { exact: true }).waitFor();
+        // Both counters restart at nonzero readings. Only subsequent increases count.
+        withReset = true;
+        await page.reload();
+        await energy.scrollIntoViewIfNeeded();
+        await range.getByText('80.0 Wh', { exact: true }).waitFor();
+        const reset = page.getByRole('note', { name: 'Energy counter reset at 20s', exact: true });
+        await reset.waitFor();
+        assert.equal(await energy.locator('.telemetry-chart-trace').count(), 6);
+        await page.getByRole('button', { name: 'Hide Consumed line', exact: true }).tap();
+        await range.getByText('55.0 Wh', { exact: true }).waitFor();
+        await energy.press('Shift+Equal');
+        await energy.press('ArrowRight');
+        await page.getByRole('slider', { name: 'Visible window' }).press('End');
+        await reset.waitFor({ state: 'detached' });
+        await range.getByText('55.0 Wh', { exact: true }).waitFor();
+        const beforeReset = energyRequests.length;
+        await energy.press('Home');
+        await reset.waitFor();
+        await range.getByText('55.0 Wh', { exact: true }).waitFor();
+        assert.equal(energyRequests.length, beforeReset, 'returning to a loaded overview reuses its snapshot');
       } finally {
         await browser.close();
         await stopMockServer();

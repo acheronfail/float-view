@@ -32,6 +32,7 @@ pub(crate) struct Connection {
     pub session_elapsed_offset: u64,
     pub continuity: c::discovery::Continuity,
     pub package_version: Option<String>,
+    last_tune_read: Option<(u64, u64)>,
     pub context_activation: Option<(u64, String)>,
     pub latest: Option<telemetry::NormalizedSample>,
     pub latest_load: float_view_application_runtime::load::Load,
@@ -799,6 +800,7 @@ impl BackendService {
                 && (self.policy.settings.announcements.speed_enabled
                     || self.policy.settings.announcements.load_enabled
                     || self.policy.settings.announcements.footpad_enabled
+                    || self.policy.settings.announcements.temperature_enabled
                     || self.policy.settings.announcements.battery_charge_enabled),
         );
         if self.policy.host_status.as_ref() != Some(&status) {
@@ -915,6 +917,7 @@ impl BackendService {
             continuity: c::discovery::Continuity::default(),
             refloat_draft_key: None,
             package_version: None,
+            last_tune_read: None,
             context_activation: None,
             latest: None,
             latest_load: Default::default(),
@@ -1672,6 +1675,10 @@ impl BackendService {
             }
         }
         for request in self.runtime.take_request_timings() {
+            if request.outcome == "unexpected_response" {
+                self.record_request_diagnostic(&request, false);
+                continue;
+            }
             self.diagnostics
                 .metric("request_queue_ms", request.queue_ms);
             if request.outcome != "sent" {
@@ -1692,6 +1699,100 @@ impl BackendService {
         }
         self.complete_configuration();
         Ok(())
+    }
+
+    pub(crate) fn record_current_tune(&mut self, app: &c::Snapshot) {
+        use c::configuration_codec::{ConfigurationValue as V, FieldType};
+        use session::{RecordedSetting, RecordedValue};
+        let Some(active) = self.policy.active.as_mut() else {
+            return;
+        };
+        let (Some(ride), Some(start), Some(current)) = (
+            &mut active.session,
+            active.session_start,
+            app.configuration.current.as_ref(),
+        ) else {
+            return;
+        };
+        let key = (app.generation.0, current.revision);
+        if app.standalone_bms
+            || active.last_tune_read == Some(key)
+            || active.context_activation.as_ref().map(|a| a.0) != Some(app.generation.0)
+        {
+            return;
+        }
+        let Some(schema) = self.runtime.configuration_schema() else {
+            return;
+        };
+        active.last_tune_read = Some(key);
+        let settings = schema
+            .fields
+            .iter()
+            .filter(|f| float_view_product_store::is_tune_field(&f.name, schema))
+            .map(|f| {
+                let (_, value) = current.values.iter().find(|(name, _)| name == &f.name)?;
+                let choice = match value {
+                    V::Integer(n) if f.field_type == FieldType::Enumeration => {
+                        f.choices.get(*n as usize).cloned()
+                    }
+                    _ => None,
+                };
+                let (scale, precision, suffix) = if f.edit_as_percentage {
+                    let bound = f
+                        .minimum
+                        .unwrap_or_default()
+                        .abs()
+                        .max(f.maximum.unwrap_or_default().abs());
+                    (100.0 / bound, Some(0), "%".into())
+                } else {
+                    (
+                        f.editor_scale,
+                        f.precision.and_then(|p| p.try_into().ok()),
+                        f.suffix.trim().to_owned(),
+                    )
+                };
+                Some(RecordedSetting {
+                    name: f.name.clone(),
+                    label: f.long_name.clone(),
+                    choice,
+                    scale,
+                    precision,
+                    suffix,
+                    value: match value {
+                        V::Integer(v) => RecordedValue::Number(*v as f64),
+                        V::Decimal(v) => RecordedValue::Number(*v),
+                        V::Boolean(v) => RecordedValue::Boolean(*v),
+                        V::String(v) => RecordedValue::Text(v.clone()),
+                    },
+                })
+            })
+            .collect::<Option<Vec<_>>>();
+        let Some(settings) = settings.filter(|s| !s.is_empty()) else {
+            return;
+        };
+        // Optional history must never turn an accepted board read into a failed write.
+        let elapsed = active
+            .session_elapsed_offset
+            .saturating_add(self.policy.exchange.now.saturating_sub(start));
+        let marker = match self
+            .runtime
+            .save_tune(elapsed, self.policy.exchange.epoch, settings)
+        {
+            Ok(marker) => marker,
+            Err(error) => {
+                self.runtime_failure(&error, None);
+                return;
+            }
+        };
+        if marker.committed_event_sequence > ride.committed_event_sequence
+            && self
+                .store
+                .apply_session_marker(&ride.session_id, &marker)
+                .is_ok()
+            && let Ok(updated) = self.store.session(&ride.session_id)
+        {
+            *ride = updated;
+        }
     }
 
     fn activate_standalone_bms(
@@ -4253,6 +4354,77 @@ mod tests {
         assert_eq!(boundary.recorded_sample_count, 0);
     }
 
+    fn diagnostic_events(t: &mut Test) -> Vec<serde_json::Value> {
+        use std::io::Read;
+
+        let report = t
+            .service
+            .begin_diagnostic_report(1, None)
+            .unwrap()
+            .run()
+            .unwrap();
+        let preview = t.service.complete_diagnostic_report(report).unwrap();
+        assert!(preview.summary.contains("can contain hardware identifiers"));
+        let (transfer, _) = t.service.diagnostic_export(1, &preview.report_id).unwrap();
+        let path = t.service.present_export(1, transfer, 0).unwrap();
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+        let mut events = String::new();
+        zip.by_name("events.jsonl")
+            .unwrap()
+            .read_to_string(&mut events)
+            .unwrap();
+        events
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn diagnostic_zip_preserves_the_bms_firmware_uuid() {
+        let mut t = Test::new();
+        t.discover();
+        t.service.connect("test-device", false).unwrap();
+        let generation = t.service.policy.active.as_ref().unwrap().generation;
+        t.fact(
+            Fact::Link {
+                generation,
+                state: LinkState::Ready,
+            },
+            4,
+        )
+        .unwrap();
+        let mut payload = b"\0\x06\0VBMS\0".to_vec();
+        payload.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        payload.extend_from_slice(&[1, 0, 1, 0]);
+        let expected = payload
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>();
+        t.service
+            .runtime_command(Command::Application(c::Command::Receive {
+                generation: t.service.runtime.snapshot().application.generation,
+                payload,
+                now_ms: t.service.policy.exchange.now,
+                observed_at_epoch_ms: t.service.policy.exchange.epoch,
+            }))
+            .unwrap();
+        assert_eq!(
+            t.service
+                .published_snapshot()
+                .active
+                .unwrap()
+                .device_kind
+                .as_deref(),
+            Some("bms")
+        );
+        assert!(
+            diagnostic_events(&mut t)
+                .iter()
+                .any(|event| event["content"]["category"] == "packet_rx"
+                    && event["content"]["hex"] == expected)
+        );
+    }
+
     #[test]
     fn can_snapshot_keeps_gateway_identity_separate_from_motor_firmware() {
         let mut t = Test::new();
@@ -4277,10 +4449,15 @@ mod tests {
         motor.extend_from_slice(&[7; 12]);
         motor.extend_from_slice(&[1, 0, 0, 0, 1, 0, 1, 0]);
         motor.extend_from_slice(b"Float\0");
+        let motor_hex = motor
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
         for payload in [
             gateway,
             vec![62, 1],
             motor,
+            vec![50, 0, 2, 0, 0, 2],
             vec![50, 0, 2, 0, 0, 1],
             vec![36, 101, 0, 10],
         ] {
@@ -4294,6 +4471,30 @@ mod tests {
                 }))
                 .unwrap();
         }
+        let packets = diagnostic_events(&mut t);
+        let find_packet = |category: &str, hex: &str| {
+            packets
+                .iter()
+                .find(|event| {
+                    event["content"]["category"] == category && event["content"]["hex"] == hex
+                })
+                .unwrap()
+        };
+        find_packet("packet_rx", &motor_hex);
+        find_packet("packet_rx", "3e01");
+        let verification = &find_packet("packet_tx", "22013200020000")["facts"];
+        let rejected = &find_packet("packet_rx", "320002000002")["facts"];
+        assert_eq!(rejected["outcome"], "unexpected_response");
+        assert_eq!(rejected["sequence"], verification["sequence"]);
+        assert_eq!(
+            rejected["application_generation"],
+            verification["application_generation"]
+        );
+        assert_eq!(
+            find_packet("packet_rx", "320002000001")["facts"]["outcome"],
+            "response"
+        );
+
         let snapshot = t.service.published_snapshot();
         assert_eq!(
             snapshot.firmware.unwrap().hardware_name.as_deref(),

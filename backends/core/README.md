@@ -44,6 +44,6 @@ Run affected crate/consumer tests and direct conformance as described in the
 
 Storage compatibility and frozen fixtures are documented in
 [storage-baseline.md](../../docs/storage-baseline.md). Battery catalog provenance
-and selection rules are in [BATTERY_PRESETS.md](product-store/BATTERY_PRESETS.md).
+and contribution instructions are in [BATTERY_PRESETS.md](product-store/BATTERY_PRESETS.md).
 Public behavior belongs in the [canonical specs](../../openspec/specs/), rather
 than a second inventory of timings, thresholds or wire fields here.

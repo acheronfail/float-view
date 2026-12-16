@@ -1,7 +1,6 @@
 //! Read-only session leases use the existing runtime reader without its mutable owner.
 use crate::{
     facts::*,
-    projection,
     protocol::{Failure, HistoryQuery},
 };
 use float_view_application_runtime::session::{self, SessionReader};
@@ -28,9 +27,13 @@ async fn run<T: Send + 'static>(
     let _guard = Cancel(cancelled.clone());
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        let _lease = lease;
-        let mut reader = SessionReader::open_cancellable(&source.path, cancelled)
-            .map_err(|_| Failure::Unavailable)?;
+        let mut reader = match lease.as_ref() {
+            Some(lease) => {
+                SessionReader::open_for_review(&source.path, cancelled, lease.read_cache())
+            }
+            None => SessionReader::open_cancellable(&source.path, cancelled),
+        }
+        .map_err(|_| Failure::Unavailable)?;
         let metadata = reader.metadata().map_err(|_| Failure::Unavailable)?;
         let recorded_fields: Vec<_> = reader
             .fields()
@@ -54,32 +57,26 @@ async fn run<T: Send + 'static>(
             stored_sample_count: source.boundary.stored_sample_count,
             policy: metadata.prune_policy,
         };
+        let boundary = session::PublishedBoundary {
+            history_revision: source.boundary.history_revision,
+            sample_sequence: source.boundary.committed_sample_sequence,
+            event_sequence: source.boundary.committed_event_sequence,
+            location_sequence: source.boundary.committed_location_sequence,
+        };
         let marker_count = reader
-            .ride_markers(session::PublishedBoundary {
-                history_revision: source.boundary.history_revision,
-                sample_sequence: source.boundary.committed_sample_sequence,
-                event_sequence: source.boundary.committed_event_sequence,
-                location_sequence: source.boundary.committed_location_sequence,
-            })
+            .ride_markers(boundary)
             .map_err(|_| Failure::Unavailable)?
             .len();
         let connection_context_count = reader
-            .connection_contexts(session::PublishedBoundary {
-                history_revision: source.boundary.history_revision,
-                sample_sequence: source.boundary.committed_sample_sequence,
-                event_sequence: source.boundary.committed_event_sequence,
-                location_sequence: source.boundary.committed_location_sequence,
-            })
+            .connection_contexts(boundary)
             .map_err(|_| Failure::Unavailable)?
             .len();
         let metadata = SessionMetadata {
             recording_breaks: reader
-                .recording_breaks(session::PublishedBoundary {
-                    history_revision: source.boundary.history_revision,
-                    sample_sequence: source.boundary.committed_sample_sequence,
-                    event_sequence: source.boundary.committed_event_sequence,
-                    location_sequence: source.boundary.committed_location_sequence,
-                })
+                .recording_breaks(boundary)
+                .map_err(|_| Failure::Unavailable)?,
+            tune_count: reader
+                .tune_count(boundary)
                 .map_err(|_| Failure::Unavailable)?,
             connection_context_count,
             marker_count,
@@ -109,8 +106,7 @@ pub async fn read(
 ) -> Result<(SessionMetadata, HistoryResult, bool), Failure> {
     run(source, lease, permit, move |reader, metadata| {
         if query.fields.iter().any(|field| {
-            !projection::NUMERIC_FIELDS.contains(&field.as_str())
-                && !metadata.extension_fields.contains(field)
+            !session::is_stable_numeric_field(field) && !metadata.extension_fields.contains(field)
         }) {
             return Err(Failure::InvalidRequest);
         }
@@ -132,6 +128,11 @@ pub async fn read(
                 });
         let mut more = false;
         let value = match query.kind.as_str() {
+            "rideTime" => HistoryResult::RideTime(
+                reader
+                    .ride_time_intervals(end, boundary)
+                    .map_err(|_| Failure::Unavailable)?,
+            ),
             "samples" => {
                 let page = reader
                     .sample_page(&query.fields, start, end, query.limit, after, boundary)
@@ -143,10 +144,18 @@ pub async fn read(
                         .map(|row| HistoryPoint {
                             elapsed_ms: row.key.elapsed_ms,
                             sequence: row.key.sequence,
+                            automatic_gap_after: row.automatic_gap_after,
                             values: query.fields.iter().cloned().zip(row.values).collect(),
                         })
                         .collect(),
                 )
+            }
+            "tuneHistory" => {
+                let (rows, has_more) = reader
+                    .tune_page(boundary, start, end, after, query.limit)
+                    .map_err(|_| Failure::Unavailable)?;
+                more = has_more;
+                HistoryResult::TuneHistory(rows)
             }
             "connectionContexts" => {
                 let mut rows: Vec<_> = reader
@@ -210,12 +219,27 @@ pub async fn read(
                     }
                     None => float_view_application_runtime::history::GapPolicy::Automatic,
                 };
-                let result = reader
-                    .reduce_series(&query.fields, start, end, query.buckets, policy, boundary)
-                    .map_err(|_| Failure::InvalidRequest)?;
+                let (columns, resets) = if let Some(intervals) = &query.energy_intervals {
+                    if metadata.prune.stored_sample_count > 1_000_000
+                        || query
+                            .fields
+                            .iter()
+                            .any(|f| !metadata.recorded_fields.contains(f))
+                    {
+                        return Err(Failure::InvalidRequest);
+                    }
+                    let result = reader
+                        .reduce_energy(&query.fields, intervals, policy, boundary)
+                        .map_err(|_| Failure::Unavailable)?;
+                    (result.columns, Some(result.resets))
+                } else {
+                    let result = reader
+                        .reduce_series(&query.fields, start, end, query.buckets, policy, boundary)
+                        .map_err(|_| Failure::InvalidRequest)?;
+                    (result.columns, None)
+                };
                 HistoryResult::SeriesColumns(
-                    result
-                        .columns
+                    columns
                         .into_iter()
                         .map(|column| {
                             (
@@ -229,6 +253,7 @@ pub async fn read(
                             )
                         })
                         .collect(),
+                    resets,
                 )
             }
             "locations" => {
@@ -435,7 +460,7 @@ mod tests {
                     assert!(!metadata.extension_fields.iter().any(|name| name == field));
                 }
                 match result {
-                    HistoryResult::SeriesColumns(columns) => {
+                    HistoryResult::SeriesColumns(columns, None) => {
                         assert_eq!(columns["packVoltageV"].values, vec![Some(80.0)]);
                         assert_eq!(columns["bmsCircuitryTempC"].values, vec![Some(31.0)]);
                         assert_eq!(columns["bmsHighestCellTempC"].values, vec![Some(32.0)]);
@@ -479,6 +504,7 @@ mod tests {
                 .to_vec(),
             limit: 10,
             buckets: 10,
+            energy_intervals: None,
             gap_seconds: None,
             after_elapsed_ms: None,
             after_sequence: None,

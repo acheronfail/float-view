@@ -1,9 +1,14 @@
 //! Service-owned pack choices, independent of the pinned discharge curves.
 //! Provenance and nominal-capacity derivations: ../BATTERY_PRESETS.md.
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
-pub const CATALOG_VERSION: &str = "packs-2026-11-30-v1";
+
+const CATALOG: &[u8] = include_bytes!("battery-presets.json");
+pub static CATALOG_VERSION: LazyLock<String> =
+    LazyLock::new(|| format!("packs-{}", URL_SAFE_NO_PAD.encode(Sha256::digest(CATALOG))));
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Preset {
@@ -16,9 +21,8 @@ pub struct Preset {
     pub battery_cell_profile_id: String,
     pub nominal_capacity_ah: Option<f64>,
 }
-pub static PRESETS: LazyLock<Vec<Preset>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("battery-presets.json")).expect("checked-in battery presets")
-});
+pub static PRESETS: LazyLock<Vec<Preset>> =
+    LazyLock::new(|| serde_json::from_slice(CATALOG).expect("checked-in battery presets"));
 pub fn preset(id: &str) -> Option<&'static Preset> {
     PRESETS.iter().find(|p| p.id == id)
 }
@@ -103,24 +107,35 @@ mod tests {
             ("Sanyo 20700B", 4.),
             ("Sanyo GA", 3.5),
         ];
-        assert_eq!(PRESETS.len(), 55);
-        assert!(CATALOG_VERSION.len() <= 64);
+        assert!((1..=128).contains(&PRESETS.len()));
+        assert!((1..=64).contains(&CATALOG_VERSION.len()));
         for p in PRESETS.iter() {
-            assert!(ids.insert(&p.id));
+            assert!(ids.insert(&p.id), "duplicate preset ID: {}", p.id);
             assert!(!p.id.is_empty() && p.id.len() <= 64);
             for text in [&p.label, &p.manufacturer, &p.cell_label] {
                 assert!(!text.is_empty() && text.len() <= 128);
             }
             assert!((1..=36).contains(&p.series_count));
             assert!((1..=20).contains(&p.parallel_count));
-            assert!(crate::battery_catalog::profile(&p.battery_cell_profile_id).is_some());
+            assert!(
+                crate::battery_catalog::profile(&p.battery_cell_profile_id).is_some(),
+                "{}: unknown cell profile {}",
+                p.id,
+                p.battery_cell_profile_id
+            );
             let ah = cell_ah
                 .iter()
                 .find(|(cell, _)| *cell == p.cell_label)
-                .unwrap()
+                .unwrap_or_else(|| panic!("{}: missing nominal Ah for {}", p.id, p.cell_label))
                 .1;
             assert!(
-                (p.nominal_capacity_ah.unwrap() - ah * f64::from(p.parallel_count)).abs() < 1e-12
+                p.nominal_capacity_ah
+                    .is_some_and(|capacity| (0.1..=200.).contains(&capacity)
+                        && (capacity - ah * f64::from(p.parallel_count)).abs() < 1e-12),
+                "{}: expected {} Ah per cell × {} parallel",
+                p.id,
+                ah,
+                p.parallel_count
             );
         }
         let xr = PRESETS

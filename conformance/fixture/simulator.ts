@@ -116,12 +116,13 @@ export class VescSimulator {
 
   reset() {
     this.telemetryIndex = 0;
-    if ('kind' in this.board) this.board.refloatConfiguration.reset();
+    if ('kind' in this.board) this.board.refloatConfiguration?.reset();
     else for (const controller of this.board.controllers) controller.refloatConfiguration?.reset();
   }
 
   configurationSnapshots() {
     if ('kind' in this.board) {
+      if (!this.board.refloatConfiguration) return [];
       return [
         {
           route:
@@ -288,7 +289,7 @@ export class VescSimulator {
       if (!shutdown.accepted) return this.reject(`Rejected controller shutdown ${shutdown.reason}`);
       return { request: { at, command, canId, kind: 'controller-shutdown' } };
     }
-    if (command >= 92 && command <= 95) {
+    if (command >= 92 && command <= 95 && board.refloatConfiguration) {
       const safe = board.refloatControls.state.flywheelEnabled
         ? 'flywheel'
         : board.telemetry.phase() === 'idle'

@@ -45,6 +45,7 @@ for (const topology of ['direct', 'express'] as const) {
           next: () => ({ ...idleTelemetry, speedKph: 4, packageState: scenario === 'riding' ? 'running' : 'ready' }),
         },
       });
+      assert.ok(board.refloatConfiguration);
       const crc = Uint8Array.of(0x12, 0x34, 0x56, 0x78);
       board.firmware.payload = encodeFirmwarePayload(board.controller, 6, 6, crc, 1, 1);
       if (scenario === 'unavailable-schema') {
@@ -182,6 +183,8 @@ for (const topology of ['direct', 'express'] as const) {
           mode: verified ? 'verified' : 'limited',
           alertHistorySupported: verified,
         });
+        assert.equal(active.firmware?.vescVersion, board.firmware.version);
+        assert.equal(active.firmware?.accessMode, 'readWrite');
         assert.equal(active.firmware?.packageVersion, release);
         assert.equal(active.refloatConfiguration?.packageVersion, scenario === 'unavailable-schema' ? null : release);
         const configurationAvailable = scenario !== 'unavailable-schema' && scenario !== 'unknown-state';
@@ -215,6 +218,7 @@ for (const topology of ['direct', 'express'] as const) {
           ]);
           assert.equal(masks()[3]?.[0], scenario === 'optional-failure' ? coreMask : coreMask | numericMask);
         }
+        const expectedGains: number[] = [];
         const readDefaults = connected.request('refloat.configuration.read', { source: 'default' });
         if (scenario === 'unavailable-schema') await assert.rejects(readDefaults, denied);
         else assert.equal((await readDefaults).identity.packageVersion, release);
@@ -249,6 +253,7 @@ for (const topology of ['direct', 'express'] as const) {
           assert.equal(tune.identity.packageVersion, release);
           const kp = current.values.kp;
           assert.ok(kp?.type === 'double');
+          expectedGains.push(kp.value);
           const edited = {
             packageVersion: current.identity.packageVersion,
             schemaFingerprint: current.identity.schemaFingerprint,
@@ -268,6 +273,7 @@ for (const topology of ['direct', 'express'] as const) {
               baseRevision: written.revision,
             });
             assert.equal(tuned.values.kp?.value, kp.value);
+            expectedGains.push(kp.value + 1, kp.value);
           }
         }
         if (scenario === 'bad-lighting' || scenario === 'unknown-state') {
@@ -314,6 +320,20 @@ for (const topology of ['direct', 'express'] as const) {
         await connected.request('device.disconnect', {});
         const saved = await connected.request('session.get', { sessionId });
         assert.ok(saved.snapshot.committedSampleSequence > 0);
+        assert.equal(saved.tuneCount, expectedGains.length);
+        const history = await connected.sessionData({
+          kind: 'tuneHistory',
+          sessionId,
+          snapshot: saved.snapshot,
+          range: { startElapsedMs: 0, endElapsedMs: saved.snapshot.committedElapsedMs },
+          limit: 3,
+        });
+        assert.equal(history.kind, 'tuneHistory');
+        if (history.kind === 'tuneHistory')
+          assert.deepEqual(
+            history.tunes.map((t) => t.settings.find((s) => s.name === 'kp')?.value),
+            expectedGains
+          );
         const contexts = await connected.sessionData({
           kind: 'connectionContexts',
           sessionId,

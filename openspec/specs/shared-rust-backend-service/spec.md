@@ -12,12 +12,12 @@ The capability identifier remains stable for historical references.
 
 ### Requirement: One portable backend service per process
 
-Each supported native backend SHALL select one process-owned shared service for product state, persistence and application policy, composing the existing application runtime and shared frontend server. The service SHALL own exactly one application runtime and SHALL remain independent of disposable views and listener lifetime. A host MUST NOT implement a parallel portable product service or fallback.
+Each native backend process SHALL use one shared service for product state, persistence and application policy. The service SHALL own one [application runtime](../unified-rust-runtime/spec.md#requirement-one-portable-application-runtime-owner) and provide the [shared frontend API](../shared-rust-loopback-server/spec.md#requirement-one-complete-frontend-api-implementation). Its lifetime SHALL be independent of views and listeners.
 
 #### Scenario: Construct another host
 
 - **WHEN** a host supplies the required OS capabilities and storage root
-- **THEN** the same shared service provides settings, saved boards, profiles, Tunes, sessions, archives, connection policy and state publication without host product implementations
+- **THEN** the service owns portable validation, identity, product CRUD, SQL, archive formats, reconnect policy, recording eligibility and state projection. Sessions use the runtime’s [publication](../unified-rust-runtime/spec.md#requirement-commit-telemetry-before-publication) and [history and pruning](../unified-rust-runtime/spec.md#requirement-reuse-bounded-historical-and-prune-ownership) guarantees
 
 #### Scenario: Replace a frontend or listener
 
@@ -26,7 +26,7 @@ Each supported native backend SHALL select one process-owned shared service for 
 
 ### Requirement: Hosts execute OS capabilities only
 
-The native boundary SHALL contain closed bounded OS facts, effects and correlated completions. Hosts SHALL own Bluetooth execution, clock/timer execution, permissions, location acquisition, background execution, protected storage-root setup, external file access/presentation, theme and UI integration. Shared code SHALL own portable validation, identities, product CRUD, SQL, archive formats, reconnect policy, recording eligibility and state projection. OS adapters MUST NOT depend on frontend method names or duplicate domain snapshots.
+Hosts SHALL exchange a closed set of bounded OS facts, effects and correlated completions with the service. They SHALL handle Bluetooth, clocks, timers, lifecycle and background work, permissions, location acquisition, protected storage-root setup, external file access and presentation, theme and UI integration. Adapters SHALL NOT depend on frontend method names or duplicate domain records or snapshots.
 
 #### Scenario: Complete a native effect
 
@@ -95,16 +95,22 @@ The shared service SHALL own session creation, catalog summaries, keyset queries
 #### Scenario: Delete during a reader or export
 
 - **WHEN** deletion races with a historical reader, export or maintenance lease
-- **THEN** existing deferred-delete/cancel semantics protect active resources and final cleanup updates catalog state exactly once
+- **THEN** an exclusive maintenance lease blocks deletion. Otherwise the service durably hides the session, refreshes board totals immediately and lets existing readers and exports finish. The service automatically removes the files and catalog row after the last lease closes or on recovery, without a second visible deletion
 
 ### Requirement: Shared portable lifecycle policy
 
-The shared service SHALL decide discovery expiry, saved/guest activation, board identity, reconnect timing, session attach/close/retention and location capture eligibility from ordered OS facts. Native code SHALL execute the resulting effects. Guest connections MUST NOT create durable session/catalog entries, and saved activation MUST await successful storage preparation before telemetry and ready publication.
+The shared service SHALL decide discovery expiry, saved/guest activation, board identity, reconnect timing, session attach/close/retention and location capture eligibility from ordered OS facts. Native code SHALL execute the resulting effects. Guest connections MUST NOT create durable session/catalog entries, and saved activation MUST await successful storage preparation.
 
 #### Scenario: Reconnect with stale timers
 
 - **WHEN** a board disconnects unexpectedly and an old reconnect timer fires after reset or replacement
 - **THEN** shared policy enforces the configured retry/backoff budget and the old timer performs no connect, session close or state mutation
+
+#### Scenario: Activate a supported controller
+
+- **WHEN** discovery identifies a supported controller
+- **THEN** the service exposes the selected controller facts and authorizes activation only for the current generation after required catalog and session preparation
+- **AND** telemetry, attached BMS work, recording and ready publication wait for that activation. Controller activation for a stale, reset, failed, standalone-BMS or already active generation starts no work and leaves state unchanged apart from a bounded error or diagnostic
 
 #### Scenario: Storage preparation fails
 
@@ -161,7 +167,7 @@ Every command queue, effect batch, waiter, worker pool, collection, cache, trans
 
 ### Requirement: Existing hosts preserve complete portable ownership
 
-Apple, Android and the direct Rust test host SHALL use the same shared service. Native hosts retain the two coarse binding families and no temporary bridges, duplicate portable stores/policy/dispatch/projection or fallback. The direct host SHALL implement only synthetic OS capabilities.
+Apple, Android and the direct Rust test host SHALL use the same service. Each production host SHALL use only its [Apple C](../apple-unified-runtime-cutover/spec.md) or [Android JNI](../android-unified-runtime-cutover/spec.md) binding, without per-protocol bridges, duplicate portable implementations or native fallbacks. The direct host SHALL implement only synthetic OS capabilities.
 
 #### Scenario: Inspect a test host’s responsibilities
 
@@ -171,7 +177,7 @@ Apple, Android and the direct Rust test host SHALL use the same shared service. 
 #### Scenario: Inspect selected native packages
 
 - **WHEN** source, symbols, dependencies and affected host packages are audited
-- **THEN** both host families select one shared service through their existing artifacts and contain no superseded portable implementation
+- **THEN** each host selects its platform binding without superseded protocol build targets, parallel product stores, duplicate dispatch or state projection
 
 ### Requirement: Dated session export filenames
 

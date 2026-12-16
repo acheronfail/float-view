@@ -14,11 +14,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         async () => {
           const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
           const browser = await engine.launch();
+          const page = await browser.newPage({
+            viewport: { width: input === 'touch' ? 390 : 1100, height: input === 'touch' ? 844 : 760 },
+            hasTouch: input === 'touch',
+          });
           try {
-            const page = await browser.newPage({
-              viewport: { width: input === 'touch' ? 390 : 1100, height: input === 'touch' ? 844 : 760 },
-              hasTouch: input === 'touch',
-            });
             page.setDefaultTimeout(7000);
             const errors: string[] = [];
             page.on('pageerror', (error) => errors.push(error.message));
@@ -55,14 +55,30 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                     generations: source.map(([, generation]) => generation),
                     values: source.map((_, i) => i * 5),
                   });
+                // Isolated, equal readings on either side of a pause draw identical dots.
+                if (reason === 'pause' && value.columns.estimatedBatteryLevel)
+                  value.columns.estimatedBatteryLevel.values = source.map(([time]) =>
+                    time === 20000 || time === 40000 ? 0.5 : null
+                  );
               }
               await route.fulfill({ response, json: value });
             });
             await page.goto(`${endpoint.origin}/#/sessions/session-1`);
             const chart = page.getByRole('img', { name: 'Speed over elapsed time', exact: true });
             await chart.waitFor();
-            await page.getByRole('button', { name: 'Show/hide the map', exact: true }).click();
-            await chart.scrollIntoViewIfNeeded();
+            if (reason === 'pause') {
+              const battery = page.getByRole('img', { name: 'Estimated battery level over elapsed time' });
+              const dots = battery.locator('.telemetry-chart-trace');
+              await dots.first().waitFor({ state: 'attached' });
+              assert.equal(await dots.count(), 2);
+              assert.equal(await dots.first().getAttribute('d'), await dots.last().getAttribute('d'));
+              await page.getByText('Loading track…', { exact: true }).waitFor({ state: 'hidden' });
+            }
+            const toggleMap = page.getByRole('button', { name: 'Show/hide the map', exact: true });
+            if (input === 'touch') await toggleMap.tap();
+            else await toggleMap.click();
+            await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+            await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
             const separator = chart.locator('[data-recording-break]');
             if (reason !== 'pause') {
               assert.equal(await separator.count(), 0, 'only deliberate pauses have markers');
@@ -78,8 +94,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               return;
             }
             assert.equal(await separator.count(), 1);
-            assert.match((await separator.locator('title').textContent()) ?? '', /0:20 missing.*0:20–0:40/);
-            assert.equal(Number(await separator.locator('line').last().getAttribute('x1')), 160);
+            assert.match(
+              await chart.evaluate(
+                (node) => document.getElementById(node.getAttribute('aria-describedby')!)!.textContent!
+              ),
+              /0:20 missing.*0:20–0:40/
+            );
+            assert.equal(await separator.locator('title').count(), 0);
+            const plotBox = (await chart.boundingBox())!;
+            assert.ok(Math.abs((await separator.boundingBox())!.x - plotBox.x - plotBox.width / 2) < 1);
             const paths = chart.locator('.telemetry-chart-trace');
             assert.equal(await paths.count(), 3, 'ordinary timing gap remains a disconnected segment');
             assert.match(
@@ -89,45 +112,85 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             );
 
             let bounds = (await chart.boundingBox())!;
+            // WebKit reports pointer coordinates at whole CSS pixels.
+            const reading = page.getByText(/^(?:49\.9|50(?:\.1)?)s session time$/).first();
+            const checkPauseReading = async () => {
+              const tooltip = chart.locator('..').getByRole('status');
+              // Either side of the collapsed pause is a real reading.
+              await tooltip.filter({ hasText: /(?:19\.9|20|40|40\.1)s session time/ }).waitFor();
+              assert.doesNotMatch(await tooltip.innerText(), /recording break|missing/i);
+              assert.match(await tooltip.innerText(), /Speed/);
+            };
             if (input === 'touch') {
-              await page.mouse.move(bounds.x + bounds.width * 0.75, bounds.y + bounds.height / 2);
-              await chart.dispatchEvent('pointerdown', {
-                pointerType: 'touch',
-                pointerId: 1,
-                isPrimary: true,
-                button: 0,
-                clientX: bounds.x + bounds.width * 0.75,
-                clientY: bounds.y + bounds.height / 2,
-              });
-              await page.getByText('50s into ride', { exact: true }).first().waitFor();
-              await chart.dispatchEvent('pointermove', {
-                pointerType: 'touch',
-                pointerId: 1,
-                isPrimary: true,
-                buttons: 1,
-                clientX: bounds.x + bounds.width * 0.5,
-                clientY: bounds.y + bounds.height / 2,
-              });
-              await page.getByRole('status').filter({ hasText: 'Recording break · 0:20 missing' }).first().waitFor();
-              await chart.dispatchEvent('pointerup', {
-                pointerType: 'touch',
-                pointerId: 1,
-                isPrimary: true,
-                button: 0,
-              });
+              const touch = (type: string, ratio: number, pointerId = 7) =>
+                chart.dispatchEvent(type, {
+                  pointerType: 'touch',
+                  pointerId,
+                  isPrimary: pointerId === 7,
+                  button: 0,
+                  buttons: type === 'pointerup' ? 0 : 1,
+                  clientX: bounds.x + bounds.width * ratio,
+                  clientY: bounds.y + bounds.height / 2,
+                });
+              // Check the painted pixels. The DOM can report the right geometry
+              // even when WebKit leaves the top half at the previous position.
+              const checkSeparator = async (ratio: number) => {
+                await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+                const png = (await chart.screenshot()).toString('base64');
+                const bands = await page.evaluate(
+                  async ({ png, ratio }) => {
+                    const image = new Image();
+                    image.src = 'data:image/png;base64,' + png;
+                    await image.decode();
+                    const canvas = document.createElement('canvas');
+                    canvas.width = image.width;
+                    canvas.height = image.height;
+                    const ctx = canvas.getContext('2d')!;
+                    ctx.drawImage(image, 0, 0);
+                    const pixels = ctx.getImageData(Math.round(image.width * ratio) - 3, 0, 7, image.height);
+                    const hits = Array<number>(8).fill(0);
+                    for (let y = 0; y < pixels.height; y++) {
+                      for (let x = 0; x < pixels.width; x++) {
+                        if (pixels.data[4 * (y * pixels.width + x)]! < 165) {
+                          hits[Math.floor((y * hits.length) / pixels.height)]!++;
+                          break;
+                        }
+                      }
+                    }
+                    return hits;
+                  },
+                  { png, ratio }
+                );
+                assert.ok(
+                  bands.every((count) => count > 5),
+                  'continuous dashed separator across bands ' + bands
+                );
+              };
+              await touch('pointerdown', 0.3);
+              await touch('pointerdown', 0.7, 8);
+              await touch('pointermove', 0.1);
+              await checkSeparator(0.4);
+              await touch('pointermove', 0.3);
+              await touch('pointermove', 0.9, 8);
+              await checkSeparator(0.6);
+              await touch('pointercancel', 0.9, 8);
+              await touch('pointerup', 0.3);
+              await checkSeparator(0.5);
+              await touch('pointerdown', 0.8);
+              await touch('pointermove', 0.75);
+              await reading.waitFor();
+              await touch('pointermove', 0.5);
+              await checkPauseReading();
+              await touch('pointerup', 0.5);
               assert.deepEqual(errors, []);
               return;
             }
             const move = (ratio: number) =>
               page.mouse.move(bounds.x + bounds.width * ratio, bounds.y + bounds.height / 2);
             await move(0.75);
-            await page.getByText('50s into ride', { exact: true }).first().waitFor();
+            await reading.waitFor();
             await move(0.5);
-            await page
-              .getByRole('status')
-              .filter({ hasText: 'Recording break · 0:20 missing · 0:20–0:40' })
-              .first()
-              .waitFor();
+            await checkPauseReading();
             const zoomed = page.waitForRequest(
               (request) =>
                 request.url().endsWith('/api/session-data') &&
@@ -142,6 +205,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             assert.ok(Math.abs(zoom.startElapsedMs - 10000) < 200);
             assert.ok(Math.abs(zoom.endElapsedMs - 50000) < 200);
             await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
+            // The ruler uses the same compressed axis as the plot. Halfway is the resume time.
+            const ruler = page.getByRole('group', { name: 'Ride timeline' });
+            await ruler.getByText('0:40', { exact: true }).waitFor();
+            await ruler.getByText('1:00', { exact: true }).waitFor();
             bounds = (await chart.boundingBox())!;
             const panned = page.waitForRequest(
               (request) =>
@@ -156,7 +223,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             const pan = (await panned).postDataJSON().range;
             assert.ok(Math.abs(pan.startElapsedMs - 5000) < 200);
             assert.ok(Math.abs(pan.endElapsedMs - 45000) < 200);
-            await page.getByRole('button', { name: 'Reset chart zoom', exact: true }).click();
+            await page.getByRole('button', { name: 'Reset zoom', exact: true }).click();
             await separator.waitFor({ state: 'attached' });
             await page.getByRole('button', { name: 'Show/hide the map', exact: true }).click();
             const filter = page.getByRole('switch', { name: 'Filter charts by map', exact: true });
@@ -168,6 +235,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             assert.equal(await separator.count(), 1, 'map selection composes with the recording break');
             assert.deepEqual(errors, []);
           } finally {
+            await page.unrouteAll({ behavior: 'wait' });
             await browser.close();
             await stopMockServer();
           }

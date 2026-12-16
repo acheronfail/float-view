@@ -35,3 +35,24 @@ resolver = "3"
 license = "AGPL-3.0-or-later"
 edition = "2024"
 rust-version = "1.93.0"
+
+# Keep native debug builds interactive when scanning and reducing long rides.
+# Keep debug assertions and symbols, including in the history kernel.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2
+
+[profile.dev.package.rusqlite]
+opt-level = 2
+
+[profile.dev.package.float-view-session-history-kernel]
+opt-level = 2
+
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+
+[profile.dev.package.float-view-session-sqlite]
+opt-level = 2
+
+# Column projection and bounded JSON encoding run on every chart refresh.
+[profile.dev.package.float-view-loopback-server]
+opt-level = 1

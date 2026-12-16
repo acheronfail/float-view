@@ -284,6 +284,12 @@ export async function exerciseAppTransfer(
   const base = endpoint.url.replace(/^ws/, 'http');
   const headers = { Origin: endpoint.origin, 'X-Float-View-Token': token };
   const initial = await client.request('state.get', {});
+  const preferred = initial.savedDevices.find((board) => board.bluetoothIdentifier);
+  assert.ok(preferred, 'app transfer requires a locally associated board');
+  await client.request('settings.update', {
+    expectedRevision: initial.settings.revision,
+    patch: { autoConnectSavedDeviceId: preferred.savedDeviceId },
+  });
   const exported = await fetch(new URL('/api/app-export', base), { method: 'POST', headers, body: '{}' });
   assert.equal(exported.status, 200);
   assert.equal(exported.headers.get('content-type'), 'application/zip');
@@ -302,6 +308,7 @@ export async function exerciseAppTransfer(
   assert.equal(skipped.sessionsAdded, 0);
   assert.equal(skipped.boardsSkipped, initial.savedDevices.length);
   assert.ok(skipped.sessionsSkipped > 0);
+  assert.equal((await client.request('state.get', {})).settings.autoConnectSavedDeviceId, preferred.savedDeviceId);
   await client.request('app.clear', {});
   const cleared = await client.request('state.get', {});
   assert.equal(cleared.savedDevices.length, 0);
@@ -317,6 +324,7 @@ export async function exerciseAppTransfer(
     initial.savedDevices.map((b) => b.deviceHistoryId).sort()
   );
   assert.ok(restored.savedDevices.every((b) => b.bluetoothIdentifier === null));
+  assert.equal(restored.settings.autoConnectSavedDeviceId, null);
   assert.equal(restored.settings.minimumSessionDistance, initial.settings.minimumSessionDistance);
   response = await upload();
   assert.equal(response.status, 200);

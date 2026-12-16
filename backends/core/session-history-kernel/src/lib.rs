@@ -1,11 +1,12 @@
-//! Bounded platform-neutral historical-series and prune-selection behavior.
+//! Reduces ordered session observations into chart series and selects source
+//! rows to retain during pruning.
 //!
-//! This safe candidate consumes ordered session facts and returns owned values
-//! for a future Rust SQLite/runtime owner. It owns no database, persistence
-//! port, cursor codec, transport, callback, host ABI, executor, or OS behavior
-//! and remains deliberately unselected by every production host.
+//! The caller reads observations from storage and applies pruning decisions
+//! within a transaction. The kernel holds no database connection.
 
 #![forbid(unsafe_code)]
+
+pub mod energy;
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -210,9 +211,8 @@ pub struct SeriesAccumulator {
     end_elapsed_ms: u64,
     bucket_count: usize,
     gap_policy: GapPolicy,
-    automatic_riding_threshold_ms: u64,
-    automatic_other_threshold_ms: u64,
-    generations: Vec<u32>,
+    automatic_gaps: AutomaticGaps,
+    generations: [u32; MAX_FIELDS],
     roles: Vec<Vec<SeriesRoles>>,
     previous_key: Option<Key>,
     previous_phase: RidePhase,
@@ -230,9 +230,14 @@ impl fmt::Debug for SeriesAccumulator {
 }
 
 impl SeriesAccumulator {
+    fn bucket(&self, elapsed_ms: u64) -> usize {
+        let offset = elapsed_ms - self.start_elapsed_ms;
+        ((u128::from(offset) * self.bucket_count as u128) / u128::from(self.span)) as usize
+    }
+
     /// Explicit recording boundaries always break curves, regardless of gap policy.
     pub fn break_segment(&mut self) -> Result<(), HistoryError> {
-        increment_all(&mut self.generations)
+        increment_all(&mut self.generations[..self.fields.len()])
     }
 
     pub fn new(config: SeriesConfig) -> Result<Self, HistoryError> {
@@ -249,20 +254,19 @@ impl SeriesAccumulator {
             return Err(HistoryError::InvalidBuckets);
         }
         validate_gap_policy(config.gap_policy)?;
-        let (riding_threshold, other_threshold) = automatic_thresholds(config.cadence)?;
+        let automatic_gaps = AutomaticGaps::new(config.cadence)?;
         let roles = (0..config.fields.len())
             .map(|_| vec![SeriesRoles::default(); config.buckets])
             .collect();
         Ok(Self {
-            generations: vec![0; config.fields.len()],
+            generations: [0; MAX_FIELDS],
             fields: config.fields,
             start_elapsed_ms: config.start_elapsed_ms,
             span,
             end_elapsed_ms: config.end_elapsed_ms,
             bucket_count: config.buckets,
             gap_policy: config.gap_policy,
-            automatic_riding_threshold_ms: riding_threshold,
-            automatic_other_threshold_ms: other_threshold,
+            automatic_gaps,
             roles,
             previous_key: None,
             previous_phase: RidePhase::Other,
@@ -290,18 +294,16 @@ impl SeriesAccumulator {
         }
 
         let has_gap = self.previous_key.is_some_and(|previous| {
-            let threshold = match self.gap_policy {
-                GapPolicy::ExplicitMilliseconds(value) => value,
-                GapPolicy::Automatic => match self.previous_phase {
-                    RidePhase::Riding => self.automatic_riding_threshold_ms,
-                    RidePhase::Other => self.automatic_other_threshold_ms,
-                },
-            };
-            observation.elapsed_ms - previous.elapsed_ms > threshold
+            let delta = observation.elapsed_ms - previous.elapsed_ms;
+            match self.gap_policy {
+                GapPolicy::ExplicitMilliseconds(value) => delta > value,
+                GapPolicy::Automatic => self.automatic_gaps.exceeded(self.previous_phase, delta),
+            }
         });
-        let mut next_generations = self.generations.clone();
+        // Keep validation atomic without allocating a new vector per observation.
+        let mut next_generations = self.generations;
         if has_gap {
-            increment_all(&mut next_generations)?;
+            increment_all(&mut next_generations[..self.fields.len()])?;
         }
         for (generation, value) in next_generations.iter_mut().zip(observation.values) {
             if value.is_none() {
@@ -311,9 +313,7 @@ impl SeriesAccumulator {
             }
         }
 
-        let offset = observation.elapsed_ms - self.start_elapsed_ms;
-        let bucket =
-            ((u128::from(offset) * self.bucket_count as u128) / u128::from(self.span)) as usize;
+        let bucket = self.bucket(observation.elapsed_ms);
         if bucket >= self.bucket_count {
             return Err(HistoryError::ArithmeticOverflow);
         }
@@ -761,27 +761,44 @@ fn validate_gap_policy(policy: GapPolicy) -> Result<(), HistoryError> {
     }
 }
 
-fn automatic_thresholds(cadence: PersistenceCadence) -> Result<(u64, u64), HistoryError> {
-    if cadence.default_ms == 0 || cadence.riding_ms == Some(0) || cadence.idle_ms == Some(0) {
-        return Err(HistoryError::InvalidCadence);
+/// Elapsed-time gaps for a session, shared by reduced series and exact windows.
+#[derive(Clone, Copy, Debug)]
+pub struct AutomaticGaps {
+    riding_ms: u64,
+    other_ms: u64,
+}
+
+impl AutomaticGaps {
+    pub fn new(cadence: PersistenceCadence) -> Result<Self, HistoryError> {
+        if cadence.default_ms == 0 || cadence.riding_ms == Some(0) || cadence.idle_ms == Some(0) {
+            return Err(HistoryError::InvalidCadence);
+        }
+        if cadence.retained_resolution_seconds > MAX_RETAINED_RESOLUTION_SECONDS {
+            return Err(HistoryError::InvalidResolution);
+        }
+        let resolution_threshold = cadence
+            .retained_resolution_seconds
+            .checked_mul(3_000)
+            .ok_or(HistoryError::ArithmeticOverflow)?;
+        let threshold = |persistence: u64| {
+            persistence
+                .checked_mul(3)
+                .map(|value| value.max(1_000).max(resolution_threshold))
+                .ok_or(HistoryError::ArithmeticOverflow)
+        };
+        Ok(Self {
+            riding_ms: threshold(cadence.riding_ms.unwrap_or(cadence.default_ms))?,
+            other_ms: threshold(cadence.idle_ms.unwrap_or(cadence.default_ms))?,
+        })
     }
-    if cadence.retained_resolution_seconds > MAX_RETAINED_RESOLUTION_SECONDS {
-        return Err(HistoryError::InvalidResolution);
+
+    pub fn exceeded(self, preceding: RidePhase, delta_ms: u64) -> bool {
+        delta_ms
+            > match preceding {
+                RidePhase::Riding => self.riding_ms,
+                RidePhase::Other => self.other_ms,
+            }
     }
-    let resolution_threshold = cadence
-        .retained_resolution_seconds
-        .checked_mul(3_000)
-        .ok_or(HistoryError::ArithmeticOverflow)?;
-    let threshold = |persistence: u64| {
-        persistence
-            .checked_mul(3)
-            .map(|value| value.max(1_000).max(resolution_threshold))
-            .ok_or(HistoryError::ArithmeticOverflow)
-    };
-    Ok((
-        threshold(cadence.riding_ms.unwrap_or(cadence.default_ms))?,
-        threshold(cadence.idle_ms.unwrap_or(cadence.default_ms))?,
-    ))
 }
 
 #[cfg(test)]

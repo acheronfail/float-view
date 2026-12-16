@@ -61,6 +61,9 @@ authenticated request/result/error envelopes and complete, monotonic
 both host integrations and canonical conformance together. Follow the
 [frontend ownership guide](frontend/src/lib/README.md).
 
+For shared choices, limits and defaults, follow
+[shared catalog ownership and coverage](openspec/specs/backend-conformance/spec.md#requirement-shared-catalog-ownership-and-coverage).
+
 The shared Rust service owns product CRUD, catalog/archive policy, protocol,
 persistence, reconnect decisions, waiters and public dispatch/snapshots. Hosts own
 OS Bluetooth, location, lifecycle/background execution, permissions, file

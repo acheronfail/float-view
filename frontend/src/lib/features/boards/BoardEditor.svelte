@@ -52,6 +52,10 @@
   let discardDrafts = false;
 
   const device = $derived(backendState.savedDevices.find((value) => value.savedDeviceId === savedDeviceId));
+  const connection = $derived(backendState.snapshot?.activeConnection);
+  const batteryIssue = $derived(
+    connection?.savedDeviceId === savedDeviceId ? connection.batteryEstimate.unavailableReason : null
+  );
   let name = $derived(
     (customDisplayName.length ? customDisplayName : (device?.advertisedName ?? device?.bluetoothIdentifier)) ?? 'Board'
   );
@@ -254,14 +258,16 @@
         Missing: {backendState.selectedBoardProfile.missingFields.join(', ')}
       </p>
     {/if}
-    {#if batteryOnly}
-      <p class="text-sm text-muted">Set up your battery for a more accurate charge estimate.</p>
-    {/if}
-    {#if backendState.snapshot?.activeConnection?.savedDeviceId === savedDeviceId && backendState.snapshot.activeConnection.batteryEstimate.unavailableReason === 'series_mismatch'}
+    {#if batteryOnly && batteryIssue === 'not_configured'}
+      <p class="text-sm text-muted">
+        Until you configure your battery, Float View uses the charge percentage reported by your controller when
+        available. Configure your battery for a more accurate estimate.
+      </p>
+    {:else if batteryIssue === 'series_mismatch'}
       <p role="status" class="mt-3 text-sm text-warning">
-        Battery setup mismatch. The controller reports {backendState.snapshot.activeConnection.currentLimits
-          ?.batterySeriesCells ?? 'an unknown number of'} series cells. Choose the matching battery or correct the series
-        count in Advanced. Battery percentage is unavailable until the counts match.
+        Battery setup mismatch. The controller reports {connection?.currentLimits?.batterySeriesCells ??
+          'an unknown number of'} series cells. Choose the matching battery or correct the series count in Advanced. Battery
+        percentage is unavailable until the counts match.
       </p>
     {/if}
     <div class="mt-4 grid gap-3 sm:grid-cols-2">

@@ -1,8 +1,7 @@
-//! Exact VESC motor-controller firmware compatibility policy.
+//! Determines controller access and permitted operations from a validated
+//! VESC firmware identity.
 //!
-//! This unselected safe candidate consumes structurally validated firmware
-//! identities directly. It deliberately owns no decoding, routing, discovery,
-//! host bridge, persistence, transport, or OS behavior.
+//! The caller decodes the identity and enforces the resulting policy.
 
 #![forbid(unsafe_code)]
 

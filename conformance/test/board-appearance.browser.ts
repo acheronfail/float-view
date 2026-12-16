@@ -4,8 +4,9 @@ import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
-import { defaultBoardAppearance } from '../../frontend/src/lib/backend/contract.ts';
+import { boardStyles, defaultBoardAppearance } from '../../frontend/src/lib/backend/contract.ts';
 
+const railCount = Object.keys(boardStyles.rail).length;
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   test(`${name}: appearance saves per board and renders on cards`, { timeout: 90_000 }, async () => {
@@ -74,9 +75,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await open();
       const editor = page.getByRole('region', { name: 'Board appearance', exact: true });
       const next = editor.getByRole('button', { name: 'Next rails option', exact: true });
-      assert.equal(await editor.getByText('1 / 6', { exact: true }).count(), 1);
+      assert.equal(await editor.getByText(`1 / ${railCount}`, { exact: true }).count(), 1);
       await next.click({ button: 'right' });
-      assert.equal(await editor.getByText('1 / 6', { exact: true }).count(), 1);
+      assert.equal(await editor.getByText(`1 / ${railCount}`, { exact: true }).count(), 1);
       failAppearance = true;
       await next.tap();
       const appearanceOverlay = page.getByRole('dialog', { name: 'Board appearance', exact: true });
@@ -89,10 +90,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await appearanceOverlay.getByRole('button', { name: 'Retry save', exact: true }).tap();
       await saveAlert.waitFor({ state: 'hidden' });
       await saved(2);
-      assert.equal(await editor.getByText('2 / 6', { exact: true }).count(), 1);
+      assert.equal(await editor.getByText(`2 / ${railCount}`, { exact: true }).count(), 1);
       await next.focus();
       await page.keyboard.press('Enter');
-      assert.equal(await editor.getByText('3 / 6', { exact: true }).count(), 1);
+      assert.equal(await editor.getByText(`3 / ${railCount}`, { exact: true }).count(), 1);
       await editor.getByRole('button', { name: 'Red', exact: true }).tap();
       let appearance = await saved(3);
       for (let i = 0; i < 100 && appearance.leftTop !== '#ed5555'; i++) {
@@ -122,12 +123,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         .getByRole('button', { name: 'Done', exact: true })
         .tap();
       await open();
-      assert.equal(await editor.getByText('3 / 6', { exact: true }).count(), 1);
+      assert.equal(await editor.getByText(`3 / ${railCount}`, { exact: true }).count(), 1);
       assert.equal(await editor.getByRole('button', { name: 'Red', exact: true }).getAttribute('aria-pressed'), 'true');
       await page.reload();
       await page.getByRole('button', { name: 'Board appearance Tap to customise', exact: true }).tap();
       await editor.waitFor();
-      assert.equal(await editor.getByText('3 / 6', { exact: true }).count(), 1);
+      assert.equal(await editor.getByText(`3 / ${railCount}`, { exact: true }).count(), 1);
       await page.setViewportSize({ width: 1024, height: 768 });
       await page.keyboard.press('Escape');
       await appearanceDialog.waitFor({ state: 'detached' });

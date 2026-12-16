@@ -1,6 +1,6 @@
 # Float View privacy policy
 
-Updated 19 October 2026.
+Updated 16 December 2026.
 
 Float View is an open-source app maintained by acheronfail. It connects to your
 VESC devices, displays telemetry and optionally records rides and routes. There
@@ -19,6 +19,9 @@ background or your screen is locked. It is not required for ordinary telemetry.
 Saved rides also retain Refloat and VESC firmware versions and the direct/CAN
 connection path at each successful connection or reconnect. This recorded
 connection context excludes controller UUIDs and Bluetooth addresses.
+When available, saved rides and their exported session archives include the
+first observed Refloat tune settings and subsequent changes. Editing or deleting
+a tune in the library leaves those recorded values intact.
 
 These records are not automatically uploaded to the developer. On Android,
 Float View allows the operating system to back up the complete settings/ride
@@ -71,25 +74,29 @@ Float View does not use remote push notifications or a push server.
 
 ## Local diagnostic logs
 
-Float View keeps bounded structured diagnostic logs on your device, including
-failed connections before recording begins. These contain available app/build
-and firmware facts, failure categories, connection/lifecycle events and timing
-counts. They exclude routes, coordinates, names, device identifiers, raw packets,
-full configurations, telemetry values and raw exception messages/stacks. Unknown
-hardware facts remain unknown. Up to three incidents are retained for seven days,
-within an 8 MiB journal/incident budget; recent memory context is bounded.
+Float View keeps troubleshooting logs on your device, including for guest
+connections and failed connections before recording begins. Logs and exported
+reports can include app and firmware details, connection events, error categories,
+timing, configuration values, non-location telemetry and selected VESC packets.
+Discovery packets preserve controller and battery management system (BMS)
+UUIDs, firmware text and CAN IDs. The same hardware identifier can appear in
+multiple reports.
+
+Logs exclude recorded routes, coordinates, Bluetooth identifiers, board nicknames,
+credentials and raw exception messages or stacks. Float View retains up to ten
+incidents for up to seven days, with an 8 MiB limit for the journal and incidents
+combined. Older incidents may expire sooner to stay within storage limits.
 
 Settings → Help with a problem lets you save a troubleshooting ZIP using the system
-save/share interface. Local logs expire automatically within seven days. Nothing
-is automatically uploaded or submitted to GitHub. You choose whether to manually
-write a GitHub issue and attach the file. Issues and attachments are public.
+save/share interface. Float View never uploads reports automatically. You choose
+whether to write a GitHub issue and attach the file. Issues and attachments are public.
 Saved/shared copies remain under your control. Capture may be incomplete after
 interruption or storage failure. See [diagnostic instructions](docs/diagnostics.md).
 
 ## Files you share and support requests
 
 Exports can contain board information, recorded firmware and connection history,
-ride telemetry and precise route data.
+tune settings, ride telemetry and precise route data.
 Files you choose to export, share or import are handled by your selected file
 provider or recipient under their own terms. Exported copies are not removed
 when you delete the original recording in Float View.
