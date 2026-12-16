@@ -1,5 +1,6 @@
+import dashboardCatalog from '../../../../backends/core/product-store/src/dashboard.json' with { type: 'json' };
 import recordingSettings from '../../../../backends/core/product-store/src/recording-settings.json' with { type: 'json' };
-export { recordingSettings };
+export { dashboardCatalog, recordingSettings };
 
 export const MAX_MESSAGE_BYTES = 65_536;
 export const MAX_SESSION_DATA_REQUEST_BYTES = 16_384;
@@ -1061,70 +1062,13 @@ export const defaultUnitPreferences: Readonly<UnitPreferences> = {
   temperature: 'metric',
 };
 
-export const liveWidgetFields = [
-  'empty',
-  'headlights',
-  'leds',
-  'themeToggle',
-  'fieldWeakeningCurrentA',
-  'motorCurrentA',
-  'batteryCurrentA',
-  'powerW',
-  'packVoltageV',
-  'dutyCycle',
-  'driveLoad',
-  'estimatedBatteryLevel',
-  'batteryLevel',
-  'speedKph',
-  'maxSpeedKph',
-  'distanceM',
-  'odometerM',
-  'altitudeM',
-  'elapsedMs',
-  'erpm',
-  'controllerTempC',
-  'motorTempC',
-  'highestTempC',
-  'bmsStateOfCharge',
-  'bmsStateOfHealth',
-  'bmsTotalVoltageV',
-  'bmsInputCurrentA',
-  'bmsChargeVoltageV',
-  'bmsMinCellVoltageV',
-  'bmsMaxCellVoltageV',
-  'bmsCellVoltageSpreadV',
-  'bmsHighestCellTempC',
-  'bmsIcTempC',
-  'bmsHumidityPercent',
-  'directionalMotorCurrentA',
-  'filteredMotorCurrentA',
-  'requestedBalanceCurrentA',
-  'boosterCurrentA',
-  'pitchDeg',
-  'balancePitchDeg',
-  'rollDeg',
-  'footpadAdc1V',
-  'footpadAdc2V',
-  'remoteInput',
-  'setpointDeg',
-  'atrSetpointDeg',
-  'brakeTiltSetpointDeg',
-  'torqueTiltSetpointDeg',
-  'turnTiltSetpointDeg',
-  'remoteSetpointDeg',
-  'atrAccelerationDifferenceErpmPerSecond',
-  'atrSpeedBoost',
-  'ampHoursDrawnAh',
-  'ampHoursChargedAh',
-  'ampHoursNetAh',
-  'wattHoursDrawnWh',
-  'wattHoursChargedWh',
-  'wattHoursNetWh',
-  'chargingCurrentA',
-  'chargingVoltageV',
-] as const;
-export type LiveWidgetField = (typeof liveWidgetFields)[number];
-export type DashboardReading = Exclude<LiveWidgetField, 'empty' | 'headlights' | 'leds' | 'themeToggle'>;
+export type DashboardReading = keyof typeof dashboardCatalog.readings;
+export type LiveWidgetField = DashboardReading | keyof typeof dashboardCatalog.slots;
+export const dashboardReadings = Object.keys(dashboardCatalog.readings) as DashboardReading[];
+export const liveWidgetFields: LiveWidgetField[] = [
+  ...(Object.keys(dashboardCatalog.slots) as (keyof typeof dashboardCatalog.slots)[]),
+  ...dashboardReadings,
+];
 export interface DashboardDimensions {
   /** Integer cell spans, independently bounded to 1–4. */
   columns: number;
@@ -1153,7 +1097,7 @@ export interface CustomDashboard {
 export const MAX_DASHBOARD_WIDGETS = 24;
 export const MAX_DASHBOARD_BYTES = 8192;
 export type LiveWidgetSlots = [LiveWidgetField, LiveWidgetField, LiveWidgetField, LiveWidgetField, LiveWidgetField];
-export const defaultLiveWidgetSlots: LiveWidgetSlots = ['empty', 'powerW', 'elapsedMs', 'odometerM', 'distanceM'];
+export const defaultLiveWidgetSlots = dashboardCatalog.defaultSlots as LiveWidgetSlots;
 
 export interface SessionDisplayOptions {
   bothFootpadsOff: boolean;

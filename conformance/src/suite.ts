@@ -893,6 +893,12 @@ async function exerciseProductMethods(
   assert.equal(layoutProfile.values.customDashboard?.widgets.length, 7);
   assert.deepEqual(layoutProfile.values.customDashboard?.widgets[1]?.size, { columns: 4, rows: 1 });
   for (const customDashboard of [
+    ...[
+      { kind: 'visual', visual: ['battery'] },
+      { kind: 'action', action: ['rideMarker'] },
+      { kind: 'control', control: ['leds'] },
+      { kind: 'reading', field: 'speedKph', presentation: ['number'] },
+    ].map((widget) => ({ version: 1, widgets: [{ id: 'invalid', size: 'compact', ...widget }] })),
     { version: 1, widgets: [{ id: 'mark', kind: 'action', action: 'unknown', size: 'compact' }] },
     {
       version: 1,

@@ -42,6 +42,10 @@ describe('dashboard contract', () => {
       { version: 1, widgets: [], extra: true },
       ...[
         [reading, reading],
+        [{ ...reading, presentation: ['number'] }],
+        [{ id: 'x', size: 'compact', kind: 'visual', visual: ['battery'] }],
+        [{ id: 'x', size: 'compact', kind: 'action', action: ['rideMarker'] }],
+        [{ id: 'x', size: 'compact', kind: 'control', control: ['leds'] }],
         [{ id: 'mark', kind: 'action', action: 'unknown', size: 'compact' }],
         [{ id: 'mark', kind: 'action', action: 'rideMarker', size: 'compact', control: 'leds' }],
         Array.from({ length: 25 }, (_, i) => ({ ...reading, id: `w${i}` })),

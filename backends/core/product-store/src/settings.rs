@@ -204,8 +204,7 @@ impl Default for Settings {
             accent_preference: "teal".into(),
             remote_tilt_direction_reversed: false,
             unit_preferences: UnitPreferences::default(),
-            live_widget_slots: ["empty", "powerW", "elapsedMs", "odometerM", "distanceM"]
-                .map(str::to_owned),
+            live_widget_slots: crate::dashboard::default_slots(),
             history_gap_threshold_seconds: recording_default("historyGapThresholdSeconds"),
             location_recording_enabled: false,
             include_gps_location_when_exporting: false,
@@ -329,7 +328,7 @@ pub(crate) fn read(db: &rusqlite::Connection) -> Result<Settings> {
         || !value
             .live_widget_slots
             .iter()
-            .all(|v| LIVE_WIDGET_FIELDS.contains(&v.as_str()))
+            .all(|v| crate::dashboard::valid_slot(v))
         || value
             .history_gap_threshold_seconds
             .is_some_and(|v| !RECORDING["historyGapThresholdSeconds"].accepts(v))
@@ -338,74 +337,12 @@ pub(crate) fn read(db: &rusqlite::Connection) -> Result<Settings> {
     }
     Ok(value)
 }
-pub(crate) const LIVE_WIDGET_FIELDS: &[&str] = &[
-    "empty",
-    "themeToggle",
-    "headlights",
-    "leds",
-    "fieldWeakeningCurrentA",
-    "motorCurrentA",
-    "batteryCurrentA",
-    "powerW",
-    "packVoltageV",
-    "dutyCycle",
-    "driveLoad",
-    "estimatedBatteryLevel",
-    "batteryLevel",
-    "speedKph",
-    "maxSpeedKph",
-    "distanceM",
-    "odometerM",
-    "altitudeM",
-    "elapsedMs",
-    "erpm",
-    "controllerTempC",
-    "motorTempC",
-    "highestTempC",
-    "bmsStateOfCharge",
-    "bmsStateOfHealth",
-    "bmsTotalVoltageV",
-    "bmsInputCurrentA",
-    "bmsChargeVoltageV",
-    "bmsMinCellVoltageV",
-    "bmsMaxCellVoltageV",
-    "bmsCellVoltageSpreadV",
-    "bmsHighestCellTempC",
-    "bmsIcTempC",
-    "bmsHumidityPercent",
-    "directionalMotorCurrentA",
-    "filteredMotorCurrentA",
-    "requestedBalanceCurrentA",
-    "boosterCurrentA",
-    "pitchDeg",
-    "balancePitchDeg",
-    "rollDeg",
-    "footpadAdc1V",
-    "footpadAdc2V",
-    "remoteInput",
-    "setpointDeg",
-    "atrSetpointDeg",
-    "brakeTiltSetpointDeg",
-    "torqueTiltSetpointDeg",
-    "turnTiltSetpointDeg",
-    "remoteSetpointDeg",
-    "atrAccelerationDifferenceErpmPerSecond",
-    "atrSpeedBoost",
-    "ampHoursDrawnAh",
-    "ampHoursChargedAh",
-    "ampHoursNetAh",
-    "wattHoursDrawnWh",
-    "wattHoursChargedWh",
-    "wattHoursNetWh",
-    "chargingCurrentA",
-    "chargingVoltageV",
-];
 pub(crate) fn valid_live_widget_slots(value: &Value) -> bool {
     value.as_array().is_some_and(|slots| {
         slots.len() == 5
             && slots
                 .iter()
-                .all(|v| v.as_str().is_some_and(|v| LIVE_WIDGET_FIELDS.contains(&v)))
+                .all(|v| v.as_str().is_some_and(crate::dashboard::valid_slot))
     })
 }
 

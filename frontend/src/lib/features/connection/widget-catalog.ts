@@ -1,76 +1,21 @@
-import type { DashboardReading, DashboardWidget } from '$lib/backend/contract';
+import {
+  dashboardCatalog,
+  dashboardReadings,
+  type DashboardReading,
+  type DashboardWidget,
+} from '$lib/backend/contract';
 import { liveValueCatalog } from './live-values';
 
-export const readingCategories: { name: string; fields: DashboardReading[] }[] = [
-  { name: 'Motion', fields: ['speedKph', 'maxSpeedKph', 'distanceM', 'odometerM', 'altitudeM', 'elapsedMs', 'erpm'] },
-  {
-    name: 'Battery',
-    fields: [
-      'estimatedBatteryLevel',
-      'batteryLevel',
-      'packVoltageV',
-      'batteryCurrentA',
-      'powerW',
-      'ampHoursDrawnAh',
-      'ampHoursChargedAh',
-      'ampHoursNetAh',
-      'wattHoursDrawnWh',
-      'wattHoursChargedWh',
-      'wattHoursNetWh',
-      'chargingCurrentA',
-      'chargingVoltageV',
-    ],
-  },
-  {
-    name: 'Electrical',
-    fields: [
-      'driveLoad',
-      'dutyCycle',
-      'motorCurrentA',
-      'directionalMotorCurrentA',
-      'filteredMotorCurrentA',
-      'requestedBalanceCurrentA',
-      'boosterCurrentA',
-      'fieldWeakeningCurrentA',
-    ],
-  },
-  { name: 'Temperatures', fields: ['controllerTempC', 'motorTempC', 'highestTempC'] },
-  {
-    name: 'Balance and rider input',
-    fields: [
-      'pitchDeg',
-      'balancePitchDeg',
-      'rollDeg',
-      'footpadAdc1V',
-      'footpadAdc2V',
-      'remoteInput',
-      'setpointDeg',
-      'atrSetpointDeg',
-      'brakeTiltSetpointDeg',
-      'torqueTiltSetpointDeg',
-      'turnTiltSetpointDeg',
-      'remoteSetpointDeg',
-      'atrAccelerationDifferenceErpmPerSecond',
-      'atrSpeedBoost',
-    ],
-  },
-  {
-    name: 'BMS',
-    fields: [
-      'bmsStateOfCharge',
-      'bmsStateOfHealth',
-      'bmsTotalVoltageV',
-      'bmsInputCurrentA',
-      'bmsChargeVoltageV',
-      'bmsMinCellVoltageV',
-      'bmsMaxCellVoltageV',
-      'bmsCellVoltageSpreadV',
-      'bmsHighestCellTempC',
-      'bmsIcTempC',
-      'bmsHumidityPercent',
-    ],
-  },
-];
+const groups = new Map<string, DashboardReading[]>();
+for (const field of [...dashboardReadings].sort(
+  (a, b) => dashboardCatalog.readings[a].order - dashboardCatalog.readings[b].order
+)) {
+  const { category } = dashboardCatalog.readings[field];
+  const group = groups.get(category);
+  if (group) group.push(field);
+  else groups.set(category, [field]);
+}
+export const readingCategories = Array.from(groups, ([name, fields]) => ({ name, fields }));
 export type WidgetCatalogEntry = {
   name: string;
   category: string;

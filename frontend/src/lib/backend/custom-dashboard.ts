@@ -1,5 +1,5 @@
 import {
-  liveWidgetFields,
+  dashboardCatalog,
   MAX_DASHBOARD_BYTES,
   MAX_DASHBOARD_WIDGETS,
   type CustomDashboard,
@@ -10,42 +10,12 @@ import {
   type UnitPreferences,
 } from './contract.ts';
 
-/** Hard accepted bounds and useful initial domains, in metric display units. Keep Rust validation in sync. */
+/** Metric display units, including percentages. */
 export function dashboardDomain(field: DashboardReading): { bounds: DashboardRange; initial: DashboardRange } | null {
-  let bounds: [number, number], initial: [number, number];
-  if (field.endsWith('TempC')) {
-    bounds = [-100, 300];
-    initial = [0, 100];
-  } else if (field.endsWith('CurrentA')) {
-    bounds = [-2000, 2000];
-    initial = [-100, 100];
-  } else if (field.endsWith('VoltageV') || field.endsWith('Adc1V') || field.endsWith('Adc2V')) {
-    bounds = [0, 1000];
-    initial = [0, field.includes('Cell') || field.includes('Adc') ? 5 : 100];
-  } else if (
-    [
-      'dutyCycle',
-      'driveLoad',
-      'estimatedBatteryLevel',
-      'batteryLevel',
-      'bmsStateOfCharge',
-      'bmsStateOfHealth',
-      'bmsHumidityPercent',
-    ].includes(field)
-  ) {
-    bounds = [0, 100];
-    initial = [0, 100];
-  } else if (field === 'speedKph' || field === 'maxSpeedKph') {
-    bounds = [0, 500];
-    initial = [0, 60];
-  } else if (field.endsWith('Deg')) {
-    bounds = [-360, 360];
-    initial = [-30, 30];
-  } else if (field === 'powerW') {
-    bounds = [-100000, 100000];
-    initial = [-5000, 5000];
-  } else return null;
-  return { bounds: { min: bounds[0], max: bounds[1] }, initial: { min: initial[0], max: initial[1] } };
+  const key = dashboardCatalog.readings[field].domain;
+  if (!key) return null;
+  const { bounds, initial } = dashboardCatalog.domains[key as keyof typeof dashboardCatalog.domains];
+  return { bounds: { min: bounds[0]!, max: bounds[1]! }, initial: { min: initial[0]!, max: initial[1]! } };
 }
 
 export function dashboardRangeValue(
@@ -110,22 +80,32 @@ export function validCustomDashboard(value: unknown): value is CustomDashboard {
     if (w.kind === 'visual')
       return (
         keys(w, ['id', 'size', 'kind', 'visual']) &&
-        ['speedGauge', 'battery', 'temperatures', 'footpads'].includes(String(w.visual))
+        typeof w.visual === 'string' &&
+        ['speedGauge', 'battery', 'temperatures', 'footpads'].includes(w.visual)
       );
     if (w.kind === 'action')
-      return keys(w, ['id', 'size', 'kind', 'action']) && ['rideMarker', 'themeToggle'].includes(String(w.action));
+      return (
+        keys(w, ['id', 'size', 'kind', 'action']) &&
+        typeof w.action === 'string' &&
+        ['rideMarker', 'themeToggle'].includes(w.action)
+      );
     if (w.kind === 'control')
-      return keys(w, ['id', 'size', 'kind', 'control']) && ['headlights', 'leds'].includes(String(w.control));
+      return (
+        keys(w, ['id', 'size', 'kind', 'control']) &&
+        typeof w.control === 'string' &&
+        ['headlights', 'leds'].includes(w.control)
+      );
     if (
       w.kind !== 'reading' ||
       !keys(w, ['id', 'size', 'kind', 'field', 'presentation', 'range']) ||
-      !(liveWidgetFields as readonly unknown[]).includes(w.field) ||
-      ['empty', 'headlights', 'leds', 'themeToggle'].includes(String(w.field)) ||
-      !['number', 'bar', 'gauge', 'trend'].includes(String(w.presentation))
+      typeof w.field !== 'string' ||
+      !Object.hasOwn(dashboardCatalog.readings, w.field) ||
+      typeof w.presentation !== 'string' ||
+      !['number', 'bar', 'gauge', 'trend'].includes(w.presentation)
     )
       return false;
     const domain = dashboardDomain(w.field as DashboardReading);
-    if (['bar', 'gauge'].includes(String(w.presentation)) && !domain) return false;
+    if (['bar', 'gauge'].includes(w.presentation) && !domain) return false;
     if ('range' in w) {
       const r = w.range;
       if (

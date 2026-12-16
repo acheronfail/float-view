@@ -1,7 +1,37 @@
 //! Closed additive dashboard metadata; no layout or telemetry policy lives here.
 use crate::{Error, Result};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::LazyLock,
+};
+
+#[derive(serde::Deserialize)]
+struct Domain {
+    bounds: [f64; 2],
+}
+#[derive(serde::Deserialize)]
+struct Reading {
+    domain: Option<String>,
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Catalog {
+    default_slots: [String; 5],
+    slots: BTreeMap<String, serde::de::IgnoredAny>,
+    readings: BTreeMap<String, Reading>,
+    domains: BTreeMap<String, Domain>,
+}
+static CATALOG: LazyLock<Catalog> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("dashboard.json")).expect("dashboard catalog")
+});
+
+pub(crate) fn default_slots() -> [String; 5] {
+    CATALOG.default_slots.clone()
+}
+pub(crate) fn valid_slot(field: &str) -> bool {
+    CATALOG.readings.contains_key(field) || CATALOG.slots.contains_key(field)
+}
 
 fn keys(v: &Value, allowed: &[&str]) -> bool {
     v.as_object()
@@ -9,35 +39,6 @@ fn keys(v: &Value, allowed: &[&str]) -> bool {
 }
 fn one(v: &Value, allowed: &[&str]) -> bool {
     v.as_str().is_some_and(|s| allowed.contains(&s))
-}
-fn domain(field: &str) -> Option<(f64, f64)> {
-    if field.ends_with("TempC") {
-        Some((-100., 300.))
-    } else if field.ends_with("CurrentA") {
-        Some((-2000., 2000.))
-    } else if field.ends_with("VoltageV") || field.ends_with("Adc1V") || field.ends_with("Adc2V") {
-        Some((0., 1000.))
-    } else if [
-        "dutyCycle",
-        "driveLoad",
-        "estimatedBatteryLevel",
-        "batteryLevel",
-        "bmsStateOfCharge",
-        "bmsStateOfHealth",
-        "bmsHumidityPercent",
-    ]
-    .contains(&field)
-    {
-        Some((0., 100.))
-    } else if field == "speedKph" || field == "maxSpeedKph" {
-        Some((0., 500.))
-    } else if field.ends_with("Deg") {
-        Some((-360., 360.))
-    } else if field == "powerW" {
-        Some((-100000., 100000.))
-    } else {
-        None
-    }
 }
 fn valid_size(size: &Value) -> bool {
     one(size, &["compact", "medium", "large"])
@@ -93,18 +94,21 @@ pub(crate) fn validate(value: &Value) -> Result<()> {
                 "reading" => {
                     let field = w["field"].as_str()?;
                     if !keys(w, &["id", "size", "kind", "field", "presentation", "range"])
-                        || !crate::settings::LIVE_WIDGET_FIELDS.contains(&field)
-                        || ["empty", "headlights", "leds", "themeToggle"].contains(&field)
                         || !one(&w["presentation"], &["number", "bar", "gauge", "trend"])
                     {
                         return None;
                     }
-                    let bounds = domain(field);
+                    let bounds = CATALOG
+                        .readings
+                        .get(field)?
+                        .domain
+                        .as_ref()
+                        .map(|key| CATALOG.domains[key].bounds);
                     if one(&w["presentation"], &["bar", "gauge"]) && bounds.is_none() {
                         return None;
                     }
                     if let Some(r) = w.get("range") {
-                        let (low, high) = bounds?;
+                        let [low, high] = bounds?;
                         let min = r["min"].as_f64()?;
                         let max = r["max"].as_f64()?;
                         if !keys(r, &["min", "max"])
@@ -124,4 +128,23 @@ pub(crate) fn validate(value: &Value) -> Result<()> {
         Some(())
     };
     valid().ok_or(Error::InvalidInput)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn every_reading_and_domain_is_selectable() {
+        assert!(default_slots().iter().all(|key| valid_slot(key)));
+        for (field, reading) in &CATALOG.readings {
+            assert!(!CATALOG.slots.contains_key(field));
+            let mut widget = serde_json::json!({"id":"test","size":"compact","kind":"reading","field":field,"presentation":"number"});
+            if let Some(key) = &reading.domain {
+                let [min, max] = CATALOG.domains[key].bounds;
+                widget["presentation"] = "gauge".into();
+                widget["range"] = serde_json::json!({"min":min,"max":max});
+            }
+            validate(&serde_json::json!({"version":1,"widgets":[widget]})).unwrap();
+        }
+    }
 }

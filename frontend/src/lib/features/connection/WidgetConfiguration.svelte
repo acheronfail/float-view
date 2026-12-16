@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import {
-    liveWidgetFields,
+    dashboardReadings,
     type DashboardWidget,
     type DashboardPresentation,
     type DashboardReading,
@@ -167,8 +167,8 @@
         onchange={(e) => chooseContent(e.currentTarget.value)}
       >
         <optgroup label="Readings"
-          >{#each liveWidgetFields.filter((f) => !['empty', 'headlights', 'leds'].includes(f)) as field (field)}<option
-              value={`reading:${field}`}>{liveValueCatalog[field].name}</option
+          >{#each dashboardReadings as field (field)}<option value={`reading:${field}`}
+              >{liveValueCatalog[field].name}</option
             >{/each}</optgroup
         >
         <optgroup label="Visualisations"
