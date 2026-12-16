@@ -88,6 +88,10 @@ Use `just run` to try the app in its native window or WebView.
 
 ## Verification
 
+Pull requests to `master` build and test the frontend and shared Rust backend on GitHub.
+For external forks, a maintainer reviews the changes and [approves the workflow run](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks).
+Signing and publishing stay in the release workflow.
+
 Run checks for what you changed, such as `just test frontend`, `just test core`,
 `just test apple` or `just test android`. `just verify` runs the comprehensive
 software checks and requires both Apple and Android tooling.
