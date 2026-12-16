@@ -2,6 +2,52 @@ use crate::{Error, ProductStore, Result, json, limits, next_revision, object};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::{collections::BTreeMap, sync::LazyLock};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NumericRule {
+    default: Value,
+    min: f64,
+    max: f64,
+    integer: bool,
+    clamp: bool,
+}
+
+static RECORDING: LazyLock<BTreeMap<String, NumericRule>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("recording-settings.json")).expect("recording settings")
+});
+
+impl NumericRule {
+    fn accepts(&self, n: f64) -> bool {
+        (self.min..=self.max).contains(&n) && (!self.integer || n.fract() == 0.)
+    }
+
+    fn normalize(&self, value: &mut Value) -> Result<()> {
+        if value.is_null() && self.default.is_null() {
+            return Ok(());
+        }
+        let mut n = value.as_f64().ok_or(Error::InvalidInput)?;
+        if self.integer && n.fract() != 0. {
+            return Err(Error::InvalidInput);
+        }
+        if self.clamp {
+            n = n.clamp(self.min, self.max);
+        } else if !self.accepts(n) {
+            return Err(Error::InvalidInput);
+        }
+        *value = if self.integer {
+            Value::from(n as u64)
+        } else {
+            Value::from(n)
+        };
+        Ok(())
+    }
+}
+
+fn recording_default<T: serde::de::DeserializeOwned>(name: &str) -> T {
+    serde_json::from_value(RECORDING[name].default.clone()).expect("recording default")
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -147,20 +193,20 @@ impl Default for Settings {
             announcements: AnnouncementSettings::default(),
             revision: 0,
             session_display_options: SessionDisplayOptions::default(),
-            idle_probe_interval_ms: 500,
-            idle_persist_interval_ms: 1_000,
-            riding_persist_interval_ms: 100,
-            post_ride_tail_ms: 5_000,
-            reconnect_duration_ms: 300_000,
+            idle_probe_interval_ms: recording_default("idleProbeIntervalMs"),
+            idle_persist_interval_ms: recording_default("idlePersistIntervalMs"),
+            riding_persist_interval_ms: recording_default("ridingPersistIntervalMs"),
+            post_ride_tail_ms: recording_default("postRideTailMs"),
+            reconnect_duration_ms: recording_default("reconnectDurationMs"),
             ride_resume_window_minutes: default_resume_window(),
-            minimum_session_distance: 100.,
+            minimum_session_distance: recording_default("minimumSessionDistance"),
             theme_preference: "system".into(),
             accent_preference: "teal".into(),
             remote_tilt_direction_reversed: false,
             unit_preferences: UnitPreferences::default(),
             live_widget_slots: ["empty", "powerW", "elapsedMs", "odometerM", "distanceM"]
                 .map(str::to_owned),
-            history_gap_threshold_seconds: None,
+            history_gap_threshold_seconds: recording_default("historyGapThresholdSeconds"),
             location_recording_enabled: false,
             include_gps_location_when_exporting: false,
         }
@@ -215,16 +261,7 @@ impl ProductStore {
                         && value.get("footpadDelaySeconds").is_some()
                         && serde_json::from_value::<AnnouncementSettings>(value.clone())
                             .is_ok_and(|v| v.valid()) => {}
-                "idleProbeIntervalMs" => clamp_integer(&mut value, 100, 10_000)?,
-                "idlePersistIntervalMs" => clamp_integer(&mut value, 100, 60_000)?,
-                "ridingPersistIntervalMs" => clamp_integer(&mut value, 50, 10_000)?,
-                "postRideTailMs" => clamp_integer(&mut value, 0, 300_000)?,
-                "reconnectDurationMs" => clamp_integer(&mut value, 0, 3_600_000)?,
-                "rideResumeWindowMinutes"
-                    if value.as_u64().is_some_and(|v| (1..=1440).contains(&v)) => {}
-                "minimumSessionDistance" => clamp_float(&mut value, 0., 1_000_000.)?,
-                "historyGapThresholdSeconds" if value.is_null() => {}
-                "historyGapThresholdSeconds" => clamp_float(&mut value, 0.1, 3_600.)?,
+                name if RECORDING.contains_key(name) => RECORDING[name].normalize(&mut value)?,
                 "accentPreference"
                     if matches!(
                         value.as_str(),
@@ -277,14 +314,13 @@ pub(crate) fn read(db: &rusqlite::Connection) -> Result<Settings> {
     let mut value: Settings = serde_json::from_str(&text).map_err(|_| Error::Corrupt)?;
     value.revision = revision;
     if !value.announcements.valid()
-        || !(100..=10_000).contains(&value.idle_probe_interval_ms)
-        || !(100..=60_000).contains(&value.idle_persist_interval_ms)
-        || !(50..=10_000).contains(&value.riding_persist_interval_ms)
-        || value.post_ride_tail_ms > 300_000
-        || value.reconnect_duration_ms > 3_600_000
-        || !(1..=1440).contains(&value.ride_resume_window_minutes)
-        || !value.minimum_session_distance.is_finite()
-        || !(0.0..=1_000_000.0).contains(&value.minimum_session_distance)
+        || !RECORDING["idleProbeIntervalMs"].accepts(value.idle_probe_interval_ms as f64)
+        || !RECORDING["idlePersistIntervalMs"].accepts(value.idle_persist_interval_ms as f64)
+        || !RECORDING["ridingPersistIntervalMs"].accepts(value.riding_persist_interval_ms as f64)
+        || !RECORDING["postRideTailMs"].accepts(value.post_ride_tail_ms as f64)
+        || !RECORDING["reconnectDurationMs"].accepts(value.reconnect_duration_ms as f64)
+        || !RECORDING["rideResumeWindowMinutes"].accepts(value.ride_resume_window_minutes as f64)
+        || !RECORDING["minimumSessionDistance"].accepts(value.minimum_session_distance)
         || !matches!(
             value.accent_preference.as_str(),
             "purple" | "blue" | "teal" | "amber" | "rose"
@@ -296,29 +332,12 @@ pub(crate) fn read(db: &rusqlite::Connection) -> Result<Settings> {
             .all(|v| LIVE_WIDGET_FIELDS.contains(&v.as_str()))
         || value
             .history_gap_threshold_seconds
-            .is_some_and(|v| !v.is_finite() || !(0.1..=3_600.).contains(&v))
+            .is_some_and(|v| !RECORDING["historyGapThresholdSeconds"].accepts(v))
     {
         return Err(Error::Corrupt);
     }
     Ok(value)
 }
-fn clamp_integer(value: &mut Value, min: u64, max: u64) -> Result<()> {
-    let n = value
-        .as_f64()
-        .filter(|n| n.is_finite() && n.fract() == 0.)
-        .ok_or(Error::InvalidInput)?;
-    *value = Value::from(n.clamp(min as f64, max as f64) as u64);
-    Ok(())
-}
-fn clamp_float(value: &mut Value, min: f64, max: f64) -> Result<()> {
-    let n = value
-        .as_f64()
-        .filter(|n| n.is_finite())
-        .ok_or(Error::InvalidInput)?;
-    *value = Value::from(n.clamp(min, max));
-    Ok(())
-}
-
 pub(crate) const LIVE_WIDGET_FIELDS: &[&str] = &[
     "empty",
     "themeToggle",
@@ -391,7 +410,7 @@ pub(crate) fn valid_live_widget_slots(value: &Value) -> bool {
 }
 
 fn default_resume_window() -> u64 {
-    60
+    recording_default("rideResumeWindowMinutes")
 }
 
 fn default_battery_charge_enabled() -> bool {

@@ -16,6 +16,7 @@ import { validCustomDashboard } from '../src/lib/backend/custom-dashboard.ts';
 import { bmsConfigurationFixtures } from '../../conformance/fixture/bms-configuration.ts';
 import {
   defaultAnnouncements,
+  recordingSettings,
   announcementTemperatureRanges,
   defaultBoardAppearance,
   defaultLiveWidgetSlots,
@@ -273,7 +274,10 @@ const savedBoard = {
   } satisfies BoardHistorySummary,
 };
 
-const defaultCadence = { expectedPersistenceMs: 1_000, ridingPersistenceMs: 100 };
+const defaultCadence = {
+  expectedPersistenceMs: recordingSettings.idlePersistIntervalMs.default,
+  ridingPersistenceMs: recordingSettings.ridingPersistIntervalMs.default,
+};
 
 const session: SessionSummary = {
   sessionId: 'session-1',
@@ -600,20 +604,20 @@ export class MockBackend {
     settings: {
       announcements: { ...defaultAnnouncements },
       revision: 0,
-      idleProbeIntervalMs: 500,
-      idlePersistIntervalMs: defaultCadence.expectedPersistenceMs,
-      ridingPersistIntervalMs: defaultCadence.ridingPersistenceMs,
-      postRideTailMs: 5_000,
-      reconnectDurationMs: 300_000,
-      rideResumeWindowMinutes: 60,
-      minimumSessionDistance: 100,
+      idleProbeIntervalMs: recordingSettings.idleProbeIntervalMs.default,
+      idlePersistIntervalMs: recordingSettings.idlePersistIntervalMs.default,
+      ridingPersistIntervalMs: recordingSettings.ridingPersistIntervalMs.default,
+      postRideTailMs: recordingSettings.postRideTailMs.default,
+      reconnectDurationMs: recordingSettings.reconnectDurationMs.default,
+      rideResumeWindowMinutes: recordingSettings.rideResumeWindowMinutes.default,
+      minimumSessionDistance: recordingSettings.minimumSessionDistance.default,
       themePreference: 'system',
       accentPreference: 'teal',
       remoteTiltDirectionReversed: false,
       unitPreferences: { ...defaultUnitPreferences },
       sessionDisplayOptions: { bothFootpadsOff: false, oneFootpadOff: false },
       liveWidgetSlots: [...defaultLiveWidgetSlots],
-      historyGapThresholdSeconds: null,
+      historyGapThresholdSeconds: recordingSettings.historyGapThresholdSeconds.default,
       locationRecordingEnabled: false,
       autoConnectSavedDeviceId: null,
       safetyDisclaimerAccepted: false,
@@ -1472,22 +1476,15 @@ export class MockBackend {
           return failure(id, 'conflict', 'Settings revision changed');
         }
         const allowed = new Set([
+          ...Object.keys(recordingSettings),
           'autoConnectSavedDeviceId',
           'announcements',
-          'idleProbeIntervalMs',
-          'idlePersistIntervalMs',
-          'ridingPersistIntervalMs',
-          'postRideTailMs',
-          'reconnectDurationMs',
-          'rideResumeWindowMinutes',
-          'minimumSessionDistance',
           'themePreference',
           'accentPreference',
           'remoteTiltDirectionReversed',
           'unitPreferences',
           'liveWidgetSlots',
           'sessionDisplayOptions',
-          'historyGapThresholdSeconds',
           'locationRecordingEnabled',
           'safetyDisclaimerAccepted',
           'includeGpsLocationWhenExporting',
@@ -1538,15 +1535,21 @@ export class MockBackend {
           if (!a.lowerOtherAudio && this.state.announcementAudio.loweringControl !== 'adjustable')
             return failure(id, 'unavailable', 'Audio lowering is automatic');
         }
-        if (
-          'rideResumeWindowMinutes' in patch &&
-          (!Number.isInteger(patch.rideResumeWindowMinutes) ||
-            (patch.rideResumeWindowMinutes as number) < 1 ||
-            (patch.rideResumeWindowMinutes as number) > 1440)
-        )
-          return failure(id, 'invalid_request', 'Resume window must be 1–1440 whole minutes');
+        const normalized = { ...patch };
+        for (const [key, rule] of Object.entries(recordingSettings)) {
+          if (!Object.hasOwn(patch, key)) continue;
+          const value = patch[key];
+          if (value === null && rule.default === null) continue;
+          if (
+            typeof value !== 'number' ||
+            !Number.isFinite(value) ||
+            (rule.integer && !Number.isInteger(value)) ||
+            (!rule.clamp && (value < rule.min || value > rule.max))
+          )
+            return failure(id, 'invalid_request', 'Invalid recording setting');
+          normalized[key] = Math.min(rule.max, Math.max(rule.min, value));
+        }
         const preferences = asObject(patch.unitPreferences);
-        const historyGap = patch.historyGapThresholdSeconds;
         if (
           !Object.keys(patch).length ||
           Object.keys(patch).some((key) => !allowed.has(key)) ||
@@ -1567,12 +1570,6 @@ export class MockBackend {
             (!preferences ||
               Object.keys(preferences).length !== measurementKinds.length ||
               !measurementKinds.every((kind) => preferences[kind] === 'metric' || preferences[kind] === 'imperial'))) ||
-          ('historyGapThresholdSeconds' in patch &&
-            historyGap !== null &&
-            (typeof historyGap !== 'number' ||
-              !Number.isFinite(historyGap) ||
-              historyGap < 0.1 ||
-              historyGap > 3_600)) ||
           ('locationRecordingEnabled' in patch && typeof patch.locationRecordingEnabled !== 'boolean') ||
           ('safetyDisclaimerAccepted' in patch && typeof patch.safetyDisclaimerAccepted !== 'boolean') ||
           ('includeGpsLocationWhenExporting' in patch && typeof patch.includeGpsLocationWhenExporting !== 'boolean')
@@ -1581,7 +1578,7 @@ export class MockBackend {
         }
         const settings = {
           ...this.state.settings,
-          ...patch,
+          ...normalized,
           revision: this.state.settings.revision + 1,
         };
         const location = locationSummary(this.state.permissions, settings.locationRecordingEnabled);

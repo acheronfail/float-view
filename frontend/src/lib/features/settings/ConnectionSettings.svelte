@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recordingSettings as limits } from '$lib/backend/contract';
   import { backendState } from '$lib/backend/state.svelte';
   import SectionTitle from '$lib/ui/SectionTitle.svelte';
   import Permissions from './Permissions.svelte';
@@ -16,8 +17,8 @@
         class={inputClass}
         type="number"
         inputmode="numeric"
-        min="0"
-        max="60"
+        min={limits.reconnectDurationMs.min / 60_000}
+        max={limits.reconnectDurationMs.max / 60_000}
         step="1"
         value={backendState.settings.reconnectDurationMs / 60_000}
         onchange={(event) =>

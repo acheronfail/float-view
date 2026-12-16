@@ -583,9 +583,35 @@ async function exerciseProductMethods(
   verifyRouteAltitude = false
 ) {
   const device = required(state.discoveredDevices[0], 'scan did not create a discovered device');
-  const settings = await client.request('settings.update', {
+  for (const invalid of [{ idleProbeIntervalMs: 0.5 }, { reconnectDurationMs: '0' }, { rideResumeWindowMinutes: 0 }]) {
+    await expectError(
+      client.request('settings.update', {
+        expectedRevision: state.settings.revision,
+        patch: { minimumSessionDistance: 999, ...invalid },
+      } as never),
+      'invalid_request'
+    );
+  }
+  assert.deepEqual((await client.request('state.get', {})).settings, state.settings);
+  const bounded = await client.request('settings.update', {
     expectedRevision: state.settings.revision,
     patch: {
+      ridingPersistIntervalMs: 1,
+      historyGapThresholdSeconds: 0,
+      minimumSessionDistance: -1,
+      reconnectDurationMs: 4_000_000,
+    },
+  });
+  assert.equal(bounded.ridingPersistIntervalMs, 50);
+  assert.equal(bounded.historyGapThresholdSeconds, 0.1);
+  assert.equal(bounded.minimumSessionDistance, 0);
+  assert.equal(bounded.reconnectDurationMs, 3_600_000);
+  const settings = await client.request('settings.update', {
+    expectedRevision: bounded.revision,
+    patch: {
+      ridingPersistIntervalMs: state.settings.ridingPersistIntervalMs,
+      reconnectDurationMs: state.settings.reconnectDurationMs,
+      historyGapThresholdSeconds: null,
       minimumSessionDistance: 100,
       themePreference: 'dark',
       accentPreference: 'teal',
@@ -619,6 +645,7 @@ async function exerciseProductMethods(
     );
   }
   assert.equal(settings.minimumSessionDistance, 100);
+  assert.equal(settings.historyGapThresholdSeconds, null);
   assert.equal(settings.themePreference, 'dark');
   assert.equal(settings.accentPreference, 'teal');
   assert.equal(settings.remoteTiltDirectionReversed, true);

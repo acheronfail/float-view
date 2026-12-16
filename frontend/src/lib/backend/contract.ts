@@ -1,3 +1,6 @@
+import recordingSettings from '../../../../backends/core/product-store/src/recording-settings.json' with { type: 'json' };
+export { recordingSettings };
+
 export const MAX_MESSAGE_BYTES = 65_536;
 export const MAX_SESSION_DATA_REQUEST_BYTES = 16_384;
 export const MAX_SESSION_DATA_RESPONSE_BYTES = 4 * 1024 * 1024;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { recordingSettings as limits } from '$lib/backend/contract';
   import { backendState } from '$lib/backend/state.svelte';
   import { metresPerFoot } from '$lib/features/measurements/format';
   import Icon from '$lib/ui/Icon.svelte';
@@ -53,8 +54,8 @@
           class={inputClass}
           type="number"
           inputmode="numeric"
-          min="0"
-          max={Math.round(1_000_000 / metresPerUnit)}
+          min={limits.minimumSessionDistance.min / metresPerUnit}
+          max={Math.round(limits.minimumSessionDistance.max / metresPerUnit)}
           step={imperialDistance ? 'any' : 10}
           value={imperialDistance
             ? Number((backendState.settings.minimumSessionDistance / metresPerUnit).toFixed(2))
@@ -72,13 +73,15 @@
             class={inputClass}
             type="number"
             inputmode="decimal"
-            min="0.0167"
-            max="10"
+            min={1000 / limits.idlePersistIntervalMs.max}
+            max={1000 / limits.idlePersistIntervalMs.min}
             step="0.1"
             value={1000 / backendState.settings.idlePersistIntervalMs}
             onchange={(event) =>
               backendState.updateSessionSettings({
-                idlePersistIntervalMs: Math.round(1000 / Math.max(0.0167, Number(event.currentTarget.value))),
+                idlePersistIntervalMs: Math.round(
+                  1000 / Math.max(1000 / limits.idlePersistIntervalMs.max, Number(event.currentTarget.value))
+                ),
               })}
           />
         </label>
@@ -88,13 +91,15 @@
             class={inputClass}
             type="number"
             inputmode="decimal"
-            min="0.1"
-            max="20"
+            min={1000 / limits.ridingPersistIntervalMs.max}
+            max={1000 / limits.ridingPersistIntervalMs.min}
             step="1"
             value={1000 / backendState.settings.ridingPersistIntervalMs}
             onchange={(event) =>
               backendState.updateSessionSettings({
-                ridingPersistIntervalMs: Math.round(1000 / Math.max(0.1, Number(event.currentTarget.value))),
+                ridingPersistIntervalMs: Math.round(
+                  1000 / Math.max(1000 / limits.ridingPersistIntervalMs.max, Number(event.currentTarget.value))
+                ),
               })}
           />
         </label>
@@ -104,13 +109,15 @@
             class={inputClass}
             type="number"
             inputmode="decimal"
-            min="0.1"
-            max="10"
+            min={1000 / limits.idleProbeIntervalMs.max}
+            max={1000 / limits.idleProbeIntervalMs.min}
             step="0.5"
             value={1000 / backendState.settings.idleProbeIntervalMs}
             onchange={(event) =>
               backendState.updateSessionSettings({
-                idleProbeIntervalMs: Math.round(1000 / Math.max(0.1, Number(event.currentTarget.value))),
+                idleProbeIntervalMs: Math.round(
+                  1000 / Math.max(1000 / limits.idleProbeIntervalMs.max, Number(event.currentTarget.value))
+                ),
               })}
           />
         </label>
@@ -120,8 +127,8 @@
             class={inputClass}
             type="number"
             inputmode="numeric"
-            min="0"
-            max="300"
+            min={limits.postRideTailMs.min / 1000}
+            max={limits.postRideTailMs.max / 1000}
             step="1"
             value={backendState.settings.postRideTailMs / 1000}
             onchange={(event) =>
@@ -137,8 +144,8 @@
           class={inputClass}
           type="number"
           inputmode="decimal"
-          min="0.1"
-          max="3600"
+          min={limits.historyGapThresholdSeconds.min}
+          max={limits.historyGapThresholdSeconds.max}
           step="0.1"
           placeholder="Automatic"
           value={backendState.settings.historyGapThresholdSeconds ?? ''}
@@ -147,8 +154,7 @@
             const value = event.currentTarget.value.trim();
             const seconds = Number(value);
             backendState.updateSessionSettings({
-              historyGapThresholdSeconds:
-                value === '' || !Number.isFinite(seconds) ? null : Math.max(0.1, Math.min(3600, seconds)),
+              historyGapThresholdSeconds: value === '' || !Number.isFinite(seconds) ? null : seconds,
             });
           }}
         />
