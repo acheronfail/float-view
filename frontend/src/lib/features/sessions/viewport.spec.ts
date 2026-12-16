@@ -1,7 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import { clampViewport, keyboardViewport, moveTimelinePart, panViewport, pinchViewport } from './viewport';
+import {
+  clampViewport,
+  coversViewport,
+  keyboardViewport,
+  moveTimelinePart,
+  paddedViewport,
+  panViewport,
+  pinchViewport,
+} from './viewport';
 
 describe('session viewport math', () => {
+  it('reuses panning headroom until an edge escapes, even at millisecond zoom', () => {
+    const view = { startElapsedMs: 200, endElapsedMs: 400 };
+    const range = paddedViewport(view, 1000);
+    expect(range).toEqual({ startElapsedMs: 100, endElapsedMs: 500 });
+    for (const direction of [-1, 1]) {
+      expect(coversViewport(range, panViewport(view, direction * 100, 1000))).toBe(true);
+      expect(coversViewport(range, panViewport(view, direction * 101, 1000))).toBe(false);
+    }
+    expect(paddedViewport({ startElapsedMs: 0, endElapsedMs: 1 }, 10)).toEqual({ startElapsedMs: 0, endElapsedMs: 2 });
+    expect(paddedViewport({ startElapsedMs: 9, endElapsedMs: 10 }, 10)).toEqual({
+      startElapsedMs: 8,
+      endElapsedMs: 10,
+    });
+  });
+
   it('clamps a viewport to a one-millisecond minimum and duration', () => {
     expect(clampViewport({ startElapsedMs: 0, endElapsedMs: 0 }, 1_000)).toEqual({
       startElapsedMs: 0,

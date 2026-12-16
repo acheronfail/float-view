@@ -3,6 +3,19 @@ export interface Viewport {
   endElapsedMs: number;
 }
 
+export function coversViewport(range: Viewport, view: Viewport): boolean {
+  return range.startElapsedMs <= view.startElapsedMs && range.endElapsedMs >= view.endElapsedMs;
+}
+
+/** Leave half a window to pan in either direction, measured in compact time. */
+export function paddedViewport(view: Viewport, duration: number): Viewport {
+  const padding = Math.ceil((view.endElapsedMs - view.startElapsedMs) / 2);
+  return {
+    startElapsedMs: Math.max(0, view.startElapsedMs - padding),
+    endElapsedMs: Math.min(duration, view.endElapsedMs + padding),
+  };
+}
+
 export function clampViewport(viewport: Viewport, durationMs: number): Viewport {
   const duration = Math.max(1, Math.round(durationMs));
   const span = Math.max(1, Math.min(duration, Math.round(viewport.endElapsedMs - viewport.startElapsedMs)));

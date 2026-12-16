@@ -25,20 +25,30 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         if (body.kind === 'series') ranges.push(body.range);
       });
       let holdSeries: Promise<void> | undefined;
+      const pitchRanges: typeof ranges = [];
+      const spikes = new Map([
+        [5000, 51],
+        [55000, 77],
+      ]);
       await page.route('**/api/session-data', async (route) => {
         const request = route.request().postDataJSON();
-        if (request.kind !== 'series' || !request.fields.includes('speedKph')) return route.continue();
+        if (request.kind !== 'series') return route.continue();
+        const pitch = request.fields.includes('pitchDeg');
+        if (!pitch && !request.fields.includes('speedKph')) return route.continue();
+        if (pitch) pitchRanges.push(request.range);
         const response = await route.fetch();
         const value = await response.json();
         const { startElapsedMs, endElapsedMs } = request.range;
         const times = Array.from({ length: 61 }, (_, i) => i * 1000).filter(
           (time) => time >= startElapsedMs && time <= endElapsedMs
         );
-        Object.assign(value.columns.speedKph, {
+        Object.assign(pitch ? value.columns.pitchDeg : value.columns.speedKph, {
           elapsedMs: times,
           sequence: times.map((time) => time / 1000),
           generations: times.map(() => 0),
-          values: times.map((time) => Math.abs(22 * Math.sin(time / 13000) + 5 * Math.sin(time / 2600))),
+          values: times.map((time) =>
+            pitch ? (spikes.get(time) ?? 3) : Math.abs(22 * Math.sin(time / 13000) + 5 * Math.sin(time / 2600))
+          ),
         });
         await holdSeries;
         await route.fulfill({ response, json: value });
@@ -141,7 +151,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.ok(Math.abs((await value(end)) - (await value(start)) - 15000) < 300);
       assert.ok(
         ranges.every((range) => range.startElapsedMs === 0 || range.startElapsedMs === a),
-        'preview does not fetch'
+        'pinching inside loaded detail does not fetch'
       );
       // The slow response must not blank the plot or shift the page on release.
       let resume!: () => void;
@@ -177,6 +187,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
       const settled = [await value(start), await value(end)];
       box = (await chart.boundingBox())!;
+      holdSeries = new Promise<void>((resolve) => (resume = resolve));
       await touch('pointerdown', 0.3);
       await touch('pointerdown', 0.7, 2);
       await touch('pointermove', 0.2);
@@ -207,28 +218,82 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         (await chart.screenshot()).toString('base64')
       );
       assert.ok(edgeColumns >= 12, 'speed trace continues into newly exposed time');
+      resume();
+      holdSeries = undefined;
+      // Padded detail replaces the overview with both fingers still down.
+      await page.waitForFunction(() => {
+        const svg = document.querySelector<SVGSVGElement>(
+          '[aria-label="Speed over elapsed time"] [data-history-traces] svg'
+        );
+        return svg && Math.abs(svg.viewBox.baseVal.width - 160) < 1;
+      });
       await touch('pointercancel', 0.6, 2);
       await touch('pointerup', 0.2);
       await nextFrame();
       assert.equal(await traces.locator('svg').getAttribute('viewBox'), '0 0 320 96');
       assert.deepEqual([await value(start), await value(end)], settled);
-      const drag = async (slider: typeof start, dx: number, cancel = false) => {
+
+      // This group has no full-ride fallback. Find spikes on both sides of
+      // the original window in a single drag, then restore it by cancelling.
+      const imu = page.getByRole('img', { name: 'IMU over elapsed time', exact: true });
+      await imu.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      const imuRange = page.locator('[aria-label="IMU range"] span').filter({ hasText: 'Max' });
+      await imuRange.getByText('3.0 deg', { exact: true }).waitFor();
+      assert.deepEqual(pitchRanges, [{ startElapsedMs: settled[0], endElapsedMs: settled[1] }]);
+      const beginDrag = async (slider: typeof start) => {
         const rect = (await slider.boundingBox())!;
-        const contact = {
-          pointerId: 7,
-          pointerType: 'touch',
-          button: 0,
-          isPrimary: true,
-          clientX: rect.x + rect.width / 2,
-          clientY: rect.y + rect.height / 2,
-        };
-        await slider.dispatchEvent('pointerdown', contact);
-        await slider.dispatchEvent('pointermove', { ...contact, clientX: contact.clientX + dx });
-        await slider.dispatchEvent(cancel ? 'pointercancel' : 'pointerup', {
-          ...contact,
-          clientX: contact.clientX + dx,
-        });
+        const send = (type: string, dx: number) =>
+          slider.dispatchEvent(type, {
+            pointerId: 7,
+            pointerType: 'touch',
+            button: 0,
+            isPrimary: true,
+            clientX: rect.x + rect.width / 2 + dx,
+            clientY: rect.y + rect.height / 2,
+          });
+        await send('pointerdown', 0);
+        return send;
       };
+      const drag = async (slider: typeof start, dx: number, cancel = false) => {
+        const send = await beginDrag(slider);
+        await send('pointermove', dx);
+        await send(cancel ? 'pointercancel' : 'pointerup', dx);
+      };
+      const windowWidth = (await windowSlider.boundingBox())!.width;
+      const slide = await beginDrag(windowSlider);
+      for (let i = 0; i < 14; i++) {
+        await slide('pointermove', windowWidth * (-1.2 + i * 0.01));
+        await nextFrame();
+      }
+      await imuRange.getByText('51.0 deg', { exact: true }).waitFor();
+      await slide('pointermove', windowWidth * 2);
+      await imuRange.getByText('77.0 deg', { exact: true }).waitFor();
+      assert.equal(pitchRanges.length, 3, 'one read per exposed window');
+      await slide('pointercancel', windowWidth * 2);
+      await imuRange.getByText('3.0 deg', { exact: true }).waitFor();
+      assert.deepEqual([await value(start), await value(end)], settled);
+
+      // Release on a spike and hold the exact range response. The preview
+      // must stay painted until the settled request takes over.
+      const moveBack = await beginDrag(windowSlider);
+      await moveBack('pointermove', -windowWidth);
+      await imuRange.getByText('51.0 deg', { exact: true }).waitFor();
+      const beforeCommit = await imu.screenshot();
+      holdSeries = new Promise<void>((resolve) => (resume = resolve));
+      try {
+        await moveBack('pointerup', -windowWidth);
+        await nextFrame();
+        assert.deepEqual(await imu.screenshot(), beforeCommit);
+      } finally {
+        resume();
+        holdSeries = undefined;
+      }
+      await imu.locator('[data-history-traces] svg[viewBox="0 0 320 96"]').waitFor({ state: 'attached' });
+      assert.deepEqual(pitchRanges.at(-1), { startElapsedMs: await value(start), endElapsedMs: await value(end) });
+      await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      // Return to the middle so the track remains clear of the start handle.
+      await drag(windowSlider, windowWidth);
+      assert.deepEqual([await value(start), await value(end)], settled);
       const oldStart = await value(start),
         oldEnd = await value(end);
       await drag(start, -12, true);

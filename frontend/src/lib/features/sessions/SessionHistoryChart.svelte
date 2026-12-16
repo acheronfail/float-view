@@ -36,7 +36,15 @@
     type SessionChartGroup,
   } from './session-fields';
   import { firstVisibleChartField, toggleChartField } from './chart-visibility';
-  import { clampViewport, keyboardViewport, panViewport, pinchViewport, type Viewport } from './viewport';
+  import {
+    clampViewport,
+    coversViewport,
+    keyboardViewport,
+    paddedViewport,
+    panViewport,
+    pinchViewport,
+    type Viewport,
+  } from './viewport';
   import SectionTitle from '../../ui/SectionTitle.svelte';
   import Spinner from '../../ui/Spinner.svelte';
   import PressButton from '../../ui/PressButton.svelte';
@@ -98,8 +106,12 @@
   let previewViewport = $state.raw<Viewport | null>(null);
   let pendingPreview: Viewport | null = null;
   let previewFrame: number | null = null;
-  // Only groupResults is authoritative for range totals. Keep the last painted
-  // range per group until its replacement arrives, including across rapid pans.
+  const previewGroups = new SvelteMap<number, SessionSeriesResult>();
+  const previewReads = new SvelteSet<number>();
+  let previewTimer: number | null = null;
+  let previewGeneration = 0;
+  // Keep the last painted range per group until its replacement arrives.
+  // Only groupResults records completion of a settled query.
   const paintedGroups = new SvelteMap<number, SessionSeriesResult>();
   // Retain one reduced full-ride result per loaded group so a change to
   // visibility or smoothing also applies to newly exposed edges during a pan.
@@ -554,6 +566,42 @@
     return read;
   }
 
+  async function readSeriesGroup(index: number, range: Viewport, buckets: number): Promise<SessionSeriesResult> {
+    const group = fieldGroups[index]!;
+    const threshold = backendState.settings?.historyGapThresholdSeconds ?? null;
+    reviewController ??= backendState.createSessionReviewController(metadata);
+    mapLoader ??= new MapSeriesLoader(reviewController);
+    // Reset and wide previews can reuse the overview even after LRU eviction.
+    if (!filterByMap && coversViewport(range, fullRange)) {
+      const overview = overviewGroups.get(index);
+      if (overview) return overview;
+    }
+    if (group.some((field) => ENERGY_COUNTERS.some((name) => name === field.name)))
+      return loadSessionEnergy(reviewController, metadata, chartIntervals ?? [range], buckets, threshold);
+    const names = group.map((field) => field.name);
+    const result = filterByMap
+      ? await mapLoader.load(names, intervals!, buckets, threshold)
+      : await reviewController.loadSeries(
+          names,
+          Math.max(0, Math.round(range.startElapsedMs)),
+          Math.max(0, Math.round(range.endElapsedMs)),
+          Math.max(1, Math.min(1_024, Math.round(buckets))),
+          threshold
+        );
+    const duty = result.columns.dutyCycle;
+    if (!duty) return result;
+    return {
+      ...result,
+      columns: {
+        ...result.columns,
+        dutyCycle: {
+          ...duty,
+          values: duty.values.map((value) => (value === null ? null : Math.min(Math.abs(value), 1))),
+        },
+      },
+    };
+  }
+
   async function fetchSeriesGroup(index: number, buckets: number) {
     const group = fieldGroups[index];
     if (!group?.length || groupResults.has(index) || (filterByMap && (!intervals?.length || filterError))) return;
@@ -563,55 +611,11 @@
     groupErrors.delete(index);
     loading = true;
     try {
-      reviewController ??= backendState.createSessionReviewController(metadata);
-      mapLoader ??= new MapSeriesLoader(reviewController);
-      // Reset can restore the exact overview already retained for gesture
-      // previews, even after intermediate windows evicted it from the LRU.
-      // The plot key invalidates it on snapshot, policy or size changes.
-      const overviewResult =
-        !filterByMap && viewport.startElapsedMs === 0 && viewport.endElapsedMs === duration
-          ? overviewGroups.get(index)
-          : undefined;
-      const groupResult =
-        overviewResult ??
-        (group.some((field) => ENERGY_COUNTERS.some((name) => name === field.name))
-          ? await loadSessionEnergy(
-              reviewController,
-              metadata,
-              chartIntervals ?? [viewport],
-              buckets,
-              backendState.settings?.historyGapThresholdSeconds ?? null
-            )
-          : filterByMap
-            ? await mapLoader.load(
-                group.map((field) => field.name),
-                intervals!,
-                buckets,
-                backendState.settings?.historyGapThresholdSeconds ?? null
-              )
-            : await reviewController.loadSeries(
-                group.map((field) => field.name),
-                Math.max(0, Math.round(viewport.startElapsedMs)),
-                Math.max(0, Math.round(viewport.endElapsedMs)),
-                Math.max(1, Math.min(1_024, Math.round(buckets))),
-                backendState.settings?.historyGapThresholdSeconds ?? null
-              ));
+      const result = await readSeriesGroup(index, viewport, buckets);
       if (generation !== loadGeneration) return;
-      const duty = overviewResult ? undefined : groupResult.columns.dutyCycle;
-      const result = duty
-        ? {
-            ...groupResult,
-            columns: {
-              ...groupResult.columns,
-              dutyCycle: {
-                ...duty,
-                values: duty.values.map((value) => (value === null ? null : Math.min(Math.abs(value), 1))),
-              },
-            },
-          }
-        : groupResult;
       groupResults.set(index, result);
       paintedGroups.set(index, result);
+      if (previewViewport) schedulePreviewReads();
       if (!filterByMap && result.range.startElapsedMs === 0 && result.range.endElapsedMs === duration)
         overviewGroups.set(index, result);
       const paintStarted = globalThis.performance?.now() ?? Date.now();
@@ -628,7 +632,7 @@
           buckets,
           responseAndStateMs: Math.round((paintStarted - started) * 100) / 100,
           firstPaintMs: Math.round(((globalThis.performance?.now() ?? Date.now()) - started) * 100) / 100,
-          observations: Object.values(groupResult.columns).reduce((sum, column) => sum + column.values.length, 0),
+          observations: Object.values(result.columns).reduce((sum, column) => sum + column.values.length, 0),
           svgCount: groupNode?.querySelectorAll('svg').length ?? 0,
           svgPathSegments: groupNode?.querySelectorAll('path').length ?? 0,
           cacheEntries: reviewController?.cacheStats.entries ?? 0,
@@ -771,10 +775,76 @@
       previewViewport = pendingPreview;
       pendingPreview = null;
       reportGesturePreview();
+      schedulePreviewReads();
     });
   }
 
+  // Sample the latest position even during continuous motion. Never restart
+  // the timer on movement or queue more work behind a slow read for a group.
+  function schedulePreviewReads() {
+    if (previewTimer !== null || filterByMap) return;
+    previewTimer = window.setTimeout(() => {
+      previewTimer = null;
+      const view = previewViewport;
+      if (!view || coversViewport(viewport, view)) return;
+      const range = fromCompact(paddedViewport(compactViewport(view, metadata.recordingBreaks), compactDuration));
+      for (const index of nearbyGroups) {
+        // Wait for the settled read to finish before using its request channel.
+        if (!groupResults.has(index) || previewReads.has(index)) continue;
+        const previous = previewGroups.get(index);
+        if (previous && coversViewport(previous.range, view)) continue;
+        void readPreview(index, range);
+      }
+    }, 100);
+  }
+
+  async function readPreview(index: number, range: Viewport) {
+    const generation = previewGeneration;
+    previewReads.add(index);
+    try {
+      const result = await readSeriesGroup(index, range, width);
+      if (generation !== previewGeneration || !previewViewport || !nearbyGroups.has(index)) return;
+      // The last move may have occurred while this request was in flight.
+      if (!coversViewport(range, previewViewport)) schedulePreviewReads();
+      if (coverage(range) > coverage(previewGroups.get(index)?.range)) previewGroups.set(index, result);
+    } catch {
+      // Keep the previous traces. Only settled reads own errors and retry UI.
+    } finally {
+      if (generation === previewGeneration) previewReads.delete(index);
+    }
+  }
+
+  function coverage(range?: Viewport) {
+    if (!range) return 0;
+    const start = Math.max(0, axis.ratioAt(range.startElapsedMs) ?? 0);
+    const end = Math.min(1, axis.ratioAt(range.endElapsedMs) ?? 1);
+    return Math.max(0, end - start);
+  }
+
+  // Reversing direction can bring the original window back into view before
+  // another read completes. Prefer its finer detail on equal coverage.
+  function usefulPreview(index: number) {
+    const preview = previewGroups.get(index);
+    return preview && coverage(preview.range) > coverage(paintedGroups.get(index)?.range) ? preview : undefined;
+  }
+
+  function commitPreview(next: Viewport) {
+    oninspect();
+    viewport = next;
+    previewViewport = null;
+    // Keep the last useful preview on screen until the exact range arrives.
+    for (const index of previewGroups.keys()) {
+      const result = usefulPreview(index);
+      if (result) paintedGroups.set(index, result);
+    }
+  }
+
   function clearPreview() {
+    if (previewTimer !== null) window.clearTimeout(previewTimer);
+    previewTimer = null;
+    previewGeneration++;
+    previewReads.clear();
+    previewGroups.clear();
     if (previewFrame !== null) cancelAnimationFrame(previewFrame);
     previewFrame = null;
     pendingPreview = null;
@@ -784,11 +854,8 @@
   function changeTimeline(range: Viewport | null, commit: boolean) {
     if (filterByMap) return;
     if (range && !commit) return queuePreview(fromCompact(range));
+    if (range) commitPreview(fromCompact(range));
     clearPreview();
-    if (range) {
-      oninspect();
-      viewport = fromCompact(range);
-    }
   }
 
   function resetGesture() {
@@ -930,8 +997,7 @@
         );
       }
     } else if (preview && !filterByMap) {
-      oninspect();
-      viewport = preview;
+      commitPreview(preview);
     } else if (kind === 'zoom' && selectionStartElapsedMs !== null && selectionEndElapsedMs !== null) {
       const start = Math.min(selectionStartElapsedMs, selectionEndElapsedMs);
       const end = Math.max(selectionStartElapsedMs, selectionEndElapsedMs);
@@ -1158,8 +1224,8 @@
     <div class="mt-3 space-y-3">
       {#each fieldGroups as group, groupIndex (groupIndex)}
         {@const nearby = nearbyGroups.has(groupIndex)}
-        {@const result = groupResults.get(groupIndex)}
-        {@const painted = paintedGroups.get(groupIndex)}
+        {@const result = usefulPreview(groupIndex) ?? groupResults.get(groupIndex)}
+        {@const painted = result ?? paintedGroups.get(groupIndex)}
         <!-- A pinned point belongs to a time, not a range. During refinement
              keep its preview only while its source snapshot is still current. -->
         {@const readings =
@@ -1187,11 +1253,11 @@
             {@const source = overviewGroups.get(groupIndex)}
             {@const full = source ? chartModelFor(chartGroup, source) : undefined}
             {@const current = full && painted === source ? full : chartModelFor(chartGroup, painted)}
-            {@const extendsRange =
-              current.range &&
-              (visibleViewport.startElapsedMs < current.range.startElapsedMs ||
-                visibleViewport.endElapsedMs > current.range.endElapsedMs)}
-            {@const chartModel = extendsRange && full && (showingFullRange || !current.domain) ? full : current}
+            {@const extendsRange = current.range && !coversViewport(current.range, visibleViewport)}
+            {@const chartModel =
+              extendsRange && full && (showingFullRange || !current.domain || !coverage(current.range))
+                ? full
+                : current}
             {@const energyResets = (extendsRange && source ? source : painted)?.energyResets}
             {@const range = chartModel.range}
             {@const backdrop = extendsRange && chartModel !== full ? full : undefined}

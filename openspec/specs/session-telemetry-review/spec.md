@@ -171,6 +171,22 @@ All loaded charts SHALL share one inclusive elapsed viewport bounded by the publ
 - **WHEN** reset is activated by pointer, keyboard, or assistive technology
 - **THEN** all chart groups return to the published complete elapsed range through the same bounded request model
 
+### Requirement: Continuous chart pan previews
+
+When a pan exposes time beyond loaded detail, visible charts SHALL refresh from bounded series reads during the gesture, coalescing movement and reusing available traces while waiting. Preview reads SHALL preserve recording gaps and leave the committed range unchanged.
+
+#### Scenario: Search for a spike
+
+- **WHEN** a rider keeps dragging the timeline window or panning a zoomed plot past the loaded range
+- **THEN** visible groups show readings for newly exposed time before release, including groups first opened while zoomed
+- **AND** continued movement can refresh the preview again without waiting for the drag to stop
+
+#### Scenario: Finish or interrupt a preview
+
+- **WHEN** a preview read fails or arrives after cancellation or release
+- **THEN** it cannot clear or replace the current plot
+- **AND** cancellation restores the previous range while release refines the final range
+
 ### Requirement: Chart navigation
 
 Mouse gestures, direct touch gestures and focused keyboard shortcuts SHALL control the shared viewport, subject to [map filtering](../session-location-review/spec.md#requirement-map-owns-filtered-chart-navigation). A native Reset button SHALL appear while zoomed. Changing the range SHALL pause [Current ride following](../app-navigation/spec.md#requirement-ongoing-ride-review).
