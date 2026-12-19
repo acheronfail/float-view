@@ -21,6 +21,7 @@ import type {
   RefloatConfigurationSchemaPage,
 } from '../../frontend/src/lib/backend/contract.ts';
 import type { SessionDataRequest, SessionDataRequestBase } from '../../frontend/src/lib/backend/session-data.ts';
+import type { RefloatCodec } from '../fixture/refloat.ts';
 import { ConformanceClient, ConformanceError } from './client.ts';
 import { assertMethodCoverage } from './method-coverage.ts';
 import { exerciseTransport, exerciseBoardExports, exerciseAppTransfer } from './transport.ts';
@@ -87,8 +88,11 @@ export async function runBoardExportConformance(
 }
 
 /** Exact release admission, schema, recovered timeout and saved/guest lifecycle. */
-export async function runRefloatReleaseConformance(target: Target) {
-  const version = process.env.FLOAT_VIEW_FIXTURE_REFLOAT ?? '1.3.1-beta2';
+export async function runRefloatReleaseConformance(target: Target, release: RefloatCodec | undefined) {
+  assert.ok(release, 'Set FLOAT_VIEW_FIXTURE_REFLOAT to a configured release');
+  const { version } = release;
+  const hasTimeout = release.alertProfile === 'firmwareAndImuTimeout';
+  const timeouts = hasTimeout ? [true, false] : [];
   let client: ConformanceClient | undefined;
   try {
     const endpoint = await target.start();
@@ -107,7 +111,7 @@ export async function runRefloatReleaseConformance(target: Target) {
       const ready = await client.waitForState(
         (s) =>
           s.activeConnection?.state === 'ready' &&
-          s.activeConnection.latestSample?.imuTimeoutActive === false &&
+          s.activeConnection.latestSample?.imuTimeoutActive === (hasTimeout ? false : null) &&
           s.activeConnection.refloatConfiguration?.availability === 'ready',
         { timeoutMs: 30000 }
       );
@@ -122,7 +126,7 @@ export async function runRefloatReleaseConformance(target: Target) {
       assert.equal(ready.activeConnection!.latestSample!.firmwareFault, null);
       assert.deepEqual(
         ready.activeConnection!.latestSample!.imuTimeoutHistory.map((entry) => entry.active),
-        [true, false]
+        timeouts
       );
       assert.deepEqual(ready.activeConnection!.latestSample!.faultHistory, []);
       const opened: RefloatConfigurationSummary = await client.request('refloat.configuration.open', {});
@@ -140,11 +144,8 @@ export async function runRefloatReleaseConformance(target: Target) {
         });
         assert.equal(history.kind, 'events');
         if (history.kind !== 'events') throw new Error('Wrong history kind');
-        assert.equal(history.page.kinds.filter((k) => k === 'imuTimeoutHistory').length, 2);
-        assert.deepEqual(
-          history.page.timeouts?.filter(Boolean).map((v) => v!.active),
-          [true, false]
-        );
+        assert.equal(history.page.kinds.filter((k) => k === 'imuTimeoutHistory').length, timeouts.length);
+        assert.deepEqual(history.page.timeouts?.filter(Boolean).map((v) => v!.active) ?? [], timeouts);
         assert.equal(history.page.kinds.filter((k) => k === 'firmwareFaultHistory').length, 0);
       } else assert.equal(ready.activeConnection!.activeSession, null);
       await client.request('device.disconnect', {});

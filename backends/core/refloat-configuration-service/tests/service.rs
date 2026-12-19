@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use float_view_refloat_configuration_codec::{
-    ConfigurationValue, decode_qt_compressed, decode_values,
+    ConfigurationError, ConfigurationValue, decode_qt_compressed, decode_values, encode_values,
 };
 use float_view_refloat_configuration_service::{
     AUDITED_SCHEMAS, Availability, BeginFacts, CacheEffect, ConfigurationService, FirmwareFacts,
@@ -21,7 +21,9 @@ fn bytes(relative: &str) -> Vec<u8> {
 // Expected shared test evidence, independent of runtime release admission.
 fn fixture_version(version: &str) -> &str {
     match version {
-        "1.3.1-beta3" | "1.3.1" | "1.3.2" => "1.3.1-beta2",
+        "1.2.4" => "1.2.3",
+        "1.3.1-beta3" | "1.3.1" => "1.3.1-beta2",
+        "1.3.2" => "1.3.2-beta1",
         other => other,
     }
 }
@@ -54,6 +56,11 @@ fn load_current(version: &str, route: Route, generation: Generation) -> Configur
     let mut service = ConfigurationService::new();
     let fixture = fixture_version(version);
     let schema_bytes = bytes(&format!("schemas/{fixture}.qcompress"));
+    let values = if version == "1.3.2" {
+        "1.3.1-beta2"
+    } else {
+        fixture
+    };
     let first = service.begin(facts(version, route, generation, Some(schema_bytes)));
     let operation = match first.request {
         Some(RequestEffect::Values {
@@ -71,7 +78,7 @@ fn load_current(version: &str, route: Route, generation: Generation) -> Configur
             Response::Values {
                 command: ValuesCommand::Current,
                 index: 0,
-                bytes: bytes(&format!("values/{fixture}-current.bin")),
+                bytes: bytes(&format!("values/{values}-current.bin")),
             },
             RequestContext::Values {
                 route,
@@ -189,8 +196,43 @@ fn cache_miss_corruption_and_full_paging_emit_atomic_cache_decisions() {
 }
 
 #[test]
+fn stable_1_3_2_uses_revised_limits_despite_unchanged_signature() {
+    let previous = load_current("1.3.1", Route(42), Generation(1));
+    let current = load_current("1.3.2", Route(42), Generation(2));
+    let old = previous.loaded_schema().unwrap();
+    let new = current.loaded_schema().unwrap();
+    assert_eq!(old.wire_signature, new.wire_signature);
+    assert_ne!(old.fingerprint, new.fingerprint);
+    for (name, limit) in [
+        ("kp", 60.0),
+        ("ki", 0.3),
+        ("fault_adc_half_erpm", 5_000.0),
+        ("tiltback_constant_erpm", 50_000.0),
+        ("tiltback_variable_erpm", 50_000.0),
+        ("turntilt_start_erpm", 10_000.0),
+        ("turntilt_erpm_boost_end", 50_000.0),
+        ("turntilt_yaw_aggregate", 180.0),
+    ] {
+        let field = new.fields.iter().find(|field| field.name == name).unwrap();
+        assert_eq!(field.maximum, Some(limit), "{name}");
+    }
+
+    // Each edit fits the shared wire type but only one release's editor range.
+    for (name, value, allowed, denied) in [("kp", 60.0, new, old), ("ki", 0.31, old, new)] {
+        let mut draft = current.snapshot().current.unwrap().values;
+        draft.iter_mut().find(|(key, _)| key == name).unwrap().1 =
+            ConfigurationValue::Decimal(value);
+        assert!(encode_values(&draft, allowed).is_ok(), "{name}");
+        assert_eq!(
+            encode_values(&draft, denied),
+            Err(ConfigurationError::InvalidValue)
+        );
+    }
+}
+
+#[test]
 fn rounded_write_is_verified_against_wire_values_instead_of_submitted_precision() {
-    for version in ["1.3.1", "1.3.2"] {
+    for version in ["1.2.4", "1.3.1", "1.3.2"] {
         let route = Route(42);
         let generation = Generation(9);
         let mut service = load_current(version, route, generation);
@@ -529,7 +571,8 @@ fn stable_minor_schema_admission_retains_observed_patch_and_reads_other_families
         ("1.0.255", "1.0.1"),
         ("1.1.255", "1.1.2"),
         ("1.2.255", "1.2.3"),
-        ("1.3.2", "1.3.1-beta2"),
+        ("1.3.2", "1.3.2-beta1"),
+        ("1.3.255", "1.3.1-beta2"),
     ] {
         let compressed = bytes(&format!("schemas/{fixture}.qcompress"));
         let mut service = ConfigurationService::new();

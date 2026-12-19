@@ -13,8 +13,12 @@ import type {
 } from '../../frontend/src/lib/backend/contract.ts';
 
 for (const versions of [
+  ['1.2.2', '1.2.4'],
+  ['1.2.4', '1.2.2'],
   ['1.3.0', '1.3.1'],
   ['1.3.1', '1.3.0'],
+  ['1.3.1', '1.3.2'],
+  ['1.3.2', '1.3.1'],
 ] as const) {
   test(
     `direct: saved ${versions[0]} Tunes apply and overwrite on ${versions[1]} with target readback`,

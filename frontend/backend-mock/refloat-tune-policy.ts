@@ -37,6 +37,7 @@ const tuneSchemas: Record<string, { signature: number; fingerprints: string[] }>
     fingerprints: [
       '62681208dc609eb19420c89df65105f018499aa9f5741f295f00d62ea5a1bceb',
       '6bc6bfa433f8205519bc931723e39252aa71c9f538a0ed7c200d688486c63e73',
+      'c98860aaef742b9ce2cfde6a2317e80825f462cdd9f0bcc7c203050bf660c4c6',
     ],
   },
 };

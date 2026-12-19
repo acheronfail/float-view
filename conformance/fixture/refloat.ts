@@ -67,7 +67,7 @@ export const runtimeRealtimeFields = [
 ] as const;
 
 const provenance =
-  'Wire profiles from https://github.com/lukash/refloat stable tags v1.0.0 through v1.3.1, v1.2.0-beta1 through beta4 and v1.3.1-beta2/beta3';
+  'Wire profiles from https://github.com/lukash/refloat stable tags v1.0.0 through v1.3.2, v1.2.0-beta1 through beta4 and v1.3.1-beta2/beta3';
 
 const dynamic = { lightingCommand: 202, fatalClearAvailable: false, alertProfile: 'none' } as const;
 const dynamicAlerts = { lightingCommand: 20, fatalClearAvailable: true, alertProfile: 'firmware' } as const;
@@ -83,10 +83,12 @@ export const configuredRefloatCodecs = {
   '1.2.1': dynamicCodec('1.2.1', dynamicAlerts),
   '1.2.2': dynamicCodec('1.2.2', dynamicAlerts),
   '1.2.3': dynamicCodec('1.2.3', dynamicAlerts),
+  '1.2.4': dynamicCodec('1.2.4', dynamicAlerts),
   '1.3.0': selectableCodec('1.3.0'),
   '1.3.1-beta2': selectableCodec('1.3.1-beta2', true),
   '1.3.1-beta3': selectableCodec('1.3.1-beta3', true),
   '1.3.1': selectableCodec('1.3.1', true),
+  '1.3.2': selectableCodec('1.3.2', true),
 } as const satisfies Record<string, RefloatCodec>;
 
 // These wire profiles have no matching schema or value fixtures.

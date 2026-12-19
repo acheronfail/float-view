@@ -48,7 +48,7 @@ pub const AUDITED_SCHEMAS: &[AuditedSchema] = &[
         wire_signature: 2_427_955_642,
     },
     AuditedSchema {
-        versions: &["1.2.3"],
+        versions: &["1.2.3", "1.2.4"],
         fingerprint: "fa40717969d1d86b429d7c78b59144b8387b4850be83a72fd3c7cf15ffecd01c",
         profile: "1a784754797e5b27f0c34fa0c6f7ad6fdf10734e3603484b7df17012975e651b",
         wire_signature: 2_427_955_642,
@@ -66,7 +66,7 @@ pub const AUDITED_SCHEMAS: &[AuditedSchema] = &[
         wire_signature: 421_162_011,
     },
     AuditedSchema {
-        versions: &["1.3.2-beta1"],
+        versions: &["1.3.2-beta1", "1.3.2"],
         fingerprint: "c98860aaef742b9ce2cfde6a2317e80825f462cdd9f0bcc7c203050bf660c4c6",
         profile: "9267fe518ade0e3daaede5bb7c91926c7f6d792fc62bcd638f65647a368df7ab",
         wire_signature: 421_162_011,

@@ -34,7 +34,12 @@ VERSIONS = (
     "1.3.1-beta2",
 )
 # Explicitly audited reuse of fixture bytes, independent of runtime release admission.
-FIXTURE_REUSE = {"1.3.1-beta3": "1.3.1-beta2", "1.3.1": "1.3.1-beta2"}
+FIXTURE_REUSE = {
+    "1.3.1-beta3": "1.3.1-beta2",
+    "1.3.1": "1.3.1-beta2",
+    "1.2.4": "1.2.3",
+    "1.3.2": "1.3.1-beta2",
+}
 VERSIONS += tuple(FIXTURE_REUSE)
 SOURCE_PATH = "src/conf/settings.xml"
 MAX_COMPRESSED_BYTES = 32 * 1024
@@ -283,7 +288,10 @@ def main() -> None:
         reused = FIXTURE_REUSE.get(version)
         if reused:
             source = next(item for item in releases if item["version"] == reused)
-            files = source["files"]
+            files = source["files"].copy()
+            if version == "1.3.2":
+                # Revised limits, identical value vectors. Use the published beta1 schema.
+                files["schema"] = "schemas/1.3.2-beta1.qcompress"
             for kind, data in artifacts.items():
                 if (OUTPUT / files[kind]).read_bytes() != data:
                     raise ValueError(f"{version} cannot reuse {reused}: {kind} differs")

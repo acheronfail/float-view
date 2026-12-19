@@ -47,18 +47,17 @@ INFO version, command-33, lighting command and IMU timeout implementation.
 The runtime 1.3 wire result identifies the signature family. Live writes also
 require independently qualified alert semantics and current runtime evidence.
 
-Populate the two tags absent from the current vendor checkout and recheck the
-inventory from the repository root:
+Fetch the upstream tags into the submodule and recheck the inventory from the
+repository root:
 
 ```sh
-mkdir -p .local/refloat-release-audit
-git init --bare .local/refloat-release-audit/upstream.git
-git -C .local/refloat-release-audit/upstream.git fetch --depth=1 \
-  https://github.com/lukash/refloat \
-  refs/tags/v1.2.4-beta1:refs/tags/v1.2.4-beta1 \
-  refs/tags/v1.3.2-beta1:refs/tags/v1.3.2-beta1
+git -C vendor/refloat fetch origin --tags
 python3 tools/audit-refloat-releases.py --check
 ```
+
+Stable 1.2.4 shares the 1.2.3 firmware sources. Stable 1.3.2 differs from
+1.3.2-beta1 only in the version file. The generator compares every reused
+artifact against the tagged source, including the revised 1.3.2 schema.
 
 [configuration-release.json](configuration-release.json) pins the exact
 command-92 bytes extracted from the published 1.3.2-beta1 ELF and the

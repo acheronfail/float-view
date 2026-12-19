@@ -321,7 +321,7 @@ const STABLE_CONTROL: ControlProfile = ControlProfile {
 };
 
 /// Exact audited source-release compatibility catalogue.
-pub const COMPATIBILITY_ENTRIES: [CompatibilityEntry; 13] = [
+pub const COMPATIBILITY_ENTRIES: [CompatibilityEntry; 15] = [
     CompatibilityEntry {
         imu_timeout_available: false,
         source: SourceVersion::new(1, 0, 0),
@@ -387,6 +387,13 @@ pub const COMPATIBILITY_ENTRIES: [CompatibilityEntry; 13] = [
     },
     CompatibilityEntry {
         imu_timeout_available: false,
+        source: SourceVersion::new(1, 2, 4),
+        wire: WireVersion::patched(1, 2, 4),
+        telemetry: TelemetryProfile::DynamicAlerts,
+        control: STABLE_CONTROL,
+    },
+    CompatibilityEntry {
+        imu_timeout_available: false,
         source: SourceVersion::new(1, 3, 0),
         wire: WireVersion::patched(1, 3, 0),
         telemetry: TelemetryProfile::Selectable,
@@ -414,6 +421,13 @@ pub const COMPATIBILITY_ENTRIES: [CompatibilityEntry; 13] = [
         imu_timeout_available: true,
         source: SourceVersion::new(1, 3, 1),
         wire: WireVersion::patched(1, 3, 1),
+        telemetry: TelemetryProfile::Selectable,
+        control: STABLE_CONTROL,
+    },
+    CompatibilityEntry {
+        imu_timeout_available: true,
+        source: SourceVersion::new(1, 3, 2),
+        wire: WireVersion::patched(1, 3, 2),
         telemetry: TelemetryProfile::Selectable,
         control: STABLE_CONTROL,
     },
@@ -1143,10 +1157,12 @@ mod tests {
             SourceVersion::new(1, 2, 1),
             SourceVersion::new(1, 2, 2),
             SourceVersion::new(1, 2, 3),
+            SourceVersion::new(1, 2, 4),
             SourceVersion::new(1, 3, 0),
             SourceVersion::new(1, 3, 1).with_suffix(VersionSuffix::new("beta2").unwrap()),
             SourceVersion::new(1, 3, 1).with_suffix(VersionSuffix::new("beta3").unwrap()),
             SourceVersion::new(1, 3, 1),
+            SourceVersion::new(1, 3, 2),
         ];
         assert_eq!(
             COMPATIBILITY_ENTRIES.map(|entry| entry.source),
@@ -1164,7 +1180,7 @@ mod tests {
             assert_eq!(profile.telemetry.family(), TelemetryFamily::Dynamic);
             assert_eq!(profile.control, LEGACY_CONTROL);
         }
-        for patch in 0..=3 {
+        for patch in 0..=4 {
             let profile = compatibility(WireVersion::patched(1, 2, patch)).unwrap();
             assert_eq!(profile.telemetry, TelemetryProfile::DynamicAlerts);
             assert_eq!(profile.telemetry.family(), TelemetryFamily::Dynamic);
@@ -1187,10 +1203,12 @@ mod tests {
             "1.2.1",
             "1.2.2",
             "1.2.3",
+            "1.2.4",
             "1.3.0",
             "1.3.1-beta2",
             "1.3.1-beta3",
             "1.3.1",
+            "1.3.2",
         ] {
             let version = parse_wire_version(text).unwrap();
             assert_eq!(version.to_string(), text);

@@ -17,10 +17,12 @@ for (const [firmware, refloatVersion] of [
   ['6.06', '1.2.1'],
   ['7.00', '1.2.2'],
   ['6.05', '1.2.3'],
+  ['6.06', '1.2.4'],
   ['6.06', '1.3.1-beta2'],
   ['7.00', '1.3.1-beta3'],
   ['7.00', '1.3.0'],
   ['6.06', '1.3.1'],
+  ['7.00', '1.3.2'],
 ] as const) {
   test(`stock UART tilt on VESC ${firmware} with Refloat ${refloatVersion}`, async () => {
     const telemetry = new InteractiveTelemetrySource();

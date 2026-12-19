@@ -1,4 +1,5 @@
 import { directTarget, makeDirectTarget } from '../targets/direct.ts';
+import { configuredRefloatCodecs } from '../fixture/refloat.ts';
 import { InteractiveTelemetrySource } from '../fixture/telemetry.ts';
 import {
   runConformance,
@@ -41,13 +42,15 @@ if (name === 'physical') {
   );
   process.exit(0);
 }
-const refloatVersion = process.env.FLOAT_VIEW_FIXTURE_REFLOAT;
+const refloatRelease = Object.values(configuredRefloatCodecs).find(
+  (codec) => codec.version === process.env.FLOAT_VIEW_FIXTURE_REFLOAT
+);
 const target =
   name === 'direct'
-    ? refloatVersion === '1.3.1-beta2' || refloatVersion === '1.3.1-beta3' || refloatVersion === '1.3.1'
+    ? refloatRelease
       ? makeDirectTarget({
           telemetry: new InteractiveTelemetrySource(),
-          refloatVersion,
+          refloatVersion: refloatRelease.version,
           onSpeech: () => {},
         })
       : directTarget
@@ -70,7 +73,7 @@ const result = await (
         : ['refloat-beta2', 'refloat-beta3', 'refloat-stable'].includes(
               process.env.FLOAT_VIEW_CONFORMANCE_SCENARIOS ?? ''
             )
-          ? runRefloatReleaseConformance
+          ? () => runRefloatReleaseConformance(target, refloatRelease)
           : process.env.FLOAT_VIEW_CONFORMANCE_SCENARIOS === 'connection-context'
             ? runConnectionContextConformance
             : process.env.FLOAT_VIEW_CONFORMANCE_SCENARIOS === 'ride-continuity'

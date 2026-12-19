@@ -69,15 +69,18 @@ def lighting_command(code):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--upstream", type=Path, default=AUDIT / "upstream.git")
+    parser.add_argument("--upstream", type=Path, help="additional repository with release tags")
     parser.add_argument("--check", action="store_true", help="compare results with the checked-in inventory")
     args = parser.parse_args()
     manifest = FIXTURES / "release-corpus.tsv"
-    if not args.upstream.is_dir():
+    if args.upstream and not args.upstream.is_dir():
         parser.error(f"missing fetched release tags in {args.upstream}; see {FIXTURES / 'README.md'}")
 
     sources = {}
-    for repo in (ROOT / "vendor/refloat", args.upstream):
+    repos = [ROOT / "vendor/refloat"]
+    if args.upstream:
+        repos.append(args.upstream)
+    for repo in repos:
         for tag in git(repo, "tag", "--list").decode().splitlines():
             commit = git(repo, "rev-parse", f"refs/tags/{tag}^{{commit}}").decode().strip()
             if tag in sources and sources[tag][1] != commit:

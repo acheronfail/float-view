@@ -69,6 +69,12 @@ Remote tilt SHALL use the VESC virtual joystick input on audited configurations 
 - **WHEN** both a receiver and the app send UART remote input
 - **THEN** the app leaves arbitration to the stock firmware and makes no receiver-priority assumption
 
+#### Scenario: Stable 1.2.4 and 1.3.2
+
+- **WHEN** stable Refloat 1.2.4 or 1.3.2 reports an otherwise eligible UART tilt setup
+- **THEN** the backend admits tilt only with zero remote throttle current on 1.2.4 or zero remote move speed on 1.3.2
+- **AND** sharing a schema with either release does not qualify an unaudited version for tilt
+
 ### Requirement: Bounded Remote tilt dispatch
 
 Remote tilt SHALL refresh at a default interval of 50 ms while authorized and held. It SHALL skip busy held ticks, expire a pending neutral before submission, cancel on foreground or client loss, and preserve riding telemetry priority. Release SHALL end the held gesture and give neutral the next eligible write slot.
