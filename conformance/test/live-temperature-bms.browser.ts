@@ -32,7 +32,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       let cellTemperature = 26.1;
-      let mode: 'absent' | 'discovering' | 'unavailable' | 'offline' | 'detected' | 'fresh' | 'stale' = 'discovering';
+      let mode: 'unsupported' | 'absent' | 'discovering' | 'unavailable' | 'offline' | 'detected' | 'fresh' | 'stale' =
+        'discovering';
       await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
       await page.route(`${endpoint.origin}/api/bootstrap`, (route) =>
         route.fulfill({ json: { webSocketUrl: endpoint.webSocketUrl, platform: 'web' } })
@@ -43,7 +44,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           const message = JSON.parse(String(raw));
           const state =
             message.event === 'state.changed' ? message.data : message.result?.activeConnection ? message.result : null;
-          if (state?.activeConnection) {
+          if (state?.activeConnection && mode === 'unsupported') {
+            state.activeConnection.bms = {
+              status: mode,
+              connection: null,
+              latestSnapshot: null,
+              candidates: [{ connection: { kind: 'can', canId: 42 }, hardwareName: 'Test BMS', vescVersion: '6.05' }],
+            };
+          } else if (state?.activeConnection) {
             state.activeConnection.bms = {
               status:
                 mode === 'absent'
@@ -269,6 +277,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await battery.waitFor({ state: 'hidden' });
       assert.equal(await shortcut.count(), 0);
       assert.equal((await temperatures.boundingBox())!.height, height);
+      mode = 'unsupported';
+      await shortcut.tap();
+      await dialog.getByText('BMS firmware not supported').waitFor();
+      await dialog.getByText('Firmware 6.05 · CAN 42').waitFor();
+      await dialog.getByRole('button', { name: 'Export logs' }).waitFor();
+      assert.doesNotMatch(await dialog.innerText(), /Connect directly|Waiting|No values|Not selected/);
+      assert.equal(await temperatures.getByRole('progressbar').count(), 2);
+      await dialog.getByRole('button', { name: 'Done', exact: true }).tap();
+      await dialog.waitFor({ state: 'hidden' });
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

@@ -157,6 +157,39 @@ describe('BMS view', () => {
     expect(text).not.toContain('BMS values will appear');
   });
 
+  it('explains unsupported firmware without promising readings or showing empty fields', () => {
+    const bms: BmsState = {
+      status: 'unsupported',
+      connection: null,
+      latestSnapshot: null,
+      candidates: [{ connection: { kind: 'can', canId: 42 }, hardwareName: 'Test BMS', vescVersion: '6.05' }],
+    };
+    const { body } = render(BmsView, { props: { bms, units: 'metric' } });
+    expect(body).toContain('BMS firmware not supported');
+    expect(body).toContain('Test BMS');
+    expect(body).toContain('Firmware 6.05 · CAN 42');
+    expect(body).not.toMatch(/Waiting|No values|Not selected|Last reading|Preferred BMS/);
+  });
+
+  it.each([
+    ['not_found', false, 'No BMS detected'],
+    ['discovering', false, 'Looking for a BMS'],
+    ['discovering', true, 'Waiting for BMS readings on CAN 42'],
+    ['unavailable', false, 'Check that the BMS is awake'],
+    ['unavailable', true, 'retry automatically'],
+  ] as const)('explains %s with route selected %s', (status, selected, message) => {
+    const bms: BmsState = {
+      status,
+      connection: selected ? attached.connection : null,
+      candidates: [],
+      latestSnapshot: null,
+    };
+    const { body } = render(BmsView, { props: { bms, units: 'metric' } });
+    expect(body).toContain(message);
+    expect(body).not.toMatch(/No values|Not selected|Last reading|out of date/);
+    if (!selected) expect(body).not.toMatch(/Waiting|retry automatically/);
+  });
+
   it('retains stale values and their original freshness while unavailable', () => {
     const { body } = render(BmsView, {
       props: { bms: { ...attached, status: 'unavailable' }, units: 'metric' },

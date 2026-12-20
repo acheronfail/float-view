@@ -71,35 +71,63 @@
 </script>
 
 <div class="grid gap-4 text-sm">
-  <section class="grid grid-cols-2 gap-2 rounded-lg border border-outline bg-elevated p-3" aria-label="BMS status">
-    <div>
-      <span class="block text-muted">Status</span><strong class="capitalize">{bms.status.replace('_', ' ')}</strong>
-    </div>
-    <div><span class="block text-muted">Route</span><strong>{bmsRouteLabel(bms.connection)}</strong></div>
-    <div class="col-span-2">
-      <span class="block text-muted">Freshness</span>
-      <strong>{snapshot ? bmsFreshness(snapshot.observedAt, now) : 'No values received'}</strong>
-    </div>
-  </section>
-
-  {#if bms.status === 'ambiguous'}
-    <section class="rounded-lg border border-warning/50 bg-warning/10 p-3" aria-label="Ambiguous BMS candidates">
-      <h3 class="font-semibold">Choose a BMS route</h3>
-      <p class="mt-1 text-muted">
-        Set Preferred BMS CAN ID in Board configuration. Controller selection is unaffected.
-      </p>
-      <ul class="mt-2 grid gap-1">
+  {#if bms.status === 'unsupported' || bms.status === 'ambiguous'}
+    <section class="grid gap-3 rounded-lg border border-warning/50 bg-warning/10 p-3" role="status">
+      {#if bms.status === 'unsupported'}
+        <h3 class="font-semibold">BMS firmware not supported</h3>
+        <p>
+          Float View detected a BMS but can’t read battery data from this firmware yet. Your board connection and ride
+          recording are unaffected.
+        </p>
+      {:else}
+        <h3 class="font-semibold">Choose a BMS route</h3>
+        <p>Set Preferred BMS CAN ID in Board configuration. Controller selection is unaffected.</p>
+      {/if}
+      <ul class="grid gap-2">
         {#each candidates as candidate (bmsRouteLabel(candidate.connection))}
-          <li>{bmsRouteLabel(candidate.connection)} · {candidate.hardwareName ?? 'VBMS'} · {candidate.vescVersion}</li>
+          <li class="rounded border border-outline bg-elevated p-3">
+            <strong class="block wrap-anywhere"><bdi>{candidate.hardwareName || 'BMS'}</bdi></strong>
+            <span class="text-muted">Firmware {candidate.vescVersion} · {bmsRouteLabel(candidate.connection)}</span>
+          </li>
         {/each}
       </ul>
+      {#if bms.status === 'unsupported'}
+        <p>Try selecting the BMS in VESC Tool to check cell voltages.</p>
+      {/if}
     </section>
-  {/if}
-
-  {#if bms.status === 'unavailable'}
-    <p role="status" class="rounded-lg border border-warning/50 bg-warning/10 p-3">
-      BMS readings are unavailable. Readings below may be out of date.
+  {:else if bms.status === 'not_found'}
+    <p role="status">No BMS detected. Check that the BMS is awake and reconnect to your board.</p>
+  {:else if bms.status === 'discovering'}
+    <p role="status">
+      {bms.connection ? `Waiting for BMS readings on ${bmsRouteLabel(bms.connection)}…` : 'Looking for a BMS…'}
     </p>
+  {:else}
+    <section class="grid grid-cols-2 gap-2 rounded-lg border border-outline bg-elevated p-3" aria-label="BMS status">
+      <div>
+        <span class="block text-muted">Status</span><strong
+          >{bms.status === 'attached' ? 'Attached' : 'Unavailable'}</strong
+        >
+      </div>
+      {#if bms.connection}
+        <div><span class="block text-muted">Route</span><strong>{bmsRouteLabel(bms.connection)}</strong></div>
+      {/if}
+      {#if snapshot}
+        <div class="col-span-2">
+          <span class="block text-muted">Last reading</span>
+          <strong>{bmsFreshness(snapshot.observedAt, now)}</strong>
+        </div>
+      {/if}
+    </section>
+    {#if bms.status === 'unavailable'}
+      <p role="status" class="rounded-lg border border-warning/50 bg-warning/10 p-3">
+        {#if bms.connection}
+          BMS readings are unavailable. Float View will retry automatically.
+        {:else}
+          Check that the BMS is awake and the preferred CAN ID is correct, then reconnect to your board.
+        {/if}
+        {#if snapshot}Readings below may be out of date.{/if}
+      </p>
+    {/if}
   {/if}
 
   {#if snapshot}
@@ -213,8 +241,6 @@
         <dd>{snapshot.status ?? '—'}</dd>
       </dl>
     </section>
-  {:else if bms.status !== 'ambiguous'}
-    <p class="text-muted">BMS values will appear after the selected route responds.</p>
   {/if}
 
   {@render footer?.()}

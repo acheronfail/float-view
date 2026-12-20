@@ -12,3 +12,8 @@ enumerated-unique|0:6:6:THOR300||none|42,3|3:0:6:6:THOR300;42:2:6:6:VBMS32||disc
 enumerated-none|0:6:6:THOR300||none|3|3:0:6:6:THOR300||not_found|none||||
 observation-recovery|1:6:0:VBMS||none|||observe-unavailable-recover|attached|request_values|direct|||second
 generation-reset|1:6:0:VBMS||none|||reset|discovering|none||||
+unsupported-inventory|0:6:6:THOR300||42:1:6:5:Other;7:2:7:0:VBMS32||||unsupported|none||can:7,can:42||
+unsupported-probe|0:6:6:THOR300||none|3|3:1:6:5:Other||unsupported|none||can:3||
+unsupported-preferred|0:6:6:THOR300|3|42:1:6:0:VBMS;3:1:6:6:Other||||unsupported|none||can:3||
+unsupported-preferred-probe|0:6:6:THOR300|42|empty||42:2:7:0:VBMS32||unsupported|none||can:42||
+mixed|0:6:6:THOR300||none|3,42|3:1:6:5:Other;42:2:6:6:VBMS32||discovering|request_values|can:42|||

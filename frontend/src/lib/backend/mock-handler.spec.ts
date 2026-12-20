@@ -6,6 +6,7 @@ import type {
   BmsConfigurationIdentity,
   BmsConfigurationSummary,
   BmsSnapshot,
+  BmsState,
   RefloatConfigurationValues,
   RefloatEditorDraft,
   SessionMetadata,
@@ -728,6 +729,18 @@ describe('deterministic mock backend', () => {
       (backend.handle({ id: 4, method: 'state.get', params: {} }) as { result: AppState }).result.activeConnection?.bms
         .status
     ).toBe('not_found');
+
+    const unsupported: BmsState = {
+      status: 'unsupported',
+      connection: null,
+      latestSnapshot: null,
+      candidates: [{ connection: { kind: 'can', canId: 42 }, hardwareName: 'Test BMS', vescVersion: '6.05' }],
+    };
+    backend.simulateBmsState(unsupported);
+    backend.simulateBmsState({ ...unsupported, candidates: [] });
+    expect(
+      (backend.handle({ id: 40, method: 'state.get', params: {} }) as { result: AppState }).result.activeConnection?.bms
+    ).toEqual(unsupported);
 
     backend.simulateBmsAttached(bmsSnapshot, { kind: 'can', canId: 42 });
     const attached = (backend.handle({ id: 5, method: 'state.get', params: {} }) as { result: AppState }).result;

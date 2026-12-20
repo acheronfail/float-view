@@ -42,7 +42,7 @@ fn shared_native_lifecycle_vectors_match_exactly() {
     let vectors = vectors();
     assert_eq!(
         vectors.len(),
-        13,
+        18,
         "every committed vector must be exercised"
     );
     for vector in vectors {

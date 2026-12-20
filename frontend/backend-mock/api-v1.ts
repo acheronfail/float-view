@@ -3904,6 +3904,16 @@ function validBmsState(value: BmsState): boolean {
       return value.connection === null && value.candidates.length === 0 && snapshot === null;
     case 'attached':
       return value.connection !== null && value.candidates.length === 0 && snapshot !== null;
+    case 'unsupported':
+      return (
+        value.connection === null &&
+        snapshot === null &&
+        value.candidates.length > 0 &&
+        value.candidates.every(
+          ({ connection }, index, all) =>
+            connection.kind === 'can' && (index === 0 || compareBmsCandidates(all[index - 1]!, all[index]!) < 0)
+        )
+      );
     case 'ambiguous':
       return value.connection === null && value.candidates.length >= 2 && snapshot === null;
     case 'discovering':

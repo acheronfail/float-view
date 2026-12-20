@@ -8,7 +8,7 @@ Define bounded, read-only discovery, routing, decoding, polling, and lifecycle b
 
 ### Requirement: Audited auxiliary-node compatibility discovery
 
-The native backend SHALL classify all structurally valid local and probed CAN firmware identities. Only stock `HW_TYPE_VESC_BMS` 6.00 and hardware name `VBMS32` with `HW_TYPE_CUSTOM_MODULE` 6.06 SHALL qualify as BMS candidates. An exact local BMS SHALL become the primary BMS-only device immediately and MUST NOT enter auxiliary controller discovery.
+The native backend SHALL classify all structurally valid local and probed CAN firmware identities. Only stock `HW_TYPE_VESC_BMS` 6.00 and hardware name `VBMS32` with `HW_TYPE_CUSTOM_MODULE` 6.06 SHALL qualify for BMS telemetry. An exact local BMS SHALL become the primary BMS-only device immediately and MUST NOT enter auxiliary controller discovery.
 
 #### Scenario: Auxiliary discovery isolation
 
@@ -37,12 +37,12 @@ The native backend SHALL classify all structurally valid local and probed CAN fi
 
 #### Scenario: Auxiliary discovery overflow
 
-- **WHEN** normalized CAN IDs or identified VBMS nodes exceed their respective bounds
+- **WHEN** normalized CAN IDs or recognized BMS nodes exceed their respective bounds
 - **THEN** BMS state becomes unavailable with a bounded diagnostic, no partial BMS route is selected, and the controller connection continues unchanged
 
 ### Requirement: Deterministic BMS route selection
 
-The backend SHALL select a directly connected local VBMS, an exact configured CAN route, or the sole automatically discovered CAN VBMS. Without a direct local VBMS or `preferredBmsCanId`, zero candidates SHALL produce `not_found`, one SHALL be selected, and more than one SHALL produce `ambiguous` with no values polling. The backend MUST NOT automatically select by CAN ordering or controller-cached BMS data.
+The backend SHALL select a directly connected local VBMS, an exact configured CAN route, or the sole automatically discovered CAN VBMS. Without a direct local VBMS or `preferredBmsCanId`, zero supported candidates SHALL produce `unsupported` for recognized BMS identities or `not_found` otherwise, one SHALL be selected, and more than one SHALL produce `ambiguous` with no values polling. The backend MUST NOT automatically select by CAN ordering or controller-cached BMS data.
 
 #### Scenario: Unique CAN BMS
 
@@ -61,13 +61,19 @@ The backend SHALL select a directly connected local VBMS, an exact configured CA
 
 #### Scenario: Preferred BMS unavailable
 
-- **WHEN** the configured BMS route times out, returns malformed firmware, or does not match an exact supported BMS compatibility entry
+- **WHEN** the configured BMS route times out, returns malformed firmware, or identifies a non-BMS
 - **THEN** BMS state becomes `unavailable` and the backend does not fall back to another discovered BMS or affect controller readiness
 
 #### Scenario: Active preference change
 
 - **WHEN** the current Board Profile changes `preferredBmsCanId` while the controller connection is active
 - **THEN** the backend invalidates only the auxiliary generation, probes the new exact route or resumes automatic discovery when cleared, and leaves the controller route and active session intact
+
+#### Scenario: Recognized unsupported BMS
+
+- **WHEN** a fresh or reused CAN inventory identifies only unsupported BMS firmware, or the preferred CAN ID identifies one
+- **THEN** the backend reports unsupported without selecting a route, polling or granting configuration access
+- **AND** within the 16-node BMS limit, automatic selection counts only supported nodes when both kinds are present
 
 ### Requirement: Hardware-specific firmware identity parsing
 
@@ -83,9 +89,9 @@ The firmware decoder SHALL parse one bounded common identity prefix and apply ex
 - **WHEN** firmware version 6.06 reports hardware name `VBMS32`, `HW_TYPE_CUSTOM_MODULE`, the VESC Express capability bytes, terminated firmware name, and hardware CRC tail
 - **THEN** the decoder structurally accepts the custom-module identity and auxiliary discovery classifies only that exact audited tuple as a BMS
 
-#### Scenario: Unlisted custom module or version
+#### Scenario: Unlisted custom module
 
-- **WHEN** a structurally valid custom module has another hardware name or version, including VBMS32 version 7.00
+- **WHEN** a structurally valid custom module has a hardware name other than VBMS32
 - **THEN** it remains usable only for generic gateway inventory and is not selected or polled as a BMS
 
 #### Scenario: Motor identity remains strict
@@ -102,6 +108,11 @@ The firmware decoder SHALL parse one bounded common identity prefix and apply ex
 
 - **WHEN** the backend decodes a VBMS UUID
 - **THEN** the UUID stays in the discovery payload under [support diagnostics](../support-diagnostics/spec.md#requirement-privacy-by-construction) and is absent from frontend state, ordinary logs, errors and ride exports
+
+#### Scenario: Recognition without admission
+
+- **WHEN** a CAN node reports the complete stock BMS identity layout with a different version or a structurally valid VBMS32 custom module with an unlisted version
+- **THEN** it is recognized for display only, while unrelated modules and malformed identities do not qualify
 
 ### Requirement: Bounded direct BMS values decoding
 
@@ -134,7 +145,7 @@ The backend SHALL request `COMM_BMS_GET_VALUES = 96` on the selected BMS route a
 
 ### Requirement: Serialized subordinate BMS polling
 
-All discovery and polling commands SHALL use one connection-wide bounded VESC request scheduler with at most one request in flight and explicit expected-response context. Controller identification and due Refloat telemetry SHALL have priority over auxiliary discovery and approximately one-hertz BMS polling.
+All discovery and polling commands SHALL use one connection-wide bounded VESC request scheduler with at most one request in flight and explicit expected-response context. Controller identification and due Refloat telemetry SHALL have priority over auxiliary discovery and normally one-hertz BMS polling.
 
 #### Scenario: Riding telemetry is due
 
@@ -155,6 +166,12 @@ All discovery and polling commands SHALL use one connection-wide bounded VESC re
 
 - **WHEN** three consecutive BMS polls time out or return malformed responses and a later poll returns a valid complete response
 - **THEN** status first becomes `unavailable` while retaining the last snapshot and then recovers to `attached` with the newer snapshot
+
+#### Scenario: Sustained read failures
+
+- **WHEN** a selected direct or CAN BMS reaches three consecutive failed reads
+- **THEN** the next delay is two seconds and doubles after each further failure, capped at 30 seconds, with a single pending retry
+- **AND** a valid response or a new generation resets the delay
 
 ### Requirement: Standalone direct BMS polling lifecycle
 
@@ -202,7 +219,7 @@ The Connect tab SHALL identify a recognized saved standalone BMS by its custom n
 
 ### Requirement: Independent BMS lifecycle and read-only safety
 
-BMS status SHALL be one of `discovering`, `not_found`, `attached`, `unavailable`, or `ambiguous`. A valid direct response in the current connection generation SHALL establish `attached`; identity alone MUST NOT. Reconnect SHALL revalidate BMS identity and liveness without controlling session continuity. BMS telemetry SHALL be read-only.
+BMS status SHALL be one of `discovering`, `not_found`, `unsupported`, `attached`, `unavailable`, or `ambiguous`. A valid direct response in the current connection generation SHALL establish `attached`; identity alone MUST NOT. Reconnect SHALL revalidate BMS identity and liveness without controlling session continuity. BMS telemetry SHALL be read-only.
 
 #### Scenario: Identity found before values
 
@@ -211,7 +228,7 @@ BMS status SHALL be one of `discovering`, `not_found`, `attached`, `unavailable`
 
 #### Scenario: No BMS present
 
-- **WHEN** bounded discovery completes without a VBMS identity
+- **WHEN** bounded discovery completes without a recognized BMS identity
 - **THEN** BMS status is `not_found` and the connection remains ready if controller requirements are satisfied
 
 #### Scenario: Reconnect with missing BMS

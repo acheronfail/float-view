@@ -2190,8 +2190,12 @@ impl ConnectionApplicationCoordinator {
         now_ms: u64,
         effects: &mut Vec<Effect>,
     ) -> Result<(), CoordinatorError> {
+        let decode = match route {
+            scheduler::Route::Direct => firmware::decode,
+            scheduler::Route::Can(_) => firmware::decode_can_identity,
+        };
         match outcome {
-            scheduler::Completion::Response(payload) => match firmware::decode(&payload) {
+            scheduler::Completion::Response(payload) => match decode(&payload) {
                 Ok(identity) => {
                     let route = discovery_route(route)?;
                     if route == discovery::Route::Direct {
@@ -2652,7 +2656,7 @@ impl ConnectionApplicationCoordinator {
                     route,
                 })?,
             },
-            bms::RequestKind::Firmware => match (route, firmware::decode(&payload)) {
+            bms::RequestKind::Firmware => match (route, firmware::decode_can_identity(&payload)) {
                 (Some(route), Ok(identity)) => self.bms.apply(bms::Command::AcceptFirmware {
                     service_generation: self.generation.0,
                     auxiliary_generation: snapshot.auxiliary_generation,

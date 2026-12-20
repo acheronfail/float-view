@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BmsConfigurationModel, bmsConfigurationFixtures } from '../fixture/bms-configuration.ts';
+import { encodeBmsFirmwarePayload } from '../fixture/bms.ts';
 import { FrameAssembler } from '../fixture/frame.ts';
 import { canonicalCanBms, canonicalDirectBms, softwareBmsScenarios } from '../fixture/scenarios.ts';
 import { ConformanceClient, ConformanceError } from '../src/client.ts';
@@ -166,3 +167,51 @@ test('board-attached BMS configuration stays unavailable', { timeout: 45_000 }, 
     await target.stop();
   }
 });
+
+for (const scenario of ['direct-controller-plus-can-vbms', 'express-plus-controller-and-vbms'] as const) {
+  test(
+    `${scenario} reports unsupported BMS firmware without reading or configuring it`,
+    { timeout: 60_000 },
+    async () => {
+      const payload = encodeBmsFirmwarePayload('Test BMS', new Uint8Array(12).fill(0x22));
+      payload[2] = 5;
+      const bms = {
+        ...canonicalCanBms,
+        firmware: { ...canonicalDirectBms.firmware, hardwareName: 'Test BMS', minor: 5, payload },
+      };
+      const assembler = new FrameAssembler();
+      const requests: number[][] = [];
+      const target = makeDirectTarget({
+        board: { ...softwareBmsScenarios[scenario].board, bmsNodes: [bms] },
+        onWrite: (bytes) => requests.push(...assembler.append(bytes).map((packet) => [...packet])),
+        onSpeech: () => {},
+      });
+      const endpoint = await target.start();
+      const client = await ConformanceClient.open(endpoint.url, endpoint.origin);
+      try {
+        await client.request('bluetooth.scan', { timeoutMs: 5000 });
+        const discovery = await client.waitForState((state) => state.discoveredDevices.length > 0);
+        await client.request('device.connect', {
+          deviceId: discovery.discoveredDevices[0]!.deviceId,
+          trackingMode: 'guest',
+        });
+        const ready = await client.waitForState((state) => state.activeConnection?.bms.status === 'unsupported');
+        assert.equal(ready.activeConnection?.state, 'ready');
+        assert.deepEqual(ready.activeConnection?.bms, {
+          status: 'unsupported',
+          connection: null,
+          latestSnapshot: null,
+          candidates: [{ connection: { kind: 'can', canId: 42 }, hardwareName: 'Test BMS', vescVersion: '6.05' }],
+        });
+        await assert.rejects(client.request('bms.configuration.open', {}), hasError('invalid_state'));
+        assert.deepEqual(
+          requests.filter(([command, id]) => command === 34 && id === 42),
+          [[34, 42, 0]]
+        );
+      } finally {
+        client.close();
+        await target.stop();
+      }
+    }
+  );
+}

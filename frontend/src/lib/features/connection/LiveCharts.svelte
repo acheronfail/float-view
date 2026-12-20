@@ -8,7 +8,7 @@
   import type { LiveHistory } from './live-history';
   import { backendState } from '$lib/backend/state.svelte';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
-  import { bmsMenuVisible } from './bms';
+  import { bmsReadingsVisible } from './bms';
   import { liveChartColor, liveChartGroups, liveChartReading } from './live-charts';
 
   const motion = createMotion();
@@ -16,7 +16,7 @@
   let dialog: HTMLDialogElement;
   const connection = $derived(backendState.snapshot?.activeConnection);
   const units = $derived(backendState.settings?.unitPreferences ?? defaultUnitPreferences);
-  const chartGroups = $derived(liveChartGroups(bmsMenuVisible(connection?.bms)));
+  const chartGroups = $derived(liveChartGroups(bmsReadingsVisible(connection?.bms)));
   const stale = $derived(history.stale);
   onMount(() => {
     dialog.showModal();

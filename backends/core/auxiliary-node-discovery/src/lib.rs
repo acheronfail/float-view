@@ -31,6 +31,7 @@ pub enum Status {
     #[default]
     Discovering,
     NotFound,
+    Unsupported,
     Attached,
     Unavailable,
     Ambiguous,
@@ -42,6 +43,7 @@ impl Status {
         match self {
             Self::Discovering => "discovering",
             Self::NotFound => "not_found",
+            Self::Unsupported => "unsupported",
             Self::Attached => "attached",
             Self::Unavailable => "unavailable",
             Self::Ambiguous => "ambiguous",
@@ -277,26 +279,20 @@ impl<O> AuxiliaryNodeDiscovery<O> {
                 .flatten()
                 .find(|identity| identity.route == route)
             {
-                return Ok(if supports_bms(identity) {
-                    self.select(route)
-                } else {
-                    self.fail(
-                        IssueCode::PreferredBmsUnavailable,
-                        "The configured BMS route is unavailable.",
-                    )
-                });
+                return Ok(self.preferred(identity));
             }
             self.phase = Phase::ProbingPreferred;
             return Ok(self.probe(route));
         }
 
         if let Some(inventory) = reusable_inventory {
-            self.discovered.extend(
-                inventory
-                    .iter()
-                    .filter(|value| matches!(value.route, Route::Can(_)) && supports_bms(value))
-                    .cloned(),
-            );
+            for value in inventory {
+                if matches!(value.route, Route::Can(_))
+                    && let Some(failure) = self.record_bms(value)
+                {
+                    return Ok(failure);
+                }
+            }
             return Ok(self.finish());
         }
 
@@ -344,28 +340,8 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         }
         self.active_probe = None;
         match self.phase {
-            Phase::ProbingPreferred => {
-                if supports_bms(&value) {
-                    self.select(value.route)
-                } else {
-                    self.fail(
-                        IssueCode::PreferredBmsUnavailable,
-                        "The configured BMS route is unavailable.",
-                    )
-                }
-            }
-            Phase::ProbingAutomatic => {
-                if supports_bms(&value) {
-                    if self.discovered.len() == MAX_BMS_CANDIDATES {
-                        return self.fail(
-                            IssueCode::TooManyBmsCandidates,
-                            "More than 16 compatible BMS nodes were found.",
-                        );
-                    }
-                    self.discovered.push(value);
-                }
-                self.next_probe()
-            }
+            Phase::ProbingPreferred => self.preferred(&value),
+            Phase::ProbingAutomatic => self.record_bms(&value).unwrap_or_else(|| self.next_probe()),
             _ => Transition::default(),
         }
     }
@@ -457,15 +433,45 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         self.probe(Route::Can(can_id))
     }
 
-    fn finish(&mut self) -> Transition {
-        self.discovered.sort_by_key(|value| route_key(value.route));
-        if self.discovered.len() > MAX_BMS_CANDIDATES {
-            return self.fail(
+    fn record_bms(&mut self, value: &RoutedIdentity) -> Option<Transition> {
+        bms_supported_minor(value)?;
+        if self.discovered.len() == MAX_BMS_CANDIDATES {
+            return Some(self.fail(
                 IssueCode::TooManyBmsCandidates,
-                "More than 16 compatible BMS nodes were found.",
-            );
+                "More than 16 BMS nodes were found.",
+            ));
         }
+        self.discovered.push(value.clone());
+        None
+    }
+
+    fn preferred(&mut self, value: &RoutedIdentity) -> Transition {
+        if supports_bms(value) {
+            self.select(value.route)
+        } else if bms_supported_minor(value).is_some() {
+            self.discovered.push(value.clone());
+            self.finish()
+        } else {
+            self.fail(
+                IssueCode::PreferredBmsUnavailable,
+                "The configured BMS route is unavailable.",
+            )
+        }
+    }
+
+    fn finish(&mut self) -> Transition {
+        // A display-only identity can never displace a supported route.
+        let supported = self.discovered.iter().any(supports_bms);
+        if supported {
+            self.discovered.retain(supports_bms);
+        }
+        self.discovered.sort_by_key(|value| route_key(value.route));
         self.state.candidates = self.discovered.iter().map(candidate).collect();
+        if !supported && !self.discovered.is_empty() {
+            self.phase = Phase::Complete;
+            self.state.status = Status::Unsupported;
+            return Transition::default();
+        }
         match self.discovered.len() {
             0 => {
                 self.phase = Phase::Complete;
@@ -545,17 +551,21 @@ fn valid_can_route(route: Route) -> bool {
     matches!(route, Route::Can(can_id) if can_id <= MAX_CAN_ID)
 }
 
+/// Recognize the hardware independently of its installed firmware.
+fn bms_supported_minor(value: &RoutedIdentity) -> Option<u8> {
+    match value.identity.hardware_type {
+        STOCK_BMS_HARDWARE_TYPE => Some(STOCK_BMS_MINOR),
+        CUSTOM_MODULE_HARDWARE_TYPE if value.identity.hardware_name == VBMS32_HARDWARE_NAME => {
+            Some(VBMS32_MINOR)
+        }
+        _ => None,
+    }
+}
+
 /// Exact audited VBMS compatibility policy over a routed decoded identity.
 #[must_use]
 pub fn supports_bms(value: &RoutedIdentity) -> bool {
-    let identity = &value.identity;
-    (identity.hardware_type == STOCK_BMS_HARDWARE_TYPE
-        && identity.major == VESC_MAJOR
-        && identity.minor == STOCK_BMS_MINOR)
-        || (identity.hardware_type == CUSTOM_MODULE_HARDWARE_TYPE
-            && identity.major == VESC_MAJOR
-            && identity.minor == VBMS32_MINOR
-            && identity.hardware_name == VBMS32_HARDWARE_NAME)
+    value.identity.major == VESC_MAJOR && bms_supported_minor(value) == Some(value.identity.minor)
 }
 
 fn candidate(value: &RoutedIdentity) -> Candidate {
@@ -565,6 +575,9 @@ fn candidate(value: &RoutedIdentity) -> Candidate {
             .identity
             .hardware_name
             .chars()
+            .filter(|c| {
+                !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
             .take(MAX_DISPLAY_CHARACTERS)
             .collect(),
         vesc_version: format!("{}.{:02}", value.identity.major, value.identity.minor),

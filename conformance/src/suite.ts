@@ -2307,7 +2307,20 @@ export function assertState(state: AppState) {
   );
 
   assert.deepEqual(Object.keys(active.bms).sort(), ['candidates', 'connection', 'latestSnapshot', 'status']);
-  assert.ok(['discovering', 'not_found', 'attached', 'unavailable', 'ambiguous'].includes(active.bms.status));
+  assert.ok(
+    ['discovering', 'not_found', 'unsupported', 'attached', 'unavailable', 'ambiguous'].includes(active.bms.status)
+  );
+  if (active.bms.status === 'unsupported') {
+    assert.equal(active.bms.connection, null);
+    assert.equal(active.bms.latestSnapshot, null);
+    assert.ok(active.bms.candidates.length > 0);
+    let previous = -1;
+    for (const { connection } of active.bms.candidates) {
+      assert.equal(connection.kind, 'can');
+      assert.ok(connection.canId > previous);
+      previous = connection.canId;
+    }
+  }
   assert.ok(active.bms.candidates.length <= 16);
   assert.ok(!JSON.stringify(active.bms).toLowerCase().includes('uuid'), 'BMS state exposed a private UUID');
   for (const candidate of active.bms.candidates) {

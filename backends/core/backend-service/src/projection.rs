@@ -283,7 +283,10 @@ impl BackendService {
                             vesc_version: v.vesc_version.clone(),
                         })
                         .collect(),
-                    latest_snapshot: a.bms.as_ref().map(bms),
+                    latest_snapshot: match runtime.bms.status {
+                        c::bms::Status::Unsupported => None,
+                        _ => a.bms.as_ref().map(bms),
+                    },
                 },
                 refloat_controls: controls(&runtime),
                 refloat_support: if runtime.limited_refloat {

@@ -26,6 +26,7 @@
   import LiveWarnings from '$lib/features/connection/LiveWarnings.svelte';
   import { createLiveHistory } from '$lib/features/connection/live-history.svelte';
   import LiveView from '$lib/features/connection/LiveView.svelte';
+  import Diagnostics from '$lib/features/settings/Diagnostics.svelte';
   import BmsView from '$lib/features/connection/BmsView.svelte';
   import { bmsMenuVisible } from '$lib/features/connection/bms';
   import {
@@ -888,13 +889,17 @@
   <FullScreenOverlay title="Battery management system" titleId="bms-overlay-title" closeLabel="Done" onclose={closeBms}>
     <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'}>
       {#snippet footer()}
-        <aside class="flex items-start gap-3 rounded-lg border border-outline bg-elevated p-3">
-          <Icon name="info" class="mt-0.5 size-4 shrink-0 text-muted" />
-          <div>
-            <h3 class="font-medium">BMS configuration</h3>
-            <p class="mt-0.5 text-muted">Connect directly to the BMS over Bluetooth to edit its settings.</p>
-          </div>
-        </aside>
+        {#if connection?.bms.status === 'unsupported'}
+          <Diagnostics />
+        {:else if connection?.bms.connection}
+          <aside class="flex items-start gap-3 rounded-lg border border-outline bg-elevated p-3">
+            <Icon name="info" class="mt-0.5 size-4 shrink-0 text-muted" />
+            <div>
+              <h3 class="font-medium">BMS configuration</h3>
+              <p class="mt-0.5 text-muted">Connect directly to the BMS over Bluetooth to edit its settings.</p>
+            </div>
+          </aside>
+        {/if}
       {/snippet}
     </BmsView>
   </FullScreenOverlay>

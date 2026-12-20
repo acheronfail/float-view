@@ -5,6 +5,15 @@ export function bmsMenuVisible(state: BmsState | null | undefined): boolean {
   return state.connection !== null || state.candidates.length > 0 || state.status !== 'discovering';
 }
 
+export function bmsReadingsVisible(state: BmsState | null | undefined): boolean {
+  return (
+    !!state &&
+    state.status !== 'unsupported' &&
+    state.status !== 'not_found' &&
+    (state.connection !== null || state.candidates.length > 0)
+  );
+}
+
 export function bmsRouteLabel(connection: BmsConnection | null): string {
   if (!connection) return 'Not selected';
   return connection.kind === 'direct' ? 'Direct Bluetooth endpoint' : `CAN ${connection.canId}`;

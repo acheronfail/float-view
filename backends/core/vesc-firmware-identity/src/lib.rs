@@ -231,6 +231,16 @@ fn encode_record(identity: &FirmwareIdentity) -> FirmwareIdentityRecordOutcome {
 /// exposed. Higher-level firmware compatibility policy remains outside this
 /// structural decoder.
 pub fn decode(payload: &[u8]) -> Result<FirmwareIdentity, FirmwareIdentityError> {
+    let identity = decode_can_identity(payload)?;
+    if identity.hardware_type == BMS_HARDWARE_TYPE && (identity.major, identity.minor) != (6, 0) {
+        return Err(FirmwareIdentityError::TruncatedPayload);
+    }
+    Ok(identity)
+}
+
+/// Decode a CAN inventory entry, retaining structurally complete BMS identities
+/// for display even when their version is ineligible for telemetry.
+pub fn decode_can_identity(payload: &[u8]) -> Result<FirmwareIdentity, FirmwareIdentityError> {
     let command = payload
         .first()
         .copied()
@@ -261,7 +271,7 @@ pub fn decode(payload: &[u8]) -> Result<FirmwareIdentity, FirmwareIdentityError>
     remainder = &remainder[common_bytes..];
 
     let (firmware_name, hardware_configuration_crc) = if hardware_type == BMS_HARDWARE_TYPE {
-        if major != 6 || minor != 0 || !remainder.is_empty() {
+        if !remainder.is_empty() {
             return Err(FirmwareIdentityError::TruncatedPayload);
         }
         (None, None)
@@ -573,11 +583,12 @@ mod tests {
     }
 
     #[test]
-    fn rejects_invalid_stock_bms_versions_and_tails() {
+    fn only_can_inventory_accepts_other_bms_versions_and_both_require_exact_tails() {
         let stock = stock_bms_payload();
         for (index, value) in [(1, 5), (2, 1)] {
             let mut malformed = stock.clone();
             malformed[index] = value;
+            assert!(decode_can_identity(&malformed).is_ok());
             assert_eq!(
                 decode(&malformed),
                 Err(FirmwareIdentityError::TruncatedPayload)
@@ -586,6 +597,7 @@ mod tests {
         for tail_length in 1..=5 {
             let mut malformed = stock.clone();
             malformed.extend(vec![0; tail_length]);
+            assert!(decode_can_identity(&malformed).is_err());
             assert_eq!(
                 decode(&malformed),
                 Err(FirmwareIdentityError::TruncatedPayload)

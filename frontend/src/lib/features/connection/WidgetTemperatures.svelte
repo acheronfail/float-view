@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { BmsState, LiveSample, UnitPreference } from '$lib/backend/contract';
   import { formatTemperatureC, temperatureInUnits } from '$lib/features/measurements/format';
-  import { freshBmsSnapshot } from './bms';
+  import { bmsReadingsVisible, freshBmsSnapshot } from './bms';
   import { colorForTemperature } from './gauge-colors';
   import GaugeBar from './WidgetBar.svelte';
 
@@ -33,9 +33,7 @@
     return formatTemperatureC(value, units);
   }
 
-  const showBattery = $derived(
-    bms != null && bms.status !== 'not_found' && (bms.connection != null || bms.candidates.length > 0)
-  );
+  const showBattery = $derived(bmsReadingsVisible(bms));
 
   const readings = $derived([
     { key: 'controller', name: 'VESC', value: sample?.controllerTempC },

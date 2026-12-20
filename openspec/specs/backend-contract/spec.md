@@ -1089,7 +1089,7 @@ Every non-null active connection snapshot SHALL contain required `deviceKind` eq
 
 ### Requirement: Complete live BMS contract state
 
-`ActiveConnection` SHALL contain one mandatory bounded `bms` value with status `discovering`, `not_found`, `attached`, `unavailable` or `ambiguous`, nullable direct-or-CAN connection, at most 16 display-safe candidates and a nullable complete latest snapshot.
+`ActiveConnection` SHALL contain one mandatory bounded `bms` value with status `discovering`, `not_found`, `unsupported`, `attached`, `unavailable` or `ambiguous`, nullable direct-or-CAN connection, at most 16 display-safe candidates and a nullable complete latest snapshot.
 
 #### Scenario: BMS snapshot fields
 
@@ -1115,6 +1115,11 @@ Every non-null active connection snapshot SHALL contain required `deviceKind` eq
 
 - **WHEN** a disposable frontend reconnects during BMS discovery, ambiguity, attachment, unavailability, or controller reconnect
 - **THEN** `state.get` supplies the complete current BMS value without another platform-specific request
+
+#### Scenario: Unsupported firmware detected
+
+- **WHEN** discovery reports `unsupported`
+- **THEN** the connection and latest snapshot are null and candidates contain one to sixteen CAN-ID-sorted display-safe identities without UUIDs
 
 ### Requirement: Live BMS event semantics
 

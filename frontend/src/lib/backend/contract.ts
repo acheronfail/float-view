@@ -377,7 +377,7 @@ export interface LiveLocation {
   observedAt: string;
 }
 
-export type BmsStatus = 'discovering' | 'not_found' | 'attached' | 'unavailable' | 'ambiguous';
+export type BmsStatus = 'discovering' | 'not_found' | 'unsupported' | 'attached' | 'unavailable' | 'ambiguous';
 
 export type BmsConnection = { kind: 'direct' } | { kind: 'can'; canId: number };
 

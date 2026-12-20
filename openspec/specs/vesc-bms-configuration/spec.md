@@ -8,7 +8,7 @@ Let users read and edit the firmware-defined settings of a directly connected st
 
 ### Requirement: Standalone configuration entry point
 
-Float View SHALL offer **Configuration** in **BMS actions** and **Configure BMS** below the telemetry for a ready standalone BMS with eligible direct firmware, in either saved or guest mode. Both controls SHALL open the same editor and load settings on demand. The [auxiliary BMS overlay](../live-board-dashboard/spec.md#requirement-auxiliary-bms-overlay) on board connections SHALL end with guidance to connect directly to edit settings.
+Float View SHALL offer **Configuration** in **BMS actions** and **Configure BMS** below the telemetry for a ready standalone BMS with eligible direct firmware, in either saved or guest mode. Both controls SHALL open the same editor and load settings on demand. The [auxiliary BMS overlay](../live-board-dashboard/spec.md#requirement-auxiliary-bms-overlay) on board connections with a selected supported BMS SHALL end with guidance to connect directly to edit settings.
 
 #### Scenario: Open configuration on a standalone BMS
 
