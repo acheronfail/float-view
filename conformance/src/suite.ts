@@ -4,6 +4,7 @@ import { batteryPresetCatalogVersion, batteryPresets } from '../../frontend/back
 import { tunePackageVersion, tuneCompatibilityVersion } from '../../frontend/src/lib/backend/refloat-tune-version.ts';
 import assert from 'node:assert/strict';
 import {
+  tuneReviewEvents,
   ENERGY_COUNTERS,
   liveWidgetFields,
   defaultBoardAppearance,
@@ -2555,6 +2556,19 @@ async function exerciseDiagnostics(client: ConformanceClient) {
   const initial = await client.request('state.get', {});
   await client.request('diagnostics.clear', {});
   assert.equal((await client.request('diagnostics.list', {})).incidents.length, 0);
+  for (const tuneEvent of tuneReviewEvents) {
+    assert.deepEqual(await client.request('diagnostics.report', { tuneEvent }), { accepted: true });
+  }
+  for (const params of [
+    { tuneEvent: 'unknown' },
+    { tuneEvent: 'apply_submitted', name: 'private' },
+    { tuneEvent: 'check_other', snapshots: 1 },
+    { tuneEvent: { apply_submitted: null } },
+  ]) {
+    await expectError(client.request('diagnostics.report', params as never), 'invalid_request');
+  }
+  assert.equal((await client.request('diagnostics.list', {})).incidents[0]?.reason, 'configuration_failure');
+  await client.request('diagnostics.clear', {});
   const captured = await client.request('diagnostics.capture', {});
   await expectError(client.request('diagnostics.capture', {}), 'unavailable');
   const report = await client.request('diagnostics.prepare', { incidentId: captured.incidentId });

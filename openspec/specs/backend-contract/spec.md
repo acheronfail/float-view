@@ -1705,6 +1705,15 @@ Every supported backend SHALL implement authenticated `diagnostics.list`, `diagn
 - **WHEN** a diagnostic operation has invalid authentication, unknown fields, oversized values or malformed identifiers
 - **THEN** it is rejected before diagnostic file lookup or side effects using existing authentication and stable error semantics
 
+### Requirement: Bounded Tune review reports
+
+Authenticated `diagnostics.report` SHALL accept either the existing timing summary or a single `tuneEvent` from the closed contract vocabulary. Successful reports SHALL return Accepted without changing public state. Delivery SHALL be best effort and independent of write eligibility.
+
+#### Scenario: Strict report shape
+
+- **WHEN** the client sends an unknown event, extra field or mixed summary
+- **THEN** all backends reject it as invalid_request without retaining the input
+
 ### Requirement: Diagnostic incident discovery and capture
 
 `diagnostics.list` SHALL accept empty parameters and return availability/loss status and at most ten incident summaries. `diagnostics.capture` SHALL accept empty parameters and return a bounded incident ID and capture status. Summaries SHALL contain only opaque IDs, closed reasons, completeness and relative age. Capture SHALL not wait for its subsequent-event window to finish.

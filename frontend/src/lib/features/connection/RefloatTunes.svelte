@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import type {
     ActiveConnection,
     RefloatConfigurationField,
@@ -65,25 +65,69 @@
   let loading = $state(false);
   let switchError = $state<{ tuneId: string; message: string } | null>(null);
   let switchingTuneId = $state<string | null>(null);
-  let pendingApply = $state<{
-    tune: RefloatTune;
-    current: RefloatConfigurationValues | null;
+  type BoardTarget = {
+    identity: RefloatConfigurationIdentity;
     deviceId: string;
     route: string;
+  };
+  let board = $state<BoardTarget | null>(null);
+  type Review = {
+    tune: RefloatTune;
+    current: RefloatConfigurationValues | null;
+    target: BoardTarget;
     invalidated: boolean;
+    recovery: 'read' | 'apply' | null;
+    dismissed: boolean;
     trigger: HTMLElement;
-  } | null>(null);
+  };
+  let review = $state<Review | null>(null);
+  const pendingApply = $derived(review?.dismissed ? null : review);
+  const listBusy = $derived(
+    !current || !!review?.recovery || loading || listLoading || !!switchingTuneId || managing || backendState.busy
+  );
   let applyError = $state<string | null>(null);
-  $effect(() => {
+  const checkMessage = 'Could not confirm whether the tune was applied. Check the board before trying again.';
+
+  function targetChanged(target: BoardTarget) {
+    const summary = connection.refloatConfiguration;
     if (
-      pendingApply &&
-      !pendingApply.invalidated &&
-      (connection.state !== 'ready' ||
-        connection.deviceId !== pendingApply.deviceId ||
-        JSON.stringify(connection.controllerConnection) !== pendingApply.route ||
-        !connection.refloatConfiguration?.currentLoaded)
+      backendState.status !== 'connected' ||
+      connection.state !== 'ready' ||
+      connection.deviceId !== target.deviceId ||
+      JSON.stringify(connection.controllerConnection) !== target.route
     )
-      pendingApply.invalidated = true;
+      return 'connection_changed';
+    if (
+      !summary ||
+      summary.packageVersion !== target.identity.packageVersion ||
+      summary.schemaFingerprint !== target.identity.schemaFingerprint ||
+      summary.wireSignature !== target.identity.wireSignature
+    )
+      return 'identity_changed';
+    return null;
+  }
+
+  function invalidate(pending: Review, reason: 'connection_changed' | 'identity_changed') {
+    if (pending.invalidated) return;
+    pending.invalidated = true;
+    current = null;
+    backendState.reportTuneEvent(reason);
+  }
+
+  $effect(() => {
+    const pending = review;
+    if (pending && !pending.invalidated) {
+      const reason = targetChanged(pending.target);
+      if (reason) invalidate(pending, reason);
+      else if (!connection.refloatConfiguration?.currentLoaded && !pending.recovery) {
+        pending.recovery = 'read';
+        backendState.reportTuneEvent('current_lost');
+      }
+    }
+    if (board && !loading && (targetChanged(board) || !connection.refloatConfiguration?.currentLoaded)) {
+      current = null;
+      status = null;
+    }
   });
   const applyUnavailableReason = $derived(
     refloatConfigurationWriteUnavailableReason(connection, connection.refloatConfiguration, 'applyTune')
@@ -91,9 +135,13 @@
   const pendingApplyReason = $derived(
     pendingApply?.invalidated
       ? 'The board connection changed. Close this dialog and select the tune again.'
-      : pendingApply
+      : pendingApply && !pendingApply.recovery
         ? (incompatibility(pendingApply.tune) ?? applyUnavailableReason)
         : null
+  );
+  const recoveryLabel = $derived(review?.recovery === 'apply' ? 'Check board' : 'Retry read');
+  const recoveryMessage = $derived(
+    review?.recovery === 'apply' ? checkMessage : 'Could not read the board’s current settings. Try reading again.'
   );
   function tuneChanges(
     before: Record<string, RefloatConfigurationValue>,
@@ -112,7 +160,7 @@
   );
   const applyHasChanges = $derived(applyChanges.length > 0);
   const applyMatchesCurrent = $derived(
-    !!pendingApply?.current && !applyHasChanges && !pendingApplyReason && !applyError
+    !!pendingApply?.current && !pendingApply.recovery && !applyHasChanges && !pendingApplyReason && !applyError
   );
   let saveConfirmation = $state(false);
   let saving = $state(false);
@@ -130,7 +178,10 @@
   let status = $state<string | null>(null);
 
   const selectedIsActive = $derived(
-    !!selected &&
+    !review?.recovery &&
+      connection.state === 'ready' &&
+      !!connection.refloatConfiguration?.currentLoaded &&
+      !!selected &&
       !!current &&
       !incompatibility(selected) &&
       fields.every((field) => {
@@ -142,10 +193,19 @@
 
   onMount(() => {
     void initialize();
+    return () => {
+      if (review && !review.dismissed) backendState.reportTuneEvent('review_closed');
+      review = null;
+      finishRead?.(false);
+    };
   });
 
   async function initialize() {
+    if (loading) return;
+    review = null;
     loading = true;
+    const deviceId = connection.deviceId;
+    const route = JSON.stringify(connection.controllerConnection);
     switchError = null;
     status = null;
     try {
@@ -163,6 +223,7 @@
       fields = pages.flatMap((page) => page.fields).filter((field) => field.tunable);
       const loaded = await readCurrent(true);
       if (!loaded) return;
+      board = { deviceId, route, identity: loaded.identity };
       await refreshTunes(loaded);
     } finally {
       loading = false;
@@ -216,7 +277,7 @@
   }
 
   async function selectTune(summary: RefloatTuneSummary, trigger: HTMLElement) {
-    if (switchingTuneId || managing || loading || listLoading || backendState.busy) return;
+    if (!board || !current || review || listBusy) return;
     const reason = incompatibility(summary) ?? applyUnavailableReason;
     if (reason) {
       informationTrigger = trigger;
@@ -227,76 +288,150 @@
     switchError = null;
     applyError = null;
     status = null;
-    const deviceId = connection.deviceId;
-    const route = JSON.stringify(connection.controllerConnection);
+    const target = board;
     try {
       const tune = await backendState.getRefloatTune(summary.tuneId);
       if (!tune) {
         switchError = { tuneId: summary.tuneId, message: backendState.error ?? 'Could not load tune. Try again.' };
         return;
       }
-      pendingApply = {
+      review = {
         tune,
         current: null,
-        deviceId,
-        route,
+        target,
         invalidated: false,
+        recovery: null,
+        dismissed: false,
         trigger,
       };
-      const loaded = await readCurrent(true);
-      if (!loaded) {
-        applyError = backendState.error ?? 'Could not read the current tune. Try again.';
-        return;
-      }
-      pendingApply.current = loaded;
-      if (!applyHasChanges) selected = tune;
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not load tune. Try again.';
-      if (pendingApply) applyError = message;
-      else switchError = { tuneId: summary.tuneId, message };
+      await refreshReview(review);
     } finally {
       switchingTuneId = null;
     }
   }
 
+  let finishRead = $state<((settled: boolean) => void) | null>(null);
+  const readPending = $derived(
+    connection.refloatConfiguration?.pendingOperation === 'readCurrent' ||
+      (!!review?.recovery && !connection.refloatConfiguration?.currentLoaded)
+  );
+  $effect(() => {
+    if (finishRead && (!readPending || !review || review.invalidated)) finishRead(true);
+  });
+
+  function waitForRead() {
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => finishRead?.(false), 1500);
+      finishRead = (settled) => {
+        clearTimeout(timer);
+        finishRead = null;
+        resolve(settled);
+      };
+    });
+  }
+
+  // A successful reply can arrive before state.changed clears this read. Never
+  // wait out a different operation or replay the request on a replacement board.
+  async function refreshReview(pending: Review) {
+    const checking = pending.recovery;
+    const loaded = await backendState.readRefloatConfiguration('current', true);
+    await tick();
+    if (review !== pending || pending.invalidated) return null;
+    if (!loaded) {
+      current = null;
+      pending.recovery ??= 'read';
+      applyError =
+        checking === 'apply'
+          ? 'Could not check the board. Try checking again.'
+          : (backendState.error ?? recoveryMessage);
+      backendState.reportTuneEvent(checking ? 'check_failed' : 'read_failed');
+      return null;
+    }
+    if (pending.recovery !== checking) return null;
+    if (readPending && !(await waitForRead())) {
+      if (pending !== review) return null;
+      pending.recovery ??= 'read';
+      applyError = 'The board is still busy. Read the current settings again.';
+      backendState.reportTuneEvent('settle_timeout');
+      return null;
+    }
+    if (review !== pending || pending.invalidated) return null;
+    const reason = targetChanged(pending.target);
+    if (reason || !sameRefloatIdentity(loaded.identity, pending.target.identity)) {
+      invalidate(pending, reason ?? 'identity_changed');
+      return null;
+    }
+    if (!connection.refloatConfiguration?.currentLoaded || pending.recovery !== checking) return null;
+
+    current = loaded;
+    pending.current = loaded;
+    pending.recovery = null;
+    const matches = !tuneChanges(loaded.values, pending.tune.values).length;
+    if (matches) selected = pending.tune;
+    if (checking) {
+      backendState.reportTuneEvent(matches ? 'check_target' : selectedIsActive ? 'check_previous' : 'check_other');
+      if (matches && checking === 'apply') {
+        status = `${pending.tune.name} is active.`;
+        review = null;
+      } else if (pending.dismissed) {
+        review = null;
+        status =
+          matches || selectedIsActive
+            ? `${selected!.name} is active.`
+            : 'Board checked. Select a tune to review the differences.';
+      } else if (!matches) {
+        applyError = 'Review the updated differences before applying this tune.';
+      }
+    }
+    return loaded;
+  }
+
   async function confirmApply() {
-    const pending = pendingApply;
-    if (!pending || pendingApplyReason || switchingTuneId || backendState.busy) return;
+    const pending = review;
+    if (!pending || pending.invalidated || pendingApplyReason || switchingTuneId || backendState.busy) return;
     switchingTuneId = pending.tune.tuneId;
     applyError = null;
     try {
       const reviewed = pending.current;
-      const loaded = await readCurrent(true);
-      if (!loaded) {
-        applyError = backendState.error ?? 'Could not read the current tune. Try again.';
+      if (pending.dismissed || pending.recovery || !reviewed) {
+        await refreshReview(pending);
         return;
       }
-      pending.current = loaded;
-      if (pendingApplyReason) return;
-      if (
-        !reviewed ||
-        fields.some((field) => {
-          const before = reviewed.values[field.name];
-          const after = loaded.values[field.name];
-          return !before || !after || !sameRefloatValue(before, after);
-        })
-      ) {
+      backendState.reportTuneEvent('confirm_started');
+      const loaded = await refreshReview(pending);
+      if (!loaded || pending !== review || pending.invalidated || pending.recovery) return;
+      if (pendingApplyReason || targetChanged(pending.target) || !connection.refloatConfiguration?.currentLoaded) {
+        backendState.reportTuneEvent('write_blocked');
+        return;
+      }
+      if (!applyHasChanges) {
+        backendState.reportTuneEvent('already_active');
+        return;
+      }
+      if (tuneChanges(reviewed.values, loaded.values).length) {
         applyError = 'Review the updated differences before applying this tune.';
+        backendState.reportTuneEvent('review_changed');
         return;
       }
-      if (!applyHasChanges) return;
       const tune = pending.tune;
+      backendState.reportTuneEvent('apply_submitted');
       const result = await backendState.applyRefloatTune(tune.tuneId, tune.revision, loaded.revision);
-      if (result) {
+      if (!result) {
+        backendState.reportTuneEvent('apply_unconfirmed');
+        pending.recovery = 'apply';
+        current = null;
+        applyError = checkMessage;
+      } else if ('rejected' in result) {
+        backendState.reportTuneEvent('write_blocked');
+        applyError = result.rejected;
+      } else {
+        backendState.reportTuneEvent('apply_confirmed');
+        if (review !== pending || pending.invalidated || targetChanged(pending.target)) return;
         current = result;
         selected = tune;
-        pendingApply = null;
+        review = null;
         status = `${tune.name} applied.`;
-      } else {
-        applyError = backendState.error ?? 'Could not apply tune. Try again.';
       }
-    } catch (error) {
-      applyError = error instanceof Error ? error.message : 'Could not apply tune. Try again.';
     } finally {
       switchingTuneId = null;
     }
@@ -461,8 +596,18 @@
   }
 </script>
 
-{#if backendState.error && !switchError && !saveConfirmation && !renameConfirmation && !deleteConfirmation && !overwriteConfirmation && !pendingApply}
-  <p role="alert" class="text-warning">{backendState.error}</p>
+{#if review?.dismissed && review.recovery && !review.invalidated}
+  <p role="alert" class="mb-2 text-warning">{applyError ?? recoveryMessage}</p>
+  <button
+    type="button"
+    class="mb-3 touch-manipulation rounded-lg bg-elevated px-4 py-2 disabled:opacity-50"
+    disabled={!!switchingTuneId || backendState.busy}
+    onpointerdown={(event) => activateFromPointer(event, confirmApply)}
+    onclick={(event) => activateFromKeyboardOrAssistiveClick(event, confirmApply)}
+    >{switchingTuneId ? 'Checking…' : recoveryLabel}</button
+  >
+{:else if (backendState.error || (!current && listLoaded && !loading)) && !switchError && !saveConfirmation && !renameConfirmation && !deleteConfirmation && !overwriteConfirmation && !pendingApply}
+  <p role="alert" class="text-warning">{backendState.error ?? 'Read the board’s current settings again.'}</p>
   <button
     type="button"
     class="touch-manipulation rounded-lg bg-elevated px-4 py-2"
@@ -478,7 +623,7 @@
   <button
     type="button"
     class="touch-manipulation rounded-md bg-accent-fill px-4 py-2 text-on-accent disabled:opacity-50"
-    disabled={!current || loading || listLoading || !!switchingTuneId || managing || backendState.busy}
+    disabled={listBusy}
     onpointerdown={(event) => activateFromPointer(event, openSave)}
     onclick={(event) => activateFromKeyboardOrAssistiveClick(event, openSave)}>Save tune</button
   >
@@ -498,7 +643,7 @@
             type="button"
             aria-busy={switchingTuneId === tune.tuneId}
             aria-describedby={reason ? `tune-${tune.tuneId}-compatibility` : undefined}
-            disabled={loading || listLoading || !!switchingTuneId || managing || backendState.busy}
+            disabled={listBusy}
             class="min-w-0 flex-1 touch-pan-y rounded-l-xl p-4 text-left disabled:opacity-50"
             class:text-muted={!!reason}
             class:opacity-60={!!reason}
@@ -529,11 +674,7 @@
                   : 'Loading…'}{:else if active}Active{:else if reason}Unavailable{:else}Tap to review{/if}
             </span>
           </button>
-          <Menu
-            label={`Options for ${tune.name}`}
-            variant="card"
-            disabled={loading || listLoading || !!switchingTuneId || managing || backendState.busy}
-          >
+          <Menu label={`Options for ${tune.name}`} variant="card" disabled={listBusy}>
             {#snippet children(closeMenu)}
               <MenuItem
                 label="Overwrite"
@@ -604,14 +745,23 @@
       : 'Replace the board’s current tune with this saved tune.'}
   cancelLabel={applyMatchesCurrent ? 'Done' : 'Cancel'}
   showConfirm={!applyMatchesCurrent}
-  confirmLabel={pendingApply?.current ? 'Apply tune' : 'Retry read'}
+  confirmLabel={pendingApply?.recovery || !pendingApply?.current ? recoveryLabel : 'Apply tune'}
   appearance={connection.latestSample?.rideState !== 'idle' ? 'warning' : 'normal'}
   busy={!!switchingTuneId || backendState.busy}
-  confirmDisabled={!!pendingApplyReason || (!!pendingApply?.current && !applyHasChanges)}
-  error={pendingApplyReason ?? applyError}
+  busyLabel={pendingApply?.recovery === 'apply'
+    ? 'Checking…'
+    : pendingApply?.current && !pendingApply.recovery
+      ? 'Applying…'
+      : 'Reading…'}
+  confirmDisabled={!!pendingApplyReason || (!!pendingApply?.current && !pendingApply.recovery && !applyHasChanges)}
+  error={switchingTuneId
+    ? null
+    : (pendingApplyReason ?? applyError ?? (pendingApply?.recovery ? recoveryMessage : null))}
   onconfirm={confirmApply}
   oncancel={() => {
-    pendingApply = null;
+    if (review && !applyMatchesCurrent) backendState.reportTuneEvent('review_closed');
+    if (review?.recovery && !review.invalidated) review.dismissed = true;
+    else review = null;
     applyError = null;
   }}
 >

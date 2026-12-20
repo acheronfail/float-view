@@ -264,6 +264,28 @@ Tune application SHALL retain the reviewed saved revision and refresh current bo
 - **WHEN** the frontend is recreated with an open confirmation
 - **THEN** it restores no pending confirmation or application request
 
+### Requirement: Resolve uncertain Tune application
+
+Confirmation SHALL tolerate either ordering of the fresh read reply and its settled state update. It SHALL remain busy for a bounded wait and apply at most once after all existing review and write checks pass. Loss of current values SHALL suppress Active status and offer a read-only check separately from connection replacement.
+
+#### Scenario: Refresh still pending
+
+- **WHEN** the fresh read succeeds before its pending indication clears
+- **THEN** confirmation waits for settlement and rechecks eligibility or explains a timeout without writing
+- **AND** leaving the view or changing connection, route or configuration identity prevents a deferred write
+
+#### Scenario: Unconfirmed write
+
+- **WHEN** application cannot be confirmed
+- **THEN** the dialog and the list after dismissal offer Check board with no stale Active indication
+- **AND** a fresh read marks the requested or previous Tune Active only if it matches, or neither if both differ
+
+#### Scenario: Recover without writing
+
+- **WHEN** a preview, confirmation or recovery read fails
+- **THEN** a retry only reads and shows the current comparison or a confirmed match
+- **AND** any further write requires a new explicit confirmation
+
 ### Requirement: Authoritative edited-write readiness reason
 
 Every configuration summary SHALL include nullable `writeBlockReason`, identifying the highest-priority backend condition blocking an edited configuration write. Reasons SHALL be bounded closed codes shared across hosts. Existing capability-level `writable` and supported riding Tune admission SHALL retain their meanings.

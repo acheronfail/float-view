@@ -19,6 +19,7 @@
     cancelLabel = 'Cancel',
     appearance = 'normal',
     busy = false,
+    busyLabel = 'Working…',
     confirmDisabled = false,
     showConfirm = true,
     error = null,
@@ -38,6 +39,7 @@
     cancelLabel?: string;
     appearance?: DialogAppearance;
     busy?: boolean;
+    busyLabel?: string;
     confirmDisabled?: boolean;
     /** Close-only feedback can retain this dialog and its focus handling. */
     showConfirm?: boolean;
@@ -163,7 +165,7 @@
             disabled={busy || confirmDisabled}
             onpointerdown={(event) => activateFromPointer(event, confirm)}
             onclick={(event) => activateFromKeyboardOrAssistiveClick(event, confirm)}
-            >{busy ? 'Working…' : confirmLabel}</button
+            >{busy ? busyLabel : confirmLabel}</button
           >{/if}
       </div>
     </div>

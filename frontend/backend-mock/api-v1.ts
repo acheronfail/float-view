@@ -848,27 +848,9 @@ export class MockBackend {
     const params = asObject(request.params);
     if (!params) return failure(id, 'invalid_request', 'Params must be an object');
 
-    if (request.method.startsWith('diagnostics.') && request.method !== 'diagnostics.report')
-      return this.diagnostics.handle(id, request.method, params, owner);
+    if (request.method.startsWith('diagnostics.')) return this.diagnostics.handle(id, request.method, params, owner);
     this.expirePausedRide();
     switch (request.method as BackendMethod) {
-      case 'diagnostics.report': {
-        const limits = {
-          snapshots: 10_000,
-          max_sample_age_ms: 86_400_000,
-          max_delivery_gap_ms: 86_400_000,
-          max_handler_ms: 60_000,
-        };
-        if (
-          Object.keys(params).length !== 4 ||
-          Object.entries(limits).some(
-            ([key, limit]) =>
-              !Number.isSafeInteger(params[key]) || (params[key] as number) < 0 || (params[key] as number) > limit
-          )
-        )
-          return failure(id, 'invalid_request', 'Invalid diagnostics summary');
-        return success(id, { accepted: true });
-      }
       case 'uiState.get':
         if (Object.keys(params).length) return failure(id, 'invalid_request', 'Invalid checkpoint request');
         return success(id, structuredClone(this.uiCheckpoint));

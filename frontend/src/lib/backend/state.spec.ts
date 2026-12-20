@@ -272,6 +272,37 @@ class FakeClient {
 
 describe('BackendState', () => {
   it.each([
+    [new ApiRequestTimeoutError('refloat.tune.apply'), null],
+    [new ApiRequestError({ code: 'unavailable', message: 'Backend service is unavailable' }), null],
+    [new ApiRequestError({ code: 'internal', message: 'Backend operation failed' }), null],
+    [new ApiRequestError({ code: 'conflict', message: 'Saved tune changed' }), { rejected: 'Saved tune changed' }],
+  ])(
+    'keeps Tune recovery local and distinguishes an uncertain write from a rejection: %s',
+    async (failure, expected) => {
+      const client = new FakeClient();
+      const connect = vi.fn(async () => client as unknown as ApiClient);
+      const store = new BackendState(async () => ({ webSocketUrl: 'ws://test' }), connect);
+      await store.connect();
+      const request = vi.spyOn(client, 'request').mockRejectedValue(failure);
+      store.reportTuneEvent('confirm_started');
+      expect(store.busy).toBe(false);
+      expect(await store.applyRefloatTune('test', 7, 12)).toEqual(expected);
+      expect(store.error).toBeNull();
+      expect(store.busy).toBe(false);
+      expect(request).toHaveBeenLastCalledWith('refloat.tune.apply', {
+        tuneId: 'test',
+        expectedRevision: 7,
+        baseRevision: 12,
+      });
+      client.close();
+      await store.applyRefloatTune('test', 7, 12);
+      expect(connect).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledTimes(2);
+      store.close();
+    }
+  );
+
+  it.each([
     [
       new ApiRequestError({ code: 'unavailable', message: 'Backend service is unavailable' }),
       'may have timed out or disconnected',

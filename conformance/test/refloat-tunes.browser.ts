@@ -773,3 +773,236 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     }
   });
 }
+
+for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  test(
+    `${name}: Tune confirmation waits for the read and resolves uncertain writes without retrying`,
+    { timeout: 45000 },
+    async () => {
+      const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
+      const endpoint = getMockBootstrap(port);
+      const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
+      const browser = await engine.launch();
+      try {
+        await client.request('bluetooth.requestPermission', {});
+        await client.request('bluetooth.scan', { timeoutMs: 100 });
+        const scan = await client.waitForState((s) => s.discoveredDevices.length > 0);
+        await client.request('device.connect', {
+          deviceId: scan.discoveredDevices[0]!.deviceId,
+          trackingMode: 'saved',
+        });
+        await client.waitForState((s) => s.activeConnection?.state === 'ready');
+        const current = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
+        for (const name of ['Base', 'Target']) {
+          await client.request('refloat.tune.create', {
+            name,
+            description: null,
+            identity: current.identity,
+            sourceRevision: current.revision,
+            values: {
+              'leds.on': { type: 'boolean', value: name === 'Base' },
+              'leds.headlights_on': current.values['leds.headlights_on']!,
+            },
+          });
+        }
+        const context = await browser.newContext({
+          viewport: { width: 390, height: 844 },
+          hasTouch: true,
+          reducedMotion: 'reduce',
+        });
+        if (name === 'chromium') await context.grantPermissions(['local-network-access'], { origin: endpoint.origin });
+        await context.route(endpoint.origin + '/', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+        let differentValues = false;
+        let delayNextRead = false;
+        let holdRead = false,
+          lostCurrent = false,
+          failRead = false,
+          replaceSchema = false;
+        let outcome: 'before' | 'after' | 'success' = 'before';
+        let applies = 0;
+        const events: string[] = [];
+        let pendingReply = 0;
+        await context.routeWebSocket('**/api/ws?*', (socket) => {
+          const server = socket.connectToServer();
+          let lastState: string;
+          let pendingApply: number | undefined;
+          function publish() {
+            const message = JSON.parse(lastState);
+            const config = message.data.activeConnection.refloatConfiguration;
+            if (holdRead) config.pendingOperation = 'readCurrent';
+            if (lostCurrent) {
+              config.currentLoaded = false;
+              config.writable = false;
+            }
+            if (replaceSchema) config.schemaFingerprint = 'e'.repeat(64);
+            socket.send(JSON.stringify(message));
+          }
+          function unavailable(id: number) {
+            lostCurrent = true;
+            publish();
+            socket.send(
+              JSON.stringify({ id, error: { code: 'unavailable', message: 'Backend service is unavailable' } })
+            );
+          }
+          server.onMessage((raw) => {
+            const message = JSON.parse(String(raw));
+            if (message.event === 'state.changed') {
+              lastState = String(raw);
+              publish();
+              return;
+            }
+            if (pendingApply !== undefined && message.id === pendingApply) {
+              pendingApply = undefined;
+              assert.ok(message.result);
+              unavailable(message.id);
+              return;
+            }
+            if (message.result?.source === 'current' && differentValues) {
+              const headlights = message.result.values['leds.headlights_on'];
+              headlights.value = !headlights.value;
+              socket.send(JSON.stringify(message));
+              return;
+            }
+            if (message.result?.source === 'current' && holdRead) {
+              publish();
+              pendingReply++;
+            }
+            socket.send(raw);
+          });
+          socket.onMessage((raw) => {
+            const request = JSON.parse(String(raw));
+            if (request.method === 'diagnostics.report' && request.params.tuneEvent)
+              events.push(request.params.tuneEvent);
+            if (request.method === 'refloat.configuration.read') {
+              holdRead = delayNextRead;
+              delayNextRead = false;
+              if (failRead) {
+                unavailable(request.id);
+                return;
+              }
+              lostCurrent = false;
+            }
+            if (request.method === 'refloat.tune.apply') {
+              applies++;
+              if (outcome === 'before') {
+                unavailable(request.id);
+                return;
+              }
+              if (outcome === 'after') pendingApply = request.id;
+            }
+            server.send(raw);
+          });
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(5000);
+        const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
+        await page.goto(endpoint.origin + '/');
+        await button('Board actions').tap();
+        await button('Tunes…').tap();
+        await button(/^Base/).tap();
+        const dialog = page.getByRole('alertdialog');
+        await dialog.getByRole('button', { name: 'Done' }).tap();
+        await button(/^Base.*Active/).waitFor();
+        await button(/^Target/).tap();
+        const apply = button('Apply tune');
+        const check = button('Check board');
+        await apply.waitFor();
+
+        // Keep sending readCurrent after returning the refreshed values.
+        delayNextRead = true;
+        await apply.tap();
+        await dialog.getByText(/still busy/).waitFor();
+        assert.equal(pendingReply, 1);
+        assert.equal(applies, 0);
+        holdRead = false;
+        await button('Retry read').tap();
+        await apply.waitFor();
+        delayNextRead = true;
+        await apply.tap();
+        await dialog.getByText('Applying…').waitFor();
+        await page.waitForTimeout(150);
+        assert.equal(pendingReply, 2);
+        assert.equal(applies, 0);
+        holdRead = false;
+        await dialog.getByText(/Could not confirm whether/).waitFor();
+        assert.equal(applies, 1);
+        assert.equal(await button(/^Base.*Active/).count(), 0);
+        await check.dispatchEvent('pointerdown', { isPrimary: false, pointerId: 2, button: 0 });
+        await check.dispatchEvent('pointerup', { isPrimary: false, pointerId: 2, button: 0 });
+        assert.equal(await check.isVisible(), true);
+        failRead = true;
+        await check.tap();
+        await dialog.getByText(/Could not check/).waitFor();
+        failRead = false;
+        await check.focus();
+        await page.keyboard.press('Enter');
+        await apply.waitFor();
+        await button(/^Base.*Active/).waitFor();
+        assert.equal(applies, 1);
+
+        // A third configuration matches neither candidate. Refresh the comparison only.
+        await apply.tap();
+        await check.waitFor();
+        differentValues = true;
+        await check.tap();
+        await dialog.getByText('2 settings will change').waitFor();
+        assert.equal(await button(/^(Base|Target).*Active/).count(), 0);
+        differentValues = false;
+        await apply.tap();
+        await dialog.getByText('1 setting will change').waitFor();
+        assert.equal(applies, 2);
+
+        // The mock writes the Tune but the UI receives no confirmation.
+        outcome = 'after';
+        await apply.tap();
+        await check.waitFor();
+        await dialog.getByRole('button', { name: 'Cancel' }).tap();
+        await dialog.waitFor({ state: 'hidden' });
+        assert.equal(await button(/^(Base|Target).*Active/).count(), 0);
+        await check.tap();
+        await button(/^Target.*Active/).waitFor();
+        assert.equal(applies, 3);
+        for (const code of [
+          'settle_timeout',
+          'apply_submitted',
+          'apply_unconfirmed',
+          'check_failed',
+          'check_previous',
+          'check_other',
+          'check_target',
+        ])
+          assert.ok(events.includes(code), code);
+        await button(/^Base/).tap();
+        await apply.tap();
+        await check.tap();
+        await dialog.waitFor({ state: 'hidden' });
+        await button(/^Base.*Active/).waitFor();
+        assert.equal(applies, 4, 'checking in the modal must never issue another write');
+
+        // A replacement schema also invalidates a list-only Active badge.
+        replaceSchema = true;
+        await button('Retry').waitFor();
+        assert.equal(await button(/^Base.*Active/).count(), 0);
+        assert.equal(await page.getByText('Base is active.').count(), 0);
+        replaceSchema = false;
+        await button('Retry').tap();
+        outcome = 'success';
+        await button(/^Target/).tap();
+        await apply.waitFor();
+        delayNextRead = true;
+        await apply.tap();
+        await dialog.getByText('Applying…').waitFor();
+        replaceSchema = true;
+        await dialog.getByText(/board connection changed/).waitFor();
+        replaceSchema = false;
+        holdRead = false;
+        assert.equal(await apply.isDisabled(), true);
+        assert.equal(applies, 4);
+      } finally {
+        client.close();
+        await browser.close();
+        await stopMockServer();
+      }
+    }
+  );
+}

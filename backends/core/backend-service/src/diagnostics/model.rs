@@ -24,7 +24,27 @@ macro_rules! vocabulary {
         }
     }
 }
+vocabulary!(TuneEvent {
+    ConfirmStarted => "confirm_started",
+    ConnectionChanged => "connection_changed",
+    IdentityChanged => "identity_changed",
+    CurrentLost => "current_lost",
+    ReadFailed => "read_failed",
+    SettleTimeout => "settle_timeout",
+    WriteBlocked => "write_blocked",
+    ReviewChanged => "review_changed",
+    AlreadyActive => "already_active",
+    ReviewClosed => "review_closed",
+    ApplySubmitted => "apply_submitted",
+    ApplyConfirmed => "apply_confirmed",
+    ApplyUnconfirmed => "apply_unconfirmed",
+    CheckFailed => "check_failed",
+    CheckTarget => "check_target",
+    CheckPrevious => "check_previous",
+    CheckOther => "check_other"
+});
 vocabulary!(Kind {
+    TuneReview => "tune_review",
     Calibration => "calibration", CalibrationOutcome => "calibration_outcome",
     Content => "diagnostic_content", PruneCleanup => "prune_cleanup", DeleteCleanup => "delete_cleanup",
     ConfigurationOperation => "configuration_operation", RuntimeFailure => "runtime_failure", MutationFailure => "mutation_failure", ApiRequestFailure => "backend_request_failure", Metadata => "metadata", Link => "link", Foreground => "foreground", Native => "native",
@@ -290,6 +310,7 @@ pub enum Datum {
     Count(u64),
     Flag(bool),
     Code(Code),
+    Tune(TuneEvent),
     Method(ApiMethod),
     Summary([u64; 4]),
     Fingerprint(String),

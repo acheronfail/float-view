@@ -1,3 +1,4 @@
+import { tuneReviewEvents } from '../src/lib/backend/contract.ts';
 import type {
   DiagnosticIncident,
   DiagnosticPreview,
@@ -30,7 +31,9 @@ export class MockDiagnostics {
   recordCalibrationFailure() {
     this.recordFailure('calibration_failure');
   }
-  private recordFailure(reason: 'backend_request_failure' | 'calibration_failure' | 'calibration_complete') {
+  private recordFailure(
+    reason: 'configuration_failure' | 'backend_request_failure' | 'calibration_failure' | 'calibration_complete'
+  ) {
     const now = this.now();
     if (!this.incidents.length || now - this.incidents.at(-1)!.created >= 60_000) {
       this.incidents.push({
@@ -54,6 +57,30 @@ export class MockDiagnostics {
     const now = this.now();
     this.incidents = this.incidents.filter((i) => now - i.created < 7 * 86_400_000);
     for (const [key, r] of this.reports) if (now >= r.expires) this.reports.delete(key);
+    if (method === 'diagnostics.report') {
+      if ('tuneEvent' in params) {
+        if (Object.keys(params).length !== 1 || !tuneReviewEvents.some((event) => event === params.tuneEvent))
+          return fail('invalid_request');
+        if (params.tuneEvent === 'settle_timeout' || params.tuneEvent === 'apply_unconfirmed')
+          this.recordFailure('configuration_failure');
+        return ok({ accepted: true });
+      }
+      const limits = {
+        snapshots: 10_000,
+        max_sample_age_ms: 86_400_000,
+        max_delivery_gap_ms: 86_400_000,
+        max_handler_ms: 60_000,
+      };
+      if (
+        Object.keys(params).length !== 4 ||
+        Object.entries(limits).some(
+          ([key, limit]) =>
+            !Number.isSafeInteger(params[key]) || (params[key] as number) < 0 || (params[key] as number) > limit
+        )
+      )
+        return fail('invalid_request');
+      return ok({ accepted: true });
+    }
     if (method === 'diagnostics.list') {
       if (!only()) return fail('invalid_request');
       return ok({

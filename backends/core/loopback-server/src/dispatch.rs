@@ -308,6 +308,18 @@ impl Backend {
                 return Ok(json!({"accepted":true}));
             }
             "diagnostics.report" => {
+                if let Some(event) = p.0.get("tuneEvent") {
+                    p.only(&["tuneEvent"])?;
+                    let event = event
+                        .as_str()
+                        .and_then(float_view_backend_service::diagnostics::TuneEvent::parse)
+                        .ok_or(Failure::InvalidRequest)?;
+                    self.service
+                        .lock()
+                        .map_err(|_| Failure::Internal)?
+                        .report_tune_event(event);
+                    return Ok(json!({"accepted":true}));
+                }
                 p.only(&[
                     "snapshots",
                     "max_sample_age_ms",

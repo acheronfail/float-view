@@ -27,6 +27,7 @@ import type {
   BmsConfigurationIdentity,
   RefloatTune,
   RefloatTuneListPage,
+  TuneReviewEvent,
 } from '$lib/backend/contract';
 import { connectBootstrap, loadBootstrap, type FrontendPlatform } from './bootstrap';
 import { ApiRequestError, ApiRequestTimeoutError, type ApiClient } from './client';
@@ -480,12 +481,28 @@ export class BackendState {
     );
   }
 
+  reportTuneEvent(tuneEvent: TuneReviewEvent) {
+    // Reporting must never reconnect, affect busy/error state or delay a board operation.
+    void this.client?.request('diagnostics.report', { tuneEvent }).catch(() => {});
+  }
+
   applyRefloatTune(
     tuneId: string,
     expectedRevision: number,
     baseRevision: number
-  ): Promise<RefloatConfigurationValues | null> {
-    return this.query((client) => client.request('refloat.tune.apply', { tuneId, expectedRevision, baseRevision }));
+  ): Promise<RefloatConfigurationValues | { rejected: string } | null> {
+    if (!this.client?.isOpen) return Promise.resolve({ rejected: 'Reconnect and select the tune again.' });
+    return this.query(async (client) => {
+      try {
+        return await client.request('refloat.tune.apply', { tuneId, expectedRevision, baseRevision });
+      } catch (error) {
+        // A transport failure or an unavailable/internal response can follow a real write.
+        if (error instanceof ApiRequestError && error.code !== 'unavailable' && error.code !== 'internal')
+          return { rejected: error.message };
+        // The Tune review owns recovery. A global error would outlive the dialog.
+        return null;
+      }
+    });
   }
 
   async selectController(deviceId: string, canId: number): Promise<boolean> {

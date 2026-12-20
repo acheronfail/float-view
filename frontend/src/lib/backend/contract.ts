@@ -1309,6 +1309,27 @@ export interface DiagnosticPreview {
   droppedRecords: number;
   expiresInMs: number;
 }
+export const tuneReviewEvents = [
+  'confirm_started',
+  'connection_changed',
+  'identity_changed',
+  'current_lost',
+  'read_failed',
+  'settle_timeout',
+  'write_blocked',
+  'review_changed',
+  'already_active',
+  'review_closed',
+  'apply_submitted',
+  'apply_confirmed',
+  'apply_unconfirmed',
+  'check_failed',
+  'check_target',
+  'check_previous',
+  'check_other',
+] as const;
+export type TuneReviewEvent = (typeof tuneReviewEvents)[number];
+
 export interface DiagnosticUiError {
   category: 'exception' | 'rejection' | 'protocol' | 'request';
   feature: 'app' | 'connection' | 'configuration' | 'sessions' | 'storage';
@@ -1334,9 +1355,11 @@ export interface BackendMethods {
   'state.get': { params: EmptyParams; result: AppState };
   'uiState.get': { params: EmptyParams; result: UiCheckpoint | null };
   'uiState.set': { params: { checkpoint: UiCheckpoint | null }; result: Accepted };
-  /** Bounded, best-effort UI timing summary; never changes public state. */
+  /** Bounded, best-effort UI timing summary or Tune review event; never changes public state. */
   'diagnostics.report': {
-    params: { snapshots: number; max_sample_age_ms: number; max_delivery_gap_ms: number; max_handler_ms: number };
+    params:
+      | { tuneEvent: TuneReviewEvent }
+      | { snapshots: number; max_sample_age_ms: number; max_delivery_gap_ms: number; max_handler_ms: number };
     result: { accepted: true };
   };
   'permissions.recover': { params: { permission: PermissionId; action: PermissionAction }; result: PermissionRow[] };

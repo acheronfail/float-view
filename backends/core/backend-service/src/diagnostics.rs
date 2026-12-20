@@ -6,7 +6,7 @@ pub(crate) mod operations;
 mod report;
 mod store;
 use model::*;
-pub use model::{Feature, UiCategory, UiError};
+pub use model::{Feature, TuneEvent, UiCategory, UiError};
 pub(crate) use report::ReportFile;
 pub use report::{Preview, ReportCompletion, ReportWork};
 use serde::{Deserialize, Serialize};
@@ -90,6 +90,7 @@ pub(crate) struct Diagnostics {
     last_manual: Option<u64>,
     ui_limits: BTreeMap<u64, (u64, u32)>,
     ui_window: (u64, u32),
+    tune_window: (u64, u32),
     reports: BTreeMap<u64, report::Prepared>,
     report_generation: u64,
     report_slots: [std::sync::Weak<ReportFile>; 2],
@@ -260,6 +261,9 @@ impl Diagnostics {
                         .map(|v| Datum::Fingerprint(v.to_owned()))
                 } else {
                     value.as_str().and_then(|value| {
+                        if kind == Kind::TuneReview && key == Key::Stage {
+                            return TuneEvent::parse(value).map(Datum::Tune);
+                        }
                         Code::parse(value)
                             .map(Datum::Code)
                             .or_else(|| ApiMethod::parse(value).map(Datum::Method))
@@ -385,6 +389,7 @@ impl Diagnostics {
             || matches!(
                 kind,
                 Kind::CalibrationOutcome
+                    | Kind::TuneReview
                     | Kind::ApiRequestFailure
                     | Kind::ConfigurationOperation
                     | Kind::RuntimeFailure
@@ -637,6 +642,26 @@ impl BackendService {
     pub fn record_snapshot_timing(&mut self, duration_us: u64) {
         self.diagnostics.metric("snapshot_us", duration_us);
     }
+    pub fn report_tune_event(&mut self, event: TuneEvent) {
+        let now = self.monotonic_ms();
+        let epoch = self.epoch_ms();
+        let d = &mut self.diagnostics;
+        if now.saturating_sub(d.tune_window.0) >= 60_000 {
+            d.tune_window = (now, 0);
+        }
+        if d.tune_window.1 >= 60 {
+            return;
+        }
+        d.tune_window.1 += 1;
+        d.event(now, epoch, "tune_review", json!({"stage": event}), true);
+        if matches!(
+            event,
+            TuneEvent::SettleTimeout | TuneEvent::ApplyUnconfirmed
+        ) {
+            d.capture(now, epoch, "configuration_failure", false);
+        }
+    }
+
     pub fn report_ui_diagnostics(&mut self, report: UiReport) -> Result<(), Failure> {
         if !report.valid() {
             return Err(Failure::InvalidRequest);
@@ -688,6 +713,30 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
+    #[test]
+    fn tune_review_events_are_bounded_and_recovery_survives_the_post_window() {
+        let t = Temp::new();
+        let mut s = BackendService::open(&t.0).unwrap();
+        s.report_tune_event(TuneEvent::SettleTimeout);
+        s.policy.exchange.now += 12_000;
+        s.diagnostics.tick(s.policy.exchange.now, 12_000);
+        s.report_tune_event(TuneEvent::CheckTarget);
+        let incident = s.diagnostics.incidents.back().unwrap();
+        assert!(incident.complete);
+        let serialized = serde_json::to_value(incident.events.last().unwrap()).unwrap();
+        assert_eq!(serialized["kind"], "tune_review");
+        assert_eq!(serialized["facts"], json!({"stage":"check_target"}));
+        assert!(
+            serde_json::from_value::<Record>(serialized)
+                .unwrap()
+                .valid()
+        );
+        for _ in 0..100 {
+            s.report_tune_event(TuneEvent::ConfirmStarted);
+        }
+        assert_eq!(s.diagnostics.tune_window.1, 60);
+    }
+
     #[test]
     fn calibration_outcome_survives_a_full_coalesced_incident() {
         let mut d = Diagnostics::default();
