@@ -190,11 +190,7 @@ impl BackendService {
             // Missing mode is not confirmation that flywheel has ended.
             None | Some(PackageMode::Unknown) => {}
         }
-        self.refresh_battery_context();
-        self.policy
-            .announcements
-            .visual_battery
-            .observe(self.policy.exchange.now, sample.pack_voltage_v);
+        self.refresh_battery_context(Some(sample));
         // Check the previous sample before replacing its freshness evidence.
         if self.speech_values().2.is_none() {
             self.policy.announcements.reset_footpads();
@@ -489,7 +485,7 @@ impl BackendService {
             _ => None,
         }
     }
-    pub(crate) fn refresh_battery_context(&mut self) {
+    pub(crate) fn refresh_battery_context(&mut self, sample: Option<&NormalizedSample>) {
         let snapshot = self.runtime.snapshot().application;
         let context = battery::resolve(&snapshot)
             .map(|(revision, limits)| (snapshot.generation.0, revision, limits));
@@ -500,10 +496,18 @@ impl BackendService {
                 active.battery.full_charge_voltage(),
             )
         });
-        self.policy
-            .announcements
-            .visual_battery
-            .context(visual_context);
+        let visual = &mut self.policy.announcements.visual_battery;
+        visual.context(visual_context);
+        if let Some(sample) = sample {
+            let bms = self.policy.active.as_ref().and_then(|active| {
+                active.fresh_bms(&snapshot.bms, self.policy.exchange.epoch, 5_000)
+            });
+            visual.observe(
+                self.policy.exchange.now,
+                sample.pack_voltage_v,
+                battery::ChargeEvidence::from_sample(sample, bms),
+            );
+        }
         if self.policy.announcements.battery.context(context)
             && self
                 .policy
@@ -535,7 +539,7 @@ impl BackendService {
         }
     }
     pub(crate) fn step_announcements(&mut self) -> Result<(), Failure> {
-        self.refresh_battery_context();
+        self.refresh_battery_context(None);
         let (winner, speed, generation) = self.speech_values();
         let now = self.policy.exchange.now;
         if generation.is_none() {

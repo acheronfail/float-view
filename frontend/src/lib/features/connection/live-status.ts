@@ -1,4 +1,6 @@
-import type { ActiveConnection, AlertReason, LiveSample, StopCondition } from '$lib/backend/contract';
+import type { ActiveConnection, AlertReason, BatteryWarning, LiveSample, StopCondition } from '$lib/backend/contract';
+import type { ChargeActivity } from './charge-activity.svelte';
+import { batteryWarningLabel } from './battery';
 import { telemetryState } from './telemetry';
 
 export function stopReasonLabel(reason: StopCondition | null | undefined): string {
@@ -37,7 +39,8 @@ type StatusSample = Pick<
 export function liveStatus(
   state: ActiveConnection['state'] | undefined,
   sample: StatusSample | null | undefined,
-  charging = sample?.charging === true
+  activity: ChargeActivity = sample?.charging ? 'Charging' : null,
+  warning?: BatteryWarning | null
 ): { display: string; safetyStateActive: boolean } {
   if (state !== 'ready') {
     return { display: state?.replaceAll('_', ' ') ?? 'Connecting', safetyStateActive: false };
@@ -48,11 +51,7 @@ export function liveStatus(
   if (sample?.imuTimeoutActive)
     return { display: fault ? `${fault.title} · IMU timeout` : 'IMU timeout', safetyStateActive: true };
   if (fault) return { display: fault.title, safetyStateActive: true };
-  if (charging) return { display: 'Charging', safetyStateActive: false };
-
-  if (!sample) return { display: 'Connected', safetyStateActive: false };
-
-  if (sample.packageState === 'running') {
+  if (sample?.packageState === 'running') {
     const conditions: string[] = [];
     if (sample.wheelslip) conditions.push('Wheelslip');
     const adjustment = sample.setpointAdjustment;
@@ -61,6 +60,11 @@ export function liveStatus(
     }
     return { display: ['Riding', ...conditions].join(' · '), safetyStateActive: conditions.length > 0 };
   }
+
+  const warningLabel = batteryWarningLabel(warning);
+  if (activity && warningLabel) return { display: warningLabel, safetyStateActive: true };
+  if (activity) return { display: activity, safetyStateActive: false };
+  if (!sample) return { display: 'Connected', safetyStateActive: false };
 
   // Stop reasons and setpoint adjustments can remain populated while disengaged.
   if (sample.packageState === 'ready') {

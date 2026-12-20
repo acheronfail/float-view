@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ChargeActivity } from './charge-activity.svelte';
   import './widget-title.css';
   import WidgetThemeToggle from './WidgetThemeToggle.svelte';
   import WidgetRideMarker from './WidgetRideMarker.svelte';
@@ -13,7 +14,6 @@
   import WidgetTemperatures from './WidgetTemperatures.svelte';
   import WidgetFootpads from './WidgetFootpads.svelte';
   import LiveChartPlot from './LiveChartPlot.svelte';
-  import { liveCharging } from './charging';
   import { lightingBox, exampleLightingBox } from './lighting';
   import { liveValue, liveValueColor, liveValueText } from './live-values';
   import { widgetTitle, readingBarGeometry } from './custom-dashboard';
@@ -26,6 +26,7 @@
     history,
     units,
     nowMs,
+    activity = null,
     preview = false,
     previewInteractions,
   }: {
@@ -34,6 +35,7 @@
     history: LiveHistory;
     units: UnitPreferences;
     nowMs: number;
+    activity?: ChargeActivity;
     preview?: boolean;
     previewInteractions?: PreviewInteractions;
   } = $props();
@@ -284,7 +286,7 @@
         expanded={!compact}
         {sample}
         estimate={connection.batteryEstimate}
-        charging={liveCharging(connection, Math.max(nowMs, Date.now()))}
+        {activity}
         warning={connection.state === 'ready' ? connection.batteryWarning : null}
         savedBoard
         idPrefix={`custom-${widget.id}`}

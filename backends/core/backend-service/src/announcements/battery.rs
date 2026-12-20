@@ -1,6 +1,9 @@
 //! Board-derived voltage headroom; no chemistry assumptions or speed gate.
 use super::Battery;
-use float_view_application_runtime::coordinator as c;
+use float_view_application_runtime::{
+    coordinator as c,
+    telemetry::{NormalizedSample, PackageState, RideState},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Limits {
@@ -123,15 +126,75 @@ impl Gate {
     }
 }
 
-/// Visual qualification is independent of riding/regen and the speech gates.
+#[derive(Default)]
+pub(super) struct ChargeEvidence {
+    refloat: Option<bool>,
+    bms: Option<(c::bms::Route, bool)>,
+}
+
+impl ChargeEvidence {
+    pub(super) fn from_sample(
+        sample: &NormalizedSample,
+        bms: Option<&c::bms::BmsObservation>,
+    ) -> Self {
+        if sample.package_state != Some(PackageState::Ready)
+            || sample.ride_state != RideState::Idle
+            || sample.firmware_fault.is_some()
+            || sample.fatal_error_latched == Some(true)
+            || sample.imu_timeout_active == Some(true)
+        {
+            return Self::default();
+        }
+        Self {
+            refloat: sample.charging,
+            bms: bms.map(|b| {
+                (
+                    b.route,
+                    b.status.as_deref() == Some("CHARGING") || b.balancing.contains(&true),
+                )
+            }),
+        }
+    }
+}
+
+/// The VBMS32 measurement cycle briefly disables balancing. Bridge inactive
+/// readings only while their source is still fresh and on the same route.
+#[derive(Default)]
+struct ChargeActivity {
+    refloat: Option<u64>,
+    bms: Option<(c::bms::Route, u64)>,
+}
+
+impl ChargeActivity {
+    fn observe(&mut self, now: u64, evidence: ChargeEvidence) -> bool {
+        let recent = |at: u64| now.saturating_sub(at) < 3_000;
+        self.refloat = match evidence.refloat {
+            Some(true) => Some(now),
+            Some(false) => self.refloat.filter(|at| recent(*at)),
+            None => None,
+        };
+        self.bms = match evidence.bms {
+            Some((route, true)) => Some((route, now)),
+            Some((route, false)) => self
+                .bms
+                .filter(|(previous, at)| *previous == route && recent(*at)),
+            None => None,
+        };
+        self.refloat.is_some() || self.bms.is_some()
+    }
+}
+
+/// Visual qualification is independent of the speech gates.
 #[derive(Default)]
 pub(super) struct VisualState {
+    charge: ChargeActivity,
     context: Option<(u64, Option<Limits>, Option<f64>)>,
     observed_at: Option<u64>,
     gates: [Gate; 2],
 }
 impl VisualState {
     pub(super) fn reset(&mut self) {
+        self.charge = ChargeActivity::default();
         self.observed_at = None;
         self.gates = Default::default();
     }
@@ -141,7 +204,7 @@ impl VisualState {
             self.reset();
         }
     }
-    pub(super) fn observe(&mut self, now: u64, volts: Option<f64>) {
+    pub(super) fn observe(&mut self, now: u64, volts: Option<f64>, evidence: ChargeEvidence) {
         if self
             .observed_at
             .is_some_and(|at| now.saturating_sub(at) >= 2000)
@@ -170,9 +233,12 @@ impl VisualState {
             self.gates[0] = Gate::default();
         }
         if let Some(full) = full.filter(|f| f.is_finite() && *f > 0.) {
-            // Entry has no delay or margin. Recovery uses 0.5% headroom and
-            // two fresh continuous seconds, so full-boundary noise cannot flicker.
-            self.gates[1].observe(now, v > full, true, v <= full * 0.995, 0);
+            // Only debounce small charge peaks. Sustained excess still warns,
+            // and a configured Refloat high limit always bypasses the delay.
+            let immediate = !self.charge.observe(now, evidence)
+                || v > full * 1.0025
+                || limits.is_some_and(|limits| v >= limits.high);
+            self.gates[1].observe(now, v > full, immediate, v <= full * 0.995, 2_000);
         } else {
             self.gates[1] = Gate::default();
         }
@@ -311,71 +377,71 @@ mod tests {
     fn visuals_use_earlier_low_margin_and_continuous_recovery() {
         let mut s = visual();
         for t in [0, 1000, 2000] {
-            s.observe(t, Some(66.5));
+            s.observe(t, Some(66.5), ChargeEvidence::default());
             assert_eq!(s.warning(t), None);
         }
         for t in [2100, 3100, 4099] {
-            s.observe(t, Some(66.4));
+            s.observe(t, Some(66.4), ChargeEvidence::default());
             assert_eq!(s.warning(t), None);
         }
-        s.observe(4100, Some(66.4));
+        s.observe(4100, Some(66.4), ChargeEvidence::default());
         assert_eq!(s.warning(4100), Some(Battery::Low));
-        s.observe(4200, Some(67.02));
-        s.observe(5200, Some(66.9)); // Interrupted recovery restarts the timer.
+        s.observe(4200, Some(67.02), ChargeEvidence::default());
+        s.observe(5200, Some(66.9), ChargeEvidence::default()); // Interrupted recovery restarts the timer.
         for t in [5300, 6300, 7299] {
-            s.observe(t, Some(67.02));
+            s.observe(t, Some(67.02), ChargeEvidence::default());
             assert_eq!(s.warning(t), Some(Battery::Low));
         }
-        s.observe(7300, Some(67.02));
+        s.observe(7300, Some(67.02), ChargeEvidence::default());
         assert_eq!(s.warning(7300), None);
-        s.observe(7400, Some(60.));
+        s.observe(7400, Some(60.), ChargeEvidence::default());
         assert_eq!(s.warning(7400), Some(Battery::Low));
     }
     #[test]
     fn visual_high_is_immediate_above_full_and_has_recovery_hysteresis() {
         let mut s = visual();
-        s.observe(0, Some(84.));
+        s.observe(0, Some(84.), ChargeEvidence::default());
         assert_eq!(s.warning(0), None);
-        s.observe(1, Some(84.000001));
+        s.observe(1, Some(84.000001), ChargeEvidence::default());
         assert_eq!(s.warning(1), Some(Battery::OverVoltage));
-        s.observe(2, Some(84.));
+        s.observe(2, Some(84.), ChargeEvidence::default());
         assert_eq!(s.warning(2), Some(Battery::OverVoltage));
         for t in [100, 1100, 2099] {
-            s.observe(t, Some(84. * 0.995));
+            s.observe(t, Some(84. * 0.995), ChargeEvidence::default());
             assert_eq!(s.warning(t), Some(Battery::OverVoltage));
         }
-        s.observe(2100, Some(84. * 0.995));
+        s.observe(2100, Some(84. * 0.995), ChargeEvidence::default());
         assert_eq!(s.warning(2100), None);
     }
     #[test]
     fn visual_context_freshness_and_independent_limits_are_required() {
         let mut s = visual();
         s.context(Some((1, None, Some(84.))));
-        s.observe(0, Some(59.));
-        s.observe(1000, Some(59.));
+        s.observe(0, Some(59.), ChargeEvidence::default());
+        s.observe(1000, Some(59.), ChargeEvidence::default());
         assert_eq!(s.warning(1000), None);
-        s.observe(1100, Some(85.));
+        s.observe(1100, Some(85.), ChargeEvidence::default());
         assert_eq!(s.warning(1100), Some(Battery::OverVoltage));
         s.context(Some((1, Some(Limits::new(60., 86.).unwrap()), None)));
-        s.observe(1200, Some(85.));
+        s.observe(1200, Some(85.), ChargeEvidence::default());
         assert_eq!(s.warning(1200), None);
-        s.observe(1300, Some(59.));
+        s.observe(1300, Some(59.), ChargeEvidence::default());
         assert_eq!(s.warning(1300), Some(Battery::Low));
         assert_eq!(s.warning(3300), None);
-        s.observe(3300, Some(66.)); // Cannot bridge the gap.
+        s.observe(3300, Some(66.), ChargeEvidence::default()); // Cannot bridge the gap.
         assert_eq!(s.warning(3300), None);
-        s.observe(3400, None);
-        s.observe(4400, Some(66.));
+        s.observe(3400, None, ChargeEvidence::default());
+        s.observe(4400, Some(66.), ChargeEvidence::default());
         assert_eq!(s.warning(4400), None);
         s.context(Some((2, Some(Limits::new(60., 86.).unwrap()), None)));
-        s.observe(5400, Some(66.));
+        s.observe(5400, Some(66.), ChargeEvidence::default());
         assert_eq!(s.warning(5400), None);
-        s.observe(6400, Some(66.));
+        s.observe(6400, Some(66.), ChargeEvidence::default());
         assert_eq!(s.warning(6400), None);
-        s.observe(7400, Some(66.));
+        s.observe(7400, Some(66.), ChargeEvidence::default());
         assert_eq!(s.warning(7400), Some(Battery::Low));
         for v in [f64::NAN, f64::INFINITY, 0., -1.] {
-            s.observe(7500, Some(v));
+            s.observe(7500, Some(v), ChargeEvidence::default());
             assert_eq!(s.warning(7500), None);
         }
         // Proportional boundaries scale, including profile-derived high.
@@ -385,11 +451,74 @@ mod tests {
             Some(168.),
         )));
         for t in [8000, 9000, 10000] {
-            s.observe(t, Some(132.8));
+            s.observe(t, Some(132.8), ChargeEvidence::default());
         }
         assert_eq!(s.warning(10000), Some(Battery::Low));
-        s.observe(10001, Some(168.001));
+        s.observe(10001, Some(168.001), ChargeEvidence::default());
         assert_eq!(s.warning(10001), Some(Battery::OverVoltage));
+    }
+
+    #[test]
+    fn charge_peaks_require_continuous_excess_and_do_not_change_recovery() {
+        let mut s = visual();
+        let charge = |on| ChargeEvidence {
+            refloat: Some(on),
+            bms: None,
+        };
+        for (t, v, on) in [
+            (0, 84.1, true),
+            (1000, 83.4, false),
+            (2000, 84.1, false),
+            (2500, 84., true),
+            (3000, 84.1, true),
+            (4000, 84.1, false),
+            (4999, 84.1, true),
+        ] {
+            s.observe(t, Some(v), charge(on));
+            assert_eq!(s.warning(t), None);
+        }
+        s.observe(5000, Some(84.1), charge(true));
+        assert_eq!(s.warning(5000), Some(Battery::OverVoltage));
+        for t in [5100, 6100, 7100] {
+            s.observe(t, Some(83.4), charge(true));
+        }
+        assert_eq!(s.warning(7100), None);
+        s.observe(7200, Some(84.1), charge(true));
+        s.observe(9200, Some(84.1), charge(true));
+        assert_eq!(s.warning(9200), None);
+        s.observe(9300, Some(84.3), charge(true));
+        assert_eq!(s.warning(9300), Some(Battery::OverVoltage));
+    }
+
+    #[test]
+    fn charging_cannot_delay_board_limit_or_survive_lost_evidence() {
+        let charge = || ChargeEvidence {
+            refloat: Some(true),
+            bms: None,
+        };
+        let mut s = visual();
+        s.observe(0, Some(84.1), charge());
+        s.observe(100, Some(84.1), ChargeEvidence::default());
+        assert_eq!(s.warning(100), Some(Battery::OverVoltage));
+        s.context(Some((1, Some(Limits::new(60., 84.1).unwrap()), Some(84.))));
+        s.observe(200, Some(84.1), charge());
+        assert_eq!(s.warning(200), Some(Battery::OverVoltage));
+    }
+
+    #[test]
+    fn bms_measurement_pause_requires_fresh_same_route_evidence() {
+        let mut activity = ChargeActivity::default();
+        let bms = |id, active| ChargeEvidence {
+            refloat: Some(false),
+            bms: Some((c::bms::Route::Can(id), active)),
+        };
+        assert!(activity.observe(0, bms(1, true)));
+        assert!(activity.observe(2999, bms(1, false)));
+        assert!(!activity.observe(3000, bms(1, false)));
+        assert!(activity.observe(3100, bms(1, true)));
+        assert!(!activity.observe(3200, bms(2, false)));
+        assert!(activity.observe(3300, bms(2, true)));
+        assert!(!activity.observe(3400, ChargeEvidence::default()));
     }
 
     fn state() -> State {

@@ -13,9 +13,10 @@ const output = path.resolve(
 );
 const cases = [
   { name: 'Normal', warning: null, charging: false, voltage: 75.6, level: 0.64 },
-  { name: 'Charging', warning: null, charging: true, voltage: 81.2, level: 0.89 },
+  { name: 'Charging', warning: null, charging: true, voltage: 83.4, level: 0.99 },
+  { name: 'Balancing', warning: null, charging: false, voltage: 84.1, level: 0.99 },
   { name: 'Battery low', warning: 'low', charging: false, voltage: 60.1, level: 0.01 },
-  { name: 'Over voltage', warning: 'overVoltage', charging: true, voltage: 85, level: 1 },
+  { name: 'Over voltage', warning: 'overVoltage', charging: true, voltage: 85, level: 0.99 },
 ] satisfies { name: string; warning: BatteryWarning | null; charging: boolean; voltage: number; level: number }[];
 
 for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
@@ -45,6 +46,7 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
         await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
       page.on('pageerror', (error) => errors.push(error.message));
       let scenario = cases[0]!;
+      let measuring = false;
       await page.route(`${endpoint.origin}/api/bootstrap`, (route) =>
         route.fulfill({ json: { webSocketUrl: endpoint.webSocketUrl, platform: 'web' } })
       );
@@ -58,6 +60,29 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
           if (state?.activeConnection?.latestSample) {
             const active = state.activeConnection;
             active.batteryWarning = scenario.warning;
+            active.displayName = 'Red';
+            active.liveWidgetSlots = [
+              'themeToggle',
+              'powerW',
+              'fieldWeakeningCurrentA',
+              'batteryCurrentA',
+              'distanceM',
+            ];
+            active.bms = {
+              status: 'attached',
+              connection: { kind: 'can', canId: 42 },
+              candidates: [],
+              latestSnapshot: {
+                observedAt: new Date().toISOString(),
+                status: scenario.charging || measuring ? 'CHARGING' : 'IDLE',
+                balancing: Array.from({ length: 20 }, (_, i) => i === 4 && scenario.name === 'Balancing' && !measuring),
+                cellVoltagesV: Array(20).fill(scenario.voltage / 20),
+                totalVoltageV: scenario.voltage,
+                highestCellTemperatureC: 43.5,
+                highestCircuitryTemperatureC: 50.5,
+                temperaturesC: [43.5, 50.5],
+              },
+            };
             active.batteryEstimate = {
               ...active.batteryEstimate,
               level: scenario.level,
@@ -66,7 +91,19 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
             };
             Object.assign(active.latestSample, {
               packVoltageV: scenario.voltage,
-              charging: scenario.charging,
+              packageState: 'ready',
+              rideState: 'idle',
+              stopCondition: 'none',
+              charging: false,
+              speedKph: 0,
+              dutyCycle: 0,
+              load: { duty: 0, motor: 0, battery: 0, winner: { source: 'duty', fraction: 0 } },
+              batteryCurrentA: 0,
+              fieldWeakeningCurrentA: 0,
+              controllerTempC: 29.5,
+              motorTempC: 30.4,
+              footpadState: 'none',
+              distanceM: 27410,
               firmwareFault: null,
               fatalErrorLatched: false,
             });
@@ -105,6 +142,8 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
         const track = widget.getByRole('progressbar');
         assert.equal(await track.getAttribute('aria-valuenow'), String(Math.round(entry.level * 100)));
         if (entry.warning) {
+          if (entry.charging)
+            await page.locator('header').getByText(entry.name, { exact: true }).filter({ visible: true }).waitFor();
           assert.equal((await widget.locator('[role="status"]').textContent())?.trim(), entry.name);
           assert.equal(await widget.getByText('Charging', { exact: true }).count(), 0);
           const style = await track.evaluate((node) => ({
@@ -120,6 +159,28 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
           await page.emulateMedia({ reducedMotion: 'no-preference' });
         }
         await settleBars('section[aria-labelledby="power-title"] [role="progressbar"]');
+        if (entry.name === 'Charging' || entry.name === 'Balancing') {
+          const header = page.locator('header').getByText(entry.name, { exact: true }).filter({ visible: true });
+          await header.waitFor();
+          assert.match((await widget.textContent()) ?? '', /Avg cell/);
+          assert.equal(await widget.locator('[role="status"]').count(), 0);
+          const animation = () => track.evaluate((node) => getComputedStyle(node.lastElementChild!).animationName);
+          assert.equal(await animation(), 'battery-charging-pulse');
+          await page.emulateMedia({ reducedMotion: 'reduce' });
+          assert.equal(await animation(), 'none');
+          await page.emulateMedia({ reducedMotion: 'no-preference' });
+          if (entry.name === 'Balancing') {
+            measuring = true;
+            await page.waitForTimeout(2100);
+            assert.ok(await header.isVisible(), 'balancing survives the measurement pause');
+            await page.locator('#power-title').getByText('Charging', { exact: true }).waitFor();
+            measuring = false;
+            await header.waitFor();
+          }
+        }
+        await page.screenshot({
+          path: path.join(output, `${engineName}-live-${entry.name.replaceAll(' ', '-').toLowerCase()}.png`),
+        });
         await widget.screenshot({
           path: path.join(output, `${engineName}-${entry.name.replaceAll(' ', '-').toLowerCase()}.png`),
           animations: 'allow',
@@ -157,7 +218,14 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('button', { name: 'Board actions', exact: true }).click();
       await page.getByRole('button', { name: 'Custom View', exact: true }).click();
       const custom = page.getByRole('region', { name: 'Custom dashboard', exact: true });
-      for (const entry of cases.slice(2)) {
+      scenario = cases.find((entry) => entry.name === 'Balancing')!;
+      await page.waitForFunction(
+        () =>
+          [...document.querySelectorAll('.dashboard-power h2')].filter(
+            (node) => node.textContent?.trim() === 'Balancing'
+          ).length === 3
+      );
+      for (const entry of cases.filter((entry) => entry.warning)) {
         scenario = entry;
         await page.waitForFunction(
           (label) =>

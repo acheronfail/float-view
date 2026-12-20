@@ -770,6 +770,24 @@ fn profile_full_voltage_drives_stationary_visuals_without_changing_speech() {
         r#"{"seriesCount":20,"parallelCount":2,"batteryCellProfileId":"molicel-p45b","batteryMinimumCellVoltageV":3.0}"#, 5).unwrap();
     t.service.changed().unwrap();
     let mut sample = samples::sample(1, 100);
+    sample.package_state = Some(float_view_application_runtime::telemetry::PackageState::Ready);
+    sample.charging = Some(true);
+    sample.pack_voltage_v = Some(84.1);
+    observe(&mut t, &sample, 10);
+    assert_eq!(t.service.battery_warning(), None);
+    sample.firmware_fault = Some(float_view_application_runtime::telemetry::FirmwareFault::OverVoltage);
+    observe(&mut t, &sample, 20);
+    assert_eq!(t.service.battery_warning(), Some(Battery::OverVoltage));
+    sample.firmware_fault = None;
+    sample.pack_voltage_v = None;
+    observe(&mut t, &sample, 30);
+    sample.package_state = Some(float_view_application_runtime::telemetry::PackageState::Running);
+    sample.pack_voltage_v = Some(84.1);
+    observe(&mut t, &sample, 40);
+    assert_eq!(t.service.battery_warning(), Some(Battery::OverVoltage));
+    sample.pack_voltage_v = None;
+    observe(&mut t, &sample, 50);
+    sample.charging = Some(false);
     sample.package_state = None; // Visuals do not require Refloat running evidence.
     sample.pack_voltage_v = Some(84.001);
     sample.battery_current_a = Some(5.);

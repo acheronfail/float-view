@@ -9,10 +9,12 @@
   let {
     onconfigure,
     charging = false,
+    balancing = null,
     nowMs = Date.now(),
   }: {
     onconfigure?: (trigger: HTMLButtonElement) => void;
     charging?: boolean;
+    balancing?: boolean | null;
     nowMs?: number;
   } = $props();
   import TelemetrySection from './TelemetrySection.svelte';
@@ -124,6 +126,7 @@
         ['Wheelslip', telemetryFlag(sample?.wheelslip)],
         ['Darkride', telemetryFlag(sample?.darkride)],
         ['Charging', telemetryFlag(charging)],
+        ['Cell balancing', telemetryFlag(balancing)],
         ['Refloat charging', telemetryFlag(sample?.charging)],
         ['Last stop reason', stopReasonLabel(sample?.stopCondition)],
         ['Setpoint adjustment / pushback', telemetryState(sample?.setpointAdjustment)],

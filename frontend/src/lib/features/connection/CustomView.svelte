@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ChargeActivity } from './charge-activity.svelte';
   import { defaultUnitPreferences } from '$lib/backend/contract';
   import { tick, untrack } from 'svelte';
   import { beforeNavigate, goto } from '$app/navigation';
@@ -28,11 +29,13 @@
     connection,
     history,
     nowMs,
+    activity = null,
     previewInteractions,
   }: {
     connection: DashboardConnection;
     history: LiveHistory;
     nowMs: number;
+    activity?: ChargeActivity;
     previewInteractions?: PreviewInteractions;
   } = $props();
   const { appear: appearSurface, exit: exitSurface } = createMotion();
@@ -361,6 +364,7 @@
               {/if}
               <div class="h-full min-h-0" inert={!!draft}>
                 <CustomWidget
+                  {activity}
                   {widget}
                   {connection}
                   {history}

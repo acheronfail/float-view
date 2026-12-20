@@ -93,6 +93,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                 batteryLevel: 0.15,
               });
             if (state?.activeConnection && chargingBms) {
+              state.activeConnection.latestSample.packageState = 'ready';
+              state.activeConnection.latestSample.rideState = 'idle';
               state.activeConnection.latestSample.charging = refloatCharging;
               if (reconnecting) state.activeConnection.state = 'reconnecting';
               if (refreshBmsTime && chargingBms.latestSnapshot)
@@ -641,13 +643,20 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           boardState.getByText(label, { exact: true }).locator('..').locator('dd');
         assert.equal(await chargingValue('Charging:').innerText(), 'Active');
         assert.equal(await chargingValue('Refloat charging:').innerText(), 'Inactive');
+        assert.equal(await chargingValue('Cell balancing:').innerText(), 'Inactive');
+        chargingBms.latestSnapshot!.balancing = [true, false];
+        await boardState
+          .getByText('Cell balancing:', { exact: true })
+          .locator('..')
+          .getByText('Active', { exact: true })
+          .waitFor();
 
         await actions.tap();
         await page.getByRole('button', { name: 'Custom View', exact: true }).tap();
         const battery = page.locator('[data-dashboard-widget="battery"]');
         const chargingTitle = battery.getByRole('heading', { name: 'Charging', exact: true });
         const ordinaryTitle = battery.getByRole('heading', { name: 'Battery', exact: true });
-        await chargingTitle.waitFor();
+        await battery.getByRole('heading', { name: 'Balancing', exact: true }).waitFor();
         refreshBmsTime = false;
         chargingBms.latestSnapshot!.observedAt = new Date(Date.now() - 6_000).toISOString();
         await ordinaryTitle.waitFor();

@@ -676,7 +676,7 @@ export interface ActiveConnection extends Device {
   activeSession: SessionSummary | null;
   latestSample: LiveSample | null;
   batteryEstimate: BatteryEstimate;
-  /** Fresh visual voltage warning; independent of riding, regen and speech policy. */
+  /** Fresh service-confirmed voltage warning, independent of speech policy. */
   batteryWarning: BatteryWarning | null;
   /** Saved board layout, or the separate guest layout. */
   liveWidgetSlots: LiveWidgetSlots;

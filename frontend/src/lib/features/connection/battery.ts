@@ -1,4 +1,8 @@
-import type { BatteryEstimate } from '$lib/backend/contract';
+import type { BatteryEstimate, BatteryWarning } from '$lib/backend/contract';
+
+export function batteryWarningLabel(warning: BatteryWarning | null | undefined) {
+  return warning === 'low' ? 'Battery low' : warning === 'overVoltage' ? 'Over voltage' : null;
+}
 
 /** Round once, identically for text, gauge and accessibility. No estimation here. */
 export function estimatedBatteryPercent(estimate: BatteryEstimate | null | undefined): number | null {

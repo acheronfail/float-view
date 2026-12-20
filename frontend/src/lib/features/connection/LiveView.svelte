@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ChargeActivity } from './charge-activity.svelte';
   import { defaultUnitPreferences } from '$lib/backend/contract';
   import type { Snippet } from 'svelte';
   import type { DashboardConnection } from './dashboard-preview';
@@ -9,7 +10,7 @@
     onconfigure,
     onbms,
     nowMs,
-    charging = false,
+    activity = null,
   }: {
     presentation?: DashboardConnection;
     boxes?: Snippet;
@@ -17,7 +18,7 @@
     onconfigure?: (trigger: HTMLButtonElement) => void;
     onbms?: (trigger: HTMLButtonElement) => void;
     nowMs: number;
-    charging?: boolean;
+    activity?: ChargeActivity;
   } = $props();
   import { backendState } from '$lib/backend/state.svelte';
   import WidgetNumbers from './WidgetNumbers.svelte';
@@ -77,7 +78,7 @@
         class="live-power motion-feedback transition-opacity motion-reduce:transition-none"
       >
         <WidgetPower
-          {charging}
+          {activity}
           warning={dimmed ? null : connection.batteryWarning}
           {onbms}
           {onconfigure}

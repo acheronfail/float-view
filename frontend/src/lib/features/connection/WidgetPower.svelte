@@ -1,9 +1,10 @@
 <script lang="ts">
+  import type { ChargeActivity } from './charge-activity.svelte';
   import { onMount } from 'svelte';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import type { LiveSample, BatteryEstimate, BatteryWarning } from '../../backend/contract';
   import { colorForBattery } from './gauge-colors';
-  import { batteryPresentation } from './battery';
+  import { batteryPresentation, batteryWarningLabel } from './battery';
   import BatterySetupWarning from './BatterySetupWarning.svelte';
   import GaugeBar from './WidgetBar.svelte';
 
@@ -11,7 +12,7 @@
     sample,
     idPrefix = 'power',
     estimate,
-    charging,
+    activity = null,
     warning = null,
     savedBoard = false,
     dashboard = false,
@@ -20,7 +21,7 @@
     onbms,
   }: {
     idPrefix?: string;
-    charging: boolean;
+    activity?: ChargeActivity;
     warning?: BatteryWarning | null;
     savedBoard?: boolean;
     dashboard?: boolean;
@@ -48,8 +49,15 @@
 
   const labelValues = Array.from({ length: 6 }, (_, index) => index * 20);
 
-  const warningLabel = $derived(warning === 'low' ? 'Battery low' : warning === 'overVoltage' ? 'Over voltage' : null);
-  const showCharging = $derived(charging && !warning);
+  const warningLabel = $derived(batteryWarningLabel(warning));
+  const label = $derived(warning ? null : activity);
+  const fill = $derived(
+    warning
+      ? 'bg-warning'
+      : label
+        ? 'animate-[battery-charging-pulse_2s_ease-in-out_infinite_alternate] bg-linear-to-r from-teal-700 via-emerald-500 to-teal-700 bg-[length:200%_100%] motion-reduce:animate-none'
+        : 'bg-[var(--battery-color)]'
+  );
   const battery = $derived(batteryPresentation(estimate, sample?.batteryLevel, savedBoard));
   const batteryMismatch = $derived(savedBoard && estimate?.unavailableReason === 'series_mismatch');
   const batteryPercent = $derived(battery.percent);
@@ -66,10 +74,10 @@
   >
     <div class="power-content" class:expanded>
       <div class="power-labels">
-        <h2 id={`${idPrefix}-title`} class="live-widget-title" class:text-warning={showCharging || !!warning}>
+        <h2 id={`${idPrefix}-title`} class="live-widget-title" class:text-accent={!!label}>
           {#if warningLabel}<span class="battery-alert-label" role="status"
               ><span class="i-lucide-triangle-alert shrink-0" aria-hidden="true"></span>{warningLabel}</span
-            >{:else}{showCharging ? 'Charging' : 'Battery'}{/if}
+            >{:else}{label ?? 'Battery'}{/if}
         </h2>
         <span class="pack-voltage"
           >Pack {sample?.packVoltageV == null ? '—' : `${sample.packVoltageV.toFixed(1)} V`}</span
@@ -87,7 +95,7 @@
           showLabels={false}
           showTicks={false}
           heightClass="h-full min-h-[6px]"
-          fillClass={warning || showCharging ? 'bg-warning' : 'bg-[var(--battery-color)]'}
+          fillClass={fill}
           fillStyle={`--battery-color: ${batteryColor}`}
         />
       </div>
@@ -122,12 +130,11 @@
       >
         {#if warningLabel}<span class="battery-alert-label" role="status"
             ><span class="i-lucide-triangle-alert shrink-0" aria-hidden="true"></span>{warningLabel}</span
-          >{:else}Battery{/if}
-        {#if showCharging}
-          <span class="mt-2 text-right text-[0.625rem] font-semibold tracking-[0.14em] text-warning uppercase">
-            Charging
-          </span>
-        {/if}
+          >{:else if label}<span class="inline-flex items-center gap-1 text-accent">
+            <span class={label === 'Balancing' ? 'i-lucide-sliders-horizontal' : 'i-lucide-zap'} aria-hidden="true"
+            ></span>
+            {label}
+          </span>{:else}Battery{/if}
       </h2>
       <span
         class:text-muted={sample?.packVoltageV == null}
@@ -140,7 +147,7 @@
           <span class="text-xs text-muted uppercase tall:text-xs taller:text-sm">Pack</span>
           <span>{sample.packVoltageV.toFixed(1)} V</span>
           {#if batterySeriesCells}
-            <span class="text-xs text-muted uppercase tall:text-xs taller:text-sm">Cell</span>
+            <span class="text-xs text-muted uppercase tall:text-xs taller:text-sm">Avg cell</span>
             <span style:color={batteryPercent == null ? undefined : batteryColor}>
               {(sample.packVoltageV / batterySeriesCells).toFixed(2)} V
             </span>
@@ -163,11 +170,7 @@
           tickValues={labelValues}
           format={(value) => `${value}%`}
           heightClass="h-5"
-          fillClass={warning
-            ? 'bg-warning'
-            : showCharging
-              ? 'animate-[battery-charging-pulse_1s_ease-in-out_infinite_alternate] bg-linear-to-r from-orange-600 via-amber-500 to-orange-600 bg-[length:200%_100%] motion-reduce:animate-none'
-              : 'bg-[var(--battery-color)]'}
+          fillClass={fill}
           fillStyle={`--battery-color: ${batteryColor}`}
         />
       </div>
@@ -188,6 +191,10 @@
     align-items: center;
     gap: 0.35em;
     color: var(--color-warning);
+  }
+  .battery-warning .power-heading h2 {
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
   }
   .battery-warning .pack-voltage,
   .battery-warning .power-heading > span,

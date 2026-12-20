@@ -17,7 +17,7 @@
   import SpeedCalibration from '$lib/features/connection/SpeedCalibration.svelte';
   import RefloatTunes from '$lib/features/connection/RefloatTunes.svelte';
   import { RefloatConfigurationController } from '$lib/features/connection/refloat-configuration.svelte';
-  import { liveCharging } from '$lib/features/connection/charging';
+  import { chargeActivity } from '$lib/features/connection/charge-activity.svelte';
   import { hasFaultHistory, liveStatus } from '$lib/features/connection/live-status';
   import { lightingMenuActions } from '$lib/features/connection/lighting';
   import FaultHistory from '$lib/features/connection/FaultHistory.svelte';
@@ -294,8 +294,12 @@
     const timer = setInterval(() => (nowMs = Date.now()), 1_000);
     return () => clearInterval(timer);
   });
-  const charging = $derived(liveCharging(connection, Math.max(nowMs, Date.now())));
-  const deviceState = $derived(liveStatus(connection?.state, sample, charging));
+  const charge = chargeActivity(
+    () => connection,
+    () => Math.max(nowMs, Date.now())
+  );
+  const activity = $derived(charge.label);
+  const deviceState = $derived(liveStatus(connection?.state, sample, activity, connection?.batteryWarning));
 
   $effect(() => {
     if (!connection) {
@@ -798,7 +802,7 @@
     {:else if view === 'normal'}
       <div use:motion.surface={'content'} class="h-full min-h-0 flex-1 overflow-hidden">
         <LiveView
-          {charging}
+          {activity}
           {nowMs}
           onconfigure={openBatteryConfigure}
           onbms={bmsMenuVisible(connection.bms)
@@ -810,7 +814,13 @@
         />
       </div>
     {:else if view === 'custom' && connection.savedDeviceId && connection.trackingMode === 'saved'}
-      {#key connection.savedDeviceId}<CustomView bind:this={customView} {connection} {history} {nowMs} />{/key}
+      {#key connection.savedDeviceId}<CustomView
+          {activity}
+          bind:this={customView}
+          {connection}
+          {history}
+          {nowMs}
+        />{/key}
     {:else}
       <!-- Keep sticky section headers clear of overlay scrollbars. -->
       <div
@@ -818,7 +828,12 @@
         class="min-h-0 flex-1 overflow-y-auto overscroll-y-auto pe-2"
         style="--section-header-top: 0px"
       >
-        <DetailedView {charging} {nowMs} onconfigure={openBatteryConfigure} />
+        <DetailedView
+          charging={charge.signals.charging}
+          balancing={charge.signals.balancing}
+          {nowMs}
+          onconfigure={openBatteryConfigure}
+        />
       </div>
     {/if}
   {:else}

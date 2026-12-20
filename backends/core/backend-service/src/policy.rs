@@ -762,7 +762,7 @@ impl BackendService {
     }
     pub(crate) fn changed(&mut self) -> Result<(), Failure> {
         self.refresh_battery()?;
-        self.refresh_battery_context();
+        self.refresh_battery_context(None);
         self.policy.announcements.last_published_battery_warning = self.battery_warning();
         let runtime = self.runtime.snapshot().application;
         if let Some(active) = self.policy.active.as_mut()

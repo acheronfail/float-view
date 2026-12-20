@@ -230,6 +230,29 @@ for (const perCell of [false, true])
           assert.equal(value.load, null);
           assert.equal(value.speed, null);
         };
+        if (perCell) {
+          // The simulator's attached BMS balances cells without a Refloat charging flag.
+          await client.waitForState(
+            (s) =>
+              s.activeConnection?.latestSample?.charging === false &&
+              s.activeConnection.bms.latestSnapshot?.balancing.includes(true) === true
+          );
+        } else {
+          telemetry.pin('charging', true);
+          await client.waitForState((s) => s.activeConnection?.latestSample?.charging === true);
+        }
+        // Dynamic telemetry encodes these readings as float16.
+        for (const voltage of [84.1, 83.4, 84.1]) {
+          telemetry.pin('packVoltageV', voltage);
+          const peak = await client.waitForState(
+            (s) => Number(s.activeConnection?.latestSample?.packVoltageV?.toFixed(1)) === voltage
+          );
+          assert.equal(peak.activeConnection?.batteryWarning, null, 'brief peaks do not latch a warning');
+        }
+        await client.waitForState((s) => s.activeConnection?.batteryWarning === 'overVoltage');
+        telemetry.pin('charging', false);
+        telemetry.pin('packVoltageV', 75);
+        await client.waitForState((s) => s.activeConnection?.batteryWarning === null);
         telemetry.pin('packVoltageV', 66.4);
         await client.waitForState((s) => s.activeConnection?.batteryWarning === 'low', { timeoutMs: 10_000 });
         assert.equal(speech.length, 0, 'earlier stationary low visual does not trigger speech');
