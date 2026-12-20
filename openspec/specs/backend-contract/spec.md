@@ -1116,9 +1116,9 @@ Every non-null active connection snapshot SHALL contain required `deviceKind` eq
 - **WHEN** a disposable frontend reconnects during BMS discovery, ambiguity, attachment, unavailability, or controller reconnect
 - **THEN** `state.get` supplies the complete current BMS value without another platform-specific request
 
-### Requirement: Live-only BMS event semantics
+### Requirement: Live BMS event semantics
 
-Every changed BMS status, route, candidate set, or successful complete BMS snapshot SHALL advance the application-state revision and publish the newest conflated `state.changed` snapshot. BMS snapshots MUST NOT be persisted as session samples or diagnostics and MUST NOT change session counts, aggregates, integrity, review, or exports.
+Every changed BMS status, route, candidate set, or successful complete BMS snapshot SHALL advance the application-state revision and publish the newest conflated `state.changed` snapshot. A poll SHALL NOT append a separate sample, affect ride counts, aggregates or continuity, or add snapshots to diagnostics. Saved board samples MAY include only the independent numeric readings specified below.
 
 #### Scenario: Successful BMS poll
 
@@ -1133,7 +1133,29 @@ Every changed BMS status, route, candidate set, or successful complete BMS snaps
 #### Scenario: Session export
 
 - **WHEN** a session recorded while live BMS values were visible is reviewed, diagnosed, or exported
-- **THEN** its persisted shapes and results contain no BMS snapshot arrays or BMS-only counters introduced by this change
+- **THEN** numeric readings follow the saved board rules and no raw snapshots, free-form status or device identifiers are added to history or exports
+
+### Requirement: Optional independent BMS readings in saved board sessions
+
+Saved board samples SHALL include numeric fields from the latest complete, attached BMS observation for the selected current route, aged zero to less than five seconds. The first committed sample for a reading SHALL preserve both signed currents, pack and charger voltages, BMS session and lifetime counters, charge and health fractions, available cell voltages, extrema, spread, balancing state and recognised charge status. Controller fields SHALL remain independent.
+
+#### Scenario: Missing or unreliable readings
+
+- **WHEN** no BMS qualifies, a poll fails, the observation expires, the route changes or the board reconnects
+- **THEN** recording continues with absent BMS values until another qualifying reading arrives, without zero filling or backfilling
+- **AND** a session without readings advertises no BMS extensions
+
+#### Scenario: Independent cadence and limits
+
+- **WHEN** multiple controller samples use the same fresh observation
+- **THEN** all retain its age and the highest cell and circuitry temperatures, with up to 50 cell groups and 20 scalar fields recorded without displacing firmware extensions
+- **AND** intervening rows omit repeated measurements without breaking their series, while actual gaps and recording boundaries still break continuity
+- **AND** guests and standalone BMS connections produce no historical samples
+
+#### Scenario: Read back after disconnect
+
+- **WHEN** a saved ride is reviewed or exported
+- **THEN** historical readings remain available in series, exact sample windows, portable session archives and CSV extensions without adding requirements to older logs
 
 ### Requirement: Preferred BMS CAN profile field
 

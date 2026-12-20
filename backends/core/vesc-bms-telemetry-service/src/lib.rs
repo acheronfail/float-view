@@ -346,6 +346,19 @@ impl VescBmsTelemetryService {
         }
     }
 
+    /// Unlike the live display, consumers requiring reliable data cannot reuse
+    /// a retained observation after even one failed values poll.
+    #[must_use]
+    pub fn reliable_observation(&self, generation: u64) -> Option<&BmsObservation> {
+        let state = self.discovery.state();
+        self.observation().filter(|value| {
+            self.service_generation == Some(generation)
+                && state.status == Status::Attached
+                && state.connection == Some(value.route)
+                && self.consecutive_failures == 0
+        })
+    }
+
     #[must_use]
     pub const fn observation(&self) -> Option<&BmsObservation> {
         self.discovery.state().latest_observation.as_ref()

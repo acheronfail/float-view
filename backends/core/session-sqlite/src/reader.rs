@@ -964,8 +964,23 @@ fn stream_series(
         Value::Integer(to_i64(published_sequence)?),
         Value::Integer(to_i64((MAX_SERIES_SOURCE_ROWS + 1) as u64)?),
     ]);
+    // Only inspect the poll markers for queries that include BMS extensions.
+    let mut sparse = 0_u16;
+    for (index, field) in fields.iter().enumerate() {
+        if let ResolvedField::Extension(name) = field
+            && name != "bmsObservationAgeMs"
+            && super::is_bms_extension(name)
+        {
+            sparse |= 1 << index;
+        }
+    }
+    let between_polls = if sparse == 0 {
+        "0"
+    } else {
+        "json_extract(extension_json, '$.bmsObservationAgeMs') IS NOT NULL AND json_extract(extension_json, '$.bmsTotalVoltageV') IS NULL"
+    };
     let sql = format!(
-        "SELECT sequence, monotonic_elapsed_ms, ride_state, {}, sequence IN (SELECT source_sample_sequence FROM session_event WHERE kind='recordingBoundary' AND source_sample_sequence IS NOT NULL) FROM sample WHERE monotonic_elapsed_ms BETWEEN ? AND ? AND sequence <= ? ORDER BY monotonic_elapsed_ms, sequence LIMIT ?",
+        "SELECT sequence, monotonic_elapsed_ms, ride_state, {}, sequence IN (SELECT source_sample_sequence FROM session_event WHERE kind='recordingBoundary' AND source_sample_sequence IS NOT NULL), {between_polls} FROM sample WHERE monotonic_elapsed_ms BETWEEN ? AND ? AND sequence <= ? ORDER BY monotonic_elapsed_ms, sequence LIMIT ?",
         expressions.join(", ")
     );
     let mut statement = transaction.prepare(&sql).map_err(map_sqlite)?;
@@ -1000,6 +1015,11 @@ fn stream_series(
             sequence,
             phase,
             boundary: row.get(expressions.len() + 3).map_err(map_sqlite)?,
+            unsampled: if row.get(expressions.len() + 4).map_err(map_sqlite)? {
+                sparse
+            } else {
+                0
+            },
         };
         sample.append(row_values, accumulator)?;
         if let Some(active) = window
@@ -1196,7 +1216,10 @@ fn read_fields(connection: &Connection) -> Result<Vec<FieldDescriptor>, ReaderEr
         .map_err(map_sqlite)?;
     let rows = statement
         .query_map(
-            [i64::try_from(MAX_EXTENSIONS + 37).expect("small bound")],
+            [
+                i64::try_from(MAX_EXTENSIONS + super::STABLE_FIELDS.len() + 1)
+                    .expect("small bound"),
+            ],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,

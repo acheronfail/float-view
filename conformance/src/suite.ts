@@ -9,6 +9,7 @@ import {
   defaultBoardAppearance,
   isAccentPreference,
   MAX_SESSION_DATA_FIELDS,
+  MAX_SESSION_NUMERIC_FIELDS,
 } from '../../frontend/src/lib/backend/contract.ts';
 import { validBoardAppearance } from '../../frontend/src/lib/backend/board-appearance.ts';
 import type {
@@ -985,7 +986,7 @@ async function exerciseProductMethods(
     sessionId: session.sessionId,
   });
   assert.equal(detail.summary.sessionId, session.sessionId);
-  assert.ok(detail.fields.length > 0 && detail.fields.length <= 64);
+  assert.ok(detail.fields.length > 0 && detail.fields.length <= MAX_SESSION_NUMERIC_FIELDS);
   assert.ok(Number.isSafeInteger(detail.snapshot.historyRevision));
   assert.ok(detail.storedSampleCount <= detail.recordedSampleCount);
   assert.doesNotMatch(JSON.stringify(detail), /controllerUuid|controllerUUID|launchToken|bluetoothIdentifier/);
@@ -1637,6 +1638,39 @@ async function createCompletedSession(
   });
   const markerMetadata = await client.request('session.get', { sessionId: markerSession.sessionId });
   assert.equal(markerMetadata.markerCount, 2);
+  if (expectSoftwareBms) {
+    const live = connected.activeConnection.bms.latestSnapshot!;
+    const readings = {
+      bmsTotalVoltageV: live.totalVoltageV,
+      bmsChargeVoltageV: live.chargeVoltageV,
+      bmsInputCurrentA: live.inputCurrentA,
+      bmsInputIcCurrentA: live.inputIcCurrentA,
+      bmsSessionAmpHoursAh: live.sessionAmpHoursAh,
+      bmsLifetimeChargeWattHoursWh: live.lifetimeChargeWattHoursWh,
+      bmsCell01V: live.cellVoltagesV[0]!,
+      bmsBalancingCount: live.balancing.filter(Boolean).length,
+    };
+    const recorded = await client.sessionData({
+      kind: 'series',
+      sessionId: markerSession.sessionId,
+      snapshot: markerMetadata.snapshot,
+      range: { startElapsedMs: 0, endElapsedMs: markerMetadata.summary.totalElapsedMs },
+      fields: [...Object.keys(readings), 'bmsObservationAgeMs'],
+      buckets: 16,
+      gapPolicy: { thresholdSeconds: null },
+    });
+    assert.equal(recorded.kind, 'series');
+    assert.ok(recorded.fields.every((field) => field.source === 'extension'));
+    for (const [name, value] of Object.entries(readings)) {
+      assert.ok(
+        recorded.columns[name]!.values.some((v) => v !== null && Math.abs(v - value) < 0.00001),
+        name
+      );
+    }
+    assert.ok(recorded.columns.bmsObservationAgeMs!.values.some((v) => v !== null && v >= 0 && v < 5000));
+  } else {
+    assert.ok(!markerMetadata.fields.some((field) => field.name.startsWith('bms')));
+  }
   const markerRequest = {
     kind: 'markers' as const,
     sessionId: markerSession.sessionId,

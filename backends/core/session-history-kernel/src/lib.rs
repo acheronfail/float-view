@@ -274,6 +274,17 @@ impl SeriesAccumulator {
     }
 
     pub fn append(&mut self, observation: SeriesObservation<'_>) -> Result<(), HistoryError> {
+        self.append_sparse(observation, 0)
+    }
+
+    /// Bits identify slower fields with no new measurement on this row.
+    /// These nulls add no points and preserve continuity across a normal
+    /// sampling interval. Real gaps and explicit boundaries still win.
+    pub fn append_sparse(
+        &mut self,
+        observation: SeriesObservation<'_>,
+        unsampled: u16,
+    ) -> Result<(), HistoryError> {
         if observation.values.len() != self.fields.len()
             || observation.elapsed_ms < self.start_elapsed_ms
             || observation.elapsed_ms > self.end_elapsed_ms
@@ -305,8 +316,12 @@ impl SeriesAccumulator {
         if has_gap {
             increment_all(&mut next_generations[..self.fields.len()])?;
         }
-        for (generation, value) in next_generations.iter_mut().zip(observation.values) {
-            if value.is_none() {
+        for (index, (generation, value)) in next_generations
+            .iter_mut()
+            .zip(observation.values)
+            .enumerate()
+        {
+            if value.is_none() && unsampled & (1 << index) == 0 {
                 *generation = generation
                     .checked_add(1)
                     .ok_or(HistoryError::GenerationExhausted)?;
@@ -814,6 +829,25 @@ mod tests {
             gap_policy: GapPolicy::Automatic,
             cadence: PersistenceCadence::default(),
         }
+    }
+
+    #[test]
+    fn between_poll_nulls_preserve_only_selected_fields_and_respect_boundaries() {
+        let mut accumulator = SeriesAccumulator::new(config(2, 10)).unwrap();
+        let row = |sequence, values| SeriesObservation {
+            elapsed_ms: sequence * 100,
+            sequence,
+            ride_phase: RidePhase::Other,
+            values,
+        };
+        accumulator.append(row(1, &[Some(0.), Some(1.)])).unwrap();
+        accumulator.append_sparse(row(2, &[None, None]), 1).unwrap();
+        assert_eq!(accumulator.generations[..2], [0, 1]);
+        accumulator.break_segment().unwrap();
+        accumulator.append_sparse(row(3, &[None, None]), 1).unwrap();
+        assert_eq!(accumulator.generations[..2], [1, 3]);
+        accumulator.append(row(4, &[None, None])).unwrap();
+        assert_eq!(accumulator.generations[..2], [2, 4]);
     }
 
     #[test]

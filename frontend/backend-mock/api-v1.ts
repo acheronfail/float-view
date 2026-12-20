@@ -59,6 +59,7 @@ import {
   type RefloatPendingAction,
   type Response,
   type SessionMetadata,
+  type SessionFieldDescriptor,
   type SessionRecordingBreak,
   type SessionInterruptionReason,
   type SessionRideMarker,
@@ -305,15 +306,49 @@ const secondSession: SessionSummary = {
   endedAt: '2026-01-01T00:03:00Z',
 };
 
-const sessionFields = Object.entries(detailedSeriesValues({}))
-  .filter(([, value]) => value !== null && Number.isFinite(value))
-  .map(([name]) => ({
-    name,
-    source:
-      name === 'motorLoad' || name === 'batteryLoad' || name === 'estimatedBatteryLevel'
-        ? ('extension' as const)
-        : ('stable' as const),
-  }));
+// Only the first seeded session has an attached BMS. Its second row has no reading.
+const bmsReading = {
+  bmsObservationAgeMs: 24,
+  bmsTotalVoltageV: 60.03,
+  bmsChargeVoltageV: 63,
+  bmsInputCurrentA: -4.9,
+  bmsInputIcCurrentA: -4.88,
+  bmsCircuitryTempC: 38,
+  bmsHighestCellTempC: 33,
+  bmsSessionAmpHoursAh: -1.25,
+  bmsSessionWattHoursWh: -75.25,
+  bmsLifetimeChargeAmpHoursAh: 110.75,
+  bmsLifetimeChargeWattHoursWh: 6542.5,
+  bmsLifetimeDischargeAmpHoursAh: 109.5,
+  bmsLifetimeDischargeWattHoursWh: 6467.25,
+  bmsStateOfCharge: 0.81,
+  bmsStateOfHealth: 1,
+  bmsCharging: 1,
+  bmsChargeOvercurrent: 0,
+  bmsMinCellVoltageV: 4,
+  bmsMaxCellVoltageV: 4.03,
+  bmsCellVoltageSpreadV: 0.03,
+  bmsBalancingCount: 1,
+  bmsBalancingMask: 1,
+  ...Object.fromEntries(
+    Array.from({ length: 15 }, (_, i) => [`bmsCell${String(i + 1).padStart(2, '0')}V`, i === 0 ? 4.03 : 4])
+  ),
+};
+
+export function mockSessionField(name: string): SessionFieldDescriptor {
+  const extension =
+    ['motorLoad', 'batteryLoad', 'estimatedBatteryLevel'].includes(name) ||
+    (Object.hasOwn(bmsReading, name) && name !== 'bmsCircuitryTempC' && name !== 'bmsHighestCellTempC');
+  return { name, source: extension ? 'extension' : 'stable' };
+}
+
+export function firstSeriesValues(sessionId: string) {
+  return detailedSeriesValues({
+    packVoltageV: 60,
+    speedKph: 0,
+    ...(sessionId === session.sessionId ? bmsReading : {}),
+  });
+}
 
 interface MockPrune {
   resolution: number;
@@ -330,7 +365,7 @@ function sessionMetadata(summary: SessionSummary, pruned?: MockPrune): SessionMe
     connectionContextCount: 0,
     markerCount: 0,
     recordingBreaks: [],
-    fields: summary.sampleCount > 0 ? sessionFields : [],
+    fields: summary.sampleCount > 0 ? Object.keys(firstSeriesValues(summary.sessionId)).map(mockSessionField) : [],
     eventCount: summary.eventCount,
     recordedSampleCount: summary.sampleCount,
     storedSampleCount,

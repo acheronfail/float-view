@@ -65,6 +65,19 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('button', { name: 'Show Pack voltage line', exact: true }).tap();
       await ticks.getByText('71.80', { exact: true }).waitFor();
 
+      for (const [title, lines] of [
+        ['BMS voltage', 2],
+        ['BMS current', 2],
+        ['BMS cells 1–5', 5],
+      ] as const) {
+        const chart = page.getByRole('img', { name: `${title} over elapsed time`, exact: true });
+        await chart.scrollIntoViewIfNeeded();
+        await chart
+          .locator('.telemetry-chart-trace')
+          .nth(lines - 1)
+          .waitFor({ state: 'attached' });
+      }
+
       const load = page.getByRole('img', { name: 'Load over elapsed time', exact: true });
       await load.scrollIntoViewIfNeeded();
       await load.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });

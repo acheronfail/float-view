@@ -122,6 +122,7 @@ fn malformed_response_counts_once_and_valid_response_recovers_all_fields() {
             })
             .unwrap();
         assert_eq!(service.snapshot().consecutive_failures, failure);
+        assert!(service.reliable_observation(1).is_none());
         assert!(matches!(
             effects.first(),
             Some(Effect::Diagnostic(Diagnostic::MalformedValues))
@@ -277,6 +278,8 @@ fn third_timeout_retains_observation_and_later_poll_recovers() {
         RequestOutcome::Response,
     );
     receive_valid(&mut service, Route::Direct, 1);
+    assert!(service.reliable_observation(1).is_some());
+    assert!(service.reliable_observation(2).is_none());
     for failure in 1..=3 {
         fire_timer(&mut service);
         let effects = complete(
@@ -287,6 +290,7 @@ fn third_timeout_retains_observation_and_later_poll_recovers() {
         );
         assert_eq!(service.snapshot().consecutive_failures, failure);
         assert!(service.snapshot().has_observation);
+        assert!(service.reliable_observation(1).is_none());
         assert_eq!(
             timer(&effects).map(|_| POLL_INTERVAL_MS),
             Some(POLL_INTERVAL_MS)
@@ -303,7 +307,15 @@ fn third_timeout_retains_observation_and_later_poll_recovers() {
     );
     receive_valid(&mut service, Route::Direct, 2);
     assert_eq!(service.snapshot().status, Status::Attached);
-    assert_eq!(service.observation().unwrap().observed_at_epoch_ms, 2);
+    assert_eq!(
+        service
+            .reliable_observation(1)
+            .unwrap()
+            .observed_at_epoch_ms,
+        2
+    );
+    begin(&mut service, support::can_configuration(1, true));
+    assert!(service.reliable_observation(1).is_none());
 }
 
 #[test]

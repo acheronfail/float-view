@@ -61,8 +61,46 @@ pub fn has_location_altitude(connection: &Connection) -> rusqlite::Result<bool> 
 }
 pub const MAX_SAMPLE_BATCH: usize = 1_024;
 pub const MAX_LOCATION_BATCH: usize = 1_024;
-// Firmware extensions plus product-owned load fractions and the battery estimate.
-pub const MAX_EXTENSIONS: usize = 35;
+// Reserve only the product's names. Other negotiated numeric fields keep
+// their own namespace and the firmware's independent 32-field budget.
+const BMS_SCALARS: &[&str] = &[
+    "bmsObservationAgeMs",
+    "bmsTotalVoltageV",
+    "bmsChargeVoltageV",
+    "bmsInputCurrentA",
+    "bmsInputIcCurrentA",
+    "bmsSessionAmpHoursAh",
+    "bmsSessionWattHoursWh",
+    "bmsLifetimeChargeAmpHoursAh",
+    "bmsLifetimeChargeWattHoursWh",
+    "bmsLifetimeDischargeAmpHoursAh",
+    "bmsLifetimeDischargeWattHoursWh",
+    "bmsStateOfCharge",
+    "bmsStateOfHealth",
+    "bmsCharging",
+    "bmsChargeOvercurrent",
+    "bmsMinCellVoltageV",
+    "bmsMaxCellVoltageV",
+    "bmsCellVoltageSpreadV",
+    "bmsBalancingCount",
+    "bmsBalancingMask",
+];
+const MAX_BMS_CELLS: usize = 50;
+
+pub fn is_bms_extension(name: &str) -> bool {
+    name.starts_with("bms")
+        && (BMS_SCALARS.contains(&name)
+            || name
+                .strip_prefix("bmsCell")
+                .and_then(|n| n.strip_suffix('V'))
+                .filter(|n| n.len() == 2 && n.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|n| n.parse::<usize>().ok())
+                .is_some_and(|n| (1..=MAX_BMS_CELLS).contains(&n)))
+}
+
+// Two load fractions and the battery estimate also use session extensions.
+pub const MAX_EXTENSIONS: usize =
+    float_view_refloat_telemetry_service::MAX_EXTENSIONS + 3 + BMS_SCALARS.len() + MAX_BMS_CELLS;
 pub const MAX_EXTENSION_NAME_BYTES: usize = 64;
 pub const MAX_EXTENSION_JSON_BYTES: usize = 16_384;
 pub const MAX_PERSISTENCE_CADENCE_MS: u64 = 86_400_000;
@@ -1026,7 +1064,6 @@ macro_rules! stable_fields {
             [$(($name, sample.$member)),+].into_iter()
         }
 
-        #[cfg(test)]
         const STABLE_FIELDS: &[(&str, &str)] = &[$(($name, $column)),+];
     };
 }

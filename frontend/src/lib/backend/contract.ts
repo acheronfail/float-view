@@ -28,6 +28,9 @@ export const MAX_TELEMETRY_FIELDS = 64;
 export const MAX_TELEMETRY_FIELD_BYTES = 64;
 export const MAX_TELEMETRY_FIELD_NAME_BYTES = 4_096;
 export const MAX_TELEMETRY_EXTENSIONS = 32;
+export const MAX_BMS_CELLS = 50;
+// Stable columns, negotiated extensions, load and battery estimates, BMS measurements and cells.
+export const MAX_SESSION_NUMERIC_FIELDS = 38 + MAX_TELEMETRY_EXTENSIONS + 3 + 20 + MAX_BMS_CELLS;
 export const MAX_TELEMETRY_JSON_BYTES = 16_384;
 export const MAX_REFLOAT_CONFIGURATION_FIELDS = 512;
 export const MAX_REFLOAT_CONFIGURATION_PAGE_FIELDS = 32;
@@ -384,7 +387,7 @@ export interface BmsCandidate {
   vescVersion: string;
 }
 
-/** Complete live-only VBMS values. Fractions use 0...1; humidity uses percent. */
+/** Complete live VBMS values. Fractions use 0...1; humidity uses percent. */
 export interface BmsSnapshot {
   observedAt: string;
   totalVoltageV: number;
@@ -792,6 +795,17 @@ export type SessionFieldSource = 'stable' | 'extension';
  * raw-current sign for draw/regen limits, and saturation at 1. Missing inputs stay absent. */
 /** estimatedBatteryLevel records the service's temporal estimate at capture as a 0..1
  * fraction, absent when unavailable. Stable batteryLevel retains the controller reading. */
+/**
+ * Optional board BMS extensions are independent of controller charging fields.
+ * bmsObservationAgeMs and stable temperatures persist while fresh (<5000 ms).
+ * Only the first saved sample per observation carries bmsTotalVoltageV,
+ * bmsChargeVoltageV, signed bmsInputCurrentA / bmsInputIcCurrentA, 0..1
+ * bmsStateOfCharge / bmsStateOfHealth, BMS session and lifetime charge
+ * and discharge counters in Ah and Wh (independent of ride totals), recognised bmsCharging and
+ * bmsChargeOvercurrent flags (0/1), bmsCell01V through bmsCell50V as available,
+ * bmsMinCellVoltageV, bmsMaxCellVoltageV, bmsCellVoltageSpreadV,
+ * bmsBalancingCount and bmsBalancingMask (bit zero is cell 1).
+ */
 export interface SessionFieldDescriptor {
   name: string;
   source: SessionFieldSource;

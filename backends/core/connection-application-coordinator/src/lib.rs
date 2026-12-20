@@ -663,6 +663,14 @@ impl ConnectionApplicationCoordinator {
     }
 
     #[must_use]
+    pub fn board_bms_observation(&self) -> Option<&bms::BmsObservation> {
+        if self.standalone_bms || self.phase != Phase::Ready {
+            return None;
+        }
+        self.bms.reliable_observation(self.generation.0)
+    }
+
+    #[must_use]
     pub fn snapshot(&self) -> Snapshot {
         let mut configuration = self.configuration.snapshot();
         if !self.current_configuration_allowed(self.last_now_ms.unwrap_or(0)) {

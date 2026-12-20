@@ -946,7 +946,7 @@ The canonical suite SHALL verify Apple and Android BMS-only connections against 
 
 ### Requirement: Bounded BMS failure and contract assertions
 
-Conformance SHALL cover maximum and excessive cell and temperature counts, invalid balancing flags, truncation at every variable section, non-finite values, CAN-ID mismatch, legacy and extended tails, status termination and bounds, response timeouts, candidate overflow, state-event bounds, privacy, and live-only persistence.
+Conformance SHALL cover maximum and excessive cell and temperature counts, invalid balancing flags, truncation at every variable section, non-finite values, CAN-ID mismatch, legacy and extended tails, status termination and bounds, response timeouts, candidate overflow, state-event bounds, privacy, and optional saved board readings.
 
 #### Scenario: Malformed values table
 
@@ -960,8 +960,13 @@ Conformance SHALL cover maximum and excessive cell and temperature counts, inval
 
 #### Scenario: Live-only verification
 
+- **WHEN** a standalone BMS publishes repeated observations
+- **THEN** no session or historical telemetry is created
+
+#### Scenario: Saved board verification
+
 - **WHEN** multiple BMS snapshots occur during a ride followed by review, session export and deletion
-- **THEN** conformance verifies state revisions and latest live replacement while session sample shapes, counts, aggregates, stored rows, session diagnostics and ride exports contain no BMS additions
+- **THEN** conformance verifies independent BMS readings alongside controller data while live replacement, sample counts, aggregates and diagnostics remain independent of polling
 
 #### Scenario: Privacy verification
 

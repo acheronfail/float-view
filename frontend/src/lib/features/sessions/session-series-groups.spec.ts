@@ -41,3 +41,16 @@ it('handles empty fields and a single energy counter without adding derived quer
   const energy: SessionFieldDescriptor = { name: 'wattHoursDrawnWh', source: 'stable' };
   expect(sessionSeriesGroups([energy])).toEqual([[energy]]);
 });
+
+it('groups only recorded BMS cells in order and keeps raw metadata out of charts', () => {
+  const cells = Array.from({ length: 50 }, (_, index) => ({
+    name: `bmsCell${String(50 - index).padStart(2, '0')}V`,
+    source: 'extension' as const,
+  }));
+  const charts = sessionChartGroups([...cells, { name: 'bmsBalancingMask' }, { name: 'bmsObservationAgeMs' }]);
+  expect(charts).toHaveLength(10);
+  expect(charts[0]).toMatchObject({ title: 'BMS cells 1–5', unit: 'V', precision: 3 });
+  expect(charts.at(-1)?.fields.at(-1)?.displayName).toBe('Cell 50');
+  expect(sessionSeriesGroups(cells).map((group) => group.length)).toEqual(Array(10).fill(5));
+  expect(sessionChartGroups([{ name: 'bmsCell01V' }])[0]?.title).toBe('BMS cell 1');
+});

@@ -1,3 +1,5 @@
+import { MAX_BMS_CELLS } from '$lib/backend/contract';
+
 export type KnownSessionFieldName = keyof typeof sessionFieldMetadata;
 
 export type SessionAxisPolicy =
@@ -11,7 +13,7 @@ export interface SessionChartGroupDefinition {
 }
 
 export interface SessionFieldChartMetadata {
-  readonly group?: keyof typeof sessionChartGroupMetadata;
+  readonly group?: keyof typeof sessionChartGroupMetadata | `bmsCells${number}`;
   readonly color?: string;
   readonly axis?: SessionAxisPolicy;
   readonly format?: SessionFieldValueFormat;
@@ -47,6 +49,11 @@ export const sessionChartGroupMetadata = {
   voltage: { title: 'Voltage' },
   setpoints: { title: 'Setpoints' },
   energy: { title: 'Energy' },
+  bmsVoltage: { title: 'BMS voltage' },
+  bmsCurrent: { title: 'BMS current' },
+  bmsCellRange: { title: 'BMS cell voltage range' },
+  bmsState: { title: 'BMS charge and health' },
+  bmsStatus: { title: 'BMS charging status' },
 } satisfies Record<string, SessionChartGroupDefinition>;
 
 export interface SessionChartGroup {
@@ -432,9 +439,114 @@ export const sessionFieldMetadata = {
       precision: 2,
     },
   },
+  bmsTotalVoltageV: {
+    displayName: 'BMS pack voltage',
+    unit: 'V',
+    chart: { group: 'bmsVoltage', color: '#a78bfa', precision: 2 },
+  },
+  bmsChargeVoltageV: {
+    displayName: 'BMS charger voltage',
+    unit: 'V',
+    chart: { group: 'bmsVoltage', color: '#2dd4bf', precision: 2 },
+  },
+  bmsInputCurrentA: {
+    displayName: 'BMS input current',
+    unit: 'A',
+    chart: { group: 'bmsCurrent', color: 'var(--app-accent)', precision: 2 },
+  },
+  bmsInputIcCurrentA: {
+    displayName: 'BMS IC current',
+    unit: 'A',
+    chart: { group: 'bmsCurrent', color: 'var(--app-warning)', precision: 2 },
+  },
+  bmsCharging: {
+    displayName: 'Charging',
+    unit: '',
+    chart: { group: 'bmsStatus', color: 'var(--app-success)', precision: 0, axis: { kind: 'fixed', min: 0, max: 1 } },
+  },
+  bmsChargeOvercurrent: {
+    displayName: 'Charge overcurrent',
+    unit: '',
+    chart: { group: 'bmsStatus', color: 'var(--app-danger)', precision: 0, axis: { kind: 'fixed', min: 0, max: 1 } },
+  },
+  bmsStateOfCharge: {
+    displayName: 'BMS state of charge',
+    unit: '%',
+    chart: {
+      group: 'bmsState',
+      color: 'var(--app-accent)',
+      precision: 1,
+      axis: { kind: 'fixed', min: 0, max: 1 },
+      format: 'percent',
+    },
+  },
+  bmsStateOfHealth: {
+    displayName: 'BMS state of health',
+    unit: '%',
+    chart: {
+      group: 'bmsState',
+      color: 'var(--app-success)',
+      precision: 1,
+      axis: { kind: 'fixed', min: 0, max: 1 },
+      format: 'percent',
+    },
+  },
+  bmsMinCellVoltageV: {
+    displayName: 'Lowest cell voltage',
+    unit: 'V',
+    chart: { group: 'bmsCellRange', color: 'var(--app-accent)', precision: 3 },
+  },
+  bmsMaxCellVoltageV: {
+    displayName: 'Highest cell voltage',
+    unit: 'V',
+    chart: { group: 'bmsCellRange', color: 'var(--app-warning)', precision: 3 },
+  },
+  bmsCellVoltageSpreadV: {
+    displayName: 'BMS cell voltage spread',
+    unit: 'V',
+    chart: { color: 'var(--app-warning)', precision: 3 },
+  },
+  bmsBalancingCount: {
+    displayName: 'BMS cells balancing',
+    unit: '',
+    chart: { color: 'var(--app-success)', precision: 0 },
+  },
+  bmsSessionAmpHoursAh: {
+    displayName: 'BMS session charge',
+    unit: 'Ah',
+    chart: { color: 'var(--app-accent)', precision: 3 },
+  },
+  bmsSessionWattHoursWh: {
+    displayName: 'BMS session energy',
+    unit: 'Wh',
+    chart: { color: 'var(--app-accent)', precision: 3 },
+  },
+  bmsLifetimeChargeAmpHoursAh: { displayName: 'BMS lifetime charge', unit: 'Ah', chartable: false },
+  bmsLifetimeChargeWattHoursWh: { displayName: 'BMS lifetime charge energy', unit: 'Wh', chartable: false },
+  bmsLifetimeDischargeAmpHoursAh: { displayName: 'BMS lifetime discharge', unit: 'Ah', chartable: false },
+  bmsLifetimeDischargeWattHoursWh: { displayName: 'BMS lifetime discharge energy', unit: 'Wh', chartable: false },
+  bmsObservationAgeMs: { displayName: 'BMS reading age', unit: 'ms', chartable: false },
+  bmsBalancingMask: { displayName: 'BMS balancing mask', unit: '', chartable: false },
 } satisfies Record<string, SessionFieldDefinition>;
 
 const sessionFieldMetadataOrder = new Map(Object.keys(sessionFieldMetadata).map((name, index) => [name, index]));
+
+const cellColors = ['var(--app-accent)', 'var(--app-success)', 'var(--app-warning)', 'var(--app-danger)', '#a78bfa'];
+const cells = new Map<string, SessionFieldDefinition & { cellNumber: number }>();
+for (let index = 0; index < MAX_BMS_CELLS; index++) {
+  const name = `bmsCell${String(index + 1).padStart(2, '0')}V`;
+  sessionFieldMetadataOrder.set(name, sessionFieldMetadataOrder.size);
+  cells.set(name, {
+    cellNumber: index + 1,
+    displayName: `Cell ${index + 1}`,
+    unit: 'V',
+    chart: {
+      group: `bmsCells${Math.floor(index / cellColors.length)}`,
+      color: cellColors[index % cellColors.length]!,
+      precision: 3,
+    },
+  });
+}
 
 const DEFAULT_AXIS: SessionAxisPolicy = { kind: 'auto' };
 const DEFAULT_COLOR = 'var(--app-warning)';
@@ -442,7 +554,9 @@ const DEFAULT_PRECISION = 2;
 const MAX_PRECISION = 6;
 
 function definitionFor(name: string): SessionFieldDefinition | null {
-  return Object.hasOwn(sessionFieldMetadata, name) ? sessionFieldMetadata[name as KnownSessionFieldName] : null;
+  return Object.hasOwn(sessionFieldMetadata, name)
+    ? sessionFieldMetadata[name as KnownSessionFieldName]
+    : (cells.get(name) ?? null);
 }
 
 export function sessionFieldIsChartable(name: string): boolean {
@@ -508,9 +622,16 @@ export function sessionChartGroups(fields: readonly { name: string }[]): Session
       ? first.precision
       : Math.max(...groupFields.map((field) => field.precision));
     const groupDefinition = sessionChartGroupMetadata[id as keyof typeof sessionChartGroupMetadata];
+    const firstCell = cells.get(first.name)?.cellNumber;
+    const lastCell = cells.get(groupFields.at(-1)!.name)?.cellNumber;
     return {
       id,
-      title: groupDefinition?.title ?? first.displayName,
+      title:
+        firstCell && lastCell
+          ? groupFields.length === 1
+            ? `BMS cell ${firstCell}`
+            : `BMS cells ${firstCell}–${lastCell}`
+          : (groupDefinition?.title ?? first.displayName),
       unit,
       fields: groupFields,
       axis,

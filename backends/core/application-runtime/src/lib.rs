@@ -121,7 +121,7 @@ pub struct ApplicationRuntime {
     stream: StreamDecoder,
     session: Option<SessionWriter>,
     session_marker: Option<CommitMarker>,
-    latest_bms: Option<coordinator::bms::BmsObservation>,
+    bms_recorded: bool,
 }
 
 impl Default for ApplicationRuntime {
@@ -155,7 +155,7 @@ impl ApplicationRuntime {
             stream: StreamDecoder::new(),
             session: None,
             session_marker: None,
-            latest_bms: None,
+            bms_recorded: false,
         }
     }
 
@@ -207,7 +207,6 @@ impl ApplicationRuntime {
                     coordinator::Command::Begin(_) | coordinator::Command::Reset { .. }
                 ) {
                     self.stream = StreamDecoder::new();
-                    self.latest_bms = None;
                 }
                 let effects = self.application.apply(command)?;
                 self.translate(effects)
@@ -338,6 +337,7 @@ impl ApplicationRuntime {
         }?;
         let marker = writer.marker()?;
         self.session = Some(writer);
+        self.bms_recorded = false;
         self.session_marker = Some(marker.clone());
         Ok(vec![Effect::PublishSessionMarker(marker)])
     }
@@ -423,13 +423,9 @@ impl ApplicationRuntime {
             let mut persisted = persisted_sample(
                 sample,
                 self.application.snapshot().current_limits.as_ref(),
-                self.latest_bms.as_ref().map(|bms| {
-                    (
-                        bms.observed_at_epoch_ms,
-                        bms.highest_circuitry_temperature_c(),
-                        bms.highest_cell_temperature_c,
-                    )
-                }),
+                self.application
+                    .board_bms_observation()
+                    .map(|bms| (bms, self.bms_recorded)),
             );
             persisted
                 .extensions
@@ -440,6 +436,10 @@ impl ApplicationRuntime {
                     value,
                 });
             }
+            let has_bms = persisted
+                .extensions
+                .iter()
+                .any(|v| v.name == "bmsObservationAgeMs");
             let result = writer.append_samples(std::slice::from_ref(&persisted));
             if self.persistence_us.len() < 128 {
                 self.persistence_us
@@ -447,6 +447,7 @@ impl ApplicationRuntime {
             }
             match result {
                 Ok(marker) => {
+                    self.bms_recorded = has_bms;
                     self.session_marker = Some(marker.clone());
                     push_bounded(&mut output, Effect::PublishSessionMarker(marker))?;
                 }
@@ -461,6 +462,9 @@ impl ApplicationRuntime {
     fn translate(&mut self, effects: Vec<CoordinatorEffect>) -> Result<Vec<Effect>, RuntimeError> {
         let mut output = Vec::with_capacity(effects.len());
         for effect in effects {
+            if matches!(effect, CoordinatorEffect::PublishBmsObservation(_)) {
+                self.bms_recorded = false;
+            }
             match effect {
                 CoordinatorEffect::Write(request) => {
                     push_bounded(&mut output, Effect::WriteBytes(encode(&request.payload)?))?;
@@ -479,13 +483,6 @@ impl ApplicationRuntime {
                         }
                     }
                 }
-                CoordinatorEffect::PublishBmsObservation(observation) => {
-                    self.latest_bms = Some((*observation).clone());
-                    push_bounded(
-                        &mut output,
-                        Effect::Application(CoordinatorEffect::PublishBmsObservation(observation)),
-                    )?;
-                }
                 other => push_bounded(&mut output, Effect::Application(other))?,
             }
         }
@@ -496,14 +493,14 @@ impl ApplicationRuntime {
 fn persisted_sample(
     sample: &telemetry::NormalizedSample,
     limits: Option<&coordinator::controller_data::CurrentLimits>,
-    bms_temperatures: Option<(i64, f64, f64)>,
+    bms: Option<(&coordinator::bms::BmsObservation, bool)>,
 ) -> telemetry::NormalizedSample {
     let mut persisted = sample.clone();
     // Product-owned fractions use the bounded numeric extension storage. Capture
     // them now: a later connection's limits cannot describe this recorded ride.
-    persisted
-        .extensions
-        .retain(|v| v.name != "motorLoad" && v.name != "batteryLoad");
+    persisted.extensions.retain(|v| {
+        v.name != "motorLoad" && v.name != "batteryLoad" && !session::is_bms_extension(&v.name)
+    });
     let load = load::calculate(sample, limits);
     for (name, value) in [("motorLoad", load.motor), ("batteryLoad", load.battery)] {
         if let Some(value) = value {
@@ -514,16 +511,93 @@ fn persisted_sample(
         }
     }
 
-    if let Some((observed_at_epoch_ms, circuitry_c, highest_cell_c)) = bms_temperatures
-        && sample
+    if let Some((bms, already_recorded)) = bms
+        && let Some(age) = sample
             .observed_at_epoch_ms
-            .checked_sub(observed_at_epoch_ms)
-            .is_some_and(|age| (0..BMS_PERSISTENCE_MAX_AGE_MS).contains(&age))
+            .checked_sub(bms.observed_at_epoch_ms)
+        && (0..BMS_PERSISTENCE_MAX_AGE_MS).contains(&age)
     {
-        persisted.bms_circuitry_temp_c = Some(circuitry_c);
-        persisted.bms_highest_cell_temp_c = Some(highest_cell_c);
+        record_bms(&mut persisted, bms, age, already_recorded);
     }
     persisted
+}
+
+fn record_bms(
+    sample: &mut telemetry::NormalizedSample,
+    bms: &coordinator::bms::BmsObservation,
+    age_ms: i64,
+    already_recorded: bool,
+) {
+    sample.bms_circuitry_temp_c = Some(bms.highest_circuitry_temperature_c());
+    sample.bms_highest_cell_temp_c = Some(bms.highest_cell_temperature_c);
+    let mut add = |name, value| {
+        sample
+            .extensions
+            .push(telemetry::ExtensionValue { name, value })
+    };
+    add("bmsObservationAgeMs".into(), age_ms as f64);
+    // Keep temperature continuity and age between polls, without turning
+    // one independent reading into many copies at the controller cadence.
+    if already_recorded {
+        return;
+    }
+    add("bmsTotalVoltageV".into(), bms.total_voltage_v);
+    add("bmsChargeVoltageV".into(), bms.charge_voltage_v);
+    add("bmsInputCurrentA".into(), bms.input_current_a);
+    add("bmsInputIcCurrentA".into(), bms.input_ic_current_a);
+    add("bmsSessionAmpHoursAh".into(), bms.session_amp_hours_ah);
+    add("bmsSessionWattHoursWh".into(), bms.session_watt_hours_wh);
+    add(
+        "bmsLifetimeChargeAmpHoursAh".into(),
+        bms.lifetime_charge_amp_hours_ah,
+    );
+    add(
+        "bmsLifetimeChargeWattHoursWh".into(),
+        bms.lifetime_charge_watt_hours_wh,
+    );
+    add(
+        "bmsLifetimeDischargeAmpHoursAh".into(),
+        bms.lifetime_discharge_amp_hours_ah,
+    );
+    add(
+        "bmsLifetimeDischargeWattHoursWh".into(),
+        bms.lifetime_discharge_watt_hours_wh,
+    );
+    add("bmsStateOfCharge".into(), bms.state_of_charge);
+    add("bmsStateOfHealth".into(), bms.state_of_health);
+
+    // Only the known VBMS charge indications are meaningful. Unknown or
+    // legacy status must not imply an idle charger or leak free-form text.
+    if let Some(status) = bms.status.as_deref() {
+        let charge = status.strip_suffix(" | BAL").unwrap_or(status);
+        if matches!(charge, "" | "BAL" | "CHARGING" | "FLT_CHG_OC") {
+            add("bmsCharging".into(), f64::from(charge == "CHARGING"));
+            add(
+                "bmsChargeOvercurrent".into(),
+                f64::from(charge == "FLT_CHG_OC"),
+            );
+        }
+    }
+
+    if let Some(&first) = bms.cell_voltages_v.first() {
+        let (mut min, mut max) = (first, first);
+        // Command 96 bounds both arrays to 50 matching entries. All 50
+        // balancing bits fit exactly in a numeric session field.
+        let mut mask = 0_u64;
+        for (index, (&voltage, &balancing)) in
+            bms.cell_voltages_v.iter().zip(&bms.balancing).enumerate()
+        {
+            min = min.min(voltage);
+            max = max.max(voltage);
+            mask |= u64::from(balancing) << index;
+            add(format!("bmsCell{:02}V", index + 1), voltage);
+        }
+        add("bmsMinCellVoltageV".into(), min);
+        add("bmsMaxCellVoltageV".into(), max);
+        add("bmsCellVoltageSpreadV".into(), max - min);
+        add("bmsBalancingCount".into(), f64::from(mask.count_ones()));
+        add("bmsBalancingMask".into(), mask as f64);
+    }
 }
 
 fn validate_path(path: &Path) -> Result<(), RuntimeError> {
@@ -1292,23 +1366,188 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
 
+    fn bms_reading(observed_at_epoch_ms: i64) -> coordinator::bms::BmsObservation {
+        coordinator::bms::BmsObservation {
+            route: coordinator::bms::Route::Can(42),
+            observed_at_epoch_ms,
+            total_voltage_v: 81.85,
+            charge_voltage_v: 84.,
+            input_current_a: -4.9,
+            input_ic_current_a: -4.89,
+            session_amp_hours_ah: -1.25,
+            session_watt_hours_wh: -75.25,
+            cell_voltages_v: vec![4.09, 4.094],
+            balancing: vec![false, true],
+            temperatures_c: vec![],
+            ic_temperature_c: 38.5,
+            humidity_sensor_temperature_c: 30.,
+            humidity_percent: 35.,
+            highest_cell_temperature_c: 29.25,
+            state_of_charge: 0.903,
+            state_of_health: 1.,
+            reported_can_id: 42,
+            lifetime_charge_amp_hours_ah: 110.75,
+            lifetime_charge_watt_hours_wh: 6542.5,
+            lifetime_discharge_amp_hours_ah: 109.5,
+            lifetime_discharge_watt_hours_wh: 6467.25,
+            pressure_pa: 0.,
+            data_version: Some(1),
+            status: Some("CHARGING | BAL".into()),
+        }
+    }
+
     #[test]
-    fn session_samples_capture_only_fresh_bms_temperatures() {
+    fn capture_distinguishes_reused_missing_and_unrecognised_bms_data() {
         let value = sample(1);
         let observed = value.observed_at_epoch_ms;
-        let fresh = persisted_sample(&value, None, Some((observed - 4_999, 38.5, 29.25)));
+        let mut bms = bms_reading(observed - 4_999);
+        let fresh = persisted_sample(&value, None, Some((&bms, false)));
         assert_eq!(fresh.bms_circuitry_temp_c, Some(38.5));
         assert_eq!(fresh.bms_highest_cell_temp_c, Some(29.25));
-
-        for bms in [
-            Some((observed - 5_000, 40.0, 30.0)),
-            Some((observed + 1, 40.0, 30.0)),
-            None,
-        ] {
-            let omitted = persisted_sample(&value, None, bms);
-            assert_eq!(omitted.bms_circuitry_temp_c, None);
-            assert_eq!(omitted.bms_highest_cell_temp_c, None);
+        assert_eq!(fresh.charging_current_a, Some(0.));
+        assert_eq!(fresh.pack_voltage_v, Some(80.));
+        assert_eq!(fresh.charging, Some(false));
+        let fields = |sample: &NormalizedSample| {
+            sample
+                .extensions
+                .iter()
+                .map(|v| (v.name.clone(), v.value))
+                .collect::<std::collections::BTreeMap<_, _>>()
+        };
+        let readings = fields(&fresh);
+        assert_eq!(readings["bmsObservationAgeMs"], 4999.);
+        assert_eq!(readings["bmsInputCurrentA"], -4.9);
+        assert_eq!(readings["bmsInputIcCurrentA"], -4.89);
+        assert_eq!(readings["bmsChargeVoltageV"], 84.);
+        assert_eq!(readings["bmsTotalVoltageV"], 81.85);
+        assert_eq!(readings["bmsStateOfCharge"], 0.903);
+        assert_eq!(readings["bmsSessionAmpHoursAh"], -1.25);
+        assert_eq!(readings["bmsLifetimeChargeWattHoursWh"], 6542.5);
+        assert_eq!(readings["bmsMinCellVoltageV"], 4.09);
+        assert_eq!(readings["bmsMaxCellVoltageV"], 4.094);
+        assert!((readings["bmsCellVoltageSpreadV"] - 0.004).abs() < 1e-10);
+        assert_eq!(readings["bmsBalancingMask"], 2.);
+        assert_eq!(readings["bmsCharging"], 1.);
+        assert_eq!(readings["bmsChargeOvercurrent"], 0.);
+        assert_eq!(persisted_sample(&value, None, None), value);
+        let mut collision = value.clone();
+        collision.extensions.push(telemetry::ExtensionValue {
+            name: "bmsInputCurrentA".into(),
+            value: 42.,
+        });
+        assert_eq!(persisted_sample(&collision, None, None), value);
+        assert_eq!(
+            persisted_sample(&collision, None, Some((&bms, false))),
+            fresh
+        );
+        for timestamp in [observed - 5_000, observed + 1, i64::MIN] {
+            bms.observed_at_epoch_ms = timestamp;
+            assert_eq!(persisted_sample(&value, None, Some((&bms, false))), value);
         }
+        bms.observed_at_epoch_ms = observed;
+        bms.status = Some("FLT_CHG_OC".into());
+        assert_eq!(
+            fields(&persisted_sample(&value, None, Some((&bms, false))))["bmsChargeOvercurrent"],
+            1.
+        );
+        bms.cell_voltages_v.clear();
+        bms.balancing.clear();
+        for status in [None, Some("unrecognised".into())] {
+            bms.status = status;
+            let partial = fields(&persisted_sample(&value, None, Some((&bms, false))));
+            assert_eq!(partial.len(), 13);
+            assert!(!partial.contains_key("bmsCharging"));
+            assert!(!partial.contains_key("bmsMinCellVoltageV"));
+        }
+    }
+
+    #[test]
+    fn full_bms_and_firmware_fields_roundtrip_with_gaps() {
+        let directory = tempfile_directory("recorded-bms");
+        let path = directory.join("session.sqlite");
+        let mut writer = SessionWriter::create(&path, session_metadata()).unwrap();
+        let mut bms = bms_reading(sample(2).observed_at_epoch_ms);
+        bms.cell_voltages_v = vec![4.125; 50];
+        bms.balancing = vec![true; 50];
+        let mut row = sample(2);
+        row.extensions = (0..telemetry::MAX_EXTENSIONS)
+            .map(|i| telemetry::ExtensionValue {
+                name: format!("future{i}"),
+                value: 1.,
+            })
+            .collect();
+        let mut full = persisted_sample(&row, None, Some((&bms, false)));
+        for name in ["motorLoad", "batteryLoad", "estimatedBatteryLevel"] {
+            full.extensions.push(telemetry::ExtensionValue {
+                name: name.into(),
+                value: 0.5,
+            });
+        }
+        assert_eq!(full.extensions.len(), session::MAX_EXTENSIONS);
+        let marker = writer
+            .append_samples(&[
+                sample(1),
+                full,
+                persisted_sample(&sample(3), None, Some((&bms, true))),
+                persisted_sample(&sample(4), None, Some((&bms, false))),
+                sample(5),
+                persisted_sample(&sample(6), None, Some((&bms, false))),
+            ])
+            .unwrap();
+        writer.close().unwrap();
+        let mut reader = session::SessionReader::open(&path).unwrap();
+        let fields = [
+            "bmsObservationAgeMs",
+            "bmsCell50V",
+            "bmsBalancingCount",
+            "bmsBalancingMask",
+            "future31",
+        ]
+        .map(str::to_owned);
+        let boundary = session::PublishedBoundary::from(&marker);
+        let page = reader
+            .sample_page(&fields, 0, 600, 10, None, boundary)
+            .unwrap();
+        assert_eq!(page.rows.len(), 6);
+        assert_eq!(page.rows[0].values, [None; 5]);
+        assert_eq!(
+            page.rows[1].values,
+            [
+                Some(0.),
+                Some(4.125),
+                Some(50.),
+                Some(((1u64 << 50) - 1) as f64),
+                Some(1.)
+            ]
+        );
+        assert_eq!(page.rows[2].values, [Some(1.), None, None, None, None]);
+        assert_eq!(page.rows[4].values, [None; 5]);
+        assert_eq!(page.rows[3].values[0], Some(2.));
+        let series = reader
+            .reduce_series(&fields, 0, 600, 10, history::GapPolicy::Automatic, boundary)
+            .unwrap();
+        assert_eq!(series.columns[1].values, [4.125, 4.125, 4.125]);
+        let cached = reader
+            .reduce_series(
+                &fields,
+                100,
+                600,
+                10,
+                history::GapPolicy::Automatic,
+                boundary,
+            )
+            .unwrap();
+        assert_eq!(series.columns[1].generations, cached.columns[1].generations);
+        assert_eq!(
+            series.columns[1].generations[0],
+            series.columns[1].generations[1]
+        );
+        assert_ne!(
+            series.columns[1].generations[0],
+            series.columns[1].generations[2]
+        );
+        reader.close().unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

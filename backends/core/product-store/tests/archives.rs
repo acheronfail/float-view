@@ -66,6 +66,12 @@ fn setup() -> (TestDirectory, ProductStore, String) {
             },
         ];
     }
+    samples[2]
+        .extensions
+        .push(float_view_refloat_telemetry_service::ExtensionValue {
+            name: "bmsInputCurrentA".into(),
+            value: -4.875,
+        });
     w.append_samples(&samples).unwrap();
     w.append_fault_history(
         &float_view_refloat_telemetry_service::FaultHistoryObservation {
@@ -271,6 +277,9 @@ fn archive_roundtrip_preserves_portable_recording_identity() {
     assert_eq!(session.session_id, id);
     assert_eq!(location_altitudes(&imported, &id), [Some(-8.), None]);
     let db = Connection::open(imported.session_path(&session.session_id).unwrap()).unwrap();
+    assert_eq!(db.query_row(
+        "SELECT json_extract(extension_json, '$.bmsInputCurrentA') FROM sample WHERE sequence=3",
+        [], |r| r.get::<_,f64>(0)).unwrap(), -4.875);
     assert_eq!(
         db.query_row("SELECT record_json FROM session_diagnostic", [], |r| r
             .get::<_, String>(
@@ -449,6 +458,13 @@ fn csv_columns_gps_privacy_ties_and_tolerance_match_native_encoding() {
     let plain = read_csv_zip(export.path());
     assert_eq!(plain.lines().next().unwrap().split(',').count(), 54);
     assert!(!plain.contains("gpsLatitude"));
+    assert!(
+        plain
+            .lines()
+            .nth(3)
+            .unwrap()
+            .contains(r#"""bmsInputCurrentA"":-4.875"#)
+    );
     assert_eq!(
         plain.lines().next().unwrap(),
         include_str!("../../../../conformance/fixtures/session-csv-header.txt").trim_end()

@@ -52,6 +52,7 @@ pub(super) struct Row {
     pub sequence: u64,
     pub phase: RidePhase,
     pub boundary: bool,
+    pub unsampled: u16,
 }
 
 impl Row {
@@ -66,12 +67,15 @@ impl Row {
                 .map_err(|_| ReaderError::Incompatible)?;
         }
         accumulator
-            .append(SeriesObservation {
-                elapsed_ms: self.elapsed_ms,
-                sequence: self.sequence,
-                ride_phase: self.phase,
-                values,
-            })
+            .append_sparse(
+                SeriesObservation {
+                    elapsed_ms: self.elapsed_ms,
+                    sequence: self.sequence,
+                    ride_phase: self.phase,
+                    values,
+                },
+                self.unsampled,
+            )
             .map_err(|_| ReaderError::Incompatible)
     }
 }
@@ -204,6 +208,7 @@ mod tests {
                 elapsed_ms: 20,
                 sequence: 1,
                 phase: RidePhase::Other,
+                unsampled: 0,
                 boundary: false
             },
             &[Some(1.)]

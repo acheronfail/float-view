@@ -12,7 +12,7 @@ import {
   MAX_SESSION_IMPORT_BYTES,
   MAX_APP_TRANSFER_BYTES,
 } from '../src/lib/backend/contract.ts';
-import { detailedSeriesValues, MockBackend } from './api-v1.ts';
+import { detailedSeriesValues, firstSeriesValues, mockSessionField, MockBackend } from './api-v1.ts';
 import { validateSessionDataRequest, type SessionDataRequest } from '../src/lib/backend/session-data.ts';
 import {
   decodeCursor,
@@ -407,7 +407,7 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
     };
   }
   const source: ReferenceSample[] = [
-    { elapsedMs: 0, sequence: 0, values: detailedSeriesValues({ packVoltageV: 60, speedKph: 0 }) },
+    { elapsedMs: 0, sequence: 0, values: firstSeriesValues(request.sessionId) },
     { elapsedMs: 60_000, sequence: 1, values: detailedSeriesValues({ packVoltageV: 55, speedKph: 20 }) },
   ].filter(
     (row) =>
@@ -438,11 +438,7 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
       snapshot: request.snapshot,
       range: request.range,
       gapPolicy: request.gapPolicy,
-      fields: request.fields.map((name) => ({
-        name,
-        source:
-          name === 'motorLoad' || name === 'batteryLoad' || name === 'estimatedBatteryLevel' ? 'extension' : 'stable',
-      })),
+      fields: request.fields.map(mockSessionField),
       columns: reduceSeries(source, request.fields, request.range, request.buckets, request.gapPolicy, timing),
     };
   }
@@ -473,11 +469,7 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
       snapshot: request.snapshot,
       range: request.range,
       mode: request.mode,
-      fields: request.fields.map((name) => ({
-        name,
-        source:
-          name === 'motorLoad' || name === 'batteryLoad' || name === 'estimatedBatteryLevel' ? 'extension' : 'stable',
-      })),
+      fields: request.fields.map(mockSessionField),
       automaticGapAfter: page.automaticGapAfter,
       elapsedMs: rows.map((row) => row.elapsedMs),
       sequence: rows.map((row) => row.sequence),

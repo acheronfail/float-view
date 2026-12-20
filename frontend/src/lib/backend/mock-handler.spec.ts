@@ -8,6 +8,7 @@ import type {
   BmsSnapshot,
   RefloatConfigurationValues,
   RefloatEditorDraft,
+  SessionMetadata,
 } from './contract';
 
 const bmsSnapshot: BmsSnapshot = {
@@ -1618,4 +1619,19 @@ it('merges app data idempotently, keeps local profiles, clears explicitly and re
   const state = backend.handle({ id: 2, method: 'state.get', params: {} }) as { result: AppState };
   expect(state.result.savedDevices[0]!.bluetoothIdentifier).toBeNull();
   expect(state.result.settings.safetyDisclaimerAccepted).toBe(true);
+});
+
+it('advertises independent BMS fields only on the seeded ride with readings', () => {
+  const backend = new MockBackend(() => {}, { safetyDisclaimerAccepted: true });
+  const fields = (sessionId: string) =>
+    (backend.handle({ id: 1, method: 'session.get', params: { sessionId } }) as { result: SessionMetadata }).result
+      .fields;
+  expect(fields('session-1')).toEqual(
+    expect.arrayContaining([
+      { name: 'bmsCircuitryTempC', source: 'stable' },
+      { name: 'bmsInputCurrentA', source: 'extension' },
+      { name: 'bmsCell15V', source: 'extension' },
+    ])
+  );
+  expect(fields('session-2').some((field) => field.name.startsWith('bms'))).toBe(false);
 });
