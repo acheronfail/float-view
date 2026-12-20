@@ -387,7 +387,7 @@ export interface BmsCandidate {
   vescVersion: string;
 }
 
-/** Complete live VBMS values. Fractions use 0...1; humidity uses percent. */
+/** Complete live BMS values. Fractions use 0...1; humidity uses percent. */
 export interface BmsSnapshot {
   observedAt: string;
   totalVoltageV: number;
@@ -399,25 +399,27 @@ export interface BmsSnapshot {
   cellVoltagesV: number[];
   balancing: boolean[];
   temperaturesC: number[];
-  icTemperatureC: number;
+  icTemperatureC: number | null;
   humiditySensorTemperatureC: number;
   humidityPercent: number;
   highestCellTemperatureC: number;
   /** Highest reported BMS circuitry temperature, excluding cell probes. */
   highestCircuitryTemperatureC: number;
   stateOfCharge: number;
-  stateOfHealth: number;
+  stateOfHealth: number | null;
   reportedCanId: number;
   lifetimeChargeAmpHoursAh: number;
   lifetimeChargeWattHoursWh: number;
   lifetimeDischargeAmpHoursAh: number;
   lifetimeDischargeWattHoursWh: number;
-  pressurePa: number;
+  pressurePa: number | null;
   dataVersion: number | null;
   status: string | null;
 }
 
 export interface BmsState {
+  /** Selected firmware permits readings only, even over direct Bluetooth. */
+  telemetryOnly?: true;
   status: BmsStatus;
   connection: BmsConnection | null;
   candidates: BmsCandidate[];

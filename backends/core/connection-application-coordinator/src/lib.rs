@@ -1706,10 +1706,9 @@ impl ConnectionApplicationCoordinator {
         self.standalone_bms = true;
         if identity.custom_configuration_count > 0 {
             // Standalone activation already checked the exact supported BMS tuple.
-            self.bms_configuration = match (identity.major, identity.minor, identity.hardware_type)
-            {
-                (6, 0, 1) => Some(configuration::BmsProfile::Stock600),
-                (6, 6, 2) => Some(configuration::BmsProfile::Vbms32606),
+            self.bms_configuration = match identity.bms_profile() {
+                Some(firmware::BmsProfile::Stock600) => Some(configuration::BmsProfile::Stock600),
+                Some(firmware::BmsProfile::Vbms32606) => Some(configuration::BmsProfile::Vbms32606),
                 _ => None,
             };
         }

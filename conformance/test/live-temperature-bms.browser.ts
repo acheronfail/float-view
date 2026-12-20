@@ -32,8 +32,16 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       let cellTemperature = 26.1;
-      let mode: 'unsupported' | 'absent' | 'discovering' | 'unavailable' | 'offline' | 'detected' | 'fresh' | 'stale' =
-        'discovering';
+      let mode:
+        | 'ennoid'
+        | 'unsupported'
+        | 'absent'
+        | 'discovering'
+        | 'unavailable'
+        | 'offline'
+        | 'detected'
+        | 'fresh'
+        | 'stale' = 'discovering';
       await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
       await page.route(`${endpoint.origin}/api/bootstrap`, (route) =>
         route.fulfill({ json: { webSocketUrl: endpoint.webSocketUrl, platform: 'web' } })
@@ -67,7 +75,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                   : { kind: 'can', canId: 42 },
               candidates: [],
               latestSnapshot:
-                mode === 'fresh' || mode === 'stale'
+                mode === 'fresh' || mode === 'stale' || mode === 'ennoid'
                   ? {
                       observedAt: new Date(Date.now() - (mode === 'stale' ? 10_000 : 0)).toISOString(),
                       temperaturesC: [43, 24.9, cellTemperature, 31.1, -300, cellTemperature, 24.9, 26.1, 25.8],
@@ -97,6 +105,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                     }
                   : null,
             };
+            if (mode === 'ennoid') {
+              const bms = state.activeConnection.bms;
+              bms.telemetryOnly = true;
+              bms.latestSnapshot.pressurePa = null;
+              bms.latestSnapshot.icTemperatureC = null;
+              bms.latestSnapshot.highestCircuitryTemperatureC = 35.1;
+              bms.latestSnapshot.dataVersion = null;
+            }
           }
           socket.send(JSON.stringify(message));
         });
@@ -277,6 +293,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await battery.waitFor({ state: 'hidden' });
       assert.equal(await shortcut.count(), 0);
       assert.equal((await temperatures.boundingBox())!.height, height);
+      mode = 'ennoid';
+      await shortcut.tap();
+      await dialog.getByText(/Float View can read this BMS/).waitFor();
+      await dialog.getByRole('progressbar', { name: 'Sensor 1 temperature', exact: true }).waitFor();
+      assert.doesNotMatch(await dialog.innerText(), /Connect directly|Pressure|BMS chip|BMS configuration/);
+      await dialog.getByRole('button', { name: 'Done', exact: true }).tap();
+      await dialog.waitFor({ state: 'hidden' });
       mode = 'unsupported';
       await shortcut.tap();
       await dialog.getByText('BMS firmware not supported').waitFor();

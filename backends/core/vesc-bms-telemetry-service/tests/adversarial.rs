@@ -169,14 +169,14 @@ fn malformed_response_counts_once_and_valid_response_recovers_all_fields() {
     assert_eq!(observation.cell_voltages_v, [4.0, 4.001]);
     assert_eq!(observation.balancing, [false, true]);
     assert_eq!(observation.temperatures_c, [20.0, 20.01]);
-    assert_eq!(observation.ic_temperature_c, 27.5);
+    assert_eq!(observation.ic_temperature_c, Some(27.5));
     assert_eq!(observation.humidity_sensor_temperature_c, 24.75);
     assert_eq!(observation.humidity_percent, 52.5);
     assert_eq!(observation.highest_cell_temperature_c, 29.25);
     assert_eq!(observation.highest_circuitry_temperature_c(), 27.5);
     let mut temperatures = observation.clone();
     temperatures.data_version = Some(1);
-    temperatures.ic_temperature_c = 43.0;
+    temperatures.ic_temperature_c = Some(43.0);
     temperatures.humidity_sensor_temperature_c = 35.1;
     temperatures.highest_cell_temperature_c = 80.0;
     temperatures.temperatures_c = vec![43.0, 24.9, 80.0, 31.1, -300.0, 80.0, 24.9];
@@ -188,15 +188,81 @@ fn malformed_response_counts_once_and_valid_response_recovers_all_fields() {
     temperatures.data_version = Some(7);
     assert_eq!(temperatures.highest_circuitry_temperature_c(), 43.0);
     assert_eq!(observation.state_of_charge, 0.875);
-    assert_eq!(observation.state_of_health, 0.95);
+    assert_eq!(observation.state_of_health, Some(0.95));
     assert_eq!(observation.reported_can_id, 42);
     assert_eq!(observation.lifetime_charge_amp_hours_ah, 64.0);
     assert_eq!(observation.lifetime_charge_watt_hours_wh, 1024.0);
     assert_eq!(observation.lifetime_discharge_amp_hours_ah, 32.0);
     assert_eq!(observation.lifetime_discharge_watt_hours_wh, 512.0);
-    assert!((observation.pressure_pa - 101_320.0).abs() < 0.01);
+    assert!((observation.pressure_pa.unwrap() - 101_320.0).abs() < 0.01);
     assert_eq!(observation.data_version, Some(7));
     assert_eq!(observation.status.as_deref(), Some("Operational"));
+}
+
+#[test]
+fn preferred_ennoid_profile_survives_failed_reads_and_resets_on_reselection() {
+    let mut service = VescBmsTelemetryService::new();
+    let mut config = support::can_configuration(1, true);
+    let route = Route::Can(42);
+    let mut node = support::routed(route, 1, 6, 5, "ENNOID-XLITE-24-V4");
+    node.identity.custom_configuration_count = 1;
+    config.reusable_inventory = Some(vec![node]);
+    begin(&mut service, config);
+    let mut payload = values_payload(2, 2, 42, None);
+    // A stock legacy reply is incomplete for 6.05. Only accept the two
+    // additional opaque state bytes after its zero pressure slot.
+    let end = payload.len();
+    payload[end - 2..].fill(0);
+    for attempt in 0..=FAILURE_THRESHOLD {
+        if attempt > 0 {
+            fire_timer(&mut service);
+        }
+        let valid = attempt == FAILURE_THRESHOLD;
+        if valid {
+            payload.extend([1, 1]);
+        }
+        complete(
+            &mut service,
+            RequestKind::Values,
+            Some(route),
+            RequestOutcome::Response,
+        );
+        let effects = service
+            .apply(Command::ReceiveValues {
+                service_generation: 1,
+                auxiliary_generation: service.snapshot().auxiliary_generation,
+                route,
+                payload: payload.clone(),
+                observed_at_epoch_ms: 77,
+            })
+            .unwrap();
+        assert!(service.snapshot().telemetry_only);
+        if valid {
+            assert_eq!(delay(&effects), POLL_INTERVAL_MS);
+            let reading = service.reliable_observation(1).unwrap();
+            assert_eq!(reading.status, None);
+            assert_eq!(reading.pressure_pa, None);
+        } else {
+            assert!(service.observation().is_none());
+            if attempt + 1 == FAILURE_THRESHOLD {
+                assert_eq!(service.snapshot().status, Status::Unavailable);
+                assert_eq!(delay(&effects), 2_000);
+            }
+        }
+    }
+    begin(&mut service, support::can_configuration(2, false));
+    assert!(!service.snapshot().telemetry_only);
+    complete(
+        &mut service,
+        RequestKind::Values,
+        Some(route),
+        RequestOutcome::Response,
+    );
+    receive_valid(&mut service, route, 88);
+    assert_eq!(
+        service.reliable_observation(2).unwrap().status.as_deref(),
+        Some("Operational")
+    );
 }
 
 #[test]

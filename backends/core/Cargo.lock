@@ -474,6 +474,9 @@ dependencies = [
 [[package]]
 name = "float-view-vesc-bms-values"
 version = "0.1.0"
+dependencies = [
+ "float-view-vesc-firmware-identity",
+]
 
 [[package]]
 name = "float-view-vesc-compatibility"

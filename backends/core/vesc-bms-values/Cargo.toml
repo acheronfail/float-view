@@ -10,3 +10,4 @@ publish = false
 path = "src/lib.rs"
 
 [dependencies]
+float-view-vesc-firmware-identity = { path = "../vesc-firmware-identity" }

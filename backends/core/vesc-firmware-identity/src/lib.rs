@@ -65,6 +65,80 @@ pub struct FirmwareIdentity {
     pub hardware_configuration_crc: Option<u32>,
 }
 
+/// Audited layouts for command 96. A configuration slot alone never grants writes.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BmsProfile {
+    Stock600,
+    Vbms32606,
+    Ennoid600,
+    Ennoid602,
+    Ennoid605,
+    Ennoid606,
+}
+
+impl BmsProfile {
+    #[must_use]
+    pub fn telemetry_only(self) -> bool {
+        !matches!(self, Self::Stock600 | Self::Vbms32606)
+    }
+}
+
+impl FirmwareIdentity {
+    /// Recognize hardware even when the release is only safe to display.
+    #[must_use]
+    pub fn is_bms(&self) -> bool {
+        self.hardware_type == BMS_HARDWARE_TYPE
+            || (self.hardware_type == 2 && self.hardware_name == "VBMS32")
+    }
+
+    /// Match exact manufacturer replies. See backends/fixtures/vesc-bms/ennoid.json.
+    #[must_use]
+    pub fn bms_profile(&self) -> Option<BmsProfile> {
+        if !self.is_bms() || self.major != 6 {
+            return None;
+        }
+        if self.hardware_type != BMS_HARDWARE_TYPE {
+            return (self.minor == 6).then_some(BmsProfile::Vbms32606);
+        }
+        let name = self.hardware_name.as_str();
+        if !name.starts_with("ENNOID") {
+            return (self.minor == 0).then_some(BmsProfile::Stock600);
+        }
+        if self.test_version != 0 || self.custom_configuration_count != 1 {
+            return None;
+        }
+        match (self.minor, name) {
+            (
+                0,
+                "ENNOID-XLITE-12" | "ENNOID-XLITE-24" | "ENNOID-XLITE-12-V2" | "ENNOID-XLITE-24-V2",
+            ) => Some(BmsProfile::Ennoid600),
+            (
+                2,
+                "ENNOID-XLITE-24-V2"
+                | "ENNOID-XLITE-24-V3"
+                | "ENNOID-XLITE-24-V4"
+                | "ENNOID-MASTER-XLITE",
+            ) => Some(BmsProfile::Ennoid602),
+            (
+                5,
+                "ENNOID-XLITE-24-V3"
+                | "ENNOID-XLITE-12-V4"
+                | "ENNOID-XLITE-24-V4"
+                | "ENNOID-XLITE-32-V4"
+                | "ENNOID-MASTER-XLITE",
+            ) => Some(BmsProfile::Ennoid605),
+            (
+                6,
+                "ENNOID-XLITE-12-V4"
+                | "ENNOID-XLITE-24-V4"
+                | "ENNOID-XLITE-32-V4"
+                | "ENNOID-MASTER-XLITE",
+            ) => Some(BmsProfile::Ennoid606),
+            _ => None,
+        }
+    }
+}
+
 impl Debug for FirmwareIdentity {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         formatter
@@ -228,11 +302,10 @@ fn encode_record(identity: &FirmwareIdentity) -> FirmwareIdentityRecordOutcome {
 /// Decode exactly one strict `COMM_FW_VERSION` payload.
 ///
 /// Pairing and capability bytes are consumed to validate layout but are not
-/// exposed. Higher-level firmware compatibility policy remains outside this
-/// structural decoder.
+/// exposed. Direct BMS endpoints must match the audited telemetry catalog.
 pub fn decode(payload: &[u8]) -> Result<FirmwareIdentity, FirmwareIdentityError> {
     let identity = decode_can_identity(payload)?;
-    if identity.hardware_type == BMS_HARDWARE_TYPE && (identity.major, identity.minor) != (6, 0) {
+    if identity.hardware_type == BMS_HARDWARE_TYPE && identity.bms_profile().is_none() {
         return Err(FirmwareIdentityError::TruncatedPayload);
     }
     Ok(identity)
@@ -580,6 +653,35 @@ mod tests {
             decode(&missing_hardware_terminator),
             Err(FirmwareIdentityError::TruncatedPayload)
         );
+    }
+
+    #[test]
+    fn ennoid_admission_requires_the_complete_audited_tuple() {
+        let mut payload = b"\0\x06\x05ENNOID-XLITE-24-V4\0".to_vec();
+        payload.extend([0; 14]);
+        payload.extend([1, 1]);
+        assert_eq!(
+            decode(&payload).unwrap().bms_profile(),
+            Some(BmsProfile::Ennoid605)
+        );
+        let len = payload.len();
+        for (index, byte) in [
+            (1, 7),
+            (2, 0),
+            (2, 4),
+            (2, 7),
+            (len - 18, b'2'),
+            (len - 3, 1),
+            (len - 1, 0),
+            (len - 1, 2),
+        ] {
+            let mut other = payload.clone();
+            other[index] = byte;
+            assert!(decode(&other).is_err());
+            assert!(decode_can_identity(&other).unwrap().bms_profile().is_none());
+        }
+        payload.push(0);
+        assert!(decode_can_identity(&payload).is_err());
     }
 
     #[test]

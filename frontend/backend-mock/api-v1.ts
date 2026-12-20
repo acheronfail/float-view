@@ -3879,6 +3879,7 @@ function compareBmsCandidates(left: BmsCandidate, right: BmsCandidate): number {
 }
 
 function validBmsState(value: BmsState): boolean {
+  if (value.telemetryOnly !== undefined && (value.telemetryOnly !== true || !value.connection)) return false;
   if (!validBmsConnection(value.connection) || value.candidates.length > 16) return false;
   if (value.candidates.some((candidate) => !validBmsConnection(candidate.connection))) return false;
   const snapshot = value.latestSnapshot;
@@ -3895,7 +3896,11 @@ function validBmsState(value: BmsState): boolean {
     )
       return false;
     const numbers = Object.entries(snapshot)
-      .filter(([key]) => !['observedAt', 'balancing', 'status', 'dataVersion'].includes(key))
+      .filter(
+        ([key, item]) =>
+          !['observedAt', 'balancing', 'status', 'dataVersion'].includes(key) &&
+          !(item === null && (key === 'icTemperatureC' || key === 'pressurePa' || key === 'stateOfHealth'))
+      )
       .flatMap(([, item]) => (Array.isArray(item) ? item : [item]));
     if (numbers.some((item) => typeof item !== 'number' || !Number.isFinite(item))) return false;
   }

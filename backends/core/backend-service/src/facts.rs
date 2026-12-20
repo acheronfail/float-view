@@ -177,15 +177,19 @@ record!(BmsCandidate { connection: Route, hardware_name: Option<String>, vesc_ve
 record!(BmsSnapshot {
     observed_at: String, total_voltage_v: f64, charge_voltage_v: f64, input_current_a: f64,
     input_ic_current_a: f64, session_amp_hours_ah: f64, session_watt_hours_wh: f64,
-    cell_voltages_v: Vec<f64>, balancing: Vec<bool>, temperatures_c: Vec<f64>, ic_temperature_c: f64,
+    cell_voltages_v: Vec<f64>, balancing: Vec<bool>, temperatures_c: Vec<f64>, ic_temperature_c: Option<f64>,
     humidity_sensor_temperature_c: f64, humidity_percent: f64, highest_cell_temperature_c: f64,
     highest_circuitry_temperature_c: f64,
-    state_of_charge: f64, state_of_health: f64, reported_can_id: u8,
+    state_of_charge: f64, state_of_health: Option<f64>, reported_can_id: u8,
     lifetime_charge_amp_hours_ah: f64, lifetime_charge_watt_hours_wh: f64,
     lifetime_discharge_amp_hours_ah: f64, lifetime_discharge_watt_hours_wh: f64,
-    pressure_pa: f64, data_version: Option<u8>, status: Option<String>,
+    pressure_pa: Option<f64>, data_version: Option<u8>, status: Option<String>,
 });
-record!(Bms { status: String, connection: Option<Route>, candidates: Vec<BmsCandidate>, latest_snapshot: Option<BmsSnapshot> });
+record!(Bms {
+    status: String, connection: Option<Route>, candidates: Vec<BmsCandidate>, latest_snapshot: Option<BmsSnapshot>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    telemetry_only: bool,
+});
 record!(ReportedFirmwareFault {
     code: u8,
     reason: String

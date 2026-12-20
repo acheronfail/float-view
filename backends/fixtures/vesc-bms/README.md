@@ -4,6 +4,18 @@
 BMS and VESC Express VBMS32 identities and command-96 values. Swift, Kotlin,
 and conformance tests consume the same cases.
 
+## ENNOID telemetry
+
+[`ennoid.json`](ennoid.json) pins the manufacturer image URL and SHA-256 for
+each identity and values pair. These are synthetic outputs from the images'
+command 0 and 96 reply routines in a Cortex-M4 emulator with zero UUID,
+CAN ID 42, 4 V per cell, cell 2 balancing, 23 and 24 °C probes, 75% charge
+and 95% health where provided. The 6.00 samples have a 28 °C IC input and
+a constant zero health slot. The 6.02 and 6.05 samples use opaque final
+bytes 0 and 1. The 6.06
+samples use data version 0 and the firmware label `Charging`. The emulator
+stopped before transmission. These fixtures cover encoding only.
+
 ## Accepted identity audit
 
 | Fixture                | Upstream source                                                         | Exact compatibility entry                                               |

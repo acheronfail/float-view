@@ -742,6 +742,19 @@ describe('deterministic mock backend', () => {
       (backend.handle({ id: 40, method: 'state.get', params: {} }) as { result: AppState }).result.activeConnection?.bms
     ).toEqual(unsupported);
 
+    const telemetryOnly: BmsState = {
+      status: 'attached',
+      telemetryOnly: true,
+      candidates: [],
+      connection: { kind: 'can', canId: 42 },
+      latestSnapshot: { ...bmsSnapshot, icTemperatureC: null, pressurePa: null },
+    };
+    backend.simulateBmsState(telemetryOnly);
+    backend.simulateBmsState({ ...telemetryOnly, latestSnapshot: { ...bmsSnapshot, pressurePa: NaN } });
+    expect(
+      (backend.handle({ id: 41, method: 'state.get', params: {} }) as { result: AppState }).result.activeConnection?.bms
+    ).toEqual(telemetryOnly);
+
     backend.simulateBmsAttached(bmsSnapshot, { kind: 'can', canId: 42 });
     const attached = (backend.handle({ id: 5, method: 'state.get', params: {} }) as { result: AppState }).result;
     expect(attached.activeConnection?.bms).toMatchObject({

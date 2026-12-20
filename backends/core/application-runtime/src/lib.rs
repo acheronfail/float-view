@@ -564,7 +564,9 @@ fn record_bms(
         bms.lifetime_discharge_watt_hours_wh,
     );
     add("bmsStateOfCharge".into(), bms.state_of_charge);
-    add("bmsStateOfHealth".into(), bms.state_of_health);
+    if let Some(health) = bms.state_of_health {
+        add("bmsStateOfHealth".into(), health);
+    }
 
     // Only the known VBMS charge indications are meaningful. Unknown or
     // legacy status must not imply an idle charger or leak free-form text.
@@ -1379,18 +1381,18 @@ mod tests {
             cell_voltages_v: vec![4.09, 4.094],
             balancing: vec![false, true],
             temperatures_c: vec![],
-            ic_temperature_c: 38.5,
+            ic_temperature_c: Some(38.5),
             humidity_sensor_temperature_c: 30.,
             humidity_percent: 35.,
             highest_cell_temperature_c: 29.25,
             state_of_charge: 0.903,
-            state_of_health: 1.,
+            state_of_health: Some(1.),
             reported_can_id: 42,
             lifetime_charge_amp_hours_ah: 110.75,
             lifetime_charge_watt_hours_wh: 6542.5,
             lifetime_discharge_amp_hours_ah: 109.5,
             lifetime_discharge_watt_hours_wh: 6467.25,
-            pressure_pa: 0.,
+            pressure_pa: Some(0.),
             data_version: Some(1),
             status: Some("CHARGING | BAL".into()),
         }
@@ -1459,6 +1461,10 @@ mod tests {
             assert!(!partial.contains_key("bmsCharging"));
             assert!(!partial.contains_key("bmsMinCellVoltageV"));
         }
+        bms.state_of_health = None;
+        let short = fields(&persisted_sample(&value, None, Some((&bms, false))));
+        assert!(!short.contains_key("bmsStateOfHealth"));
+        assert_eq!(short["bmsStateOfCharge"], 0.903);
     }
 
     #[test]

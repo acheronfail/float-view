@@ -8,6 +8,4 @@ publish = false
 
 [dependencies]
 float-view-controller-discovery = { path = "../controller-discovery" }
-
-[dev-dependencies]
 float-view-vesc-firmware-identity = { path = "../vesc-firmware-identity" }

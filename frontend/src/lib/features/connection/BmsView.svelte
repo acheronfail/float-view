@@ -18,7 +18,7 @@
 
     // VBMS32 version 1 reports five fixed readings followed by the configured cell probes.
     // https://github.com/vedderb/vesc_pkg/blob/main/vbms32/vbms32.lisp#L624-L639
-    if (dataVersion === 1 && temperaturesC.length >= 5) {
+    if (!bms.telemetryOnly && dataVersion === 1 && temperaturesC.length >= 5) {
       const [ic, coldestCell, hottestCell, mosfets, ambient, ...cellProbes] = temperaturesC;
       return [
         {
@@ -46,7 +46,7 @@
         title: null,
         readings: [
           ...temperaturesC.map((value, index) => ({ name: `Sensor ${index + 1}`, value })),
-          { name: 'IC', value: icTemperatureC },
+          ...(icTemperatureC === null ? [] : [{ name: 'IC', value: icTemperatureC }]),
           { name: 'Highest cell', value: highestCellTemperatureC },
           humiditySensor,
         ],
@@ -139,7 +139,7 @@
           <dd>{number(snapshot.totalVoltageV, 'V')}</dd>
         </div>
         <div class="rounded border border-outline p-2">
-          <dt class="text-muted">Charge target</dt>
+          <dt class="text-muted">{bms.telemetryOnly ? 'Charge voltage' : 'Charge target'}</dt>
           <dd>{number(snapshot.chargeVoltageV, 'V')}</dd>
         </div>
         <div class="rounded border border-outline p-2">
@@ -147,8 +147,12 @@
           <dd>{number(snapshot.inputCurrentA, 'A')}</dd>
         </div>
         <div class="rounded border border-outline p-2">
-          <dt class="text-muted">SoC / SoH</dt>
-          <dd>{number(snapshot.stateOfCharge * 100, '%', 1)} / {number(snapshot.stateOfHealth * 100, '%', 1)}</dd>
+          <dt class="text-muted">{snapshot.stateOfHealth === null ? 'State of charge' : 'SoC / SoH'}</dt>
+          <dd>
+            {number(snapshot.stateOfCharge * 100, '%', 1)}
+            {#if snapshot.stateOfHealth !== null}
+              / {number(snapshot.stateOfHealth * 100, '%', 1)}{/if}
+          </dd>
         </div>
       </dl>
     </section>
@@ -223,8 +227,10 @@
         <dd>{number(snapshot.inputIcCurrentA, 'A')}</dd>
         <dt class="text-muted">Humidity</dt>
         <dd>{number(snapshot.humidityPercent, '%', 1)}</dd>
-        <dt class="text-muted">Pressure</dt>
-        <dd>{number(snapshot.pressurePa / 1000, 'kPa', 1)}</dd>
+        {#if snapshot.pressurePa !== null}
+          <dt class="text-muted">Pressure</dt>
+          <dd>{number(snapshot.pressurePa / 1000, 'kPa', 1)}</dd>
+        {/if}
         <dt class="text-muted">Session</dt>
         <dd>{number(snapshot.sessionAmpHoursAh, 'Ah')} · {number(snapshot.sessionWattHoursWh, 'Wh')}</dd>
         <dt class="text-muted">Lifetime charge</dt>
@@ -243,5 +249,8 @@
     </section>
   {/if}
 
+  {#if bms.telemetryOnly}
+    <p class="text-muted">Float View can read this BMS but can’t change its settings.</p>
+  {/if}
   {@render footer?.()}
 </div>

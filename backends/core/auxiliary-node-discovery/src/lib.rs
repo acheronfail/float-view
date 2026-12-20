@@ -10,12 +10,8 @@ use std::fmt::{self, Debug, Formatter};
 pub use float_view_controller_discovery::{Generation, Route, RoutedIdentity};
 use float_view_controller_discovery::{MAX_CAN_ID, MAX_CAN_IDS, MAX_CANDIDATES};
 
-const STOCK_BMS_HARDWARE_TYPE: u8 = 1;
-const CUSTOM_MODULE_HARDWARE_TYPE: u8 = 2;
-const VESC_MAJOR: u8 = 6;
-const STOCK_BMS_MINOR: u8 = 0;
-const VBMS32_MINOR: u8 = 6;
-const VBMS32_HARDWARE_NAME: &str = "VBMS32";
+pub use float_view_vesc_firmware_identity::BmsProfile;
+
 const MAX_DISPLAY_CHARACTERS: usize = 80;
 
 /// Largest accepted normalized CAN inventory.
@@ -199,6 +195,7 @@ pub struct AuxiliaryNodeDiscovery<O> {
     active_probe: Option<Route>,
     pending_can_ids: Vec<u8>,
     discovered: Vec<RoutedIdentity>,
+    profile: Option<BmsProfile>,
 }
 
 impl<O> Default for AuxiliaryNodeDiscovery<O> {
@@ -237,6 +234,7 @@ impl<O> AuxiliaryNodeDiscovery<O> {
             active_probe: None,
             pending_can_ids: Vec::new(),
             discovered: Vec::new(),
+            profile: None,
         }
     }
 
@@ -250,6 +248,12 @@ impl<O> AuxiliaryNodeDiscovery<O> {
     #[must_use]
     pub const fn state(&self) -> &State<O> {
         &self.state
+    }
+
+    /// Profile of the selected route for this generation only.
+    #[must_use]
+    pub fn profile(&self) -> Option<BmsProfile> {
+        self.profile
     }
 
     /// Current firmware probe route, when one is pending.
@@ -268,8 +272,8 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         validate_begin(&local_identity, reusable_inventory, preferred_can_id)?;
         self.clear_next_generation();
 
-        if supports_bms(&local_identity) {
-            return Ok(self.select(Route::Direct));
+        if let Some(profile) = local_identity.identity.bms_profile() {
+            return Ok(self.select(Route::Direct, profile));
         }
 
         if let Some(can_id) = preferred_can_id {
@@ -411,6 +415,7 @@ impl<O> AuxiliaryNodeDiscovery<O> {
     fn clear_next_generation(&mut self) {
         self.generation = Generation(self.generation.0.wrapping_add(1));
         self.state = State::default();
+        self.profile = None;
         self.phase = Phase::Idle;
         self.active_probe = None;
         self.pending_can_ids.clear();
@@ -434,7 +439,9 @@ impl<O> AuxiliaryNodeDiscovery<O> {
     }
 
     fn record_bms(&mut self, value: &RoutedIdentity) -> Option<Transition> {
-        bms_supported_minor(value)?;
+        if !value.identity.is_bms() {
+            return None;
+        }
         if self.discovered.len() == MAX_BMS_CANDIDATES {
             return Some(self.fail(
                 IssueCode::TooManyBmsCandidates,
@@ -446,9 +453,9 @@ impl<O> AuxiliaryNodeDiscovery<O> {
     }
 
     fn preferred(&mut self, value: &RoutedIdentity) -> Transition {
-        if supports_bms(value) {
-            self.select(value.route)
-        } else if bms_supported_minor(value).is_some() {
+        if let Some(profile) = value.identity.bms_profile() {
+            self.select(value.route, profile)
+        } else if value.identity.is_bms() {
             self.discovered.push(value.clone());
             self.finish()
         } else {
@@ -461,13 +468,19 @@ impl<O> AuxiliaryNodeDiscovery<O> {
 
     fn finish(&mut self) -> Transition {
         // A display-only identity can never displace a supported route.
-        let supported = self.discovered.iter().any(supports_bms);
-        if supported {
+        let first_supported = self
+            .discovered
+            .iter()
+            .find_map(|node| node.identity.bms_profile());
+        if let Some(profile) = first_supported {
             self.discovered.retain(supports_bms);
+            if let [node] = self.discovered.as_slice() {
+                return self.select(node.route, profile);
+            }
         }
         self.discovered.sort_by_key(|value| route_key(value.route));
         self.state.candidates = self.discovered.iter().map(candidate).collect();
-        if !supported && !self.discovered.is_empty() {
+        if first_supported.is_none() && !self.discovered.is_empty() {
             self.phase = Phase::Complete;
             self.state.status = Status::Unsupported;
             return Transition::default();
@@ -478,7 +491,6 @@ impl<O> AuxiliaryNodeDiscovery<O> {
                 self.state.status = Status::NotFound;
                 Transition::default()
             }
-            1 => self.select(self.discovered[0].route),
             _ => {
                 self.phase = Phase::Complete;
                 self.state.status = Status::Ambiguous;
@@ -487,7 +499,8 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         }
     }
 
-    fn select(&mut self, route: Route) -> Transition {
+    fn select(&mut self, route: Route, profile: BmsProfile) -> Transition {
+        self.profile = Some(profile);
         self.phase = Phase::Selected;
         self.active_probe = None;
         self.pending_can_ids.clear();
@@ -551,21 +564,10 @@ fn valid_can_route(route: Route) -> bool {
     matches!(route, Route::Can(can_id) if can_id <= MAX_CAN_ID)
 }
 
-/// Recognize the hardware independently of its installed firmware.
-fn bms_supported_minor(value: &RoutedIdentity) -> Option<u8> {
-    match value.identity.hardware_type {
-        STOCK_BMS_HARDWARE_TYPE => Some(STOCK_BMS_MINOR),
-        CUSTOM_MODULE_HARDWARE_TYPE if value.identity.hardware_name == VBMS32_HARDWARE_NAME => {
-            Some(VBMS32_MINOR)
-        }
-        _ => None,
-    }
-}
-
-/// Exact audited VBMS compatibility policy over a routed decoded identity.
+/// Whether this identity has an audited values decoder.
 #[must_use]
 pub fn supports_bms(value: &RoutedIdentity) -> bool {
-    value.identity.major == VESC_MAJOR && bms_supported_minor(value) == Some(value.identity.minor)
+    value.identity.bms_profile().is_some()
 }
 
 fn candidate(value: &RoutedIdentity) -> Candidate {

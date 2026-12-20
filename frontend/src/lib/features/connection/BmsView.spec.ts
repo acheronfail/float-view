@@ -39,6 +39,39 @@ const attached: BmsState = {
 };
 
 describe('BMS view', () => {
+  it('keeps telemetry-only probes generic and omits missing sensors', () => {
+    const { body } = render(BmsView, {
+      props: {
+        units: 'metric',
+        bms: {
+          ...attached,
+          telemetryOnly: true,
+          latestSnapshot: { ...snapshot, icTemperatureC: null, pressurePa: null, dataVersion: 1 },
+        },
+      },
+    });
+    expect(body).toContain('Sensor 50');
+    expect(body).toContain('Float View can read this BMS');
+    expect(body).not.toMatch(/BMS chip|MOSFETs|IC temperature|Pressure|kPa/);
+  });
+
+  it('keeps charge and IC readings when firmware lacks battery health', () => {
+    const { body } = render(BmsView, {
+      props: {
+        units: 'metric',
+        bms: {
+          ...attached,
+          telemetryOnly: true,
+          latestSnapshot: { ...snapshot, pressurePa: null, stateOfHealth: null },
+        },
+      },
+    });
+    expect(body).toContain('IC temperature');
+    expect(body).toContain('State of charge');
+    expect(body).toContain('80.0 %');
+    expect(body).not.toContain('SoH');
+  });
+
   it('names version 1 temperatures and shows each reading once', () => {
     const { body } = render(BmsView, {
       props: {

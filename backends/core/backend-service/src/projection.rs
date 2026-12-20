@@ -272,6 +272,7 @@ impl BackendService {
                 }),
                 bms: f::Bms {
                     status: runtime.bms.status.as_str().into(),
+                    telemetry_only: runtime.bms.telemetry_only,
                     connection: runtime.bms.route.map(route),
                     candidates: runtime
                         .bms

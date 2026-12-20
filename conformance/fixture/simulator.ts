@@ -564,7 +564,7 @@ export class VescSimulator {
     if (command !== 96 || payload.length !== 1) {
       return this.rejectBoard(`Unsafe or unsupported BMS command ${String(command)}`);
     }
-    let response = encodeBmsValuesPayload(bms.valuesSource?.next() ?? bms.values, bms.tail);
+    let response = bms.valuesPayload ?? encodeBmsValuesPayload(bms.valuesSource?.next() ?? bms.values, bms.tail);
     response = malformedBmsResponse(response, bms.failureMode ?? 'none');
     return { response, request: { at, command, canId, kind: 'bms-values' } };
   }

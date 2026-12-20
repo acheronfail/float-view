@@ -45,18 +45,18 @@ pub struct BmsObservation {
     pub cell_voltages_v: Vec<f64>,
     pub balancing: Vec<bool>,
     pub temperatures_c: Vec<f64>,
-    pub ic_temperature_c: f64,
+    pub ic_temperature_c: Option<f64>,
     pub humidity_sensor_temperature_c: f64,
     pub humidity_percent: f64,
     pub highest_cell_temperature_c: f64,
     pub state_of_charge: f64,
-    pub state_of_health: f64,
+    pub state_of_health: Option<f64>,
     pub reported_can_id: u8,
     pub lifetime_charge_amp_hours_ah: f64,
     pub lifetime_charge_watt_hours_wh: f64,
     pub lifetime_discharge_amp_hours_ah: f64,
     pub lifetime_discharge_watt_hours_wh: f64,
-    pub pressure_pa: f64,
+    pub pressure_pa: Option<f64>,
     pub data_version: Option<u8>,
     pub status: Option<String>,
 }
@@ -79,9 +79,10 @@ impl Debug for BmsObservation {
 impl BmsObservation {
     /// Keep the firmware's cell maximum separate from circuitry temperatures.
     pub fn highest_circuitry_temperature_c(&self) -> f64 {
-        let mut highest = self
-            .ic_temperature_c
-            .max(self.humidity_sensor_temperature_c);
+        let Some(ic) = self.ic_temperature_c else {
+            return self.humidity_sensor_temperature_c;
+        };
+        let mut highest = ic.max(self.humidity_sensor_temperature_c);
         // The official VBMS version-1 package reports IC, cell min, cell max,
         // MOSFET, ambient, then cell probes. Other wire families retain their
         // dedicated IC/environment readings without guessing array semantics.
@@ -98,6 +99,7 @@ impl BmsObservation {
     }
 
     fn from_decoded(
+        profile: discovery::BmsProfile,
         decoded: &values::BmsValues<'_>,
         route: Route,
         observed_at_epoch_ms: i64,
@@ -127,7 +129,10 @@ impl BmsObservation {
             lifetime_discharge_watt_hours_wh: decoded.lifetime_discharge_watt_hours_wh,
             pressure_pa: decoded.pressure_pa,
             data_version: decoded.data_version,
-            status: decoded.status.map(str::to_owned),
+            status: match (profile, decoded.status) {
+                (discovery::BmsProfile::Ennoid606, Some("Charging")) => Some("CHARGING".into()),
+                (_, status) => status.map(str::to_owned),
+            },
         }
     }
 }
@@ -201,6 +206,7 @@ pub struct Snapshot {
     pub auxiliary_generation: AuxiliaryGeneration,
     pub scheduler_generation: Option<SchedulerGeneration>,
     pub status: Status,
+    pub telemetry_only: bool,
     pub route: Option<Route>,
     pub candidates: Vec<Candidate>,
     pub consecutive_failures: u8,
@@ -337,6 +343,10 @@ impl VescBmsTelemetryService {
             auxiliary_generation: self.discovery.generation(),
             scheduler_generation: self.scheduler_generation,
             status: state.status,
+            telemetry_only: self
+                .discovery
+                .profile()
+                .is_some_and(discovery::BmsProfile::telemetry_only),
             route: state.connection,
             candidates: state.candidates.clone(),
             consecutive_failures: self.consecutive_failures,
@@ -568,7 +578,10 @@ impl VescBmsTelemetryService {
                 return Ok(vec![Effect::Diagnostic(Diagnostic::MismatchedEvent)]);
             }
         };
-        let decoded = match values::decode(payload, expected_can_id) {
+        let Some(profile) = self.discovery.profile() else {
+            return Ok(self.stale_or_mismatched(expected));
+        };
+        let decoded = match values::decode(profile, payload, expected_can_id) {
             Ok(value) => value,
             Err(_) => {
                 let mut effects = vec![Effect::Diagnostic(Diagnostic::MalformedValues)];
@@ -576,7 +589,8 @@ impl VescBmsTelemetryService {
                 return Ok(effects);
             }
         };
-        let observation = BmsObservation::from_decoded(&decoded, route, observed_at_epoch_ms);
+        let observation =
+            BmsObservation::from_decoded(profile, &decoded, route, observed_at_epoch_ms);
         self.consecutive_failures = 0;
         self.discovery
             .accept_observation(route, auxiliary_generation, observation.clone());

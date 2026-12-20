@@ -70,6 +70,8 @@ export interface BmsConfiguration {
   pingVisible?: boolean;
   failureMode?: BmsFailureMode;
   valuesSource?: BmsValuesSource;
+  /** Replay a pinned manufacturer reply without re-encoding it as VBMS. */
+  valuesPayload?: Uint8Array;
   settings?: import('./bms-configuration.ts').BmsConfigurationModel;
 }
 

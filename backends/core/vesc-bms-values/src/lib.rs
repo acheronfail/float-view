@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+use float_view_vesc_firmware_identity::BmsProfile;
 use std::error::Error;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::str;
@@ -39,18 +40,18 @@ pub struct BmsValues<'a> {
     cell_count: usize,
     temperatures_c: [f64; MAX_TEMPERATURES],
     temperature_count: usize,
-    pub ic_temperature_c: f64,
+    pub ic_temperature_c: Option<f64>,
     pub humidity_sensor_temperature_c: f64,
     pub humidity_percent: f64,
     pub highest_cell_temperature_c: f64,
     pub state_of_charge: f64,
-    pub state_of_health: f64,
+    pub state_of_health: Option<f64>,
     pub reported_can_id: u8,
     pub lifetime_charge_amp_hours_ah: f64,
     pub lifetime_charge_watt_hours_wh: f64,
     pub lifetime_discharge_amp_hours_ah: f64,
     pub lifetime_discharge_watt_hours_wh: f64,
-    pub pressure_pa: f64,
+    pub pressure_pa: Option<f64>,
     pub data_version: Option<u8>,
     pub status: Option<&'a str>,
 }
@@ -116,6 +117,7 @@ impl Error for BmsValuesError {}
 /// scheduler. Observation time and application-state mapping remain outside
 /// this structural decoder.
 pub fn decode(
+    profile: BmsProfile,
     payload: &[u8],
     expected_can_id: Option<u8>,
 ) -> Result<BmsValues<'_>, BmsValuesError> {
@@ -158,12 +160,18 @@ pub fn decode(
         *value = reader.i16(100.0)?;
     }
 
-    let ic_temperature_c = reader.i16(100.0)?;
+    let ic = reader.i16(100.0)?;
+    let ic_temperature_c = match profile {
+        BmsProfile::Ennoid602 | BmsProfile::Ennoid605 | BmsProfile::Ennoid606 => None,
+        _ => Some(ic),
+    };
     let humidity_sensor_temperature_c = reader.i16(100.0)?;
     let humidity_percent = reader.i16(100.0)?;
     let highest_cell_temperature_c = reader.i16(100.0)?;
     let state_of_charge = reader.i16(1_000.0)?;
-    let state_of_health = reader.i16(1_000.0)?;
+    let health = reader.i16(1_000.0)?;
+    // 6.00 hard-codes a zero here, regardless of battery health.
+    let state_of_health = (profile != BmsProfile::Ennoid600).then_some(health);
     let reported_can_id = reader.u8()?;
     if reported_can_id > 253 || expected_can_id.is_some_and(|value| value != reported_can_id) {
         return Err(BmsValuesError::TruncatedPayload);
@@ -173,18 +181,35 @@ pub fn decode(
     let lifetime_charge_watt_hours_wh = reader.float32_auto()?;
     let lifetime_discharge_amp_hours_ah = reader.float32_auto()?;
     let lifetime_discharge_watt_hours_wh = reader.float32_auto()?;
-    let pressure_pa = reader.i16(0.1)?;
-
-    let (data_version, status) = if reader.remaining() == 0 {
-        (None, None)
-    } else {
-        let version = reader.u8()?;
-        let status = reader.terminated_utf8(MAX_STATUS_BYTES)?;
-        if reader.remaining() != 0 {
-            return Err(BmsValuesError::TruncatedPayload);
+    // ENNOID 6.00 and 6.02 omit pressure. Later releases reserve its slot as zero.
+    // The final two bytes in 6.02 and 6.05 are opaque, even when they happen
+    // to resemble a stock pressure or a version followed by an empty status.
+    let pressure_pa = match profile {
+        BmsProfile::Ennoid600 | BmsProfile::Ennoid602 => None,
+        BmsProfile::Ennoid605 | BmsProfile::Ennoid606 => {
+            if reader.i16(0.1)? != 0.0 {
+                return Err(BmsValuesError::TruncatedPayload);
+            }
+            None
         }
-        (Some(version), Some(status))
+        _ => Some(reader.i16(0.1)?),
     };
+    let (data_version, status) = match profile {
+        BmsProfile::Ennoid600 => (None, None),
+        BmsProfile::Ennoid602 | BmsProfile::Ennoid605 => {
+            reader.u8()?;
+            reader.u8()?;
+            (None, None)
+        }
+        BmsProfile::Stock600 | BmsProfile::Vbms32606 if reader.remaining() == 0 => (None, None),
+        _ => (
+            Some(reader.u8()?),
+            Some(reader.terminated_utf8(MAX_STATUS_BYTES)?),
+        ),
+    };
+    if reader.remaining() != 0 {
+        return Err(BmsValuesError::TruncatedPayload);
+    }
 
     let fixed_values = [
         total_voltage_v,
@@ -193,19 +218,21 @@ pub fn decode(
         input_ic_current_a,
         session_amp_hours_ah,
         session_watt_hours_wh,
-        ic_temperature_c,
         humidity_sensor_temperature_c,
         humidity_percent,
         highest_cell_temperature_c,
         state_of_charge,
-        state_of_health,
         lifetime_charge_amp_hours_ah,
         lifetime_charge_watt_hours_wh,
         lifetime_discharge_amp_hours_ah,
         lifetime_discharge_watt_hours_wh,
-        pressure_pa,
     ];
-    if fixed_values.into_iter().any(|value| !value.is_finite())
+    if fixed_values
+        .into_iter()
+        .chain(state_of_health)
+        .chain(ic_temperature_c)
+        .chain(pressure_pa)
+        .any(|value| !value.is_finite())
         || cell_voltages_v[..cell_count]
             .iter()
             .chain(&temperatures_c[..temperature_count])
@@ -335,6 +362,56 @@ mod tests {
         assert_eq!(extended.status, Some("OK"));
     }
 
+    fn decode(payload: &[u8], can_id: Option<u8>) -> Result<BmsValues<'_>, BmsValuesError> {
+        super::decode(BmsProfile::Stock600, payload, can_id)
+    }
+
+    #[test]
+    fn ennoid_release_images_decode_only_with_complete_endings() {
+        use float_view_vesc_firmware_identity as firmware;
+        let cases = include_str!("../../../fixtures/vesc-bms/ennoid.json");
+        let mut count = 0;
+        for case in cases.split("\"hardwareName\":").skip(1) {
+            let identity = hex_bytes(json_string(case, "identityHex"));
+            let direct = firmware::decode(&identity).unwrap();
+            assert_eq!(firmware::decode_can_identity(&identity).unwrap(), direct);
+            let profile = direct.bms_profile().unwrap();
+            assert!(profile.telemetry_only());
+            let mut packet = hex_bytes(json_string(case, "valuesHex"));
+            let values = super::decode(profile, &packet, Some(42)).unwrap();
+            let cells = values.cell_voltages_v().len();
+            assert_eq!(values.cell_voltages_v(), vec![4.0; cells]);
+            assert_eq!(values.total_voltage_v, cells as f64 * 4.0);
+            assert_eq!(values.input_current_a, -1.5);
+            assert_eq!(values.balancing().iter().filter(|b| **b).count(), 1);
+            assert!(values.balancing()[1]);
+            assert_eq!(values.temperatures_c(), [23.0, 24.0]);
+            assert_eq!(values.humidity_sensor_temperature_c, 25.0);
+            assert_eq!(values.highest_cell_temperature_c, 27.0);
+            assert_eq!(values.state_of_charge, 0.75);
+            assert_eq!(values.state_of_health, (direct.minor != 0).then_some(0.95));
+            assert_eq!(values.ic_temperature_c, (direct.minor == 0).then_some(28.0));
+            assert_eq!(values.pressure_pa, None);
+            let extended = direct.minor == 6;
+            assert_eq!(values.data_version, extended.then_some(0));
+            assert_eq!(values.status, extended.then_some("Charging"));
+            assert!(super::decode(profile, &packet, Some(43)).is_err());
+            for end in 0..packet.len() {
+                assert!(super::decode(profile, &packet[..end], None).is_err());
+            }
+            if direct.minor >= 5 {
+                let pressure_offset = 56 + 3 * cells + 4;
+                packet[pressure_offset] = 1;
+                assert!(super::decode(profile, &packet, None).is_err());
+                packet[pressure_offset] = 0;
+            }
+            packet.push(0);
+            assert!(super::decode(profile, &packet, None).is_err());
+            count += 1;
+        }
+        assert_eq!(count, 17);
+    }
+
     fn assert_typical_values(values: &BmsValues<'_>) {
         assert_eq!(values.total_voltage_v, 50.4);
         assert_eq!(values.charge_voltage_v, 54.6);
@@ -345,18 +422,18 @@ mod tests {
         assert_eq!(values.cell_voltages_v(), [4.2, 4.19, 4.18]);
         assert_eq!(values.balancing(), [true, false, true]);
         assert_eq!(values.temperatures_c(), [25.5, 26.25]);
-        assert_eq!(values.ic_temperature_c, 27.5);
+        assert_eq!(values.ic_temperature_c, Some(27.5));
         assert_eq!(values.humidity_sensor_temperature_c, 24.75);
         assert_eq!(values.humidity_percent, 52.5);
         assert_eq!(values.highest_cell_temperature_c, 29.25);
         assert_eq!(values.state_of_charge, 0.875);
-        assert_eq!(values.state_of_health, 0.95);
+        assert_eq!(values.state_of_health, Some(0.95));
         assert_eq!(values.reported_can_id, 42);
         assert_eq!(values.lifetime_charge_amp_hours_ah, 64.0);
         assert_eq!(values.lifetime_charge_watt_hours_wh, 1_024.0);
         assert_eq!(values.lifetime_discharge_amp_hours_ah, 32.0);
         assert_eq!(values.lifetime_discharge_watt_hours_wh, 512.0);
-        assert!((values.pressure_pa - 101_320.0).abs() < 0.001);
+        assert!((values.pressure_pa.unwrap() - 101_320.0).abs() < 0.001);
     }
 
     #[test]

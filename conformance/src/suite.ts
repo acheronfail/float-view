@@ -2306,7 +2306,13 @@ export function assertState(state: AppState) {
     'controller candidates exposed a private UUID'
   );
 
-  assert.deepEqual(Object.keys(active.bms).sort(), ['candidates', 'connection', 'latestSnapshot', 'status']);
+  const bmsKeys = ['candidates', 'connection', 'latestSnapshot', 'status'];
+  if (active.bms.telemetryOnly === true) {
+    assert.ok(active.bms.connection);
+    assert.equal(active.bmsConfiguration, null);
+    bmsKeys.push('telemetryOnly');
+  }
+  assert.deepEqual(Object.keys(active.bms).sort(), bmsKeys);
   assert.ok(
     ['discovering', 'not_found', 'unsupported', 'attached', 'unavailable', 'ambiguous'].includes(active.bms.status)
   );
@@ -2336,7 +2342,9 @@ export function assertState(state: AppState) {
     assert.equal(snapshot.balancing.length, snapshot.cellVoltagesV.length);
     assert.ok(snapshot.temperaturesC.length <= 50);
     assert.ok(Number.isFinite(snapshot.highestCircuitryTemperatureC));
-    assert.ok(snapshot.highestCircuitryTemperatureC >= snapshot.icTemperatureC);
+    if (snapshot.icTemperatureC !== null) assert.ok(snapshot.highestCircuitryTemperatureC >= snapshot.icTemperatureC);
+    assert.ok(snapshot.pressurePa === null || Number.isFinite(snapshot.pressurePa));
+    assert.ok(snapshot.stateOfHealth === null || Number.isFinite(snapshot.stateOfHealth));
     assert.ok(snapshot.highestCircuitryTemperatureC >= snapshot.humiditySensorTemperatureC);
     assert.ok([...snapshot.cellVoltagesV, ...snapshot.temperaturesC].every(Number.isFinite));
     assert.ok(snapshot.balancing.every((value) => typeof value === 'boolean'));
