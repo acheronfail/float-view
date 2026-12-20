@@ -107,7 +107,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             };
             if (mode === 'ennoid') {
               const bms = state.activeConnection.bms;
-              bms.telemetryOnly = true;
+              bms.ennoid = true;
               bms.latestSnapshot.pressurePa = null;
               bms.latestSnapshot.icTemperatureC = null;
               bms.latestSnapshot.highestCircuitryTemperatureC = 35.1;
@@ -295,9 +295,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal((await temperatures.boundingBox())!.height, height);
       mode = 'ennoid';
       await shortcut.tap();
-      await dialog.getByText(/Float View can read this BMS/).waitFor();
+      await dialog.getByText('Connect directly to the BMS over Bluetooth to edit its settings.').waitFor();
       await dialog.getByRole('progressbar', { name: 'Sensor 1 temperature', exact: true }).waitFor();
-      assert.doesNotMatch(await dialog.innerText(), /Connect directly|Pressure|BMS chip|BMS configuration/);
+      assert.doesNotMatch(await dialog.innerText(), /Pressure|BMS chip/);
       await dialog.getByRole('button', { name: 'Done', exact: true }).tap();
       await dialog.waitFor({ state: 'hidden' });
       mode = 'unsupported';

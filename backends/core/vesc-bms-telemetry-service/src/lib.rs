@@ -206,7 +206,7 @@ pub struct Snapshot {
     pub auxiliary_generation: AuxiliaryGeneration,
     pub scheduler_generation: Option<SchedulerGeneration>,
     pub status: Status,
-    pub telemetry_only: bool,
+    pub ennoid: bool,
     pub route: Option<Route>,
     pub candidates: Vec<Candidate>,
     pub consecutive_failures: u8,
@@ -343,10 +343,10 @@ impl VescBmsTelemetryService {
             auxiliary_generation: self.discovery.generation(),
             scheduler_generation: self.scheduler_generation,
             status: state.status,
-            telemetry_only: self
+            ennoid: self
                 .discovery
                 .profile()
-                .is_some_and(discovery::BmsProfile::telemetry_only),
+                .is_some_and(discovery::BmsProfile::ennoid),
             route: state.connection,
             candidates: state.candidates.clone(),
             consecutive_failures: self.consecutive_failures,

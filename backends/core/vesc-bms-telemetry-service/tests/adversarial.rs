@@ -236,7 +236,7 @@ fn preferred_ennoid_profile_survives_failed_reads_and_resets_on_reselection() {
                 observed_at_epoch_ms: 77,
             })
             .unwrap();
-        assert!(service.snapshot().telemetry_only);
+        assert!(service.snapshot().ennoid);
         if valid {
             assert_eq!(delay(&effects), POLL_INTERVAL_MS);
             let reading = service.reliable_observation(1).unwrap();
@@ -251,7 +251,7 @@ fn preferred_ennoid_profile_survives_failed_reads_and_resets_on_reselection() {
         }
     }
     begin(&mut service, support::can_configuration(2, false));
-    assert!(!service.snapshot().telemetry_only);
+    assert!(!service.snapshot().ennoid);
     complete(
         &mut service,
         RequestKind::Values,

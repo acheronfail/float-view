@@ -46,6 +46,16 @@ name. The value bytes include the wire signature, and `5f` is the acknowledgemen
 emitted by both command handlers. The mock's groups and editor metadata come
 from the embedded XML, and its typed values come from the encoded fixture bytes.
 
+[ENNOID configuration](ennoid-configuration.json) uses the same pinned images
+as [ENNOID telemetry](#ennoid-telemetry). Each release produced identical
+slot-zero configuration vectors across its listed models. In Unicorn 2.1.4
+(Cortex-M4), assemble command 92 in 400-byte chunks, read defaults with 94,
+set the ID to 42 via 95 and read current via 93. Enable the buzzer for the
+write example. Values include the signature and omit the command and slot.
+The firmware emits a single-byte acknowledgement. The emulator supplies
+temporary RAM and skips peripheral, flash and transport calls. The vectors
+verify the in-memory configuration path only.
+
 ## VESC Express 7.00 audit boundary
 
 The offline checkout was inspected at

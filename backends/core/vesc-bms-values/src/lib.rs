@@ -376,7 +376,7 @@ mod tests {
             let direct = firmware::decode(&identity).unwrap();
             assert_eq!(firmware::decode_can_identity(&identity).unwrap(), direct);
             let profile = direct.bms_profile().unwrap();
-            assert!(profile.telemetry_only());
+            assert!(profile.ennoid());
             let mut packet = hex_bytes(json_string(case, "valuesHex"));
             let values = super::decode(profile, &packet, Some(42)).unwrap();
             let cells = values.cell_voltages_v().len();

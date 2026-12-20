@@ -39,19 +39,19 @@ const attached: BmsState = {
 };
 
 describe('BMS view', () => {
-  it('keeps telemetry-only probes generic and omits missing sensors', () => {
+  it('keeps ENNOID probes generic and omits missing sensors', () => {
     const { body } = render(BmsView, {
       props: {
         units: 'metric',
         bms: {
           ...attached,
-          telemetryOnly: true,
+          ennoid: true,
           latestSnapshot: { ...snapshot, icTemperatureC: null, pressurePa: null, dataVersion: 1 },
         },
       },
     });
     expect(body).toContain('Sensor 50');
-    expect(body).toContain('Float View can read this BMS');
+    expect(body).toContain('Charge voltage');
     expect(body).not.toMatch(/BMS chip|MOSFETs|IC temperature|Pressure|kPa/);
   });
 
@@ -61,7 +61,7 @@ describe('BMS view', () => {
         units: 'metric',
         bms: {
           ...attached,
-          telemetryOnly: true,
+          ennoid: true,
           latestSnapshot: { ...snapshot, pressurePa: null, stateOfHealth: null },
         },
       },

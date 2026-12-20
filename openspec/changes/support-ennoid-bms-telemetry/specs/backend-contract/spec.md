@@ -58,8 +58,8 @@ Every non-null active connection snapshot SHALL contain required `deviceKind` eq
 - **WHEN** discovery reports `unsupported`
 - **THEN** the connection and latest snapshot are null and candidates contain one to sixteen CAN-ID-sorted display-safe identities without UUIDs
 
-#### Scenario: Telemetry-only firmware
+#### Scenario: ENNOID firmware
 
-- **WHEN** the selected profile supports telemetry only
-- **THEN** the backend SHALL include `telemetryOnly: true` for that selection and omit the flag otherwise
+- **WHEN** the selected profile uses ENNOID telemetry
+- **THEN** the backend SHALL include `ennoid: true` for that selection and omit the flag otherwise
 - **AND** `icTemperatureC`, `stateOfHealth` and `pressurePa` are null when the firmware has no such readings

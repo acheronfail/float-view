@@ -78,8 +78,11 @@ pub enum BmsProfile {
 
 impl BmsProfile {
     #[must_use]
-    pub fn telemetry_only(self) -> bool {
-        !matches!(self, Self::Stock600 | Self::Vbms32606)
+    pub fn ennoid(self) -> bool {
+        matches!(
+            self,
+            Self::Ennoid600 | Self::Ennoid602 | Self::Ennoid605 | Self::Ennoid606
+        )
     }
 }
 

@@ -188,7 +188,7 @@ record!(BmsSnapshot {
 record!(Bms {
     status: String, connection: Option<Route>, candidates: Vec<BmsCandidate>, latest_snapshot: Option<BmsSnapshot>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    telemetry_only: bool,
+    ennoid: bool,
 });
 record!(ReportedFirmwareFault {
     code: u8,

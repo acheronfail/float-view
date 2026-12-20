@@ -626,6 +626,9 @@ export function refloatNumericInput(field: RefloatConfigurationField, input: str
 
 export function formatRefloatValue(value: RefloatConfigurationValue, field?: RefloatConfigurationField): string {
   if (value.type === 'boolean') return value.value ? 'On' : 'Off';
+  if (value.type === 'integer' && field?.type === 'bitfield' && field.choices.length === 8) {
+    return field.choices.filter((_, index) => value.value & (1 << index)).join(', ') || 'None';
+  }
   if (value.type === 'integer' && field?.type === 'enum') return field.choices[value.value] ?? String(value.value);
   if (field && (value.type === 'double' || value.type === 'integer')) {
     const suffix = refloatNumericEditor(field).suffix;

@@ -3879,7 +3879,7 @@ function compareBmsCandidates(left: BmsCandidate, right: BmsCandidate): number {
 }
 
 function validBmsState(value: BmsState): boolean {
-  if (value.telemetryOnly !== undefined && (value.telemetryOnly !== true || !value.connection)) return false;
+  if (value.ennoid !== undefined && (value.ennoid !== true || !value.connection)) return false;
   if (!validBmsConnection(value.connection) || value.candidates.length > 16) return false;
   if (value.candidates.some((candidate) => !validBmsConnection(candidate.connection))) return false;
   const snapshot = value.latestSnapshot;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { BmsConfigurationModel, bmsConfigurationFixtures } from '../fixture/bms-configuration.ts';
+import { BmsConfigurationModel, bmsConfigurationFixtures, ennoidSettings } from '../fixture/bms-configuration.ts';
+import { ennoidNode } from './support/ennoid.ts';
 import { encodeBmsFirmwarePayload } from '../fixture/bms.ts';
 import { FrameAssembler } from '../fixture/frame.ts';
 import { canonicalCanBms, canonicalDirectBms, softwareBmsScenarios } from '../fixture/scenarios.ts';
@@ -217,30 +217,21 @@ for (const scenario of ['direct-controller-plus-can-vbms', 'express-plus-control
   );
 }
 
-const ennoid: { hardwareName: string; minor: number; identityHex: string; valuesHex: string }[] = JSON.parse(
-  readFileSync(new URL('../../backends/fixtures/vesc-bms/ennoid.json', import.meta.url), 'utf8')
-);
-
 for (const [scenario, hardwareName, minor] of [
   ['direct-controller-plus-can-vbms', 'ENNOID-XLITE-24-V4', 5],
   ['express-plus-controller-and-vbms', 'ENNOID-MASTER-XLITE', 2],
   ['standalone-direct-vbms', 'ENNOID-XLITE-12-V4', 6],
+  ['standalone-direct-vbms', 'ENNOID-XLITE-24-V4', 5],
+  ['standalone-direct-vbms', 'ENNOID-MASTER-XLITE', 2],
   ['standalone-direct-vbms', 'ENNOID-XLITE-12-V2', 0],
 ] as const) {
-  test(`${scenario} reads ${hardwareName} 6.0${minor} without configuration`, { timeout: 60_000 }, async () => {
+  test(`${scenario} ${hardwareName} 6.0${minor} telemetry and settings`, { timeout: 60_000 }, async () => {
     const direct = scenario === 'standalone-direct-vbms';
-    const packet = ennoid.find((entry) => entry.hardwareName === hardwareName && entry.minor === minor)!;
-    const firmware = {
-      ...canonicalDirectBms.firmware,
-      hardwareName,
-      minor,
-      payload: Buffer.from(packet.identityHex, 'hex'),
-    };
-    const node = {
-      ...(direct ? canonicalDirectBms : canonicalCanBms),
-      firmware,
-      valuesPayload: Buffer.from(packet.valuesHex, 'hex'),
-    };
+    const version = '6.0' + minor;
+    const settings = ennoidSettings[version]!;
+    const model = new BmsConfigurationModel(settings);
+    const node = ennoidNode(hardwareName, minor, direct, model);
+    const firmware = node.firmware;
     const assembler = new FrameAssembler();
     const requests: number[][] = [];
     const target = makeDirectTarget({
@@ -264,10 +255,13 @@ for (const [scenario, hardwareName, minor] of [
       const active = state.activeConnection!;
       assert.equal(active.deviceKind, direct ? 'bms' : 'board');
       assert.equal(active.state, 'ready');
-      assert.equal(active.bms.telemetryOnly, true);
+      assert.equal(active.bms.ennoid, true);
       assert.deepEqual(active.bms.connection, direct ? { kind: 'direct' } : { kind: 'can', canId: 42 });
-      assert.equal(active.bmsConfiguration, null);
-      await assert.rejects(client.request('bms.configuration.open', {}), hasError('invalid_state'));
+      if (direct) assert.ok(active.bmsConfiguration);
+      else {
+        assert.equal(active.bmsConfiguration, null);
+        await assert.rejects(client.request('bms.configuration.open', {}), hasError('invalid_state'));
+      }
       const reading = active.bms.latestSnapshot!;
       assert.equal(reading.icTemperatureC, minor === 0 ? 28 : null);
       assert.equal(reading.stateOfHealth, minor === 0 ? null : 0.95);
@@ -277,13 +271,111 @@ for (const [scenario, hardwareName, minor] of [
       assert.equal(reading.status, minor === 6 ? 'CHARGING' : null);
       assert.equal(reading.dataVersion, minor === 6 ? 0 : null);
       assert.equal(reading.balancing[1], true);
-      assert.deepEqual(reading.cellVoltagesV, Array(direct ? 12 : 24).fill(4));
+      assert.deepEqual(reading.cellVoltagesV, Array(hardwareName.includes('-12-') ? 12 : 24).fill(4));
       const traffic = direct
         ? requests
         : requests.filter(([cmd, id]) => cmd === 34 && id === 42).map((p) => p.slice(2));
       assert.deepEqual(traffic[0], [0]);
       assert.ok(traffic.length > 1);
       for (const request of traffic.slice(1)) assert.deepEqual(request, [96]);
+      if (!direct) return;
+
+      const summary = await client.request('bms.configuration.open', {});
+      assert.equal(summary.schemaFingerprint, settings.fingerprint);
+      assert.equal(summary.wireSignature, settings.signature);
+      assert.equal(summary.packageVersion, version);
+      const { connectionGeneration } = summary;
+      const names = new Set<string>();
+      let cursor: string | null = null;
+      do {
+        const page: BackendResult<'bms.configuration.schema'> = await client.request('bms.configuration.schema', {
+          connectionGeneration,
+          cursor,
+        });
+        for (const field of page.fields) names.add(field.name);
+        cursor = page.nextCursor;
+      } while (cursor);
+      assert.deepEqual(names, new Set(settings.fieldOrder));
+      const current = await client.request('bms.configuration.read', { connectionGeneration, source: 'current' });
+      const defaults = await client.request('bms.configuration.read', { connectionGeneration, source: 'default' });
+      assert.deepEqual(current.values.controller_id, { type: 'integer', value: 42 });
+      assert.deepEqual(defaults.values.controller_id, { type: 'integer', value: 10 });
+      assert.equal(model.writes, 0);
+      const request = {
+        connectionGeneration,
+        packageVersion: version,
+        schemaFingerprint: settings.fingerprint,
+        wireSignature: settings.signature,
+        baseRevision: current.revision,
+        values: { ...current.values, buzzer: { type: 'integer' as const, value: 1 } },
+      };
+      await assert.rejects(client.request('bms.configuration.write', { ...request, wireSignature: 0 }));
+      assert.equal(model.writes, 0);
+      const written = await client.request('bms.configuration.write', request);
+      assert.equal(written.matches, true);
+      assert.deepEqual(written.values, request.values);
+      assert.deepEqual(
+        requests.filter(([code]) => code === 95),
+        [[95, 0, ...Buffer.from(settings.write, 'hex')]]
+      );
+      assert.equal(model.writes, 1);
+      if (minor === 0) {
+        // This 6.00 image reports two sensors after requesting one on a two-IC pack.
+        model.readbackOverride = Buffer.from(settings.write, 'hex');
+        model.readbackOverride[8] = 2;
+        const adjusted = await client.request('bms.configuration.write', {
+          ...request,
+          baseRevision: written.revision,
+          values: { ...written.values, temp_num: { type: 'integer', value: 1 } },
+        });
+        assert.equal(adjusted.matches, false);
+        assert.deepEqual(adjusted.changedFields, ['temp_num']);
+        assert.deepEqual(adjusted.values.temp_num, { type: 'integer', value: 2 });
+      }
+      if (minor === 2) {
+        model.writeMode = 'refuse';
+        const start = requests.length;
+        await assert.rejects(
+          client.request(
+            'bms.configuration.write',
+            {
+              ...request,
+              baseRevision: written.revision,
+              values: current.values,
+            },
+            8000
+          ),
+          hasError('unavailable')
+        );
+        const reread = await client.request('bms.configuration.read', {
+          connectionGeneration,
+          source: 'current',
+          refresh: true,
+        });
+        assert.deepEqual(reread.values, written.values);
+        assert.deepEqual(
+          requests
+            .slice(start)
+            .map(([cmd]) => cmd)
+            .filter((cmd) => cmd !== 96),
+          [95, 93]
+        );
+      }
+      if (minor === 6 || minor === 5) {
+        await client.request('device.disconnect', {});
+        await client.waitForState((state) => state.activeConnection === null);
+        node.settings = new BmsConfigurationModel(minor === 6 ? '6.06' : ennoidSettings['6.02']!);
+        await client.request('bluetooth.scan', { timeoutMs: 5000 });
+        const next = await client.waitForState((state) => state.discoveredDevices.length > 0);
+        await client.request('device.connect', {
+          deviceId: next.discoveredDevices[0]!.deviceId,
+          trackingMode: 'guest',
+        });
+        await client.waitForState((state) => state.activeConnection?.bms.status === 'attached');
+        const start = requests.length;
+        await assert.rejects(client.request('bms.configuration.open', {}), hasError('unavailable'));
+        assert.ok(requests.slice(start).every(([code]) => code === 92 || code === 96));
+      }
     } finally {
       client.close();
       await target.stop();

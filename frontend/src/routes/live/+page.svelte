@@ -891,7 +891,7 @@
       {#snippet footer()}
         {#if connection?.bms.status === 'unsupported'}
           <Diagnostics />
-        {:else if connection?.bms.connection && !connection.bms.telemetryOnly}
+        {:else if connection?.bms.connection}
           <aside class="flex items-start gap-3 rounded-lg border border-outline bg-elevated p-3">
             <Icon name="info" class="mt-0.5 size-4 shrink-0 text-muted" />
             <div>

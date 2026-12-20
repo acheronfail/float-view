@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { RefloatConfigurationField, RefloatConfigurationValue } from '../../frontend/src/lib/backend/contract.ts';
 
 type Firmware = '6.00' | '6.06';
-interface Fixture {
+interface WireFixture {
   fingerprint: string;
   signature: number;
   schema: string;
@@ -12,7 +12,10 @@ interface Fixture {
   ack: string;
   fieldOrder: string[];
   wireWidths: number[];
-  pages: { group: string; subgroup: string; fields: RefloatConfigurationField[] }[];
+  pages?: { group: string; subgroup: string; fields: RefloatConfigurationField[] }[];
+}
+interface Fixture extends WireFixture {
+  pages: NonNullable<WireFixture['pages']>;
   currentValues: Record<string, RefloatConfigurationValue>;
   defaultValues: Record<string, RefloatConfigurationValue>;
 }
@@ -21,23 +24,29 @@ export const bmsConfigurationFixtures: Record<Firmware, Fixture> = JSON.parse(
   readFileSync(new URL('../../backends/fixtures/vesc-bms/configuration.json', import.meta.url), 'utf8')
 );
 
+export const ennoidSettings: Record<string, WireFixture> = JSON.parse(
+  readFileSync(new URL('../../backends/fixtures/vesc-bms/ennoid-configuration.json', import.meta.url), 'utf8')
+);
+
 /** Opt-in for the standalone simulator. Board BMS fixtures still reject configuration. */
 export class BmsConfigurationModel {
-  private readonly fixture: Fixture;
+  private readonly fixture: WireFixture;
   private readonly schema: Uint8Array;
   private readonly defaults: Uint8Array;
   private readonly stringLimits: Map<string, number>;
   private current: Uint8Array;
   writes = 0;
-  writeMode: 'apply' | 'ignore' | 'dropAck' = 'apply';
+  readbackOverride?: Uint8Array;
+  writeMode: 'apply' | 'ignore' | 'dropAck' | 'refuse' = 'apply';
 
-  constructor(version: Firmware) {
-    this.fixture = bmsConfigurationFixtures[version];
+  constructor(version: Firmware | WireFixture) {
+    const fixture = typeof version === 'string' ? bmsConfigurationFixtures[version] : version;
+    this.fixture = fixture;
     this.schema = Buffer.from(this.fixture.schema, 'base64');
     this.defaults = Buffer.from(this.fixture.defaults, 'hex');
     this.current = Buffer.from(this.fixture.current, 'hex');
     this.stringLimits = new Map(
-      this.fixture.pages.flatMap((page) =>
+      (fixture.pages ?? []).flatMap((page) =>
         page.fields.flatMap((field) => (field.maxStringBytes === undefined ? [] : [[field.name, field.maxStringBytes]]))
       )
     );
@@ -63,7 +72,8 @@ export class BmsConfigurationModel {
       return Uint8Array.of(command, 0, ...(command === 93 ? this.current : this.defaults));
     if (command !== 95 || !this.validValues(payload.subarray(2))) throw new Error('Invalid BMS configuration request');
     this.writes++;
-    if (this.writeMode !== 'ignore') this.current = payload.slice(2);
+    if (this.writeMode === 'refuse') return undefined;
+    if (this.writeMode !== 'ignore') this.current = this.readbackOverride ?? payload.slice(2);
     return this.writeMode === 'dropAck' ? undefined : Buffer.from(this.fixture.ack, 'hex');
   }
 

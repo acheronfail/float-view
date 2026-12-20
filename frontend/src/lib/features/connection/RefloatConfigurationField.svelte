@@ -1,4 +1,6 @@
 <script lang="ts">
+  import PressButton from '$lib/ui/PressButton.svelte';
+  import ToggleIndicator from '$lib/ui/ToggleIndicator.svelte';
   import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
   import type { RefloatConfigurationField, RefloatConfigurationValue } from '$lib/backend/contract';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
@@ -104,6 +106,29 @@
         describedby={error ? errorId : undefined}
         onchange={(value) => onchange({ type: 'integer', value })}
       />
+    </div>
+  {:else if field.type === 'bitfield' && field.choices.length === 8 && value?.type === 'integer'}
+    {@const mask = value.value}
+    <div
+      role="group"
+      aria-label={label}
+      aria-describedby={error ? errorId : undefined}
+      class="mt-2 grid grid-cols-2 gap-2"
+    >
+      {#each field.choices as choice, index (index)}
+        {@const bit = 1 << index}
+        {@const checked = (mask & bit) !== 0}
+        <PressButton
+          role="switch"
+          aria-checked={checked}
+          class="flex min-h-11 touch-manipulation items-center justify-between gap-2 rounded-md border border-outline px-3 disabled:opacity-50"
+          {disabled}
+          onactivate={() => onchange({ type: 'integer', value: mask ^ bit })}
+        >
+          {choice}
+          <ToggleIndicator {checked} />
+        </PressButton>
+      {/each}
     </div>
   {:else if field.type === 'string'}
     <input

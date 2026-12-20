@@ -1706,11 +1706,14 @@ impl ConnectionApplicationCoordinator {
         self.standalone_bms = true;
         if identity.custom_configuration_count > 0 {
             // Standalone activation already checked the exact supported BMS tuple.
-            self.bms_configuration = match identity.bms_profile() {
-                Some(firmware::BmsProfile::Stock600) => Some(configuration::BmsProfile::Stock600),
-                Some(firmware::BmsProfile::Vbms32606) => Some(configuration::BmsProfile::Vbms32606),
-                _ => None,
-            };
+            self.bms_configuration = identity.bms_profile().map(|profile| match profile {
+                firmware::BmsProfile::Stock600 => configuration::BmsProfile::Stock600,
+                firmware::BmsProfile::Vbms32606 => configuration::BmsProfile::Vbms32606,
+                firmware::BmsProfile::Ennoid600 => configuration::BmsProfile::Ennoid600,
+                firmware::BmsProfile::Ennoid602 => configuration::BmsProfile::Ennoid602,
+                firmware::BmsProfile::Ennoid605 => configuration::BmsProfile::Ennoid605,
+                firmware::BmsProfile::Ennoid606 => configuration::BmsProfile::Ennoid606,
+            });
         }
         self.phase = Phase::Ready;
         self.awaiting_activation = None;

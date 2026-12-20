@@ -418,8 +418,8 @@ export interface BmsSnapshot {
 }
 
 export interface BmsState {
-  /** Selected firmware permits readings only, even over direct Bluetooth. */
-  telemetryOnly?: true;
+  /** ENNOID charge voltage and numbered sensor layout. Settings availability comes from bmsConfiguration. */
+  ennoid?: true;
   status: BmsStatus;
   connection: BmsConnection | null;
   candidates: BmsCandidate[];

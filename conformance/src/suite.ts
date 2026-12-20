@@ -2307,10 +2307,11 @@ export function assertState(state: AppState) {
   );
 
   const bmsKeys = ['candidates', 'connection', 'latestSnapshot', 'status'];
-  if (active.bms.telemetryOnly === true) {
+  if (active.bms.ennoid === true) {
     assert.ok(active.bms.connection);
-    assert.equal(active.bmsConfiguration, null);
-    bmsKeys.push('telemetryOnly');
+    if (active.bms.connection.kind === 'can') assert.equal(active.bmsConfiguration, null);
+    bmsKeys.push('ennoid');
+    bmsKeys.sort();
   }
   assert.deepEqual(Object.keys(active.bms).sort(), bmsKeys);
   assert.ok(

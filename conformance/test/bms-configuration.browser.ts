@@ -4,11 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
-import { BmsConfigurationModel, bmsConfigurationFixtures } from '../fixture/bms-configuration.ts';
+import { BmsConfigurationModel, bmsConfigurationFixtures, ennoidSettings } from '../fixture/bms-configuration.ts';
 import { FrameAssembler } from '../fixture/frame.ts';
 import { canonicalCanBms, softwareBmsScenarios } from '../fixture/scenarios.ts';
 import { ConformanceClient } from '../src/client.ts';
 import { makeDirectTarget } from '../targets/direct.ts';
+import { ennoidNode } from './support/ennoid.ts';
 import { dragFromControl } from './support/drag-from-control.ts';
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
@@ -146,6 +147,70 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await browser.close();
       await target.stop();
       await rm(storageRoot, { recursive: true, force: true });
+    }
+  });
+
+  test(`${name}: ENNOID sensor switches and firmware defaults`, { timeout: 90_000 }, async () => {
+    const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
+    const model = new BmsConfigurationModel(ennoidSettings['6.05']!);
+    const localBms = ennoidNode('ENNOID-XLITE-24-V4', 5, true, model);
+    const board = {
+      ...softwareBmsScenarios['standalone-direct-vbms'].board,
+      advertisedName: 'ENNOID',
+      transport: localBms.firmware,
+      localBms,
+    };
+    const target = makeDirectTarget({ board, onSpeech: () => assert.fail('Unexpected speech') });
+    const browser = await engine.launch();
+    let client: ConformanceClient | undefined;
+    try {
+      const endpoint = await target.start();
+      const page = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        reducedMotion: 'reduce',
+      });
+      page.setDefaultTimeout(12000);
+      if (name === 'chromium')
+        await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
+      await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+      client = await ConformanceClient.open(endpoint.url, endpoint.origin);
+      const state = await client.request('state.get', {});
+      await client.request('settings.update', {
+        expectedRevision: state.settings.revision,
+        patch: { safetyDisclaimerAccepted: true },
+      });
+      await page.goto(`${endpoint.origin}/#/`);
+      await page.getByRole('button', { name: /ENNOID/ }).tap();
+      await page.getByRole('button', { name: 'Connect once', exact: true }).tap();
+      await page.getByRole('button', { name: 'Configure BMS', exact: true }).tap();
+      const editor = page.getByRole('dialog', { name: 'Configure BMS', exact: true });
+      await editor.getByRole('heading', { name: 'General · General' }).waitFor();
+      await editor.getByRole('button', { name: 'Section and search controls' }).tap();
+      await editor.getByRole('combobox', { name: 'Section' }).selectOption({ label: 'Temperature' });
+      const first = editor.getByRole('switch', { name: 'IC 1', exact: true });
+      await first.click({ button: 'right' });
+      assert.equal(await first.getAttribute('aria-checked'), 'false');
+      await first.tap();
+      await editor.getByRole('switch', { name: 'IC 2', exact: true }).press('Space');
+      const review = editor.getByRole('button', { name: 'Write configuration' });
+      await review.tap();
+      const dialog = page.getByRole('alertdialog', { name: 'Write persistent BMS configuration?' });
+      await dialog.getByText(/None → IC 1, IC 2/).waitFor();
+      assert.equal(model.writes, 0);
+      await dialog.getByRole('button', { name: 'Write and verify' }).tap();
+      await page.getByText('BMS configuration written and verified.', { exact: true }).waitFor();
+      assert.equal(model.writes, 1);
+      await editor.getByRole('button', { name: 'Read defaults' }).tap();
+      await editor.getByText('Firmware defaults', { exact: true }).waitFor();
+      await review.tap();
+      await dialog.getByText(/IC 1, IC 2 → None/).waitFor();
+      await dialog.getByRole('button', { name: 'Cancel' }).tap();
+      assert.equal(model.writes, 1);
+    } finally {
+      client?.close();
+      await browser.close();
+      await target.stop();
     }
   });
 }

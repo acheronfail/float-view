@@ -18,7 +18,7 @@
 
     // VBMS32 version 1 reports five fixed readings followed by the configured cell probes.
     // https://github.com/vedderb/vesc_pkg/blob/main/vbms32/vbms32.lisp#L624-L639
-    if (!bms.telemetryOnly && dataVersion === 1 && temperaturesC.length >= 5) {
+    if (!bms.ennoid && dataVersion === 1 && temperaturesC.length >= 5) {
       const [ic, coldestCell, hottestCell, mosfets, ambient, ...cellProbes] = temperaturesC;
       return [
         {
@@ -139,7 +139,7 @@
           <dd>{number(snapshot.totalVoltageV, 'V')}</dd>
         </div>
         <div class="rounded border border-outline p-2">
-          <dt class="text-muted">{bms.telemetryOnly ? 'Charge voltage' : 'Charge target'}</dt>
+          <dt class="text-muted">{bms.ennoid ? 'Charge voltage' : 'Charge target'}</dt>
           <dd>{number(snapshot.chargeVoltageV, 'V')}</dd>
         </div>
         <div class="rounded border border-outline p-2">
@@ -249,8 +249,5 @@
     </section>
   {/if}
 
-  {#if bms.telemetryOnly}
-    <p class="text-muted">Float View can read this BMS but can’t change its settings.</p>
-  {/if}
   {@render footer?.()}
 </div>

@@ -37,7 +37,7 @@ The native backend SHALL classify all structurally valid local and probed CAN fi
 #### Scenario: ENNOID release identity
 
 - **WHEN** an exact type 1 release with test marker zero and one configuration slot matches the following catalog on a direct, preferred or automatically selected route
-- **THEN** it qualifies for telemetry only, including when discovered through a reused CAN inventory
+- **THEN** it qualifies for telemetry, including when discovered through a reused CAN inventory
 
 | Firmware | Exact hardware names                                                                                |
 | -------- | --------------------------------------------------------------------------------------------------- |

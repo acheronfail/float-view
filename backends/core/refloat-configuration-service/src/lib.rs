@@ -27,11 +27,35 @@ pub const REQUEST_TIMEOUT_MS: u64 = 3_000;
 pub enum BmsProfile {
     Stock600,
     Vbms32606,
+    Ennoid600,
+    Ennoid602,
+    Ennoid605,
+    Ennoid606,
 }
 
 impl BmsProfile {
     fn identity(self) -> (&'static str, &'static str, u32) {
         match self {
+            Self::Ennoid600 => (
+                "6.00",
+                "c9bc4f209584606a78f2581cea99b255bbfacb35952f30946accd0968c9551c1",
+                0xd3b66cb0,
+            ),
+            Self::Ennoid602 => (
+                "6.02",
+                "5fddb0e22225170ce0f41f879226feb21ca99d76f7f4b628b0cb63dbcf5d2b1f",
+                0x46b2a150,
+            ),
+            Self::Ennoid605 => (
+                "6.05",
+                "f389f1e484032e46f7102d438e4576bd200c6366c2051fb0f5e27eddd4b3e73d",
+                0x765bf4e4,
+            ),
+            Self::Ennoid606 => (
+                "6.06",
+                "f31523d08a98211a22c39225352c72f763868072b4ddb76d9c8bd30bc6d40aa9",
+                0x825d4ac0,
+            ),
             Self::Stock600 => (
                 "6.00",
                 "e1cf50141d5c74812d0534d404e1b00d7d5fce488d0c729a58aa44b657b71765",
