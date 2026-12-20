@@ -81,10 +81,7 @@ fn every_completion_has_native_equivalent_cadence_and_failure_semantics() {
         );
         let schedules = matches!(
             outcome,
-            RequestOutcome::Response
-                | RequestOutcome::Sent
-                | RequestOutcome::TimedOut
-                | RequestOutcome::QueueFull
+            RequestOutcome::Sent | RequestOutcome::TimedOut | RequestOutcome::QueueFull
         );
         assert_eq!(timer(&effects).is_some(), schedules, "{outcome:?}");
         assert_eq!(service.snapshot().timer.is_some(), schedules, "{outcome:?}");
@@ -127,6 +124,14 @@ fn malformed_response_counts_once_and_valid_response_recovers_all_fields() {
             effects.first(),
             Some(Effect::Diagnostic(Diagnostic::MalformedValues))
         ));
+        assert_eq!(
+            delay(&effects),
+            if failure < FAILURE_THRESHOLD {
+                1000
+            } else {
+                2000
+            }
+        );
         if failure < FAILURE_THRESHOLD {
             fire_timer(&mut service);
         }
@@ -142,7 +147,14 @@ fn malformed_response_counts_once_and_valid_response_recovers_all_fields() {
     let effects = receive_valid(&mut service, Route::Direct, i64::MAX);
     assert!(matches!(
         effects.as_slice(),
-        [Effect::PublishObservation(_), Effect::PublishState(_)]
+        [
+            Effect::ReplaceTimer {
+                interval_ms: POLL_INTERVAL_MS,
+                ..
+            },
+            Effect::PublishObservation(_),
+            Effect::PublishState(_)
+        ]
     ));
     assert_eq!(service.snapshot().status, Status::Attached);
     assert_eq!(service.snapshot().consecutive_failures, 0);
@@ -267,8 +279,18 @@ fn stale_mismatched_and_repeated_events_do_not_mutate_current_state() {
     assert_eq!(service.snapshot(), current);
 }
 
+fn delay(effects: &[Effect]) -> u64 {
+    let mut delays = effects.iter().filter_map(|effect| match effect {
+        Effect::ReplaceTimer { interval_ms, .. } => Some(*interval_ms),
+        _ => None,
+    });
+    let interval = delays.next().unwrap();
+    assert_eq!(delays.next(), None);
+    interval
+}
+
 #[test]
-fn third_timeout_retains_observation_and_later_poll_recovers() {
+fn sustained_timeouts_back_off_retain_observation_and_recover() {
     let mut service = VescBmsTelemetryService::new();
     begin(&mut service, direct_configuration(1));
     complete(
@@ -280,7 +302,11 @@ fn third_timeout_retains_observation_and_later_poll_recovers() {
     receive_valid(&mut service, Route::Direct, 1);
     assert!(service.reliable_observation(1).is_some());
     assert!(service.reliable_observation(2).is_none());
-    for failure in 1..=3 {
+    for (i, expected) in [1000, 1000, 2000, 4000, 8000, 16000, 30000, 30000]
+        .into_iter()
+        .enumerate()
+    {
+        let failure = (i + 1) as u8;
         fire_timer(&mut service);
         let effects = complete(
             &mut service,
@@ -291,10 +317,7 @@ fn third_timeout_retains_observation_and_later_poll_recovers() {
         assert_eq!(service.snapshot().consecutive_failures, failure);
         assert!(service.snapshot().has_observation);
         assert!(service.reliable_observation(1).is_none());
-        assert_eq!(
-            timer(&effects).map(|_| POLL_INTERVAL_MS),
-            Some(POLL_INTERVAL_MS)
-        );
+        assert_eq!(delay(&effects), expected);
     }
     assert_eq!(service.snapshot().status, Status::Unavailable);
     assert_eq!(service.observation().unwrap().observed_at_epoch_ms, 1);
@@ -305,7 +328,10 @@ fn third_timeout_retains_observation_and_later_poll_recovers() {
         Some(Route::Direct),
         RequestOutcome::Response,
     );
-    receive_valid(&mut service, Route::Direct, 2);
+    assert_eq!(
+        delay(&receive_valid(&mut service, Route::Direct, 2)),
+        POLL_INTERVAL_MS
+    );
     assert_eq!(service.snapshot().status, Status::Attached);
     assert_eq!(
         service
@@ -328,8 +354,8 @@ fn reset_cancels_timer_clears_private_state_and_invalidates_old_work() {
         Some(Route::Direct),
         RequestOutcome::Response,
     );
-    let token = service.snapshot().timer.unwrap();
     receive_valid(&mut service, Route::Direct, 1);
+    let token = service.snapshot().timer.unwrap();
     let effects = service.apply(Command::Reset).unwrap();
     assert!(effects.contains(&Effect::CancelTimer(token)));
     let reset = service.snapshot();

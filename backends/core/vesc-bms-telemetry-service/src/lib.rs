@@ -17,7 +17,7 @@ pub use scheduler::Generation as SchedulerGeneration;
 /// Current auxiliary-discovery generation.
 pub type AuxiliaryGeneration = discovery::Generation;
 
-/// Native-equivalent delay between completed BMS values requests.
+/// Delay after a healthy BMS values request.
 pub const POLL_INTERVAL_MS: u64 = 1_000;
 /// Native-equivalent deadline for one command-96 request or firmware probe.
 pub const REQUEST_TIMEOUT_MS: u64 = 1_000;
@@ -25,6 +25,7 @@ pub const REQUEST_TIMEOUT_MS: u64 = 1_000;
 pub const CAN_SCAN_TIMEOUT_MS: u64 = 10_000;
 /// Consecutive failures before a selected BMS becomes unavailable.
 pub const FAILURE_THRESHOLD: u8 = 3;
+const MAX_RETRY_INTERVAL_MS: u64 = 30_000;
 
 const GET_FIRMWARE_VERSION_COMMAND: u8 = 0;
 const FORWARD_CAN_COMMAND: u8 = 34;
@@ -503,11 +504,8 @@ impl VescBmsTelemetryService {
         match outcome {
             RequestOutcome::Response => {
                 self.awaiting_decoded = Some(expected);
-                if kind == RequestKind::Values {
-                    self.replace_poll_timer(expected)
-                } else {
-                    Vec::new()
-                }
+                // Decode first so malformed replies and recovery affect the next delay.
+                Vec::new()
             }
             RequestOutcome::Sent => {
                 if kind == RequestKind::Values {
@@ -574,7 +572,7 @@ impl VescBmsTelemetryService {
             Ok(value) => value,
             Err(_) => {
                 let mut effects = vec![Effect::Diagnostic(Diagnostic::MalformedValues)];
-                effects.extend(self.record_values_failure(route, auxiliary_generation));
+                effects.extend(self.failed_request(expected));
                 return Ok(effects);
             }
         };
@@ -582,10 +580,10 @@ impl VescBmsTelemetryService {
         self.consecutive_failures = 0;
         self.discovery
             .accept_observation(route, auxiliary_generation, observation.clone());
-        Ok(vec![
-            Effect::PublishObservation(observation),
-            Effect::PublishState(self.snapshot()),
-        ])
+        let mut effects = self.replace_poll_timer(expected);
+        effects.push(Effect::PublishObservation(observation));
+        effects.push(Effect::PublishState(self.snapshot()));
+        Ok(effects)
     }
 
     pub fn decode_failed(
@@ -614,9 +612,7 @@ impl VescBmsTelemetryService {
                 let transition = self.discovery.probe_timed_out(route, auxiliary_generation);
                 self.translate_transition(transition)
             }
-            (RequestKind::Values, Some(route)) => {
-                self.record_values_failure(route, auxiliary_generation)
-            }
+            (RequestKind::Values, Some(_)) => self.failed_request(expected),
             _ => vec![Effect::Diagnostic(Diagnostic::MismatchedEvent)],
         });
         effects
@@ -735,11 +731,8 @@ impl VescBmsTelemetryService {
         {
             return vec![Effect::Diagnostic(Diagnostic::StaleEvent)];
         }
-        self.consecutive_failures = self
-            .consecutive_failures
-            .saturating_add(1)
-            .min(FAILURE_THRESHOLD);
-        if self.consecutive_failures < FAILURE_THRESHOLD {
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        if self.consecutive_failures != FAILURE_THRESHOLD {
             return Vec::new();
         }
         self.discovery.mark_unavailable(route, auxiliary_generation);
@@ -766,10 +759,13 @@ impl VescBmsTelemetryService {
             nonce: self.next_timer_nonce,
         };
         self.timer = Some(token);
-        effects.push(Effect::ReplaceTimer {
-            token,
-            interval_ms: POLL_INTERVAL_MS,
-        });
+        let doublings = self
+            .consecutive_failures
+            .saturating_sub(FAILURE_THRESHOLD - 1);
+        let interval_ms = POLL_INTERVAL_MS
+            .saturating_mul(2_u64.saturating_pow(u32::from(doublings)))
+            .min(MAX_RETRY_INTERVAL_MS);
+        effects.push(Effect::ReplaceTimer { token, interval_ms });
         effects
     }
 
@@ -914,7 +910,7 @@ mod tests {
             generation,
             RequestKind::Values,
             Some(Route::Direct),
-            RequestOutcome::Response,
+            RequestOutcome::Sent,
         );
         assert!(matches!(
             effects.as_slice(),
