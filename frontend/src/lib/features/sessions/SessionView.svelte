@@ -399,7 +399,7 @@
                     {
                       group: 'Session',
                       label: 'End ride…',
-                      icon: 'square',
+                      icon: 'stop-circle',
                       disabled: backendState.busy || endingRide,
                       onactivate: requestEndRide,
                     } satisfies AppHeaderAction,

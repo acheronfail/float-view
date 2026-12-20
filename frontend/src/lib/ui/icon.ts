@@ -5,7 +5,7 @@ export const iconClasses = {
   bookmark: 'i-lucide-bookmark',
   'circle-help': 'i-lucide-circle-help',
   footprints: 'i-lucide-footprints',
-  square: 'i-lucide-square',
+  'stop-circle': 'i-float-view-stop-circle',
   'file-spreadsheet': 'i-lucide-file-spreadsheet',
   scissors: 'i-lucide-scissors',
   'trash-2': 'i-lucide-trash-2',

@@ -153,6 +153,10 @@ export default defineConfig({
           collections: {
             lucide: () => lucideIcons,
             'float-view': {
+              'stop-circle': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/>
+                <rect x="7.5" y="7.5" width="9" height="9" rx="1.5" fill="currentColor"/>
+              </svg>`,
               'remote-tilt': `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <circle cx="12" cy="12" r="4.5"/>
                 <path d="m3 16 5-2.2m8-3.6L21 8"/>
