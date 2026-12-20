@@ -1188,7 +1188,12 @@
 
   {#snippet elevationChart()}
     {@const domain = elevation}
-    <div class="nonselectable-surface">
+    <div
+      class="nonselectable-surface"
+      id="session-chart-elevation"
+      tabindex="-1"
+      style="scroll-margin-top: var(--section-header-top)"
+    >
       <SectionTitle title="Elevation" detail={elevationUnit} />
       <SessionHistoryPlot
         {...plotOptions}
@@ -1277,7 +1282,12 @@
             )}
             {@const unit = chartGroup.unit ? displayUnit(chartGroup.unit, units) : null}
             {@const extrema = chartExtrema(chartGroup, result?.columns, hiddenFields, visibleViewport, chartIntervals)}
-            <div class="nonselectable-surface">
+            <div
+              class="nonselectable-surface"
+              id={'session-chart-' + chartGroup.id}
+              tabindex="-1"
+              style="scroll-margin-top: var(--section-header-top)"
+            >
               <SectionTitle title={chartGroup.title} detail={unit ?? 'value'} />
               {#if chartGroup.id === 'energy'}
                 <p class="mt-1 text-xs text-muted">

@@ -1037,6 +1037,15 @@ async function exerciseProductMethods(
     gapPolicy: { thresholdSeconds: null },
   });
   assert.equal(overview.kind, 'series');
+  const rideStats = await client.sessionData({
+    kind: 'rideStats',
+    sessionId: session.sessionId,
+    snapshot: detail.snapshot,
+    range: { startElapsedMs: 0, endElapsedMs: detail.snapshot.committedElapsedMs },
+  });
+  assert.ok(rideStats.kind === 'rideStats');
+  assert.ok(rideStats.stats.firstVoltageV != null && rideStats.stats.minVoltageV != null);
+  assert.ok(rideStats.stats.minVoltageV <= rideStats.stats.firstVoltageV);
   const counters = ENERGY_COUNTERS.filter((name) => detail.fields.some((field) => field.name === name));
   if (counters.length) {
     const request: SessionDataRequest = {
@@ -1052,6 +1061,11 @@ async function exerciseProductMethods(
     const energy = await client.sessionData(request);
     assert.ok(energy.kind === 'series');
     assert.ok(Array.isArray(energy.energyResets));
+    for (const name of counters) {
+      const total: number | null =
+        name === 'wattHoursDrawnWh' ? rideStats.stats.consumedWh : rideStats.stats.recoveredWh;
+      assert.equal(total, energy.columns[name]?.values.at(-1) ?? null);
+    }
     assert.deepEqual(
       energy.fields.map((f) => f.name),
       counters.length === 2 ? [...counters, 'netEnergyWh'] : counters
@@ -1333,6 +1347,11 @@ function historyRequests(prefix: Omit<SessionDataRequestBase, 'kind'>): SessionD
     { ...prefix, kind: 'tuneHistory', limit: 3 },
     { ...prefix, kind: 'connectionContexts', limit: 64 },
     { ...prefix, kind: 'locations', limit: 100 },
+    {
+      ...prefix,
+      kind: 'rideStats',
+      range: { startElapsedMs: 0, endElapsedMs: prefix.snapshot.committedElapsedMs },
+    },
     {
       ...prefix,
       kind: 'rideTime',

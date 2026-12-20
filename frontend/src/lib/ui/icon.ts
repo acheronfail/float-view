@@ -6,6 +6,7 @@ export const iconClasses = {
   'circle-help': 'i-lucide-circle-help',
   footprints: 'i-lucide-footprints',
   'stop-circle': 'i-float-view-stop-circle',
+  'chevron-down': 'i-lucide-chevron-down',
   'file-spreadsheet': 'i-lucide-file-spreadsheet',
   scissors: 'i-lucide-scissors',
   'trash-2': 'i-lucide-trash-2',

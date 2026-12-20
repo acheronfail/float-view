@@ -38,6 +38,7 @@ impl Backend {
             "tuneHistory",
             "connectionContexts",
             "rideTime",
+            "rideStats",
         ]
         .contains(&kind.as_str())
         {
@@ -67,7 +68,8 @@ impl Backend {
         {
             return Err(Failure::InvalidRequest);
         }
-        if kind == "rideTime" {
+        let whole_ride = matches!(kind.as_str(), "rideTime" | "rideStats");
+        if whole_ride {
             p.only(&["kind", "sessionId", "snapshot", "range"])?;
             if range.start_elapsed_ms != 0 || range.end_elapsed_ms != snapshot.committed_elapsed_ms
             {
@@ -111,7 +113,7 @@ impl Backend {
                     .ok_or(Failure::InvalidRequest)?;
                 gap_seconds = Some(gap);
             }
-        } else if kind != "rideTime" {
+        } else if !whole_ride {
             limit = p.number("limit")? as usize;
             let maximum = if kind == "tuneHistory" {
                 float_view_application_runtime::session::MAX_TUNE_PAGE
@@ -254,6 +256,9 @@ impl Backend {
             Ok(encoded)
         };
         match (kind.as_str(), result) {
+            ("rideStats", HistoryResult::RideStats(stats)) => {
+                response["stats"] = projection::value(&stats);
+            }
             ("rideTime", HistoryResult::RideTime(intervals)) => {
                 response["intervals"] = json!(intervals);
             }

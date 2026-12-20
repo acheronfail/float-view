@@ -44,7 +44,7 @@ pub use pruner::{
 pub use reader::{
     EventPage, EventRecord, FieldDescriptor, FieldSource, LocationGap, LocationPage,
     LocationRecord, MAX_RECORDING_BREAKS, PublishedBoundary, ReadCache, ReadInterrupter,
-    ReaderError, ReaderMetadata, RecordingBreak, SampleKey, SamplePage, SampleRecord,
+    ReaderError, ReaderMetadata, RecordingBreak, RideStats, SampleKey, SamplePage, SampleRecord,
     SeriesReduction, SessionReader,
 };
 

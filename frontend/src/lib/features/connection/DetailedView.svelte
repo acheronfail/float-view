@@ -1,7 +1,12 @@
 <script lang="ts">
   import { defaultUnitPreferences } from '$lib/backend/contract';
   import { backendState } from '$lib/backend/state.svelte';
-  import { formatDistanceM, formatSpeedKph, formatTemperatureC } from '$lib/features/measurements/format';
+  import {
+    formatDuration as duration,
+    formatDistanceM,
+    formatSpeedKph,
+    formatTemperatureC,
+  } from '$lib/features/measurements/format';
   import { batteryPresentation } from './battery';
   import { beepReasonLabel, stopReasonLabel } from './live-status';
   import BatteryConfigurationDetails from './BatteryConfigurationDetails.svelte';
@@ -92,16 +97,6 @@
 
   function distance(value: number | null | undefined) {
     return formatDistanceM(value, units.distance);
-  }
-
-  function duration(value: number | null | undefined) {
-    if (value == null) return '—';
-    const seconds = Math.floor(value / 1000);
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-    return `${hours.toString().padStart(2, '0')}:${minutes
-      .toString()
-      .padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
   }
 
   function coordinate(value: number | null | undefined) {

@@ -81,6 +81,7 @@ const scenarios = {
   tuneHistory: 'productMethods',
   connectionContexts: 'productMethods',
   rideTime: 'productMethods',
+  rideStats: 'productMethods',
 } as const satisfies Record<Operation, string>;
 
 type Scenario = (typeof scenarios)[Operation];

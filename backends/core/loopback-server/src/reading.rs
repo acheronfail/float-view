@@ -128,6 +128,11 @@ pub async fn read(
                 });
         let mut more = false;
         let value = match query.kind.as_str() {
+            "rideStats" => HistoryResult::RideStats(
+                reader
+                    .ride_stats(end, boundary)
+                    .map_err(|_| Failure::Unavailable)?,
+            ),
             "rideTime" => HistoryResult::RideTime(
                 reader
                     .ride_time_intervals(end, boundary)

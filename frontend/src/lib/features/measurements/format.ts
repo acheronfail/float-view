@@ -43,3 +43,13 @@ export function formatTemperatureC(value: number | null | undefined, units: Unit
   if (value == null) return '—';
   return units === 'metric' ? `${value.toFixed(1)} °C` : `${temperatureInUnits(value, units).toFixed(1)} °F`;
 }
+
+export function formatDuration(value: number | null | undefined) {
+  if (value == null) return '—';
+  const seconds = Math.floor(value / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  return `${hours.toString().padStart(2, '0')}:${minutes
+    .toString()
+    .padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}`;
+}

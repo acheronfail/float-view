@@ -610,3 +610,62 @@ fn short_recording_gap_survives_gps_pagination_and_pruning() {
         .unwrap();
     assert!(series.columns[0].generations.last() > series.columns[0].generations.first());
 }
+
+#[test]
+fn ride_statistics_use_aligned_retained_samples_and_published_boundaries() {
+    let dir = TestDirectory::new();
+    let path = dir.file("stats.sqlite");
+    let mut writer = SessionWriter::create(&path, metadata()).unwrap();
+    let moving = |seq, elapsed, speed, voltage, current, drawn| {
+        let mut row = sample(seq, elapsed);
+        row.ride_state = RideState::Riding;
+        row.speed_kph = Some(speed);
+        row.pack_voltage_v = Some(voltage);
+        row.battery_current_a = Some(current);
+        row.watt_hours_drawn_wh = Some(drawn);
+        row
+    };
+    let mut start = moving(1, 0, -10., 60., 1., 100.);
+    start.extensions.push(ExtensionValue {
+        name: "estimatedBatteryLevel".into(),
+        value: 0.8,
+    });
+    let first = writer
+        .append_samples(&[start, moving(2, 1000, 20., 50., 10., 105.)])
+        .unwrap();
+    writer.mark_recording_gap();
+    let mut end = moving(4, 104000, 40., 58., -5., 3.);
+    end.extensions.push(ExtensionValue {
+        name: "estimatedBatteryLevel".into(),
+        value: 0.,
+    });
+    end.motor_temp_c = Some(42.);
+    let last = writer
+        .append_samples(&[moving(3, 101000, 30., 55., -2., 1.), end, sample(5, 105000)])
+        .unwrap();
+    let mut reader = float_view_session_sqlite::SessionReader::open(&path).unwrap();
+    let early = reader.ride_stats(1000, (&first).into()).unwrap();
+    assert_eq!(early.average_speed_kph, Some(15.));
+    assert_eq!(early.max_motor_temp_c, None);
+    assert_eq!(early.peak_regen_w, Some(0.));
+    let stats = reader.ride_stats(105000, (&last).into()).unwrap();
+    assert_eq!(stats.average_speed_kph, Some(30.));
+    assert_eq!(
+        (stats.peak_draw_w, stats.peak_regen_w),
+        (Some(500.), Some(290.))
+    );
+    assert_eq!((stats.consumed_wh, stats.recovered_wh), (Some(7.), None));
+    assert_eq!(
+        (stats.first_battery_level, stats.last_battery_level),
+        (Some(0.8), Some(0.))
+    );
+    assert_eq!(
+        (
+            stats.first_voltage_v,
+            stats.last_voltage_v,
+            stats.min_voltage_v
+        ),
+        (Some(60.), Some(58.), Some(50.))
+    );
+    assert_eq!(stats.max_motor_temp_c, Some(42.));
+}

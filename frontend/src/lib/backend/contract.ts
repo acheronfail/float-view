@@ -971,6 +971,24 @@ export const MAX_SESSION_RECORDING_BREAKS = 1_000;
 export type SessionInterruptionReason = 'pause' | 'connectionLoss' | 'unknown';
 export type SessionRecordingBreak = [startElapsedMs: number, endElapsedMs: number, reason: SessionInterruptionReason];
 
+/** Whole-snapshot statistics from retained samples. Battery endpoints are estimates in [0,1].
+ * Peak draw and recovery are positive magnitudes from paired voltage and current. */
+export const RIDE_STAT_FIELDS = [
+  'averageSpeedKph',
+  'firstBatteryLevel',
+  'lastBatteryLevel',
+  'firstVoltageV',
+  'lastVoltageV',
+  'minVoltageV',
+  'maxControllerTempC',
+  'maxMotorTempC',
+  'peakDrawW',
+  'peakRegenW',
+  'consumedWh',
+  'recoveredWh',
+] as const;
+export type RideStats = Record<(typeof RIDE_STAT_FIELDS)[number], number | null>;
+
 export interface SessionMetadata {
   /** Exact last-before/first-after timestamps from explicit recording boundaries only. */
   recordingBreaks: SessionRecordingBreak[];

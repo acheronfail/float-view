@@ -76,8 +76,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         });
         let delaySeries = false;
         const ends: number[] = [];
+        const statsEnds: number[] = [];
         await page.route('**/api/session-data', async (route) => {
           const request = route.request().postDataJSON();
+          if (request.kind === 'rideStats') statsEnds.push(request.range.endElapsedMs);
           if (request.kind === 'series') {
             ends.push(request.range.endElapsedMs);
             if (delaySeries) await new Promise((resolve) => setTimeout(resolve, 800));
@@ -177,12 +179,23 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await riderPosition.evaluate((node) => node.setAttribute('data-preserved-rider', 'yes'));
         const initialPosition = await riderPosition.evaluate((node) => (node as HTMLElement).style.transform);
         lastLongitude = 151.209;
+        const summary = page.getByRole('button', { name: /^Ride summary / });
+        assert.equal(await summary.getAttribute('aria-expanded'), 'false');
+        assert.deepEqual(statsEnds, [], 'collapsed rides do not scan history for extended stats');
+        await summary.click();
+        await page.getByRole('region', { name: 'Ride summary' }).getByText('Pack voltage', { exact: true }).waitFor();
         const firstEnd = ends[0]!;
         await page.waitForTimeout(3400);
         assert(
           ends.some((end) => end > firstEnd),
           'growing snapshots should extend charts'
         );
+        assert.ok(
+          statsEnds.some((end) => end > statsEnds[0]!),
+          'expanded stats follow new snapshots'
+        );
+        assert.equal(await summary.getAttribute('aria-expanded'), 'true');
+        await summary.click();
         await page.waitForFunction((initial) => {
           const marker = document.querySelector<HTMLElement>('.location-marker[title="Last known rider position"]');
           return marker && marker.style.transform !== initial;

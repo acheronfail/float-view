@@ -5,7 +5,7 @@ import {
   validateSessionDataRequest,
   validateSessionDataResult,
 } from './session-data';
-import { MAX_SESSION_DATA_RESPONSE_BYTES } from './contract';
+import { MAX_SESSION_DATA_RESPONSE_BYTES, RIDE_STAT_FIELDS } from './contract';
 
 const snapshot = {
   historyRevision: 0,
@@ -89,6 +89,26 @@ describe('session-data protocol', () => {
       { columns: { wattHoursDrawnWh: { ...column, elapsedMs: [500] } } },
     ])
       expect(() => validateSessionDataResult({ ...result, ...invalid }, request)).toThrow(SessionDataProtocolError);
+  });
+
+  it('requires whole-ride stats with all nullable fields and valid units', () => {
+    const request = validateSessionDataRequest({ kind: 'rideStats', sessionId: 'session-1', snapshot, range });
+    const stats = Object.fromEntries(RIDE_STAT_FIELDS.map((key) => [key, null]));
+    const valid = { ...request, stats: { ...stats, peakDrawW: 0, maxMotorTempC: -4 } };
+    expect(validateSessionDataResult(valid, request)).toEqual(valid);
+    expect(() => validateSessionDataRequest({ ...request, range: { ...range, startElapsedMs: 1 } })).toThrow(
+      SessionDataProtocolError
+    );
+    for (const patch of [
+      { averageSpeedKph: Infinity },
+      { firstBatteryLevel: 1.5 },
+      { recoveredWh: -1 },
+      { peakDrawW: undefined },
+      { other: 1 },
+    ])
+      expect(() => validateSessionDataResult({ ...request, stats: { ...stats, ...patch } }, request)).toThrow(
+        SessionDataProtocolError
+      );
   });
 
   it('rejects partial riding clock requests and invalid intervals', () => {

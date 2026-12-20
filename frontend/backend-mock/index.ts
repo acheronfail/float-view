@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import {
+  type RideStats,
   type RefloatTune,
   type RemoteTiltAvailability,
   MAX_MESSAGE_BYTES,
@@ -415,6 +416,38 @@ function mockSessionDataResult(request: SessionDataRequest): Record<string, unkn
       row.elapsedMs <= request.range.endElapsedMs
   );
   const timing = activeMockBackend.historyTiming(request.sessionId);
+  if (request.kind === 'rideStats') {
+    const intervals = activeMockBackend.rideTimeIntervals(request.sessionId, request.snapshot);
+    // The mock retains at most two samples per session.
+    const rows = source.filter((row) => row.sequence <= request.snapshot.committedSampleSequence);
+    const a = rows[0]?.values,
+      b = rows.at(-1)?.values;
+    const readings = (name: string) => rows.flatMap((row) => row.values[name] ?? []);
+    const powers = rows.flatMap(({ values: v }) =>
+      v.packVoltageV != null && v.batteryCurrentA != null ? [v.packVoltageV * v.batteryCurrentA] : []
+    );
+    const riding =
+      rows.length === 2 && intervals.some(([start, end]) => start <= rows[0]!.elapsedMs && end >= rows[1]!.elapsedMs);
+    const delta = (field: string) =>
+      a?.[field] != null && b?.[field] != null ? Math.max(0, b[field] - a[field]) : null;
+    const peak = (field: string) => (readings(field).length ? Math.max(...readings(field)) : null);
+    const stats: RideStats = {
+      averageSpeedKph:
+        riding && a?.speedKph != null && b?.speedKph != null ? (Math.abs(a.speedKph) + Math.abs(b.speedKph)) / 2 : null,
+      firstBatteryLevel: a?.estimatedBatteryLevel ?? null,
+      lastBatteryLevel: b?.estimatedBatteryLevel ?? null,
+      firstVoltageV: a?.packVoltageV ?? null,
+      lastVoltageV: b?.packVoltageV ?? null,
+      minVoltageV: readings('packVoltageV').length ? Math.min(...readings('packVoltageV')) : null,
+      maxControllerTempC: peak('controllerTempC'),
+      maxMotorTempC: peak('motorTempC'),
+      peakDrawW: powers.length ? Math.max(0, ...powers) : null,
+      peakRegenW: powers.length ? Math.max(0, -Math.min(...powers)) : null,
+      consumedWh: delta('wattHoursDrawnWh'),
+      recoveredWh: delta('wattHoursChargedWh'),
+    };
+    return { ...request, stats };
+  }
   if (request.kind === 'series' || request.kind === 'samples') {
     const intervals = activeMockBackend.rideTimeIntervals(request.sessionId, request.snapshot);
     for (const row of source)

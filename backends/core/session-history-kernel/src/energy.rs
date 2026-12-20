@@ -22,6 +22,10 @@ pub struct EnergyPoint {
 }
 
 impl EnergyCounters {
+    pub fn totals(&self) -> Option<[f64; 2]> {
+        self.previous.map(|_| self.totals)
+    }
+
     // For a session with only one counter the second input is a constant zero.
     pub fn observe(
         &mut self,

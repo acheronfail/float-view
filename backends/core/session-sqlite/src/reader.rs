@@ -1,8 +1,10 @@
 mod cache;
 mod energy;
 mod series;
+mod stats;
 pub use cache::ReadCache;
 use rusqlite::OptionalExtension;
+pub use stats::RideStats;
 use std::collections::BTreeSet;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::path::Path;

@@ -16,7 +16,7 @@
   import { goto } from '$app/navigation';
   import { APP_HEADER_CONTEXT, type AppHeaderAction, type AppHeaderContext } from '$lib/app/header';
   import { backendState } from '$lib/backend/state.svelte';
-  import { formatDistanceM } from '$lib/features/measurements/format';
+  import RideSummary from './RideSummary.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import PruneDialog from './PruneDialog.svelte';
   import { hasCoarserPruneResolution } from './prune';
@@ -319,7 +319,6 @@
   let chartViewport = $state<Viewport | null>(null);
   const appHeader = getContext<AppHeaderContext>(APP_HEADER_CONTEXT);
   const headerOwner = '/sessions/[sessionId]';
-  const units = $derived(backendState.settings?.unitPreferences.distance ?? 'metric');
   const returnHref = $derived(
     fromLive
       ? '#/live'
@@ -578,6 +577,11 @@
             })}>Retry faults</button
         >{/if}
       {#if showRideMarkers && markerError}<p role="alert" class="text-warning">{markerError}</p>{/if}
+      <RideSummary
+        metadata={backendState.sessionMetadata}
+        track={trackSnapshot === snapshotKey ? track : null}
+        {filterByMap}
+      />
       {#if showMap}
         <SessionLocationMap
           deferTrack={!chartReady && !filterByMap && !isActive}
@@ -643,18 +647,6 @@
       {#if filterByMap}<p class="mt-3 text-xs text-muted">
           Session totals and events are not filtered by the map.
         </p>{/if}
-      <div class="mt-4 grid grid-cols-2 gap-3">
-        <div class="rounded-lg border border-outline bg-elevated p-3">
-          <p class="text-sm text-muted">Samples</p>
-          <p class="text-xl">{backendState.selectedSession.sampleCount}</p>
-        </div>
-        <div class="rounded-lg border border-outline bg-elevated p-3">
-          <p class="text-sm text-muted">Distance</p>
-          <p class="text-xl">
-            {formatDistanceM(backendState.selectedSession.distanceM, units)}
-          </p>
-        </div>
-      </div>
     {/if}
 
     {#if backendState.sessionMetadata}

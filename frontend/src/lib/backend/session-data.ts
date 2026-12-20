@@ -1,4 +1,6 @@
 import {
+  type RideStats,
+  RIDE_STAT_FIELDS,
   type ConnectionContextEvent,
   type RecordedTune,
   MAX_TUNE_PAGE,
@@ -30,7 +32,8 @@ export type SessionDataKind =
   | 'markers'
   | 'tuneHistory'
   | 'connectionContexts'
-  | 'rideTime';
+  | 'rideTime'
+  | 'rideStats';
 export type SessionDataRange = { startElapsedMs: number; endElapsedMs: number };
 export type SessionGapPolicy = { thresholdSeconds: number | null };
 
@@ -109,6 +112,14 @@ export interface SessionLocationsRequest extends SessionDataRequestBase {
   cursor?: string | null;
 }
 
+export interface SessionRideStatsRequest extends SessionDataRequestBase {
+  kind: 'rideStats';
+}
+
+export interface SessionRideStatsResult extends SessionRideStatsRequest {
+  stats: RideStats;
+}
+
 export interface SessionRideTimeRequest extends SessionDataRequestBase {
   kind: 'rideTime';
 }
@@ -125,6 +136,7 @@ export type SessionDataRequest =
   | SessionMarkersRequest
   | SessionTuneHistoryRequest
   | SessionConnectionContextsRequest
+  | SessionRideStatsRequest
   | SessionRideTimeRequest;
 
 export interface SessionSeriesColumn {
@@ -215,6 +227,7 @@ export type SessionDataResult =
   | SessionMarkersResult
   | SessionTuneHistoryResult
   | SessionConnectionContextsResult
+  | SessionRideStatsResult
   | SessionRideTimeResult;
 
 export class SessionDataProtocolError extends Error {
@@ -274,6 +287,7 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
     request.kind !== 'markers' &&
     request.kind !== 'tuneHistory' &&
     request.kind !== 'connectionContexts' &&
+    request.kind !== 'rideStats' &&
     request.kind !== 'rideTime'
   ) {
     throw new SessionDataProtocolError('Unsupported session-data request kind');
@@ -285,15 +299,15 @@ export function validateSessionDataRequest(value: unknown): SessionDataRequest {
   validateRange(request.range);
   if (request.energyIntervals !== undefined && request.kind !== 'series')
     throw new SessionDataProtocolError('Energy requires a series request');
-  if (request.kind === 'rideTime') {
+  if (request.kind === 'rideTime' || request.kind === 'rideStats') {
     if (
       Object.keys(request).some((key) => !['kind', 'sessionId', 'snapshot', 'range'].includes(key)) ||
       request.range.startElapsedMs !== 0 ||
       request.range.endElapsedMs !== request.snapshot.committedElapsedMs
     ) {
-      throw new SessionDataProtocolError('Ride time requires the complete published range');
+      throw new SessionDataProtocolError('Whole ride queries require the complete published range');
     }
-    return request as SessionRideTimeRequest;
+    return request as SessionRideTimeRequest | SessionRideStatsRequest;
   }
   if (request.kind === 'series') {
     const fields = validateFields(request.fields);
@@ -400,6 +414,22 @@ export function validateSessionDataResult(value: unknown, request: SessionDataRe
     result.range.endElapsedMs !== request.range.endElapsedMs
   ) {
     throw new SessionDataProtocolError('Session-data range does not match the request');
+  }
+  if (result.kind === 'rideStats') {
+    const stats = result.stats;
+    if (
+      !stats ||
+      Object.keys(stats).length !== RIDE_STAT_FIELDS.length ||
+      RIDE_STAT_FIELDS.some((field) => {
+        const value = stats[field];
+        if (value === null) return false;
+        if (!finiteNumber(value)) return true;
+        if (field === 'firstBatteryLevel' || field === 'lastBatteryLevel') return value < 0 || value > 1;
+        return ['averageSpeedKph', 'peakDrawW', 'peakRegenW', 'consumedWh', 'recoveredWh'].includes(field) && value < 0;
+      })
+    )
+      throw new SessionDataProtocolError('Invalid ride statistics');
+    return result as SessionRideStatsResult;
   }
   if (result.kind === 'rideTime') {
     if (!Array.isArray(result.intervals) || result.intervals.length > MAX_SESSION_RIDE_TIME_INTERVALS) {
