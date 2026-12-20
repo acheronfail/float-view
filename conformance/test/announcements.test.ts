@@ -113,11 +113,11 @@ test(
 );
 
 test(
-  'direct: temperature announcements use live wire readings and the temperature unit',
+  'direct: temperature announcements require riding and use live wire readings in the selected unit',
   { timeout: 45_000 },
   async () => {
     const telemetry = new InteractiveTelemetrySource();
-    telemetry.setScene('cruise');
+    telemetry.setScene('idle');
     telemetry.pin('controllerTempC', 76);
     telemetry.pin('motorTempC', 87);
     const speech: SpeechEffect[] = [];
@@ -147,12 +147,22 @@ test(
         deviceId: scanned.discoveredDevices[0]!.deviceId,
         trackingMode: 'guest',
       });
+      await client.waitForState(
+        (s) =>
+          s.activeConnection?.state === 'ready' &&
+          s.activeConnection.latestSample?.rideState === 'idle' &&
+          s.activeConnection.latestSample.motorTempC === 87
+      );
+      assert.equal(speech.length, 0);
+      telemetry.setScene('cruise');
       const deadline = performance.now() + 10_000;
       while (!speech.length && performance.now() < deadline) await pause(25);
       assert.deepEqual(speech[0]?.temperatures, {
         battery_cells: null,
         component: { source: 'motor', degrees: 189 },
       });
+      await pause(1250);
+      assert.equal(speech.length, 1);
     } finally {
       client?.close();
       await target.stop();

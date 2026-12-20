@@ -1,6 +1,6 @@
 use super::*;
 use crate::announcements::{Battery, Outcome, Readiness, Speech, TestKind};
-use float_view_application_runtime::telemetry::NormalizedSample;
+use float_view_application_runtime::telemetry::{NormalizedSample, RideState};
 use float_view_product_store::UnitPreference;
 
 #[allow(dead_code)]
@@ -170,7 +170,7 @@ fn spoken(effects: &[Effect]) -> Option<&Speech> {
 }
 
 #[test]
-fn temperature_announcements_use_current_board_readings_and_shared_cooldown() {
+fn temperature_announcements_share_a_minute_across_sources_and_use_current_readings() {
     use crate::announcements::TemperatureSource;
 
     let mut t = Test::new();
@@ -181,6 +181,7 @@ fn temperature_announcements_use_current_board_readings_and_shared_cooldown() {
     t.service.policy.settings.unit_preferences.temperature = UnitPreference::Imperial;
 
     let mut sample = samples::sample(1, 100);
+    sample.ride_state = RideState::Riding;
     sample.controller_temp_c = Some(76.);
     sample.motor_temp_c = Some(82.);
     assert!(spoken(&observe(&mut t, &sample, 100)).is_none());
@@ -197,8 +198,10 @@ fn temperature_announcements_use_current_board_readings_and_shared_cooldown() {
     t.service.complete_speech(speech.id, Outcome::Finished);
 
     sample.motor_temp_c = Some(75.);
-    assert!(spoken(&observe(&mut t, &sample, 1199)).is_none());
-    let effects = observe(&mut t, &sample, 1200);
+    for now in [1200, 60_199] {
+        assert!(spoken(&observe(&mut t, &sample, now)).is_none());
+    }
+    let effects = observe(&mut t, &sample, 60_200);
     let speech = spoken(&effects).unwrap();
     assert_eq!(
         speech.temperatures.as_ref().unwrap().component.as_ref().unwrap().source,
@@ -206,7 +209,55 @@ fn temperature_announcements_use_current_board_readings_and_shared_cooldown() {
     );
     t.service.complete_speech(speech.id, Outcome::Finished);
     t.service.policy.settings.announcements.temperature_enabled = false;
-    assert!(spoken(&observe(&mut t, &sample, 2200)).is_none());
+    assert!(spoken(&observe(&mut t, &sample, 120_200)).is_none());
+}
+
+#[test]
+fn temperature_gap_does_not_delay_speed_or_load() {
+    let (mut t, mut sample, first) = playing(true, true);
+    t.service.complete_speech(first.id, Outcome::Finished);
+    t.service.policy.settings.announcements.temperature_enabled = true;
+    sample.ride_state = RideState::Riding;
+    sample.motor_temp_c = Some(82.);
+    assert!(spoken(&observe(&mut t, &sample, 5099)).is_none());
+    for step in 0..=12 {
+        let effects = observe(&mut t, &sample, 5100 + step * 5000);
+        let speech = spoken(&effects).unwrap();
+        assert_eq!(speech.speed, Some(32));
+        assert_eq!(speech.load.as_ref().unwrap().percent, 80);
+        assert_eq!(speech.temperatures.is_some(), step == 0 || step == 12);
+        t.service.complete_speech(speech.id, Outcome::Finished);
+    }
+}
+
+#[test]
+fn temperatures_require_active_riding_and_keep_the_gap_across_stops() {
+    let mut t = Test::new();
+    t.activate(false);
+    t.drain();
+    t.service.policy.announcements.audio.status = Readiness::Ready;
+    t.service.policy.settings.announcements.temperature_enabled = true;
+    let mut sample = samples::sample(1, 100);
+    sample.speed_kph = Some(0.);
+    sample.motor_temp_c = Some(82.);
+    for (now, state) in [(100, RideState::Idle), (200, RideState::Unknown)] {
+        sample.ride_state = state;
+        assert!(spoken(&observe(&mut t, &sample, now)).is_none());
+    }
+    sample.ride_state = RideState::Riding;
+    let effects = observe(&mut t, &sample, 300);
+    let speech = spoken(&effects).unwrap();
+    assert!(speech.temperatures.is_some());
+    t.service.complete_speech(speech.id, Outcome::Finished);
+
+    sample.ride_state = RideState::Idle;
+    assert!(spoken(&observe(&mut t, &sample, 5300)).is_none());
+    sample.ride_state = RideState::Riding;
+    assert!(spoken(&observe(&mut t, &sample, 5400)).is_none());
+    sample.ride_state = RideState::Idle;
+    assert!(spoken(&observe(&mut t, &sample, 60_300)).is_none());
+    sample.ride_state = RideState::Riding;
+    assert!(spoken(&observe(&mut t, &sample, 60_400)).is_some());
 }
 
 #[test]

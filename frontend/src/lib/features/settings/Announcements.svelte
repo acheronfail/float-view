@@ -169,7 +169,7 @@
   >
     <section aria-label="Announcement types" class="space-y-4">
       <SectionTitle title="Announcement types" />
-      {#each [{ field: 'speedEnabled', label: 'Speed', description: 'Hear your speed above a chosen threshold.' }, { field: 'loadEnabled', label: 'Load', description: 'Hear the highest duty, motor or battery utilisation.' }, { field: 'footpadEnabled', label: 'Footpad', description: 'Hear when footpad contact is lost while riding.' }, { field: 'temperatureEnabled', label: 'Temperature', description: 'Hear when battery cells, the controller, motor or BMS circuitry get hot.' }, { field: 'batteryChargeEnabled', label: 'Battery voltage', description: 'Hear warnings while riding as battery voltage approaches the low or high limit set in your board’s Refloat configuration. Each warning repeats at most once a minute.' }] as alert (alert.field)}
+      {#each [{ field: 'speedEnabled', label: 'Speed', description: 'Hear your speed above a chosen threshold.' }, { field: 'loadEnabled', label: 'Load', description: 'Hear the highest duty, motor or battery utilisation.' }, { field: 'footpadEnabled', label: 'Footpad', description: 'Hear when footpad contact is lost while riding.' }, { field: 'temperatureEnabled', label: 'Temperature', description: 'Hear when battery cells, the controller, motor or BMS circuitry get hot while riding. Alerts repeat at most once a minute.' }, { field: 'batteryChargeEnabled', label: 'Battery voltage', description: 'Hear warnings while riding as battery voltage approaches the low or high limit set in your board’s Refloat configuration. Each warning repeats at most once a minute.' }] as alert (alert.field)}
         {@const field = alert.field as
           | 'speedEnabled'
           | 'loadEnabled'

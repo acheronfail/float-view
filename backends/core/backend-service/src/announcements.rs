@@ -1,4 +1,4 @@
-//! One bounded speech slot and monotonic cooldown, independent of views.
+//! One bounded speech slot and monotonic cooldowns, independent of views.
 use crate::{
     BackendService, Dispatch,
     facts::Completion,
@@ -8,7 +8,7 @@ use crate::{
 };
 use float_view_application_runtime::{
     load::{self, Source, Winner},
-    telemetry::{FootpadState, NormalizedSample, PackageMode},
+    telemetry::{FootpadState, NormalizedSample, PackageMode, RideState},
 };
 use float_view_product_store::{AnnouncementSettings, UnitPreference};
 use serde::{Deserialize, Serialize};
@@ -126,6 +126,7 @@ pub struct SpokenTemperatures {
 struct Observation {
     generation: u64,
     at: u64,
+    riding: bool,
     load: load::Load,
     speed: Option<f64>,
     controller_temp_c: Option<f64>,
@@ -151,6 +152,7 @@ pub(crate) struct State {
     pub audio: AudioState,
     pub last_published_battery_warning: Option<Battery>,
     last_attempt: Option<u64>,
+    last_temperature_at: Option<u64>,
     active: Option<Active>,
     observation: Option<Observation>,
     flywheel: bool,
@@ -159,6 +161,10 @@ pub(crate) struct State {
     visual_battery: battery::VisualState,
 }
 impl State {
+    fn temperature_ready(&self, now: u64, repeat_seconds: u64) -> bool {
+        self.last_temperature_at
+            .is_none_or(|last| now.saturating_sub(last) >= repeat_seconds.max(60) * 1000)
+    }
     pub(crate) fn reset_footpads(&mut self) {
         self.released_at = [None; 2];
     }
@@ -208,6 +214,7 @@ impl BackendService {
             self.policy.announcements.observation = Some(Observation {
                 generation: a.generation,
                 at: self.policy.exchange.now,
+                riding: sample.ride_state == RideState::Riding,
                 load: load::calculate(
                     sample,
                     self.runtime.snapshot().application.current_limits.as_ref(),
@@ -347,10 +354,10 @@ impl BackendService {
     fn qualified_temperatures(&self, generation: Option<u64>) -> Option<SpokenTemperatures> {
         generation?;
         let settings = &self.policy.settings.announcements;
-        if !settings.temperature_enabled {
+        let observation = self.policy.announcements.observation.as_ref()?;
+        if !settings.temperature_enabled || !observation.riding {
             return None;
         }
-        let observation = self.policy.announcements.observation.as_ref()?;
         let active = self.policy.active.as_ref()?;
         let runtime = self.runtime.snapshot().application;
         let bms = active.fresh_bms(&runtime.bms, self.policy.exchange.epoch, 2_000);
@@ -375,6 +382,7 @@ impl BackendService {
     ) -> Result<(), Failure> {
         let settings = &self.policy.settings.announcements;
         let imperial = self.policy.settings.unit_preferences.speed == UnitPreference::Imperial;
+        let includes_temperature = ride.temperatures.is_some();
         self.policy.announcements.last_attempt = Some(self.policy.exchange.now);
         self.policy.exchange.push(Effect::Speak {
             speech: Speech {
@@ -399,6 +407,9 @@ impl BackendService {
                 lower_other_audio: settings.lower_other_audio,
             },
         })?;
+        if includes_temperature {
+            self.policy.announcements.last_temperature_at = Some(self.policy.exchange.now);
+        }
         self.policy.announcements.active = Some(Active {
             id,
             deadline: self.policy.exchange.now.saturating_add(10_000),
@@ -557,7 +568,13 @@ impl BackendService {
         }
         let footpad = self.qualified_footpad();
         let temperatures = self.qualified_temperatures(generation);
-        let temperature_due = temperatures.is_some();
+        let temperature_qualified = temperatures.is_some();
+        let temperatures = temperatures.filter(|_| {
+            self.policy.announcements.temperature_ready(
+                now,
+                self.policy.settings.announcements.repeat_interval_seconds,
+            )
+        });
         // Threshold crossings stop future attempts, not an admitted phrase.
         // Invalid or stale board context still interrupts automatic speech.
         if let Some(a) = &self.policy.announcements.active {
@@ -583,7 +600,7 @@ impl BackendService {
                     self.emit_speech(id, RideSpeech::default(), generation, false, Some(battery));
             }
         }
-        if (temperature_due || footpad.is_some() || winner.is_some() || speed.is_some())
+        if (temperatures.is_some() || footpad.is_some() || winner.is_some() || speed.is_some())
             && self.speech_ready()
         {
             self.policy.announcements.last_attempt = Some(now);
@@ -605,7 +622,7 @@ impl BackendService {
             || self.policy.announcements.active.is_some()
             || winner.is_some()
             || speed.is_some()
-            || temperature_due
+            || temperature_qualified
             || self
                 .policy
                 .announcements
@@ -677,6 +694,16 @@ fn spoken_temperatures(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn temperature_gap_honours_a_longer_repeat_interval() {
+        let state = State {
+            last_temperature_at: Some(100),
+            ..State::default()
+        };
+        assert!(!state.temperature_ready(90_099, 90));
+        assert!(state.temperature_ready(90_100, 90));
+    }
 
     #[test]
     fn temperature_groups_qualify_independently_and_round_after_selection() {
