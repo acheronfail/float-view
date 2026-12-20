@@ -39,7 +39,7 @@
     firmwareFaults?: RideFault[];
     onfaultselect?: (elapsedMs: number) => void;
     selectedPoint?: { elapsedMs: number } | null;
-    onmarkerselect?: (marker: SessionRideMarker) => void;
+    onmarkerselect?: (group: SessionRideMarker[]) => void;
     metadata: SessionMetadata;
     onfirstchart?: () => void;
     onselectionchange?: (elapsedMs: number) => void;

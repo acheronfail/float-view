@@ -70,6 +70,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await page.locator('.footpad-fault-marker path[fill="#ef4444"]').count(), 2);
       await one.focus();
       await page.keyboard.press('Space');
+      await page.getByRole('button', { name: 'Done', exact: true }).tap();
       await page.getByRole('button', { name: /Right footpad inactive; left active/ }).waitFor();
       assert.equal(
         await page.locator('.footpad-fault-marker').count(),
@@ -77,7 +78,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         'flywheel and GPS gaps must not add markers'
       );
       assert.equal(await page.locator('.footpad-fault-marker path[fill="#22c55e"]').count(), 1);
-      await page.getByRole('button', { name: 'Session actions', exact: true }).click();
+
       const rightFault = page.getByRole('button', { name: /Right footpad inactive; left active/ });
       const bothFault = page.getByRole('button', { name: /Both footpads inactive above/ });
       const feedback = await recordSelectionFeedback(page);
@@ -113,6 +114,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await both.getAttribute('aria-checked'), 'true');
       assert.equal(await one.getAttribute('aria-checked'), 'true');
       await both.tap();
+      await page.getByRole('button', { name: 'Done', exact: true }).tap();
       await page.getByRole('button', { name: /Both footpads inactive above/ }).waitFor({ state: 'detached' });
       assert.equal(await page.locator('.footpad-fault-marker').count(), 1);
       assert.deepEqual(errors, []);

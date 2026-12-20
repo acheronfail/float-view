@@ -40,6 +40,11 @@
   let doneButton = $state<HTMLButtonElement>();
   let scrollArea: HTMLDivElement;
   let activationFrame: number | undefined;
+  const sessionGroups = $derived(
+    ['Chart display', 'Session']
+      .map((heading) => ({ heading, items: actions.filter((action) => action.group === heading) }))
+      .filter(({ items }) => items.length)
+  );
   const dashboard = $derived(actions.filter((action) => action.group === 'Dashboard'));
   const views = $derived(dashboard.filter((action) => action.selected !== undefined));
   const shortcuts = $derived(dashboard.filter((action) => action.selected === undefined));
@@ -143,12 +148,15 @@
     close(true);
   }}
 >
-  <div class="app-safe-area app-safe-area-without-tabs mx-auto flex h-full min-h-0 max-w-4xl flex-col">
+  <div
+    class:session-overlay={!!sessionGroups.length}
+    class="app-safe-area app-safe-area-without-tabs mx-auto flex h-full min-h-0 max-w-4xl flex-col"
+  >
     <header
       class="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-outline pb-3 sm:pb-5"
     >
-      <div class="min-w-0 flex-1 max-[360px]:basis-full">
-        <h2 id={titleId} class="text-xl font-bold tracking-tight sm:text-2xl">{label}</h2>
+      <div class={['min-w-0 flex-1', backAction && 'max-[360px]:basis-full']}>
+        <h2 id={titleId} class="text-xl font-bold tracking-tight wrap-anywhere sm:text-2xl">{label}</h2>
         <div class="mt-1 flex flex-wrap items-baseline gap-x-2 text-xs sm:text-sm">
           <span class="min-w-0 truncate font-semibold" title={subtitle}>{subtitle}</span>
           {#if status}
@@ -178,7 +186,11 @@
       </div>
     </header>
 
-    <div bind:this={scrollArea} class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain py-3 sm:py-5">
+    <div
+      data-action-scroll
+      bind:this={scrollArea}
+      class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain py-3 sm:py-5"
+    >
       {#if notice}
         <div class="mb-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm" role="status">
           <p class="font-semibold">{notice.title}</p>
@@ -191,50 +203,74 @@
         </p>
       {/if}
 
-      <div class="grid content-start gap-3 sm:grid-cols-2 sm:grid-rows-[auto_auto_auto_1fr] sm:gap-x-6 sm:gap-y-5">
-        <section aria-label="Dashboard" class="card sm:col-start-1 sm:row-start-1">
-          {#if views.length}
-            <div
-              role="group"
-              aria-label="Dashboard view"
-              class="m-2 grid auto-cols-fr grid-flow-col gap-1 rounded-lg border border-outline bg-canvas p-0.5"
-            >
-              {#each views as action (action.label)}
-                {@render control(action, true)}
-              {/each}
-            </div>
-          {/if}
-          {#if shortcuts.length}
-            <div class="border-t border-outline">
-              {@render split(shortcuts)}
-            </div>
-          {/if}
-        </section>
-
-        {#if quickControls.length}
-          <section aria-label="Quick controls" class="card sm:col-start-1 sm:row-start-2">
-            {#each quickControls as items (items[0].group)}
-              <div class="border-outline not-first:border-t">
-                {@render split(items)}
+      {#if sessionGroups.length}
+        <div class="grid content-start gap-5 sm:grid-cols-2 sm:gap-x-6">
+          {#each sessionGroups as { heading, items } (heading)}
+            <section aria-label={heading} class="min-w-0">
+              <h3 class="sticky -top-3 z-10 bg-canvas py-2 text-sm font-semibold text-muted sm:-top-5">{heading}</h3>
+              <div class="card divide-y divide-outline">
+                {#each items as action, index (action.label)}
+                  {#if action.unavailableReason && action.unavailableReason !== items[index - 1]?.unavailableReason}
+                    <p id={titleId + '-reason'} class="bg-elevated px-3 py-2 text-sm wrap-anywhere text-muted">
+                      {action.unavailableReason}
+                    </p>
+                  {/if}
+                  {@render control(action, false)}
+                {/each}
               </div>
-            {/each}
-          </section>
-        {/if}
-
-        <div class="contents sm:col-start-2 sm:row-span-4 sm:row-start-1 sm:grid sm:content-start sm:gap-5">
-          {@render list(board, 'Board')}
-          {@render list(advanced, 'Advanced')}
+            </section>
+          {/each}
         </div>
-
-        {#if connection.length}
-          <section aria-label="Connection" class="card sm:col-start-1 sm:row-start-3">
-            {@render split(connection)}
-          </section>
-        {/if}
-      </div>
+      {:else}
+        {@render boardActions()}
+      {/if}
     </div>
   </div>
 </dialog>
+
+{#snippet boardActions()}
+  <div class="grid content-start gap-3 sm:grid-cols-2 sm:grid-rows-[auto_auto_auto_1fr] sm:gap-x-6 sm:gap-y-5">
+    <section aria-label="Dashboard" class="card sm:col-start-1 sm:row-start-1">
+      {#if views.length}
+        <div
+          role="group"
+          aria-label="Dashboard view"
+          class="m-2 grid auto-cols-fr grid-flow-col gap-1 rounded-lg border border-outline bg-canvas p-0.5"
+        >
+          {#each views as action (action.label)}
+            {@render control(action, true)}
+          {/each}
+        </div>
+      {/if}
+      {#if shortcuts.length}
+        <div class="border-t border-outline">
+          {@render split(shortcuts)}
+        </div>
+      {/if}
+    </section>
+
+    {#if quickControls.length}
+      <section aria-label="Quick controls" class="card sm:col-start-1 sm:row-start-2">
+        {#each quickControls as items (items[0].group)}
+          <div class="border-outline not-first:border-t">
+            {@render split(items)}
+          </div>
+        {/each}
+      </section>
+    {/if}
+
+    <div class="contents sm:col-start-2 sm:row-span-4 sm:row-start-1 sm:grid sm:content-start sm:gap-5">
+      {@render list(board, 'Board')}
+      {@render list(advanced, 'Advanced')}
+    </div>
+
+    {#if connection.length}
+      <section aria-label="Connection" class="card sm:col-start-1 sm:row-start-3">
+        {@render split(connection)}
+      </section>
+    {/if}
+  </div>
+{/snippet}
 
 {#snippet split(items: AppHeaderAction[])}
   <div class="grid auto-cols-fr grid-flow-col divide-x divide-outline">
@@ -261,14 +297,14 @@
     : action.checked === null
       ? 'Unknown'
       : action.disabled
-        ? (action.detail ?? action.unavailableReason ?? 'Unavailable')
+        ? (action.detail ?? (action.unavailableReason ? undefined : 'Unavailable'))
         : action.detail}
   <PressButton
     aria-label={action.label}
     aria-current={action.selected ? 'page' : undefined}
     role={typeof action.checked === 'boolean' ? 'switch' : undefined}
     aria-checked={typeof action.checked === 'boolean' ? action.checked : undefined}
-    aria-describedby={description ? detailId : undefined}
+    aria-describedby={action.unavailableReason ? titleId + '-reason' : description ? detailId : undefined}
     aria-busy={action.pending || undefined}
     disabled={action.disabled || action.pending || action.checked === null}
     data-action-appearance={action.appearance}
@@ -278,8 +314,10 @@
       action.selected ? 'border-accent/60 bg-accent-soft text-on-accent-soft' : 'enabled:hover:bg-elevated',
       {
         'border-transparent': selector && !action.selected,
-        'bg-warning/5 text-warning': action.appearance === 'warning',
-        'text-danger': action.appearance === 'destructive' || action.appearance === 'danger',
+        'text-muted': !!action.unavailableReason,
+        'bg-warning/5 text-warning': !action.unavailableReason && action.appearance === 'warning',
+        'text-danger':
+          !action.unavailableReason && (action.appearance === 'destructive' || action.appearance === 'danger'),
       },
     ]}
     onactivate={(source) => activate(action, source === 'keyboard')}
@@ -287,10 +325,10 @@
     {#if action.icon}
       <Icon
         name={action.icon}
-        class={`shrink-0 text-lg ${!action.selected && (!action.appearance || action.appearance === 'normal') ? 'text-muted' : ''}`}
+        class={`action-icon shrink-0 text-lg ${!action.selected && (!action.appearance || action.appearance === 'normal') ? 'text-muted' : ''}`}
       />
     {/if}
-    <span class:min-w-0={!selector} class:flex-1={!selector} class="leading-tight">
+    <span class:min-w-0={!selector} class:flex-1={!selector} class="leading-tight wrap-anywhere">
       <span>{action.shortLabel ?? action.label}</span>
       {#if description}
         <span id={detailId} class="mt-0.5 block text-xs font-normal text-muted">
@@ -307,6 +345,28 @@
 {/snippet}
 
 <style>
+  .session-overlay {
+    container: session / inline-size;
+  }
+
+  /* Keep labels readable at large text sizes on narrow phones. */
+  @container session (width < 14rem) {
+    header > div:first-child {
+      flex-basis: 100%;
+    }
+    h2 {
+      font-size: 1rem;
+      line-height: 1.15;
+    }
+    .card :global(.action-icon) {
+      display: none;
+    }
+    .card :global(button) {
+      padding-inline: 0.375rem;
+      gap: 0.25rem;
+    }
+  }
+
   .card {
     overflow: hidden;
     border: 1px solid var(--app-outline);

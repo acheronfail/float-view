@@ -112,9 +112,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const menu = page.getByRole('button', { name: 'Session actions', exact: true });
       await menu.tap();
       await timeline.waitFor({ state: 'hidden' });
-      await menu.tap();
+      await page.getByRole('button', { name: 'Done', exact: true }).tap();
       await timeline.waitFor();
-      await page.locator('[data-header-menu]').waitFor({ state: 'hidden' });
+      await page.locator('[data-action-scroll]').waitFor({ state: 'hidden' });
       const screenshots = process.env.FLOAT_VIEW_SCREENSHOTS;
       if (screenshots) {
         await mkdir(screenshots, { recursive: true });
@@ -181,8 +181,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       // zoomed should also update the preview beyond the detail window.
       await menu.tap();
       await page.getByRole('switch', { name: 'Smooth charts', exact: true }).tap();
-      await menu.tap();
-      await page.locator('[data-header-menu]').waitFor({ state: 'hidden' });
+      await page.getByRole('button', { name: 'Done', exact: true }).tap();
+      await page.locator('[data-action-scroll]').waitFor({ state: 'hidden' });
       // Both fingers move together. Discarding this preview must restore the previous window.
       await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
       const settled = [await value(start), await value(end)];

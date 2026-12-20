@@ -300,7 +300,8 @@ for (const [name, engine] of engines) {
         await page.setViewportSize({ width, height: 844 });
         // ResizeObserver reloads the chart series on the next animation frame.
         await page.waitForTimeout(250);
-        await chart.scrollIntoViewIfNeeded();
+        // Keep the hit-test point below the sticky header even on rides without a marker toolbar.
+        await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
         for (const ratio of [0.01, 0.4, 0.49, 0.51, 0.99, 1]) {
           const tooltip = await inspectAt(chart, ratio);
           assert.match(await tooltip.innerText(), /Motor current/);

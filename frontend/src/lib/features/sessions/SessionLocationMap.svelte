@@ -58,7 +58,7 @@
     markers?: SessionRideMarker[];
     firmwareFaults?: RideFault[];
     selectedMarker?: SessionRideMarker | null;
-    onmarkerselect?: (marker: SessionRideMarker) => void;
+    onmarkerselect?: (group: SessionRideMarker[]) => void;
     onfaultselect?: (elapsedMs: number) => void;
     metadata: SessionMetadata;
     selectedElapsedMs?: number;
@@ -461,7 +461,7 @@
       const marker = group[0]!;
       const label =
         group.length > 1
-          ? `${group.length} ride markers; use marker navigator to select each`
+          ? `${group.length} ride markers; activate repeatedly to cycle through them`
           : `Ride marker at ${(marker.elapsedMs / 1000).toFixed(1)} seconds`;
       const layer = Leaflet.marker([marker.location!.latitude, displayLongitude(marker.location!.longitude)], {
         icon: Leaflet.divIcon({
@@ -481,15 +481,15 @@
         node.style.touchAction = 'manipulation';
         node.addEventListener('pointerdown', (event) => {
           event.stopPropagation();
-          activateFromPointer(event, () => onmarkerselect(marker));
+          activateFromPointer(event, () => onmarkerselect(group));
         });
         node.addEventListener('click', (event) => {
-          if (event.detail === 0) onmarkerselect(marker);
+          if (event.detail === 0) onmarkerselect(group);
         });
         node.addEventListener('keydown', (event) => {
           if (event.key === ' ' || event.key === 'Enter') {
             event.preventDefault();
-            if (!event.repeat) onmarkerselect(marker);
+            if (!event.repeat) onmarkerselect(group);
           }
         });
       }

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
@@ -21,12 +20,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         deviceId: scanned.discoveredDevices[0]!.deviceId,
         trackingMode: 'saved',
       });
-      const ready = await client.waitForState((state) => state.activeConnection?.state === 'ready');
-      const sessionId = ready.activeConnection!.activeSession!.sessionId;
-      for (let index = 0; index < 3; index++) {
-        await client.request('session.marker.add', { sessionId, operationId: randomUUID() });
-        await new Promise((resolve) => setTimeout(resolve, 550));
-      }
+      await client.waitForState((state) => state.activeConnection?.state === 'ready');
       const page = await browser.newPage({
         hasTouch: true,
         reducedMotion: 'reduce',
@@ -57,25 +51,24 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('heading', { name: 'Lighting · Startup defaults', exact: true }).waitFor();
       await page.getByRole('button', { name: 'Done', exact: true }).tap();
       await client.request('device.disconnect', {});
-      await page.goto(`${endpoint.origin}/#/sessions/${sessionId}`);
-      const markers = page.getByRole('group', { name: 'Select ride marker', exact: true });
-      await markers.waitFor();
-      assert.equal(await markers.getByRole('button').count(), 3);
+      await page.goto(`${endpoint.origin}/#/sessions/session-1`);
+      await page.getByRole('button', { name: 'Session actions', exact: true }).tap();
+      const switches = page.getByRole('dialog', { name: 'Session actions' }).getByRole('switch');
+      await switches.first().waitFor();
+      assert.equal(await switches.count(), 5);
       for (const width of [280, 320, 390]) {
         await page.setViewportSize({ width, height: 844 });
-        for (const button of await markers.getByRole('button').all()) {
+        for (const button of await switches.all()) {
           const size = await button.evaluate((el) => ({
             width: el.getBoundingClientRect().width,
             height: el.getBoundingClientRect().height,
             fits: el.scrollWidth <= el.clientWidth,
           }));
           assert.ok(size.width >= 44 && size.height >= 44);
-          assert.ok(size.fits, `Long marker label overflows at ${width}px`);
+          assert.ok(size.fits, `Switch label overflows at ${width}px`);
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       }
-      await markers.getByRole('button').last().tap();
-      assert.equal(await markers.getByRole('button').last().getAttribute('aria-pressed'), 'true');
     } finally {
       await browser.close();
       await client.close();

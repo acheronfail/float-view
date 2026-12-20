@@ -84,7 +84,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         });
         await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
         await page.goto(`${endpoint.origin}/#/sessions/${sessionId}`);
-        const menu = page.getByRole('button', { name: 'Session actions', exact: true });
+        const menu = page.getByRole('button', { name: 'Session actions', exact: true, includeHidden: true });
+        const dialog = page.getByRole('dialog', { name: 'Session actions' });
         async function assertDisabledActionsIgnoreActivation(labels: string[]) {
           for (const label of labels) {
             const button = page.getByRole('button', { name: label, exact: true });
@@ -115,10 +116,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const end = page.getByRole('button', { name: 'End ride…', exact: true });
         const explanation = page.getByText('End the ride for more options.', { exact: true });
         assert.ok((await end.boundingBox())!.y < (await explanation.boundingBox())!.y);
-        const unavailableGroup = (await page.locator('[data-unavailable-actions]').boundingBox())!;
-        const overlayBounds = (await explanation.boundingBox())!;
-        assert.ok(
-          Math.abs(overlayBounds.y + overlayBounds.height / 2 - unavailableGroup.y - unavailableGroup.height / 2) < 1
+        assert.equal(await dialog.isVisible(), true);
+        assert.equal(await dialog.getByRole('switch').count(), 5);
+        assert.equal(
+          await page.getByRole('button', { name: 'Done' }).evaluate((el) => el === document.activeElement),
+          true
         );
         for (const label of ['Share Archive', 'Share CSV', 'Prune', 'Delete session']) {
           const reasonId = await page
@@ -162,7 +164,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.emulateMedia({ colorScheme: 'dark' });
         await page.screenshot({ path: fileURLToPath(new URL(`${name}-paused-dark.png`, screenshots)) });
         await page.emulateMedia({ colorScheme: 'light' });
-        const scroll = page.locator('[data-header-menu]');
+        const scroll = dialog.locator('[data-action-scroll]');
         assert.equal(await page.locator('[data-chart-controls]').isVisible(), false);
         for (const [label, width, height, textScale] of [
           ['narrow-phone', 320, 568, 1],
@@ -182,13 +184,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           assert.ok(panel && panel.x >= 0 && panel.x + panel.width <= width, `${label}: fits width`);
           assert.ok(panel.y >= 0 && panel.y + panel.height <= height, `${label}: fits height`);
           assert.equal(await scroll.evaluate((node) => node.scrollWidth <= node.clientWidth), true);
+          assert.ok(
+            await dialog.getByRole('switch').evaluateAll((switches) =>
+              switches.every((control) => {
+                const label = control.querySelector('span:not([aria-hidden])')!;
+                return label.scrollWidth <= label.clientWidth;
+              })
+            ),
+            `${label}: switch text stays inside its column`
+          );
           await page.screenshot({ path: fileURLToPath(new URL(`${name}-${label}.png`, screenshots)) });
           if (label === 'landscape-phone' && name === 'chromium') {
             const requestsBefore = settingsRequests;
             const smooth = page.getByRole('switch', { name: 'Smooth charts', exact: true });
             const checkedBefore = await smooth.getAttribute('aria-checked');
             const cdp = await page.context().newCDPSession(page);
-            const x = panel.x + panel.width / 2;
+            const x = panel.x + panel.width / 4;
             const startY = panel.y + 170;
             await cdp.send('Input.dispatchTouchEvent', {
               type: 'touchStart',
@@ -202,26 +213,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               await page.waitForTimeout(16);
             }
             await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-            await page.waitForFunction(() => document.querySelector('[data-header-menu]')!.scrollTop > 20);
-            const reason = (await page.locator('[data-unavailable-overlay]').boundingBox())!;
-            const scrollBefore = await scroll.evaluate((node) => node.scrollTop);
-            const overlayX = reason.x + reason.width / 2;
-            const overlayY = Math.max(panel.y + 50, reason.y) + 10;
-            await cdp.send('Input.dispatchTouchEvent', {
-              type: 'touchStart',
-              touchPoints: [{ x: overlayX, y: overlayY }],
-            });
-            for (let step = 1; step <= 10; step++) {
-              await cdp.send('Input.dispatchTouchEvent', {
-                type: 'touchMove',
-                touchPoints: [{ x: overlayX, y: overlayY + step * 5 }],
-              });
-              await page.waitForTimeout(16);
-            }
-            await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
             await page.waitForFunction(
-              (before) => document.querySelector('[data-header-menu]')!.scrollTop < before - 5,
-              scrollBefore
+              () => document.querySelector('dialog[open] [data-action-scroll]')!.scrollTop > 20
             );
             assert.equal(settingsRequests, requestsBefore, 'swiping does not submit a setting');
             assert.equal(await smooth.getAttribute('aria-checked'), checkedBefore, 'swiping does not toggle charts');
@@ -252,11 +245,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             );
             const last = await page.getByRole('button', { name: 'Delete session', exact: true }).boundingBox();
             assert.ok(last && last.y >= panel.y && last.y + last.height <= panel.y + panel.height + 1);
-            const reason = (await page.locator('[data-unavailable-overlay]').boundingBox())!;
-            assert.ok(
-              reason.y >= panel.y && reason.y + reason.height <= panel.y + panel.height + 1,
-              'explanation stays visible'
-            );
             await page.screenshot({ path: fileURLToPath(new URL(`${name}-${label}-scrolled.png`, screenshots)) });
           }
         }
@@ -293,6 +281,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(await end.count(), 0);
         assert.equal(await page.getByText(pausedCopy, { exact: true }).count(), 0);
         await page.screenshot({ path: fileURLToPath(new URL(`${name}-completed.png`, screenshots)) });
+        await page.emulateMedia({ colorScheme: 'dark' });
+        await page.screenshot({ path: fileURLToPath(new URL(`${name}-completed-dark.png`, screenshots)) });
+        await page.emulateMedia({ colorScheme: 'light' });
         const deleteBounds = (await deletion.boundingBox())!;
         await page.mouse.move(deleteBounds.x + deleteBounds.width / 2, deleteBounds.y + deleteBounds.height / 2);
         await page.mouse.down();

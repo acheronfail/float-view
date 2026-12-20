@@ -31,6 +31,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             speedKph: [0, 32.18688],
             controllerTempC: [25, 35],
             motorTempC: [20, 50],
+            bmsCircuitryTempC: [27, 32],
             dutyCycle: [0, 0.42],
             remoteInput: [-1, 1],
             motorLoad: [0, 0.6],
@@ -136,7 +137,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.screenshot({ path: `${screenshots}/session-ranges-desktop.png` });
       dense = true;
       await page.setViewportSize({ width: 390, height: 844 });
-      const loadChart = page.getByRole('img', { name: 'Load over elapsed time', exact: true });
+      const loadChart = page.getByRole('img', { name: 'Load over elapsed time', exact: true, includeHidden: true });
       await loadChart.scrollIntoViewIfNeeded();
       await loadChart.locator('[data-history-band]').waitFor({ state: 'attached' });
       assert.ok(
@@ -157,6 +158,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(await smoothing.getAttribute('aria-checked'), 'true');
       }
       await smoothing.tap();
+      await smoothing.and(page.locator('[aria-checked="false"]')).waitFor();
       assert.equal(await smoothing.getAttribute('aria-checked'), 'false', 'touch toggles exactly once');
       await loadChart.locator('[data-history-band]').waitFor({ state: 'detached' });
       const rawPaths = await loadChart

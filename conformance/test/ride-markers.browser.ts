@@ -78,6 +78,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           socket.send(JSON.stringify(message));
         });
       });
+      let overlap = false;
       await page.route('**/api/session-data', async (route) => {
         const response = await route.fetch();
         const value = await response.json();
@@ -95,6 +96,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             longitude: 151.2,
             accuracyM: 5,
           };
+          if (overlap) {
+            const first = value.markers[0];
+            first.location = { ...marker.location, elapsedMs: first.elapsedMs, observedAtMs: first.observedAtMs };
+          }
         }
         await route.fulfill({ response, json: value });
       });
@@ -102,36 +107,24 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.reload();
 
       await page.goto(`${endpoint.origin}/#/sessions/${sessionId}`);
-      const select = page.getByRole('group', { name: 'Select ride marker' });
-      await select.waitFor();
-      assert.equal(await select.getByRole('button').count(), 2);
-      await page
-        .getByRole('button', { name: /Select marker at/ })
-        .first()
-        .waitFor();
+      page.setDefaultTimeout(8000);
+      const chartMarker = page.getByRole('button', { name: /Select marker at.*No location/ }).first();
+      await chartMarker.waitFor();
+      assert.equal(await page.getByRole('group', { name: 'Select ride marker' }).count(), 0);
       await page.getByText('No readings in this range.', { exact: true }).first().waitFor();
-      await page.getByRole('button', { name: 'Next marker', exact: true }).click();
-      assert.match(await select.getByRole('button', { pressed: true }).innerText(), /Marker 1.*No location/);
-      await page.getByRole('button', { name: 'Next marker', exact: true }).focus();
-      await page.keyboard.press('Enter');
-      assert.match(await select.getByRole('button', { pressed: true }).innerText(), /Marker 2/);
-      assert.doesNotMatch(await select.getByRole('button', { pressed: true }).innerText(), /No location/);
       const mapMarker = page.getByRole('button', { name: /Ride marker at/ });
       await mapMarker.waitFor();
       assert.equal(await page.locator('.location-marker').count(), 0);
-      await page.getByRole('button', { name: 'Previous marker', exact: true }).click();
-      await mapMarker.focus();
-      await page.keyboard.press('Enter');
-      assert.match(await select.getByRole('button', { pressed: true }).innerText(), /Marker 2/);
-      await page
-        .getByRole('button', { name: /Select marker at/ })
-        .first()
-        .click();
-      assert.match(await select.getByRole('button', { pressed: true }).innerText(), /Marker 1/);
+      await chartMarker.press('Enter');
+      const cursor = page.locator('[data-history-inspection]').first();
+      await cursor.waitFor({ state: 'attached' });
+      const firstPosition = await cursor.getAttribute('style');
+      await mapMarker.press('Enter');
+      assert.notEqual(await cursor.getAttribute('style'), firstPosition);
+      await chartMarker.click();
+      assert.equal(await cursor.getAttribute('style'), firstPosition);
 
-      // Scroll chart markers underneath the sticky map and open header menu.
-      // Hit testing catches markers escaping their chart's stacking context.
-      const chartMarker = page.getByRole('button', { name: /Select marker at/ }).first();
+      // The sticky map must cover scrolled chart markers.
       const map = page.getByRole('region', { name: 'Session location map' });
       const mapBox = await map.boundingBox();
       assert.ok(mapBox);
@@ -153,29 +146,38 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         'sticky map must cover chart markers'
       );
 
-      await page.getByRole('button', { name: 'Session actions', exact: true }).click();
-      const share = page.getByRole('button', { name: /^(Share|Save|Download) Archive$/ });
-      const shareLabel = (await share.innerText()).trim();
-      const shareBox = await share.boundingBox();
-      assert.ok(shareBox);
-      const menuMarker = chartMarker.locator('..').getByRole('button').last();
-      await menuMarker.evaluate(
-        (marker, y) => {
-          const box = marker.getBoundingClientRect();
-          window.scrollBy(0, box.y + box.height / 2 - y);
-        },
-        shareBox.y + shareBox.height / 2
-      );
-      await page.evaluate(() => new Promise(requestAnimationFrame));
-      assert.equal(
-        await menuMarker.evaluate((marker) => {
-          const box = marker.getBoundingClientRect();
-          const top = document.elementFromPoint(box.x + box.width / 2 - 3, box.y + box.height / 2);
-          return top?.closest('button')?.textContent?.trim();
-        }),
-        shareLabel,
-        'header menu must cover chart markers'
-      );
+      const menu = page.getByRole('button', { name: 'Session actions', exact: true });
+      const toggle = page.getByRole('switch', { name: 'Show ride markers' });
+      const done = page.getByRole('button', { name: 'Done', exact: true });
+      await menu.click();
+      assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+      await toggle.click({ button: 'right' });
+      assert.equal(await toggle.getAttribute('aria-checked'), 'true');
+      await toggle.tap();
+      await toggle.and(page.locator('[aria-checked="false"]')).waitFor();
+      await done.tap();
+      await chartMarker.waitFor({ state: 'detached' });
+      await map.waitFor({ state: 'detached' });
+      assert.equal(await mapMarker.count(), 0);
+      await menu.press('Enter');
+      await toggle.press('Space');
+      await page.keyboard.press('Escape');
+      await chartMarker.waitFor();
+      await mapMarker.waitFor();
+      assert.equal(await menu.evaluate((node) => node === document.activeElement), true);
+      await menu.click();
+      await toggle.press('Enter');
+      await done.tap();
+      overlap = true;
+      await page.reload();
+      const cluster = page.getByRole('button', { name: /2 ride markers/ });
+      await cluster.press('Enter');
+      await cursor.waitFor({ state: 'attached' });
+      const initial = await cursor.getAttribute('style');
+      await cluster.press('Space');
+      assert.notEqual(await cursor.getAttribute('style'), initial);
+      await cluster.tap();
+      assert.equal(await cursor.getAttribute('style'), initial);
       assert.deepEqual(errors, []);
     } finally {
       await browser.close();

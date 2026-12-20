@@ -12,7 +12,6 @@
   import type { SessionDisplayOptions, SessionRideMarker } from '$lib/backend/contract';
   import { SessionDataHttpError } from '$lib/backend/session-data-client';
   import { ApiRequestError } from '$lib/backend/client';
-  import SessionMarkers from './SessionMarkers.svelte';
   import { getContext, onDestroy, onMount, tick, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import { APP_HEADER_CONTEXT, type AppHeaderAction, type AppHeaderContext } from '$lib/app/header';
@@ -223,7 +222,11 @@
       });
     }
   }
-  let markers = $state<SessionRideMarker[]>([]);
+  let showRideMarkers = $state(true);
+  let recordedMarkers = $state<SessionRideMarker[]>([]);
+  const markers = $derived(showRideMarkers ? recordedMarkers : []);
+  const hasLocatedMarkers = $derived(recordedMarkers.some((marker) => marker.location));
+  const showMap = $derived(backendState.sessionMetadata?.location.available || (showRideMarkers && hasLocatedMarkers));
   let selectedMarker = $state<SessionRideMarker | null>(null);
   let selectedPoint = $state<{ elapsedMs: number } | null>(null);
   let firmwareFaults = $state<RideFault[]>([]);
@@ -234,7 +237,9 @@
   );
   let markerError = $state('');
   let markerRetry = '';
-  function selectMarker(marker: SessionRideMarker) {
+  function selectMarker(group: SessionRideMarker[]) {
+    const index = group.findIndex((marker) => marker.sequence === selectedMarker?.sequence);
+    const marker = group[index + 1] ?? group[0]!;
     pauseFollowing();
     selectedMarker = marker;
     selectedElapsedMs = marker.elapsedMs;
@@ -271,7 +276,7 @@
       }
       if (cursor || loaded.length !== metadata.markerCount || loaded.length > 1000)
         throw new Error('Incomplete marker history');
-      if (active) markers = loaded;
+      if (active) recordedMarkers = loaded;
     })().catch((error) => {
       if (!active) return;
       if (
@@ -343,10 +348,12 @@
       ...(session
         ? {
             menuLabel: 'Session actions',
+            menuPresentation: 'overlay' as const,
             menu: [
               {
                 group: 'Chart display',
                 label: 'Smooth charts',
+                icon: 'chart-no-axes-combined',
                 checked: smoothCharts,
                 onactivate: () => {
                   smoothCharts = !smoothCharts;
@@ -355,6 +362,7 @@
               {
                 group: 'Chart display',
                 label: 'Show ride time',
+                icon: 'clock',
                 checked: showRideTime,
                 onactivate: () => {
                   showRideTime = !showRideTime;
@@ -362,7 +370,18 @@
               },
               {
                 group: 'Chart display',
+                label: 'Show ride markers',
+                icon: 'flag',
+                checked: showRideMarkers,
+                onactivate: () => {
+                  showRideMarkers = !showRideMarkers;
+                  if (!showRideMarkers) selectedMarker = null;
+                },
+              },
+              {
+                group: 'Chart display',
                 label: 'Both footpads off at speed',
+                icon: 'footprints',
                 checked: backendState.settings?.sessionDisplayOptions.bothFootpadsOff ?? false,
                 disabled: savingDisplayOptions,
                 onactivate: () => toggleDisplayOption('bothFootpadsOff'),
@@ -370,6 +389,7 @@
               {
                 group: 'Chart display',
                 label: 'One footpad off at speed',
+                icon: 'footprints',
                 checked: backendState.settings?.sessionDisplayOptions.oneFootpadOff ?? false,
                 disabled: savingDisplayOptions,
                 onactivate: () => toggleDisplayOption('oneFootpadOff'),
@@ -379,6 +399,7 @@
                     {
                       group: 'Session',
                       label: 'End ride…',
+                      icon: 'square',
                       disabled: backendState.busy || endingRide,
                       onactivate: requestEndRide,
                     } satisfies AppHeaderAction,
@@ -387,19 +408,22 @@
               {
                 ...sessionActions,
                 label: sessionExportLabel(backendState.platform, 'float-view-archive'),
+                icon: 'archive',
                 disabled: !canExport,
                 onactivate: (closeMenu: () => void) => exportSession(closeMenu, 'float-view-archive'),
               },
               {
                 ...sessionActions,
                 label: sessionExportLabel(backendState.platform, 'csv'),
+                icon: 'file-spreadsheet',
                 disabled: !canExport,
                 onactivate: (closeMenu: () => void) => exportSession(closeMenu, 'csv'),
               },
               {
                 ...sessionActions,
                 label: 'Prune',
-                appearance: 'warning' as const,
+                icon: 'scissors',
+                appearance: 'warning',
                 disabled:
                   !canExport ||
                   !hasCoarserPruneResolution(backendState.sessionMetadata?.prune.targetResolutionSeconds ?? null),
@@ -408,11 +432,12 @@
               {
                 ...sessionActions,
                 label: 'Delete session',
-                appearance: 'destructive' as const,
+                icon: 'trash-2',
+                appearance: 'destructive',
                 disabled: !canExport,
                 onactivate: (closeMenu: () => void) => requestDeleteSession(closeMenu),
               },
-            ],
+            ] satisfies AppHeaderAction[],
           }
         : {}),
     });
@@ -420,7 +445,7 @@
   onDestroy(() => appHeader.clear(headerOwner));
 
   $effect(() => {
-    if (!backendState.sessionMetadata?.location.available && !markers.some((m) => m.location)) locationMapHeight = 0;
+    if (!showMap) locationMapHeight = 0;
   });
 
   $effect(() => {
@@ -552,9 +577,8 @@
               faultRetry++;
             })}>Retry faults</button
         >{/if}
-      <SessionMarkers {markers} selected={selectedMarker?.sequence ?? null} onselect={selectMarker} />
-      {#if markerError}<p role="alert" class="text-warning">{markerError}</p>{/if}
-      {#if backendState.sessionMetadata.location.available || markers.some((m) => m.location)}
+      {#if showRideMarkers && markerError}<p role="alert" class="text-warning">{markerError}</p>{/if}
+      {#if showMap}
         <SessionLocationMap
           deferTrack={!chartReady && !filterByMap && !isActive}
           metadata={backendState.sessionMetadata}
@@ -582,7 +606,7 @@
           ontrackerror={refreshSpatialSnapshot}
           bind:height={locationMapHeight}
         />
-      {:else}
+      {:else if !hasLocatedMarkers}
         <div class="rounded-lg border border-outline bg-elevated p-3">No location data was saved for this ride.</div>
       {/if}
 

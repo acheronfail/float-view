@@ -86,7 +86,7 @@
     firmwareFaults?: RideFault[];
     onfaultselect?: (elapsedMs: number) => void;
     selectedPoint?: { elapsedMs: number } | null;
-    onmarkerselect?: (marker: SessionRideMarker) => void;
+    onmarkerselect?: (group: SessionRideMarker[]) => void;
     metadata: SessionMetadata;
     onfirstchart?: () => void;
     onselectionchange?: (elapsedMs: number) => void;
@@ -1323,18 +1323,23 @@
                   {/each}
                   {#each visibleMarkers as group (group.marker.sequence)}
                     {@const marker = group.marker}
+                    {@const label =
+                      group.members.length > 1
+                        ? `${group.members.length} ride markers, activate repeatedly to cycle through them`
+                        : `Select marker at ${(marker.elapsedMs / 1000).toFixed(1)} seconds${marker.location ? '' : ' · No location'}`}
                     <button
                       type="button"
-                      aria-label={`Select marker at ${(marker.elapsedMs / 1000).toFixed(1)} seconds`}
-                      title={`Marker · ${(marker.elapsedMs / 1000).toFixed(1)}s`}
+                      aria-label={label}
+                      title={label}
                       class="absolute top-0 z-20 h-full w-3 -translate-x-1/2 touch-manipulation border-x border-transparent focus-visible:outline-2 focus-visible:outline-warning"
                       style:left={`${group.percent}%`}
-                      onpointerdown={(event) => activateFromPointer(event, () => onmarkerselect(marker))}
-                      onclick={(event) => activateFromKeyboardOrAssistiveClick(event, () => onmarkerselect(marker))}
+                      onpointerdown={(event) => activateFromPointer(event, () => onmarkerselect(group.members))}
+                      onclick={(event) =>
+                        activateFromKeyboardOrAssistiveClick(event, () => onmarkerselect(group.members))}
                     >
-                      {#if group.count > 1}<span
+                      {#if group.members.length > 1}<span
                           class="absolute top-0 left-1/2 -translate-x-1/2 rounded bg-orange-500 px-1 text-[10px] text-black"
-                          >{group.count}</span
+                          >{group.members.length}</span
                         >{/if}
                       <span class="mx-auto block h-full w-0.5 bg-orange-500 shadow-[0_0_0_1px_#0008]"></span>
                     </button>
@@ -1344,7 +1349,7 @@
                     <button
                       type="button"
                       aria-label={`Inspect fault: ${faultLabel(fault.reason, fault.code)}`}
-                      title={`${faultLabel(fault.reason, fault.code)}${group.count > 1 ? ` · ${group.count} faults` : ''}`}
+                      title={`${faultLabel(fault.reason, fault.code)}${group.members.length > 1 ? ` · ${group.members.length} faults` : ''}`}
                       class="absolute top-0 z-30 h-full w-5 -translate-x-1/2 touch-manipulation focus-visible:outline-2 focus-visible:outline-danger"
                       style:left={`${group.percent}%`}
                       onpointerdown={(event) => activateFromPointer(event, () => onfaultselect(fault.elapsedMs))}
@@ -1353,7 +1358,7 @@
                     >
                       <span
                         class="absolute top-0 left-1/2 -translate-x-1/2 rounded bg-danger px-1 text-[10px] font-bold text-canvas"
-                        >{group.count > 1 ? group.count : '!'}</span
+                        >{group.members.length > 1 ? group.members.length : '!'}</span
                       >
                       <span class="mx-auto block h-full w-0.5 bg-danger"></span>
                     </button>

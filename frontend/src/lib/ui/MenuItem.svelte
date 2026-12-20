@@ -19,7 +19,6 @@
     disabled = false,
     checked,
     pending = false,
-    descriptionId,
   }: {
     label: string;
     icon?: IconName;
@@ -28,7 +27,6 @@
     disabled?: boolean;
     checked?: boolean | null;
     pending?: boolean;
-    descriptionId?: string;
   } = $props();
 
   const unavailable = $derived(disabled || pending || checked === null);
@@ -47,7 +45,7 @@
   role={typeof checked === 'boolean' ? 'switch' : undefined}
   aria-checked={typeof checked === 'boolean' ? checked : undefined}
   aria-label={label}
-  aria-describedby={[checked === null ? statusId : undefined, descriptionId].filter(Boolean).join(' ') || undefined}
+  aria-describedby={checked === null ? statusId : undefined}
   aria-busy={pending || undefined}
   {onactivate}
 >

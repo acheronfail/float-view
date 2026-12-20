@@ -37,7 +37,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             });
             server.onMessage((raw) => {
               const message = JSON.parse(String(raw));
-              if (message.result?.summary?.sessionId === 'session-1') message.result.markerCount = 1;
+              if (message.result?.summary?.sessionId === 'session-1') {
+                message.result.markerCount = 1;
+                message.result.snapshot.committedLocationSequence = 7;
+                message.result.snapshot.committedLocationElapsedMs = 31000;
+                Object.assign(message.result.location, { count: 7, lastSequence: 7, lastElapsedMs: 31000 });
+              }
               socket.send(JSON.stringify(message));
             });
           });
@@ -101,10 +106,19 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               value.markers = [
                 {
                   sequence: 1,
-                  elapsedMs: 50000,
-                  observedAtMs: 50000,
+                  elapsedMs: 31000,
+                  observedAtMs: 31000,
                   operationId: '00000000-0000-4000-8000-000000000001',
-                  location: null,
+                  // The last accepted fix at capture was inside the map, but the
+                  // marker time lies outside the filtered track intervals.
+                  location: {
+                    locationSequence: 6,
+                    elapsedMs: 26000,
+                    observedAtMs: 26000,
+                    latitude: 0,
+                    longitude: 0,
+                    accuracyM: 5,
+                  },
                 },
               ];
               value.nextCursor = null;
@@ -140,14 +154,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             console.error(await page.locator('body').innerText(), errors);
             throw error;
           });
-          await page.waitForFunction(
-            () =>
-              !(
-                document.querySelector(
-                  'button[aria-checked="false"][title="Use the visible map area to select chart data"]'
-                ) as HTMLButtonElement
-              )?.disabled
-          );
+          await toggle.and(page.locator(':enabled')).waitFor();
           assert.equal(await toggle.getAttribute('aria-checked'), 'false');
           const inactiveBackground = await toggle
             .locator('[aria-hidden="true"]')
@@ -308,7 +315,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           await svg.dispatchEvent('keydown', { key: '+' });
           assert.equal(await page.locator('[data-map-separator]').first().getAttribute('x1'), before);
           assert.ok(requests.some((r) => r.startElapsedMs > 0 && r.endElapsedMs < 30000));
-          await page.getByRole('button', { name: 'Next marker', exact: true }).click();
+          await page.getByRole('button', { name: /Ride marker at/ }).press('Enter');
           await page.getByText('Selected point is outside the map filter.', { exact: true }).waitFor();
           assert.equal(await page.locator('svg line[stroke-dasharray="3 2"]').count(), 0);
           assert.equal(await page.locator('[data-map-separator]').first().getAttribute('x1'), before);

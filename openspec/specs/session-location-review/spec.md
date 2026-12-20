@@ -27,7 +27,7 @@ The session-data plane SHALL provide an authenticated, bounded `locations` query
 
 ### Requirement: Sticky map preview
 
-The session view SHALL render a sticky map preview when the session metadata reports track location availability or a committed ride marker contains a recorded location. The map SHALL show recorded ride marker icons, the accepted base track when present, a travelled line through points up to the selected elapsed time, and a rider marker when an eligible point exists.
+The session view SHALL render a sticky map preview when the session metadata reports track location availability or a visible ride marker contains a recorded location. The map SHALL show enabled ride marker icons, the accepted base track when present, a travelled line through points up to the selected elapsed time, and a rider marker when an eligible point exists.
 
 #### Scenario: Location-bearing session
 
@@ -46,7 +46,7 @@ The session view SHALL render a sticky map preview when the session metadata rep
 
 #### Scenario: Marker positions without a track
 
-- **WHEN** recorded marker positions exist but no base track remains
+- **WHEN** visible marker positions exist but no base track remains
 - **THEN** the map shows the marker positions without fabricating route segments or a rider position
 
 ### Requirement: Upstream rider visual treatment

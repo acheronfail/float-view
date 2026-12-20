@@ -13,7 +13,7 @@ it('keeps sparse markers independent of samples and groups screen collisions', (
       }) satisfies SessionRideMarker
   );
   const groups = chartMarkerGroups(markers, { startElapsedMs: 0, endElapsedMs: 1000 }, 320);
-  expect(groups.map((g) => g.count)).toEqual([2, 1, 1]);
+  expect(groups.map((g) => g.members.map((m) => m.sequence))).toEqual([[1, 2], [3], [4]]);
   expect(groups.map((g) => g.marker.sequence)).toEqual([1, 3, 4]);
 });
 
