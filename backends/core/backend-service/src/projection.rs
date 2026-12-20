@@ -271,7 +271,7 @@ impl BackendService {
                         }),
                 }),
                 bms: f::Bms {
-                    status: camel(runtime.bms.status),
+                    status: runtime.bms.status.as_str().into(),
                     connection: runtime.bms.route.map(route),
                     candidates: runtime
                         .bms

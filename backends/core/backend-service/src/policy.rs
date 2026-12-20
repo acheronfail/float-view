@@ -4500,7 +4500,9 @@ mod tests {
             snapshot.firmware.unwrap().hardware_name.as_deref(),
             Some("Thor300")
         );
-        let transport = snapshot.active.unwrap().transport_firmware.unwrap();
+        let connection = snapshot.active.unwrap();
+        assert_eq!(connection.bms.status, "not_found");
+        let transport = connection.transport_firmware.unwrap();
         assert_eq!(transport.hardware_name.as_deref(), Some("VESC Express T"));
         assert_eq!(transport.firmware_name.as_deref(), Some("VESC Express"));
         assert_eq!(transport.vesc_version, "6.06");
