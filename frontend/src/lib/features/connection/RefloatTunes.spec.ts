@@ -25,6 +25,7 @@ const connection: ActiveConnection = {
   refloatConfiguration: {
     availability: 'ready',
     writeBlockReason: null,
+    tuneApplySupported: true,
     ridingTuneApplySupported: true,
     writable: true,
     packageVersion: '1.2.3',

@@ -8,7 +8,7 @@
 
 use float_view_refloat_compatibility as compatibility;
 use float_view_refloat_configuration_codec::{
-    ConfigurationError, ConfigurationSchema, ConfigurationValue, ConfigurationValues,
+    ConfigurationError, ConfigurationSchema, ConfigurationValue, ConfigurationValues, FieldType,
     MAX_COMPRESSED_BYTES, decode_schema_profile, decode_values, encode_configuration,
     encode_values,
 };
@@ -146,7 +146,7 @@ pub fn cache_identity(firmware: &FirmwareFacts, reported_version: &str) -> Optio
         })
 }
 
-/// Audited package identity selected from the complete schema.
+/// Exact package identity selected from the complete schema.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SchemaIdentity {
     pub package_name: &'static str,
@@ -207,6 +207,7 @@ impl From<&ConfigurationSchema> for ObservedSchema {
 pub struct Snapshot {
     pub availability: Availability,
     pub writable: bool,
+    pub tune_apply_supported: bool,
     pub identity: Option<SchemaIdentity>,
     pub observed_schema: Option<ObservedSchema>,
     pub current: Option<LoadedValues>,
@@ -353,6 +354,21 @@ impl RequestContext {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum WritePath {
+    Blocked,
+    Audited,
+    Runtime,
+}
+
+// The service has one immutable schema and route per generation. Keeping the
+// comparison with the revision drops both together on any invalidation.
+#[derive(Debug)]
+struct Current {
+    loaded: LoadedValues,
+    exact: bool,
+}
+
 /// Stateful, connection-scoped configuration decision owner.
 #[derive(Debug)]
 pub struct ConfigurationService {
@@ -364,7 +380,7 @@ pub struct ConfigurationService {
     can_write: bool,
     current_mode_allowed: bool,
     limited: bool,
-    write_protocol_supported: bool,
+    write_path: WritePath,
     next_operation: u64,
     operation: Option<Operation>,
     assembly: Vec<u8>,
@@ -373,7 +389,7 @@ pub struct ConfigurationService {
     schema: Option<ConfigurationSchema>,
     identity: Option<SchemaIdentity>,
     observed_schema: Option<ObservedSchema>,
-    current: Option<LoadedValues>,
+    current: Option<Current>,
     defaults: Option<LoadedValues>,
     expected_readback: Option<ConfigurationValues>,
     revision: u64,
@@ -400,7 +416,7 @@ impl ConfigurationService {
             can_write: false,
             current_mode_allowed: true,
             limited: false,
-            write_protocol_supported: false,
+            write_path: WritePath::Blocked,
             next_operation: 0,
             operation: None,
             assembly: Vec::new(),
@@ -497,7 +513,7 @@ impl ConfigurationService {
             if schema.fingerprint != fingerprint || schema.wire_signature != wire_signature {
                 return None;
             }
-            self.write_protocol_supported = true;
+            self.write_path = WritePath::Audited;
             return Some(SchemaIdentity {
                 package_name: "bms",
                 package_version: version.into(),
@@ -514,10 +530,32 @@ impl ConfigurationService {
         );
         let package_version =
             audited_version.or_else(|| compatibility::runtime_configuration_version(reported))?;
-        self.write_protocol_supported = if self.limited {
-            compatibility::supports_limited_configuration_writes(schema.wire_signature)
+        let protocol = if self.limited {
+            compatibility::parse_observed_version(reported)
+                .is_some_and(compatibility::supports_limited_configuration_safety)
         } else {
-            audited_version.is_some()
+            compatibility::parse_wire_version(reported).is_some()
+        };
+        let known = compatibility::known_schema_profile(profile);
+        self.write_path = if !protocol {
+            WritePath::Blocked
+        } else if audited_version.is_some()
+            || (self.limited
+                && known
+                && compatibility::supports_limited_configuration_writes(schema.wire_signature))
+        {
+            WritePath::Audited
+        } else if known
+            || schema.fields.is_empty()
+            || schema
+                .fields
+                .iter()
+                .any(|f| f.field_type == FieldType::String)
+        {
+            // Runtime XML does not provide a validated firmware string storage bound.
+            WritePath::Blocked
+        } else {
+            WritePath::Runtime
         };
         Some(SchemaIdentity {
             package_name: "refloat",
@@ -528,14 +566,49 @@ impl ConfigurationService {
     }
 
     pub fn write_protocol_supported(&self) -> bool {
-        self.write_protocol_supported
+        self.write_path != WritePath::Blocked
+    }
+
+    pub fn runtime_schema(&self) -> bool {
+        self.write_path == WritePath::Runtime
+    }
+
+    pub fn current_write_supported(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|current| match self.write_path {
+                WritePath::Blocked => false,
+                WritePath::Audited => true,
+                WritePath::Runtime => current.exact,
+            })
+    }
+
+    pub fn tune_apply_supported(&self) -> bool {
+        self.bms.is_none()
+            && self.can_write
+            && self.write_protocol_supported()
+            && (self.write_path == WritePath::Audited
+                || (self.limited
+                    && self.identity.as_ref().is_some_and(|id| {
+                        compatibility::supports_limited_configuration_writes(id.wire_signature)
+                    })))
     }
 
     pub fn set_limited_write_access(&mut self, writable: bool) {
         self.can_write = writable;
     }
 
-    /// Clear all connection-scoped state while retaining the operation counter.
+    /// A queued write must still belong to this exact operation and its current base.
+    pub fn pending_write_valid(&self, generation: Generation, context: RequestContext) -> bool {
+        matches!(context, RequestContext::Write { route, index: REFLOAT_INDEX, operation }
+            if generation == self.generation && Some(route) == self.route && Some(operation) == self.operation)
+            && self.pending == Some(PendingOperation::Write)
+            && self.current_mode_allowed
+            && self.can_write
+            && self.current_write_supported()
+    }
+
+    /// Retain counters so an old operation or draft cannot alias a new connection.
     pub fn reset(&mut self) {
         self.reset_connection();
     }
@@ -546,15 +619,15 @@ impl ConfigurationService {
             availability: self.availability,
             writable: self.availability == Availability::Ready
                 && self.can_write
-                && self.write_protocol_supported
                 && self.current_mode_allowed
-                && self.current.is_some(),
+                && self.current_write_supported(),
+            tune_apply_supported: self.tune_apply_supported(),
             identity: self.identity.clone(),
             observed_schema: self.observed_schema.clone(),
             current: if !self.current_mode_allowed {
                 None
             } else {
-                self.current.clone()
+                self.current.as_ref().map(|c| c.loaded.clone())
             },
             defaults: self.defaults.clone(),
             pending: self.pending,
@@ -567,7 +640,7 @@ impl ConfigurationService {
         if !self.current_mode_allowed || self.pending.is_some() {
             return None;
         }
-        self.current.as_ref()
+        self.current.as_ref().map(|c| &c.loaded)
     }
 
     #[must_use]
@@ -648,12 +721,10 @@ impl ConfigurationService {
         let route = self.route.ok_or(ServiceError::InvalidState)?;
         let schema = self.schema.as_ref().ok_or(ServiceError::InvalidState)?;
         let identity = self.identity.as_ref().ok_or(ServiceError::InvalidState)?;
-        let current = self.current.as_ref().ok_or(ServiceError::InvalidState)?;
+        let current = self.settled_current().ok_or(ServiceError::InvalidState)?;
         if self.availability != Availability::Ready
             || !self.can_write
-            || !self.write_protocol_supported
-            || !self.current_mode_allowed
-            || self.pending.is_some()
+            || !self.current_write_supported()
             || identity.package_version != package_version
             || identity.fingerprint != fingerprint
             || identity.wire_signature != wire_signature
@@ -914,11 +985,19 @@ impl ConfigurationService {
         if defaults {
             self.defaults = Some(loaded)
         } else {
-            self.current = Some(loaded)
+            self.install_current(loaded, &bytes);
         }
         self.pending = None;
         self.operation = None;
         Ok(Transition::NONE)
+    }
+
+    fn install_current(&mut self, loaded: LoadedValues, bytes: &[u8]) {
+        let exact = self.runtime_schema()
+            && self.schema.as_ref().is_some_and(|schema| {
+                encode_values(&loaded.values, schema).is_ok_and(|encoded| encoded == bytes)
+            });
+        self.current = Some(Current { loaded, exact });
     }
 
     fn accept_verification(
@@ -947,11 +1026,14 @@ impl ConfigurationService {
             bms.validate_strings(&decoded)?;
         }
         self.revision = self.revision.wrapping_add(1);
-        self.current = Some(LoadedValues {
-            revision: self.revision,
-            source: ValueSource::Current,
-            values: decoded.clone(),
-        });
+        self.install_current(
+            LoadedValues {
+                revision: self.revision,
+                source: ValueSource::Current,
+                values: decoded.clone(),
+            },
+            &bytes,
+        );
         self.pending = None;
         self.operation = None;
         let expected = self.expected_readback.take().expect("checked readback");
@@ -966,7 +1048,7 @@ impl ConfigurationService {
             );
             return Ok(Transition::NONE);
         }
-        if decoded != expected {
+        if decoded != expected || !self.current_write_supported() {
             return Err(ServiceError::Conflict);
         }
         Ok(Transition::NONE)
@@ -1000,7 +1082,7 @@ impl ConfigurationService {
         self.can_write = false;
         self.current_mode_allowed = true;
         self.limited = false;
-        self.write_protocol_supported = false;
+        self.write_path = WritePath::Blocked;
         self.operation = None;
         self.assembly.clear();
         self.total_length = None;
@@ -1011,7 +1093,6 @@ impl ConfigurationService {
         self.current = None;
         self.defaults = None;
         self.expected_readback = None;
-        self.revision = 0;
         self.availability = Availability::Unavailable;
         self.pending = None;
         self.cache_identity = None;
@@ -1033,6 +1114,144 @@ fn normalized(values: &ConfigurationValues, version: &str) -> ConfigurationValue
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn runtime_service() -> ConfigurationService {
+        // Negative zero decodes successfully but VESC float32_auto writes positive zero.
+        let schema = float_view_refloat_configuration_codec::parse_schema(
+            b"<ConfigParams><Params><gain><type>1</type><vTx>9</vTx>
+              <valDouble>0</valDouble><minDouble>-1</minDouble><maxDouble>1</maxDouble>
+              <description>Gain</description></gain></Params>
+              <SerOrder><ser>gain</ser></SerOrder><Grouping/></ConfigParams>",
+        )
+        .unwrap();
+        let mut service = ConfigurationService::new();
+        service.reported_version = Some("1.3.2".into());
+        service.route = Some(Route(42));
+        service.can_write = true;
+        service.availability = Availability::Ready;
+        service.identity = service.admit_schema(&schema, "unfamiliar");
+        service.schema = Some(schema);
+        service
+    }
+
+    fn payload(service: &ConfigurationService, value: f32) -> Vec<u8> {
+        let signature = service.identity.as_ref().unwrap().wire_signature;
+        [signature.to_be_bytes(), value.to_be_bytes()].concat()
+    }
+
+    fn read(service: &mut ConfigurationService, defaults: bool, value: f32) {
+        let Some(RequestEffect::Values {
+            operation, route, ..
+        }) = service.request_values(defaults).unwrap().request
+        else {
+            panic!("read")
+        };
+        let command = if defaults {
+            ValuesCommand::Default
+        } else {
+            ValuesCommand::Current
+        };
+        service
+            .accept(
+                Response::Values {
+                    command,
+                    index: 0,
+                    bytes: payload(service, value),
+                },
+                RequestContext::Values {
+                    route,
+                    index: 0,
+                    defaults,
+                    operation,
+                },
+                service.generation,
+            )
+            .unwrap();
+    }
+
+    fn write(
+        service: &mut ConfigurationService,
+        revision: u64,
+        value: f64,
+    ) -> Result<Transition, ServiceError> {
+        let id = service.identity.clone().unwrap();
+        service.request_write(
+            &id.package_version,
+            &id.fingerprint,
+            id.wire_signature,
+            revision,
+            &vec![("gain".into(), ConfigurationValue::Decimal(value))],
+        )
+    }
+
+    #[test]
+    fn runtime_evidence_belongs_only_to_the_exact_current_read() {
+        let mut service = runtime_service();
+        read(&mut service, true, 0.0);
+        assert!(!service.snapshot().writable);
+        read(&mut service, false, 0.0);
+        assert!(service.snapshot().writable);
+        assert!(!service.snapshot().tune_apply_supported);
+        assert_eq!(write(&mut service, 1, 0.5), Err(ServiceError::InvalidState));
+        assert_eq!(
+            write(&mut service, 2, 2.0),
+            Err(ServiceError::Codec(ConfigurationError::InvalidValue))
+        );
+        read(&mut service, false, -0.0);
+        assert!(service.settled_current().is_some());
+        assert!(!service.snapshot().writable);
+        read(&mut service, true, 0.0);
+        assert_eq!(write(&mut service, 3, 0.5), Err(ServiceError::InvalidState));
+        read(&mut service, false, 0.5);
+        assert!(service.snapshot().writable);
+        service.set_flywheel(true);
+        assert!(!service.current_write_supported());
+        service.set_flywheel(false);
+        assert_eq!(write(&mut service, 5, 0.0), Err(ServiceError::InvalidState));
+        service.reset();
+        assert!(!service.current_write_supported());
+    }
+
+    #[test]
+    fn noncanonical_readback_cannot_succeed_or_authorize_the_next_write() {
+        let mut service = runtime_service();
+        read(&mut service, false, 0.5);
+        let Some(RequestEffect::Write {
+            operation, route, ..
+        }) = write(&mut service, 1, 0.0).unwrap().request
+        else {
+            panic!("write")
+        };
+        assert_eq!(write(&mut service, 1, 0.0), Err(ServiceError::InvalidState));
+        let context = RequestContext::Write {
+            route,
+            index: 0,
+            operation,
+        };
+        assert!(service.pending_write_valid(service.generation, context));
+        assert!(!service.pending_write_valid(Generation(1), context));
+        service
+            .accept(Response::WriteAcknowledgement, context, service.generation)
+            .unwrap();
+        assert_eq!(
+            service.accept(
+                Response::Values {
+                    command: ValuesCommand::Current,
+                    index: 0,
+                    bytes: payload(&service, -0.0)
+                },
+                RequestContext::Verification {
+                    route,
+                    index: 0,
+                    operation
+                },
+                service.generation
+            ),
+            Err(ServiceError::Conflict)
+        );
+        assert!(!service.pending_write_valid(service.generation, context));
+        assert_eq!(write(&mut service, 2, 0.5), Err(ServiceError::InvalidState));
+    }
 
     #[test]
     fn operation_and_revision_counters_wrap_exactly() {
@@ -1062,6 +1281,6 @@ mod tests {
             payload,
         );
         assert_eq!(result, Ok(Transition::NONE));
-        assert_eq!(service.current.expect("current").revision, 0);
+        assert_eq!(service.current.expect("current").loaded.revision, 0);
     }
 }

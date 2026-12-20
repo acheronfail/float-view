@@ -2399,11 +2399,14 @@ export function assertState(state: AppState) {
       'pendingOperation',
       'ridingTuneApplySupported',
       'schemaFingerprint',
+      'tuneApplySupported',
       'wireSignature',
       'writable',
       'writeBlockReason',
     ]);
     assert.ok(['loading', 'ready', 'unavailable'].includes(configuration.availability));
+    assert.equal(typeof configuration.tuneApplySupported, 'boolean');
+    if (configuration.ridingTuneApplySupported) assert.equal(configuration.tuneApplySupported, true);
     if (configuration.writeBlockReason === null) {
       assert.equal(active.state, 'ready');
       assert.equal(configuration.availability, 'ready');

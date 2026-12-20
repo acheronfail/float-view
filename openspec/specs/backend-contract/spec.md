@@ -1288,17 +1288,23 @@ Every supported backend SHALL implement mandatory `refloat.configuration.open`, 
 
 ### Requirement: Small authoritative configuration availability
 
-`ActiveConnection.refloatConfiguration` SHALL contain authoritative availability and exact schema identity. Bulk results SHALL remain request-scoped. The backend SHALL publish `ridingTuneApplySupported` in complete monotonic snapshots. Limited connections SHALL report configuration write eligibility from their independently qualified protocol and SHALL NOT offer riding Tune application.
+`ActiveConnection.refloatConfiguration` SHALL contain authoritative availability and exact schema identity. Bulk results SHALL remain request-scoped. The backend SHALL publish `tuneApplySupported` and `ridingTuneApplySupported` in complete monotonic snapshots. Limited connections SHALL report configuration write eligibility from their independently qualified protocol and SHALL NOT offer riding Tune application.
 
 #### Scenario: Ready configuration
 
-- **WHEN** schema validation and a fresh current read complete for a ready writable connection
+- **WHEN** schema validation and a qualifying fresh current read complete for a ready writable connection
 - **THEN** the next authoritative snapshot reports ready and writable with matching version/signature and loaded current values
 
 #### Scenario: Reconnecting connection
 
 - **WHEN** the active device reconnects
 - **THEN** configuration becomes loading and non-writable while retained bulk request results cannot authorize a write
+
+#### Scenario: Editor-only permission
+
+- **WHEN** only runtime serialization evidence qualifies an ordinary edit
+- **THEN** the editor can become writable while both Tune application capabilities remain false and the UI explains the restriction
+- **AND** failure to reproduce a valid current read leaves it readable with writes blocked by `unverifiedFirmware`
 
 #### Scenario: Slow frontend
 
@@ -2102,7 +2108,7 @@ The configuration summary SHALL retain bounded lifecycle, identity, loaded-value
 #### Scenario: Existing summary and lifecycle fields
 
 - **WHEN** configuration state is projected
-- **THEN** `ActiveConnection.refloatConfiguration` is null before Refloat discovery begins and otherwise contains only bounded status from `loading`, `ready`, or `unavailable`; writability; nullable exact package version until legacy schema identity resolves; nullable schema fingerprint and wire signature; current/default-loaded flags; boolean riding-Tune capability; nullable write-block reason; and nullable pending operation from `schema`, `readCurrent`, `readDefault`, `write`, or `applyTune`. It MUST NOT contain schema fields, raw XML, raw values, saved configurations, private controller identity, or cache keys. Entry into flywheel mode SHALL clear the current-loaded flag and writability without discarding validated schema/default availability; confirmed exit SHALL not restore them until a fresh current read succeeds. Availability and pending-operation changes SHALL publish newer complete authoritative snapshots, while bulk schema/value results remain request-scoped.
+- **THEN** `ActiveConnection.refloatConfiguration` is null before Refloat discovery begins and otherwise contains only bounded status from `loading`, `ready`, or `unavailable`; writability; nullable exact package version until legacy schema identity resolves; nullable schema fingerprint and wire signature; current/default-loaded flags; boolean Tune and riding-Tune capabilities; nullable write-block reason; and nullable pending operation from `schema`, `readCurrent`, `readDefault`, `write`, or `applyTune`. It MUST NOT contain schema fields, raw XML, raw values, saved configurations, private controller identity, or cache keys. Entry into flywheel mode SHALL clear the current-loaded flag and writability without discarding validated schema/default availability; confirmed exit SHALL not restore them until a fresh current read succeeds. Availability and pending-operation changes SHALL publish newer complete authoritative snapshots, while bulk schema/value results remain request-scoped.
 
 ### Requirement: Standalone BMS configuration contract
 

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { deflateSync, inflateSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { configuredRefloatCodecs, type RefloatVersion } from './refloat.ts';
 import { RefloatConfigurationValuesLayout } from './refloat-configuration-values.ts';
@@ -63,7 +65,7 @@ export class RefloatConfigurationModel {
     return new RefloatConfigurationModel(version as StableRefloatConfigurationVersion, uartTilt);
   }
 
-  constructor(version: ConfigurationFixtureVersion, uartTilt = false) {
+  constructor(version: ConfigurationFixtureVersion, uartTilt = false, variant?: 'halfSwitch') {
     const release =
       version === configurationRelease.version
         ? configurationRelease
@@ -75,6 +77,28 @@ export class RefloatConfigurationModel {
     this.schema = boundedFile(release.files.schema, MAX_SCHEMA_BYTES);
     this.defaults = boundedFile(release.files.default, MAX_VALUE_BYTES);
     this.initialCurrent = boundedFile(release.files.current, MAX_VALUE_BYTES);
+    if (variant === 'halfSwitch') {
+      // Refloat fae1e426 appends one uint16 to the stock 1.3.2 wire layout.
+      if (version !== '1.3.2-beta1') throw new Error('Expected stock 1.3.2 schema');
+      const xml = inflateSync(this.schema.subarray(4), { maxOutputLength: 416 * 1024 })
+        .toString()
+        .replace(
+          '</Params>',
+          `<startup_delay_switch_half>
+          <longName>Half Switch Re-engagement Delay</longName><description>Delay in milliseconds</description>
+          <type>2</type><vTx>3</vTx><valInt>0</valInt><minInt>0</minInt><maxInt>10000</maxInt>
+          <stepInt>50</stepInt><suffix> ms</suffix></startup_delay_switch_half></Params>`
+        )
+        .replace('</SerOrder>', '<ser>startup_delay_switch_half</ser></SerOrder>')
+        .replace('<param>startup_click_current</param>', '$&<param>startup_delay_switch_half</param>');
+      this.schema = Uint8Array.from([...encodeI32(Buffer.byteLength(xml)), ...deflateSync(xml, { level: 9 })]);
+      this.fingerprint = createHash('sha256').update(xml).digest('hex');
+      this.wireSignature = 1515515682;
+      this.defaults = Uint8Array.from([...encodeI32(this.wireSignature), ...this.defaults.slice(4), 0, 0]);
+      this.initialCurrent = this.defaults.slice();
+      this.initialCurrent[281] = 0; // meta.is_default
+      this.initialCurrent[5] = 210; // Distinguish current gain from defaults.
+    }
     this.layout = new RefloatConfigurationValuesLayout(this.schema, this.fingerprint);
     if (uartTilt) {
       const moveLimit = version.startsWith('1.3.') ? 'remote.max_move_speed' : 'remote_throttle_current_max';

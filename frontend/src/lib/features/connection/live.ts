@@ -61,6 +61,8 @@ export function refloatConfigurationWriteUnavailableReason(
   if (summary?.availability !== 'ready' || !summary.writable) {
     return 'Persistent Refloat writes are currently unavailable.';
   }
+  if (operation === 'applyTune' && !summary.tuneApplySupported)
+    return 'This configuration cannot apply saved Tunes. Edit individual settings in Configuration.';
   if (
     summary.pendingOperation !== null ||
     connection.refloatControls?.pendingAction != null ||

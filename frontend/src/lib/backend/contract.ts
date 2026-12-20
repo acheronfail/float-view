@@ -494,6 +494,8 @@ export interface RefloatConfigurationSummary {
   availability: RefloatConfigurationAvailability;
   /** Capability-level writable state; this alone does not establish edited-write safety. */
   writable: boolean;
+  /** Separate from editor access. Applying a Tune still requires identity, revision and safety checks. */
+  tuneApplySupported: boolean;
   ridingTuneApplySupported: boolean;
   packageVersion: string | null;
   schemaFingerprint: string | null;

@@ -300,9 +300,13 @@ export function connectApiClient(
 
 function validateConfigurationSummary(summary: unknown): void {
   if (summary == null) return;
-  const { writeBlockReason: reason, ridingTuneApplySupported } = summary as Record<string, unknown>;
-  if (typeof ridingTuneApplySupported !== 'boolean') {
-    throw new ApiProtocolError('Invalid riding Tune capability');
+  const { writeBlockReason: reason, tuneApplySupported, ridingTuneApplySupported } = summary as Record<string, unknown>;
+  if (
+    typeof tuneApplySupported !== 'boolean' ||
+    typeof ridingTuneApplySupported !== 'boolean' ||
+    (ridingTuneApplySupported && !tuneApplySupported)
+  ) {
+    throw new ApiProtocolError('Invalid Tune capability');
   }
   if (reason !== null && !REFLOAT_CONFIGURATION_WRITE_BLOCK_REASONS.some((value) => value === reason)) {
     throw new ApiProtocolError('Invalid configuration write-block reason');

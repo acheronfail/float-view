@@ -1178,6 +1178,7 @@ describe('deterministic mock backend', () => {
         activeConnection: {
           refloatSupport: { mode: 'limited', alertHistorySupported: false },
           refloatConfiguration: {
+            tuneApplySupported: false,
             ridingTuneApplySupported: false,
             writable: false,
             writeBlockReason: 'unverifiedFirmware',
@@ -1209,39 +1210,47 @@ describe('deterministic mock backend', () => {
     });
   });
 
-  it('allows idle configuration writes and lighting when a limited fixture qualifies', () => {
-    const backend = new MockBackend();
-    const request = (method: string, params: object = {}) => backend.handle({ id: 1, method, params });
-    request('bluetooth.scan');
-    request('device.connect', { deviceId: 'mock-board', trackingMode: 'guest' });
-    backend.publishTelemetry();
-    backend.simulateRideState('idle');
-    backend.simulateLimitedRefloat('1.4.0-beta1', true);
-    const current = (
-      request('refloat.configuration.read', { source: 'current' }) as {
-        result: RefloatConfigurationValues;
-      }
-    ).result;
-    expect(current.identity.packageVersion).toBe('1.4.0-beta1');
-    expect(request('refloat.configuration.open')).toMatchObject({
-      result: { writable: true, ridingTuneApplySupported: false, writeBlockReason: null },
-    });
-    expect(
-      request('refloat.configuration.write', {
-        packageVersion: current.identity.packageVersion,
-        schemaFingerprint: current.identity.schemaFingerprint,
-        wireSignature: current.identity.wireSignature,
-        baseRevision: current.revision,
-        values: current.values,
-      })
-    ).toMatchObject({ result: { identity: current.identity } });
-    expect(request('refloat.control.set', { control: 'leds', enabled: false })).toMatchObject({
-      result: { ledsEnabled: false, lightingWritable: true, writable: false },
-    });
-    expect(request('refloat.control.set', { control: 'package', enabled: false })).toMatchObject({
-      error: { code: 'invalid_state' },
-    });
-  });
+  it.each(['edit', 'tune'] as const)(
+    'allows idle configuration writes and lighting with limited %s access',
+    (access) => {
+      const backend = new MockBackend();
+      const request = (method: string, params: object = {}) => backend.handle({ id: 1, method, params });
+      request('bluetooth.scan');
+      request('device.connect', { deviceId: 'mock-board', trackingMode: 'guest' });
+      backend.publishTelemetry();
+      backend.simulateRideState('idle');
+      backend.simulateLimitedRefloat('1.4.0-beta1', access);
+      const current = (
+        request('refloat.configuration.read', { source: 'current' }) as {
+          result: RefloatConfigurationValues;
+        }
+      ).result;
+      expect(current.identity.packageVersion).toBe('1.4.0-beta1');
+      expect(request('refloat.configuration.open')).toMatchObject({
+        result: {
+          writable: true,
+          tuneApplySupported: access === 'tune',
+          ridingTuneApplySupported: false,
+          writeBlockReason: null,
+        },
+      });
+      expect(
+        request('refloat.configuration.write', {
+          packageVersion: current.identity.packageVersion,
+          schemaFingerprint: current.identity.schemaFingerprint,
+          wireSignature: current.identity.wireSignature,
+          baseRevision: current.revision,
+          values: current.values,
+        })
+      ).toMatchObject({ result: { identity: current.identity } });
+      expect(request('refloat.control.set', { control: 'leds', enabled: false })).toMatchObject({
+        result: { ledsEnabled: false, lightingWritable: true, writable: false },
+      });
+      expect(request('refloat.control.set', { control: 'package', enabled: false })).toMatchObject({
+        error: { code: 'invalid_state' },
+      });
+    }
+  );
 
   it('models bounded configuration pages, verified writes, flywheel exclusion, and exact-version Tunes', () => {
     const backend = new MockBackend();

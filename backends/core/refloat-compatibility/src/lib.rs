@@ -642,8 +642,9 @@ pub const SUPPORTED_VERSIONS: [&str; 4] = ["1.0.x", "1.1.x", "1.2.x", "1.3.x"];
 mod schema;
 
 pub use schema::{
-    AUDITED_SCHEMAS, audited_configuration_version, runtime_configuration_version,
-    supports_limited_configuration_safety, supports_limited_configuration_writes,
+    AUDITED_SCHEMAS, audited_configuration_version, known_schema_profile,
+    runtime_configuration_version, supports_limited_configuration_safety,
+    supports_limited_configuration_writes,
 };
 
 /// Parse a canonical supported observed identity, never a range or alias.

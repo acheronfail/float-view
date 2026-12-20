@@ -66,7 +66,8 @@ const writeBlockMessages: Record<RefloatConfigurationWriteBlockReason, string> =
   reconnecting: 'Wait for the board to reconnect before writing.',
   loading: 'Wait for the Refloat configuration to finish loading.',
   unavailable: 'Configuration is unavailable. Retry loading the configuration.',
-  unverifiedFirmware: 'This Refloat build supports reading settings only.',
+  unverifiedFirmware:
+    'Float View could not verify safe writing for these settings. Read current values again. If this persists, use supported firmware.',
   readOnly: 'This firmware supports reading only. Connect to a board with supported writable firmware.',
   busy: 'Wait for the current board operation to finish before writing.',
   flywheel: 'Exit flywheel mode, then read current values before writing.',
@@ -125,7 +126,8 @@ export class RefloatConfigurationController<I extends ConfigurationIdentity = Re
 
   get fields(): RefloatConfigurationField[] {
     // A firmware can expose one setting in several sections. Edits and diffs
-    // still refer to its single serialized field.
+    // still refer to its single serialized field. This temporary index never escapes the getter.
+    // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const fields = new Map<string, RefloatConfigurationField>();
     for (const page of this.pages) {
       for (const field of page.fields) {

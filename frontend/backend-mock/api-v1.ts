@@ -614,7 +614,10 @@ export class MockBackend {
   private calibrationDeadline: number | null = null;
   private refloatTimeoutOnce = false;
   private limitedFixtureVersion: string | null = null;
-  private limitedFixtureWritable = false;
+  private limitedFixtureAccess: 'read' | 'edit' | 'tune' = 'read';
+  private get limitedFixtureWritable() {
+    return this.limitedFixtureAccess !== 'read';
+  }
   private shutdownOutcome: 'no-op' | 'disconnect' = 'no-op';
   private refloatCurrentRevision = 1;
   private refloatCurrentValues: Record<string, RefloatConfigurationValue>;
@@ -1037,6 +1040,7 @@ export class MockBackend {
               refloatConfiguration: {
                 availability: 'ready',
                 writeBlockReason: null,
+                tuneApplySupported: true,
                 ridingTuneApplySupported: true,
                 writable: true,
                 packageVersion: refloatIdentity.packageVersion,
@@ -2243,23 +2247,24 @@ export class MockBackend {
     if (this.remoteTiltEnabled) this.change(this.state);
   }
 
-  simulateLimitedRefloat(packageVersion: string, matchingSchema = false): void {
+  simulateLimitedRefloat(packageVersion: string, access: 'read' | 'edit' | 'tune' = 'read'): void {
     const active = this.state.activeConnection;
     if (!active?.firmware || !active.refloatConfiguration) return;
     this.limitedFixtureVersion = packageVersion;
-    this.limitedFixtureWritable = matchingSchema;
+    this.limitedFixtureAccess = access;
     this.change({
       ...this.state,
       activeConnection: {
         ...active,
         firmware: { ...active.firmware, packageVersion },
         refloatSupport: { mode: 'limited', alertHistorySupported: false },
-        refloatControls: limitedRefloatControls(active, matchingSchema),
+        refloatControls: limitedRefloatControls(active, this.limitedFixtureWritable),
         refloatConfiguration: {
           ...active.refloatConfiguration,
           packageVersion,
-          writable: matchingSchema && active.firmware.accessMode === 'readWrite',
+          writable: this.limitedFixtureWritable && active.firmware.accessMode === 'readWrite',
           currentLoaded: active.latestSample?.packageMode === 'normal' && active.refloatConfiguration.currentLoaded,
+          tuneApplySupported: access === 'tune' && active.firmware.accessMode === 'readWrite',
           ridingTuneApplySupported: false,
         },
         controllerActions: { shutdownAvailable: false, pendingAction: null },
@@ -2369,6 +2374,7 @@ export class MockBackend {
           availability: 'unavailable',
           writable: false,
           writeBlockReason: 'currentRequired',
+          tuneApplySupported: false,
           ridingTuneApplySupported: false,
           packageVersion: null,
           schemaFingerprint: null,
@@ -2660,6 +2666,7 @@ export class MockBackend {
       !active ||
       !summary ||
       !summary.writable ||
+      (tuneApply && !summary.tuneApplySupported) ||
       summary.pendingOperation !== null ||
       active.state !== 'ready' ||
       active.refloatControls?.flywheelEnabled ||
@@ -3599,6 +3606,10 @@ export class MockBackend {
           refloatConfiguration: {
             ...updatedActive.refloatConfiguration,
             writeBlockReason: configurationWriteBlockReason(updatedActive),
+            tuneApplySupported:
+              updatedActive.state === 'ready' &&
+              updatedActive.firmware?.accessMode === 'readWrite' &&
+              (updatedActive.refloatSupport?.mode === 'verified' || this.limitedFixtureAccess === 'tune'),
             ridingTuneApplySupported:
               updatedActive.state === 'ready' &&
               updatedActive.firmware?.accessMode === 'readWrite' &&

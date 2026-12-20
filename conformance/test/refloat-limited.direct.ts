@@ -15,7 +15,12 @@ const slowMask = 0x1ff;
 const denied = (error: unknown) => error instanceof ConformanceError && error.error.code === 'invalid_state';
 
 for (const topology of ['direct', 'express'] as const) {
-  for (const [release, numbers, suffix, scenario] of [
+  for (const [release, numbers, suffix, scenario, halfSwitch = false] of [
+    ['1.3.2', [1, 3, 2], '', 'verified', true],
+    ['1.3.2', [1, 3, 2], '', 'invalid-current', true],
+    ['1.4.0', [1, 4, 0], '', 'compatible', true],
+    ['1.4.0', [1, 4, 0], '', 'riding', true],
+    ['1.4.0', [1, 4, 0], '', 'imu-timeout-active', true],
     ['1.3.1-beta4', [1, 3, 1], 'beta4', 'verified'],
     ['1.3.2-beta1', [1, 3, 2], 'beta1', 'verified'],
     ['1.4.0-beta1', [1, 4, 0], 'beta1', 'compatible'],
@@ -31,8 +36,9 @@ for (const topology of ['direct', 'express'] as const) {
     ['1.4.0', [1, 4, 0], '', 'bad-lighting'],
     ['1.4.0', [1, 4, 0], '', 'riding'],
   ] as const) {
-    test(`Refloat ${release} over ${topology}: ${scenario}`, { timeout: 30_000 }, async () => {
-      const verified = scenario === 'verified';
+    const label = halfSwitch ? `${scenario} with half switch` : scenario;
+    test(`Refloat ${release} over ${topology}: ${label}`, { timeout: 30_000 }, async () => {
+      const verified = scenario === 'verified' || scenario === 'invalid-current';
       const board = composeBoard({
         firmware: '6.06',
         firmwareTestVersion: 1,
@@ -57,6 +63,16 @@ for (const topology of ['direct', 'express'] as const) {
       if (betaSchema) {
         board.refloatConfiguration = new RefloatConfigurationModel('1.3.2-beta1');
       }
+      if (halfSwitch) board.refloatConfiguration = new RefloatConfigurationModel('1.3.2-beta1', false, 'halfSwitch');
+      if (scenario === 'invalid-current') {
+        const respond = board.refloatConfiguration.respond.bind(board.refloatConfiguration);
+        board.refloatConfiguration.respond = (payload, mode) => {
+          const reply = respond(payload, mode);
+          // A readable uint16 outside the editor range cannot pass strict re-encoding.
+          if (reply?.[0] === 93) reply.set([0xff, 0xff], 284);
+          return reply;
+        };
+      }
       if (scenario === 'runtime-read-only') {
         board.refloatConfiguration = new RefloatConfigurationModel('1.2.3');
       }
@@ -71,7 +87,8 @@ for (const topology of ['direct', 'express'] as const) {
       }
       if (scenario === 'imu-timeout-active') board.refloatControls.recordImuTimeout(true);
       if (scenario === 'imu-timeout-unconfirmed') board.refloatControls.alertsResponse = () => undefined;
-      const readOnly = ['runtime-read-only', 'unverified-alert-protocol'].includes(scenario);
+      const noSafetyProtocol = ['runtime-read-only', 'unverified-alert-protocol'].includes(scenario);
+      const readOnly = noSafetyProtocol || scenario === 'invalid-current';
       const safetyBlock =
         scenario === 'imu-timeout-active'
           ? 'imuTimeoutActive'
@@ -152,7 +169,7 @@ for (const topology of ['direct', 'express'] as const) {
                 active.latestSample.imuTimeoutActive ===
                   (scenario === 'imu-timeout-active'
                     ? true
-                    : scenario === 'imu-timeout-unconfirmed' || readOnly
+                    : scenario === 'imu-timeout-unconfirmed' || noSafetyProtocol
                       ? null
                       : false)))
           );
@@ -190,7 +207,11 @@ for (const topology of ['direct', 'express'] as const) {
         const configurationAvailable = scenario !== 'unavailable-schema' && scenario !== 'unknown-state';
         const canWrite = configurationAvailable && safetyBlock === null;
         assert.equal(active.refloatConfiguration?.writable, configurationAvailable && !readOnly);
-        assert.equal(active.refloatConfiguration?.ridingTuneApplySupported, verified);
+        assert.equal(
+          active.refloatConfiguration?.tuneApplySupported,
+          !halfSwitch && !readOnly && scenario !== 'unavailable-schema'
+        );
+        assert.equal(active.refloatConfiguration?.ridingTuneApplySupported, verified && !halfSwitch && !readOnly);
         assert.equal(
           active.refloatConfiguration?.writeBlockReason,
           scenario === 'unavailable-schema'
@@ -205,7 +226,11 @@ for (const topology of ['direct', 'express'] as const) {
         if (scenario !== 'unknown-state')
           assert.equal(
             active.latestSample?.imuTimeoutActive,
-            scenario === 'imu-timeout-active' ? true : canWrite || scenario === 'riding' ? false : null
+            scenario === 'imu-timeout-active'
+              ? true
+              : canWrite || scenario === 'riding' || scenario === 'invalid-current'
+                ? false
+                : null
           );
         if (verified) {
           assert.notEqual(masks()[0]?.[0], coreMask);
@@ -231,6 +256,21 @@ for (const topology of ['direct', 'express'] as const) {
           if (betaSchema) {
             assert.equal(current.identity.schemaFingerprint, board.refloatConfiguration.fingerprint);
             assert.equal(current.identity.wireSignature, 421162011);
+          }
+          if (scenario === 'invalid-current') {
+            assert.equal(current.values.startup_delay_switch_half?.value, 65535);
+            await assert.rejects(
+              connected.request('refloat.configuration.write', {
+                packageVersion: current.identity.packageVersion,
+                schemaFingerprint: current.identity.schemaFingerprint,
+                wireSignature: current.identity.wireSignature,
+                baseRevision: current.revision,
+                values: { ...current.values, startup_delay_switch_half: { type: 'integer', value: 1000 } },
+              }),
+              denied
+            );
+            assert.ok(requests.every((frame) => (frame[0] === 34 ? frame[2] : frame[0]) !== 95));
+            return;
           }
           const values: typeof current.values = {};
           let cursor: string | null = null;
@@ -261,8 +301,33 @@ for (const topology of ['direct', 'express'] as const) {
             baseRevision: current.revision,
             values: { ...current.values, kp: { type: 'double' as const, value: kp.value + 1 } },
           };
-          const tuneRequest = { tuneId: tune.tuneId, expectedRevision: tune.revision, baseRevision: current.revision };
-          if (!canWrite) {
+          const tuneRequest = {
+            tuneId: tune.tuneId,
+            expectedRevision: tune.revision,
+            baseRevision: current.revision,
+          };
+          if (halfSwitch && canWrite) {
+            assert.equal(current.identity.wireSignature, 1515515682);
+            assert.equal(current.identity.schemaFingerprint, board.refloatConfiguration.fingerprint);
+            assert.deepEqual(current.values.startup_delay_switch_half, { type: 'integer', value: 0 });
+            await assert.rejects(connected.request('refloat.tune.apply', tuneRequest), denied);
+            const expected = board.refloatConfiguration.respond(Uint8Array.of(93, 0), true)!;
+            const delay = { type: 'integer' as const, value: 1000 };
+            const draft = { ...current.values, startup_delay_switch_half: delay };
+            const written = await connected.request('refloat.configuration.write', { ...edited, values: draft });
+            assert.deepEqual(written.values, draft);
+            assert.ok(written.revision > current.revision);
+            await assert.rejects(connected.request('refloat.configuration.write', edited));
+            const traffic = requests.map((frame) => (frame[0] === 34 ? frame.slice(2) : frame));
+            const writes = traffic.filter((frame) => frame[0] === 95);
+            assert.equal(writes.length, 1);
+            expected[0] = 95;
+            expected.set([0x03, 0xe8], 284);
+            assert.equal(expected.length, 286);
+            assert.deepEqual(writes[0], [...expected]);
+            assert.ok(traffic.slice(traffic.indexOf(writes[0]!) + 1).some((frame) => frame[0] === 93));
+            expectedGains.push(kp.value);
+          } else if (!canWrite) {
             await assert.rejects(connected.request('refloat.configuration.write', edited), denied);
             await assert.rejects(connected.request('refloat.tune.apply', tuneRequest), denied);
           } else {

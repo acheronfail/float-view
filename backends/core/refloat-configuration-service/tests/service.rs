@@ -656,3 +656,51 @@ fn stable_minor_schema_admission_retains_observed_patch_and_reads_other_families
     );
     assert!(!service.write_protocol_supported());
 }
+
+#[test]
+fn reconnect_does_not_reuse_a_draft_revision_even_after_a_fresh_cache_hit() {
+    let mut service = load_current("1.3.2", Route(42), Generation(1));
+    let old = service.snapshot().current.unwrap();
+    let transition = service.begin(facts(
+        "1.3.2",
+        Route(42),
+        Generation(2),
+        Some(bytes("schemas/1.3.2-beta1.qcompress")),
+    ));
+    assert!(!service.current_write_supported());
+    let Some(RequestEffect::Values {
+        route, operation, ..
+    }) = transition.request
+    else {
+        panic!("read current")
+    };
+    let response = Response::Values {
+        command: ValuesCommand::Current,
+        index: 0,
+        bytes: bytes("values/1.3.1-beta2-current.bin"),
+    };
+    let context = RequestContext::Values {
+        route,
+        index: 0,
+        defaults: false,
+        operation,
+    };
+    assert_eq!(
+        service.accept(response.clone(), context, Generation(1)),
+        Err(ServiceError::StaleResponse)
+    );
+    assert!(!service.current_write_supported());
+    service.accept(response, context, Generation(2)).unwrap();
+    assert!(service.current_write_supported());
+    let id = service.snapshot().identity.unwrap();
+    assert_eq!(
+        service.request_write(
+            &id.package_version,
+            &id.fingerprint,
+            id.wire_signature,
+            old.revision,
+            &old.values
+        ),
+        Err(ServiceError::InvalidState)
+    );
+}

@@ -48,7 +48,9 @@ pub(crate) fn configuration(runtime: &c::Snapshot) -> f::ConfigurationSummary {
         } else {
             runtime.configuration_write_block_reason.map(camel)
         },
+        tune_apply_supported: runtime.phase == c::Phase::Ready && s.tune_apply_supported,
         riding_tune_apply_supported: runtime.phase == c::Phase::Ready
+            && s.tune_apply_supported
             && runtime.mutations.riding_tune_apply_supported,
         package_version: s.identity.as_ref().map(|i| i.package_version.to_string()),
         schema_fingerprint: s.identity.as_ref().map(|i| i.fingerprint.to_string()),

@@ -255,7 +255,7 @@ The native application SHALL use authoritative normalized Refloat telemetry as s
 
 ### Requirement: Audited custom configuration exception
 
-The existing Refloat read and product-control allowlists SHALL additionally permit only VESC custom-configuration commands 92–95 for audited Refloat configuration index `0`, and commands 92–95 under the runtime schema and write protocol policies for limited support in `refloat-configuration`. Refloat app-data tuning, Handtest, remote, RC-move, motor-control, recording, history, unknown custom indexes, malformed custom payloads, and every other mutation SHALL remain unsupported.
+The existing Refloat read and product-control allowlists SHALL additionally permit only VESC custom-configuration commands 92–95 for Refloat configuration index `0` under the audited and runtime schema and write protocol policies in `refloat-configuration`. Refloat app-data tuning, Handtest, remote, RC-move, motor-control, recording, history, unknown custom indexes, malformed custom payloads, and every other mutation SHALL remain unsupported.
 
 #### Scenario: Allowed schema and values read
 
@@ -264,7 +264,7 @@ The existing Refloat read and product-control allowlists SHALL additionally perm
 
 #### Scenario: Allowed verified write
 
-- **WHEN** an audited or eligible schema-matched writable idle controller in authoritatively normal package mode receives a complete valid command 95 payload through the specified configuration lifecycle
+- **WHEN** an audited or eligible runtime-qualified writable idle controller in authoritatively normal package mode receives a complete valid command 95 payload through the specified configuration lifecycle
 - **THEN** the simulator updates disposable configuration state for later command-93 verification
 
 #### Scenario: Flywheel mutation remains rejected

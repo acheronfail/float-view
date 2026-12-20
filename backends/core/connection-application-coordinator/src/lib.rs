@@ -489,6 +489,7 @@ pub struct ConnectionApplicationCoordinator {
     mutations: mutation::DeviceMutationCoordinator,
     configuration: configuration::ConfigurationService,
     last_telemetry_ms: Option<u64>,
+    configuration_state_known: bool,
     motor: wheel_diameter::Owner,
     current_limits: Option<controller_data::CurrentLimits>,
     remote_tilt_app_config: Option<remote_tilt::AppConfigLayout>,
@@ -530,6 +531,7 @@ impl Default for ConnectionApplicationCoordinator {
             mutations: mutation::DeviceMutationCoordinator::new(),
             configuration: configuration::ConfigurationService::new(),
             last_telemetry_ms: None,
+            configuration_state_known: false,
             motor: wheel_diameter::Owner::default(),
             current_limits: None,
             remote_tilt_app_config: None,
@@ -675,6 +677,7 @@ impl ConnectionApplicationCoordinator {
         let mut configuration = self.configuration.snapshot();
         if !self.current_configuration_allowed(self.last_now_ms.unwrap_or(0)) {
             configuration.current = None;
+            configuration.writable = false;
         }
         Snapshot {
             reported_refloat_version: self.reported_refloat_version.clone(),
@@ -733,13 +736,17 @@ impl ConnectionApplicationCoordinator {
             configuration::Availability::Unavailable => return Some(R::Unavailable),
             configuration::Availability::Ready => {}
         }
-        if !self.configuration_write_supported() {
+        if !self.configuration.write_protocol_supported()
+            || (configuration.current.is_some() && !self.configuration.current_write_supported())
+            || (mutation == mutation::ConfigurationMutation::TuneApply
+                && !configuration.tune_apply_supported)
+        {
             return Some(R::UnverifiedFirmware);
         }
         if !self.mutations.configuration_writes_permitted() {
             return Some(R::ReadOnly);
         }
-        if !self.current_configuration_allowed(now_ms) {
+        if !self.configuration_write_mode_allowed(now_ms) {
             return Some(R::StateUnknown);
         }
         if self.imu_timeout_available() {
@@ -1397,7 +1404,16 @@ impl ConnectionApplicationCoordinator {
         now_ms: u64,
     ) -> Result<Vec<Effect>, CoordinatorError> {
         let scheduler_generation = self.ready_generation(generation, now_ms)?;
-        if !self.current_configuration_allowed(now_ms) {
+        if !self.configuration_write_mode_allowed(now_ms)
+            || configuration_mutation == mutation::ConfigurationMutation::WheelDiameter
+            || (configuration_mutation == mutation::ConfigurationMutation::TuneApply
+                && !self.configuration.tune_apply_supported())
+            || (self.configuration.runtime_schema()
+                && self
+                    .mutations
+                    .configuration_block_reason(scheduler_generation, configuration_mutation)
+                    .is_some())
+        {
             return Err(mutation::CoordinatorError::InvalidState.into());
         }
         self.require_inactive_imu_timeout(now_ms)?;
@@ -1425,27 +1441,27 @@ impl ConnectionApplicationCoordinator {
         Ok(effects)
     }
 
-    pub fn current_configuration_allowed(&self, now_ms: u64) -> bool {
-        self.public_reads.is_none()
-            || (self.configuration.current_mode_allowed()
-                && self
-                    .last_telemetry_ms
-                    .is_some_and(|at| now_ms.saturating_sub(at) <= CURRENT_MODE_FRESHNESS_MS))
+    fn telemetry_fresh(&self, now_ms: u64) -> bool {
+        self.last_telemetry_ms
+            .is_some_and(|at| now_ms.saturating_sub(at) <= CURRENT_MODE_FRESHNESS_MS)
     }
 
-    fn configuration_write_supported(&self) -> bool {
-        self.configuration.write_protocol_supported()
-            && (self.public_reads.is_none()
-                || self
-                    .refloat_version
-                    .is_some_and(compatibility::supports_limited_configuration_safety))
+    pub fn current_configuration_allowed(&self, now_ms: u64) -> bool {
+        self.public_reads.is_none()
+            || (self.configuration.current_mode_allowed() && self.telemetry_fresh(now_ms))
+    }
+
+    fn configuration_write_mode_allowed(&self, now_ms: u64) -> bool {
+        self.current_configuration_allowed(now_ms)
+            && (!self.configuration.runtime_schema()
+                || (self.configuration_state_known && self.telemetry_fresh(now_ms)))
     }
 
     fn imu_timeout_available(&self) -> bool {
         self.refloat_version
             .and_then(compatibility::compatibility)
             .is_some_and(|profile| profile.imu_timeout_available)
-            || (self.public_reads.is_some() && self.configuration_write_supported())
+            || (self.public_reads.is_some() && self.configuration.write_protocol_supported())
     }
 
     fn require_inactive_imu_timeout(&self, now_ms: u64) -> Result<(), CoordinatorError> {
@@ -1535,6 +1551,7 @@ impl ConnectionApplicationCoordinator {
         self.process_mutation(mutation_effects, now_ms, effects)?;
         self.configuration.reset();
         self.last_telemetry_ms = None;
+        self.configuration_state_known = false;
         self.motor = wheel_diameter::Owner::default();
         self.current_limits = None;
         self.remote_tilt_app_config = None;
@@ -1769,15 +1786,19 @@ impl ConnectionApplicationCoordinator {
                         && matches!(request.context, scheduler::RequestContext::RefloatControl(route)
                             if !self.current_configuration_allowed(now_ms)
                                 || !self.mutations.limited_lighting_write_pending(request.generation, route));
-                    let unverified_configuration_write = self.public_reads.is_some()
+                    let unverified_configuration_write = !self.standalone_bms
                         && matches!(
                             request.context,
                             scheduler::RequestContext::RefloatConfigurationWrite { .. }
                         )
-                        && (!self.configuration_write_supported()
-                            || !self.current_configuration_allowed(now_ms)
+                        && (!self.configuration.pending_write_valid(
+                            configuration::Generation(request.generation.0),
+                            configuration_context(&request.context)?,
+                        ) || !self.configuration_write_mode_allowed(now_ms)
                             || !self.configuration_token.is_some_and(|token| {
                                 self.mutations.configuration_lease_valid(token)
+                                    && (token.kind != mutation::PendingKind::TuneApply
+                                        || self.configuration.tune_apply_supported())
                             }));
                     let stale_current_mode = matches!(
                         request.context,
@@ -2756,7 +2777,7 @@ impl ConnectionApplicationCoordinator {
     ) -> Result<(), CoordinatorError> {
         if self.phase != Phase::Ready
             || self.public_reads.is_none()
-            || !self.configuration_write_supported()
+            || !self.configuration.write_protocol_supported()
             || self
                 .mutations
                 .snapshot()
@@ -2869,6 +2890,8 @@ impl ConnectionApplicationCoordinator {
                         self.configuration.set_current_mode_allowed(false);
                     }
                     self.last_telemetry_ms = Some(now_ms);
+                    self.configuration_state_known =
+                        sample.package_mode.is_some() && sample.package_state.is_some();
                     self.remote_tilt_balancing = sample.package_state
                         == Some(telemetry::PackageState::Running)
                         && sample.package_mode == Some(telemetry::PackageMode::Normal);

@@ -247,6 +247,7 @@ describe('live board behavior', () => {
     ready.refloatConfiguration = {
       availability: 'ready',
       writeBlockReason: null,
+      tuneApplySupported: true,
       ridingTuneApplySupported: true,
       writable: true,
       packageVersion: '1.2.3',
@@ -263,6 +264,11 @@ describe('live board behavior', () => {
       packageMode: 'normal',
     } as ActiveConnection['latestSample'];
 
+    const editorOnly = { ...ready.refloatConfiguration, tuneApplySupported: false, ridingTuneApplySupported: false };
+    expect(refloatConfigurationWriteUnavailableReason(ready, editorOnly)).toBeNull();
+    expect(refloatConfigurationWriteUnavailableReason(ready, editorOnly, 'applyTune')).toContain(
+      'Edit individual settings'
+    );
     expect(refloatConfigurationWriteUnavailableReason(ready, ready.refloatConfiguration)).toBeNull();
 
     ready.latestSample = { ...ready.latestSample, rideState: 'riding' } as ActiveConnection['latestSample'];
@@ -313,6 +319,7 @@ describe('live board behavior', () => {
     ready.refloatConfiguration = {
       availability: 'ready',
       writeBlockReason: null,
+      tuneApplySupported: true,
       ridingTuneApplySupported: packageVersion !== null && !packageVersion.startsWith('1.0.'),
       writable: true,
       packageVersion,
@@ -436,6 +443,7 @@ it('requires confirmed inactive beta timeout for configuration and package actio
   const summary = {
     availability: 'ready',
     writable: true,
+    tuneApplySupported: true,
     packageVersion: '1.3.1-beta2',
     pendingOperation: null,
   } as NonNullable<ActiveConnection['refloatConfiguration']>;

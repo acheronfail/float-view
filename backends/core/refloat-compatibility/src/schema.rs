@@ -73,6 +73,11 @@ pub const AUDITED_SCHEMAS: &[AuditedSchema] = &[
     },
 ];
 
+/// Distinguish an unfamiliar layout from a known profile reported by the wrong family.
+pub fn known_schema_profile(profile: &str) -> bool {
+    AUDITED_SCHEMAS.iter().any(|entry| entry.profile == profile)
+}
+
 /// The custom configuration signature shared by the source-audited 1.3 family.
 pub fn supports_limited_configuration_writes(signature: u32) -> bool {
     signature == 421_162_011
