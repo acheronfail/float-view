@@ -2159,6 +2159,14 @@ export function assertState(state: AppState) {
   const active = state.activeConnection;
   if (active) {
     const estimate = active.batteryEstimate;
+    if (active.bmsHighCell !== null) {
+      assert.equal(active.state, 'ready');
+      assert.equal(active.deviceKind, 'board');
+      assert.equal(active.bms.status, 'attached');
+      const cells = active.bms.latestSnapshot!.cellVoltagesV;
+      assert.equal(cells.length, estimate.seriesCount);
+      assert.equal(active.bmsHighCell, cells.indexOf(Math.max(...cells)) + 1);
+    }
     assert.equal(estimate.catalogVersion, batteryCellCatalogVersion);
     assert.equal(estimate.sampleSequence, active.latestSample?.sequence ?? null);
     assert.ok(['load_compensated', 'load_clamped', 'voltage_only', 'unavailable'].includes(estimate.mode));

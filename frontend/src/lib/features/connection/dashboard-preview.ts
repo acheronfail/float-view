@@ -18,6 +18,8 @@ export type DashboardConnection = Pick<
   | 'latestLocation'
   | 'batteryEstimate'
   | 'batteryWarning'
+  | 'currentLimits'
+  | 'bmsHighCell'
   | 'bms'
   | 'refloatControls'
   | 'activeSession'
@@ -109,6 +111,8 @@ export function dashboardPreview(savedDeviceId: string): DashboardConnection {
     liveWidgetSlots: [...defaultLiveWidgetSlots],
     activeSession: null,
     batteryWarning: null,
+    currentLimits: null,
+    bmsHighCell: null,
     bms: { status: 'not_found', connection: null, candidates: [], latestSnapshot: null },
     refloatControls: {
       status: 'ready',

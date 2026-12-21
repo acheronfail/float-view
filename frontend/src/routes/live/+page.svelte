@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bmsReadings } from '$lib/features/connection/battery';
   import { createMotion } from '$lib/ui/motion';
   import { getContext, onDestroy, onMount, tick } from 'svelte';
   import { UI_RESTORATION, type UiRestoration, uiDiagnostic } from '$lib/app/ui-restoration.svelte';
@@ -300,7 +301,15 @@
     () => Math.max(nowMs, Date.now())
   );
   const activity = $derived(charge.label);
-  const deviceState = $derived(liveStatus(connection?.state, sample, activity, connection?.batteryWarning));
+  const deviceState = $derived(
+    liveStatus(
+      connection?.state,
+      sample,
+      activity,
+      connection?.batteryWarning,
+      bmsReadings(connection, Math.max(nowMs, Date.now()))
+    )
+  );
 
   $effect(() => {
     if (!connection) {
@@ -830,6 +839,7 @@
         style="--section-header-top: 0px"
       >
         <DetailedView
+          cycling={activity === 'Charge cycling'}
           charging={charge.signals.charging}
           balancing={charge.signals.balancing}
           {nowMs}
@@ -887,7 +897,11 @@
 
 {#if bmsOpen && connection}
   <FullScreenOverlay title="Battery management system" titleId="bms-overlay-title" closeLabel="Done" onclose={closeBms}>
-    <BmsView bms={connection.bms} units={backendState.settings?.unitPreferences.temperature ?? 'metric'}>
+    <BmsView
+      highCell={connection.state === 'ready' ? connection.bmsHighCell : null}
+      bms={connection.bms}
+      units={backendState.settings?.unitPreferences.temperature ?? 'metric'}
+    >
       {#snippet footer()}
         {#if connection?.bms.status === 'unsupported'}
           <Diagnostics />

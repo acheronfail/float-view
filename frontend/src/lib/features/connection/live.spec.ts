@@ -58,6 +58,7 @@ const connection = (state: ActiveConnection['state']): ActiveConnection => ({
   activeSession: null,
   latestSample: null,
   batteryWarning: null,
+  bmsHighCell: null,
   batteryEstimate: emptyEstimate(),
   liveWidgetSlots: ['empty', 'powerW', 'elapsedMs', 'odometerM', 'distanceM'],
   latestLocation: null,

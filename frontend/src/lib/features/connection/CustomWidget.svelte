@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bmsReadings } from './battery';
   import type { ChargeActivity } from './charge-activity.svelte';
   import './widget-title.css';
   import WidgetThemeToggle from './WidgetThemeToggle.svelte';
@@ -282,6 +283,7 @@
         idPrefix={`custom-${widget.id}`}
       />
     {:else if widget.visual === 'battery'}<WidgetPower
+        bms={bmsReadings(connection, Math.max(nowMs, Date.now()))}
         dashboard
         expanded={!compact}
         {sample}

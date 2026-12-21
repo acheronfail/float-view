@@ -41,6 +41,7 @@ const connection: ActiveConnection = {
   firmware: null,
   latestSample: null,
   batteryWarning: null,
+  bmsHighCell: null,
   batteryEstimate: emptyEstimate(),
   liveWidgetSlots: ['empty', 'powerW', 'elapsedMs', 'odometerM', 'distanceM'],
   latestLocation: null,

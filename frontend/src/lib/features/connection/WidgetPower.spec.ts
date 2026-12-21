@@ -92,7 +92,7 @@ for (const dashboard of [false, true]) {
     expect(body).toContain('aria-valuenow="99"');
     if (!dashboard) expect(body).toContain('Avg cell');
     const warning = render(GaugePower, { props: { ...props, warning: 'overVoltage' } });
-    expect(warning.body).toContain('Over voltage');
+    expect(warning.body).toContain(dashboard ? 'VESC high' : 'High controller voltage');
     expect(warning.body).not.toContain('Balancing');
   });
   it(`shows a low warning around the full track at 1% (dashboard=${dashboard})`, () => {
@@ -123,7 +123,7 @@ for (const dashboard of [false, true]) {
         estimate: { ...emptyEstimate(), level: 1, seriesCount: 20 },
       },
     });
-    expect(body).toContain('Over voltage');
+    expect(body).toContain(dashboard ? 'VESC high' : 'High controller voltage');
     expect(body).toContain('over-voltage');
     expect(body).toContain('width: 100%');
     expect(body).toContain('aria-valuenow="100"');

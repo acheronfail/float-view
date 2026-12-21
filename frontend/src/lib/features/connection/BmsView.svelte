@@ -4,11 +4,19 @@
   import { onMount, type Snippet } from 'svelte';
   import type { BmsState, UnitPreference } from '$lib/backend/contract';
   import { formatTemperatureC } from '$lib/features/measurements/format';
-  import { bmsFreshness, bmsRouteLabel } from './bms';
+  import { bmsMeasuredCurrent, reportsCharging } from './charging';
+  import { bmsFreshness, bmsRouteLabel, freshBmsSnapshot } from './bms';
 
-  let { bms, units, footer }: { bms: BmsState; units: UnitPreference; footer?: Snippet } = $props();
+  let {
+    bms,
+    units,
+    footer,
+    highCell,
+  }: { highCell?: number | null; bms: BmsState; units: UnitPreference; footer?: Snippet } = $props();
   let now = $state(Date.now());
   const snapshot = $derived(bms.latestSnapshot);
+  const fresh = $derived(freshBmsSnapshot(bms, Math.max(now, Date.now())));
+  const chargeCurrent = $derived(fresh && reportsCharging(fresh.status) ? bmsMeasuredCurrent(fresh) : null);
   const temperatureGroups = $derived.by(() => {
     if (!snapshot) return [];
 
@@ -139,12 +147,12 @@
           <dd>{number(snapshot.totalVoltageV, 'V')}</dd>
         </div>
         <div class="rounded border border-outline p-2">
-          <dt class="text-muted">{bms.ennoid ? 'Charge voltage' : 'Charge target'}</dt>
+          <dt class="text-muted">Charge voltage</dt>
           <dd>{number(snapshot.chargeVoltageV, 'V')}</dd>
         </div>
         <div class="rounded border border-outline p-2">
-          <dt class="text-muted">Input</dt>
-          <dd>{number(snapshot.inputCurrentA, 'A')}</dd>
+          <dt class="text-muted">{chargeCurrent == null ? 'Input' : 'Charging current'}</dt>
+          <dd>{number(chargeCurrent ?? snapshot.inputCurrentA, 'A')}</dd>
         </div>
         <div class="rounded border border-outline p-2">
           <dt class="text-muted">{snapshot.stateOfHealth === null ? 'State of charge' : 'SoC / SoH'}</dt>
@@ -159,6 +167,11 @@
 
     <section aria-labelledby="bms-cells-title">
       <h3 id="bms-cells-title" class="font-semibold">Cells and balancing</h3>
+      {#if fresh && highCell && fresh.cellVoltagesV[highCell - 1] != null}
+        <p role="status" class="text-warning">
+          Cell {highCell} above profile full voltage · {number(fresh.cellVoltagesV[highCell - 1], 'V', 3)}
+        </p>
+      {/if}
       <p class="mb-2 text-xs text-muted">Voltage scale: 3.0–4.2 V</p>
       <ol class="grid grid-cols-2 gap-1 sm:grid-cols-4">
         {#each snapshot.cellVoltagesV as voltage, index (index)}
@@ -223,6 +236,10 @@
     <section aria-labelledby="bms-detail-title">
       <h3 id="bms-detail-title" class="mb-2 font-semibold">Environment and counters</h3>
       <dl class="grid grid-cols-2 gap-x-4 gap-y-1">
+        {#if chargeCurrent != null}
+          <dt class="text-muted">Input</dt>
+          <dd>{number(snapshot.inputCurrentA, 'A')}</dd>
+        {/if}
         <dt class="text-muted">IC current</dt>
         <dd>{number(snapshot.inputIcCurrentA, 'A')}</dd>
         <dt class="text-muted">Humidity</dt>

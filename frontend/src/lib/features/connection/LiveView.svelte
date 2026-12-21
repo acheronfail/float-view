@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { bmsReadings } from './battery';
   import type { ChargeActivity } from './charge-activity.svelte';
   import { defaultUnitPreferences } from '$lib/backend/contract';
   import type { Snippet } from 'svelte';
@@ -78,6 +79,7 @@
         class="live-power motion-feedback transition-opacity motion-reduce:transition-none"
       >
         <WidgetPower
+          bms={bmsReadings(connection, Math.max(nowMs, Date.now()))}
           {activity}
           warning={dimmed ? null : connection.batteryWarning}
           {onbms}

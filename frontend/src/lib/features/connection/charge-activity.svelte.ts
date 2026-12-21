@@ -1,7 +1,7 @@
 import type { ActiveConnection } from '$lib/backend/contract';
-import { chargeSignals } from './charging';
+import { ChargeCycles, chargeSignals } from './charging';
 
-export type ChargeActivity = 'Charging' | 'Balancing' | null;
+export type ChargeActivity = 'Charging' | 'Balancing' | 'Charge cycling' | null;
 
 // VBMS32 disables balancing for two seconds to measure cells. Allow one more
 // poll, but never bridge a lost source or a switch to another controller.
@@ -34,6 +34,12 @@ export function chargeActivity(connection: () => ActiveConnection | null | undef
   const bmsKey = $derived(
     key && route && signals.bmsCharging !== null ? key + '/' + (route.kind === 'can' ? route.canId : route.kind) : null
   );
+  const cycles = new ChargeCycles();
+  // Consume each observation even when a higher-priority warning owns the header.
+  const activity = $state({ cycling: false });
+  $effect.pre(() => {
+    activity.cycling = cycles.observe(bmsKey, signals.snapshot, now());
+  });
   const refloatCharging = holdActivity(
     () => (signals.refloat == null ? null : key),
     () => signals.refloat === true
@@ -52,6 +58,7 @@ export function chargeActivity(connection: () => ActiveConnection | null | undef
       return signals;
     },
     get label(): ChargeActivity {
+      if (activity.cycling && bmsKey) return 'Charge cycling';
       return cellsBalancing() ? 'Balancing' : refloatCharging() || bmsCharging() ? 'Charging' : null;
     },
   };

@@ -4,7 +4,7 @@
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import type { LiveSample, BatteryEstimate, BatteryWarning } from '../../backend/contract';
   import { colorForBattery } from './gauge-colors';
-  import { batteryPresentation, batteryWarningLabel } from './battery';
+  import { batteryPresentation, batteryWarningLabel, type BmsReadings } from './battery';
   import BatterySetupWarning from './BatterySetupWarning.svelte';
   import GaugeBar from './WidgetBar.svelte';
 
@@ -14,6 +14,7 @@
     estimate,
     activity = null,
     warning = null,
+    bms = null,
     savedBoard = false,
     dashboard = false,
     expanded = false,
@@ -23,6 +24,7 @@
     idPrefix?: string;
     activity?: ChargeActivity;
     warning?: BatteryWarning | null;
+    bms?: BmsReadings;
     savedBoard?: boolean;
     dashboard?: boolean;
     expanded?: boolean;
@@ -49,10 +51,20 @@
 
   const labelValues = Array.from({ length: 6 }, (_, index) => index * 20);
 
-  const warningLabel = $derived(batteryWarningLabel(warning));
-  const label = $derived(warning ? null : activity);
+  const warningLabel = $derived(batteryWarningLabel(warning, bms));
+  const compactWarning = $derived(dashboard && !expanded ? batteryWarningLabel(warning, bms, true) : null);
+  const high = $derived(warning === 'overVoltage' || !!bms?.highCell);
+  const label = $derived(warningLabel ? null : activity);
+  const pack = $derived(bms?.pack?.volts ?? sample?.packVoltageV);
+  const source = $derived(bms?.pack ? 'BMS' : 'VESC');
+  const average = $derived(
+    bms?.pack?.average ?? (pack != null && estimate?.seriesCount ? pack / estimate.seriesCount : null)
+  );
+  const current = $derived(
+    bms?.current != null && (bms.charging || activity === 'Charge cycling') ? `${bms.current.toFixed(2)} A` : null
+  );
   const fill = $derived(
-    warning
+    warningLabel
       ? 'bg-warning'
       : label
         ? 'animate-[battery-charging-pulse_2s_ease-in-out_infinite_alternate] bg-linear-to-r from-teal-700 via-emerald-500 to-teal-700 bg-[length:200%_100%] motion-reduce:animate-none'
@@ -61,27 +73,31 @@
   const battery = $derived(batteryPresentation(estimate, sample?.batteryLevel, savedBoard));
   const batteryMismatch = $derived(savedBoard && estimate?.unavailableReason === 'series_mismatch');
   const batteryPercent = $derived(battery.percent);
-  const batterySeriesCells = $derived(estimate?.seriesCount);
   const batteryColor = $derived(colorForBattery(batteryPercent));
 </script>
 
 {#if dashboard}
   <section
-    class:battery-warning={!!warning}
-    class:over-voltage={warning === 'overVoltage'}
+    class:battery-warning={!!warningLabel}
+    class:over-voltage={high}
     class="dashboard-power h-full min-h-0 w-full"
     aria-labelledby={`${idPrefix}-title`}
   >
-    <div class="power-content" class:expanded>
+    <div
+      class="power-content"
+      class:expanded
+      class:multiple={!!warningLabel && (!!bms?.highCell || !!bms?.overcurrent || activity === 'Charge cycling')}
+    >
       <div class="power-labels">
         <h2 id={`${idPrefix}-title`} class="live-widget-title" class:text-accent={!!label}>
-          {#if warningLabel}<span class="battery-alert-label" role="status"
-              ><span class="i-lucide-triangle-alert shrink-0" aria-hidden="true"></span>{warningLabel}</span
+          {#if warningLabel}<span class="battery-alert-label" role="status" aria-label={warningLabel}
+              ><span class="i-lucide-triangle-alert shrink-0" aria-hidden="true"></span>{compactWarning ??
+                warningLabel}</span
             >{:else}{label ?? 'Battery'}{/if}
         </h2>
-        <span class="pack-voltage"
-          >Pack {sample?.packVoltageV == null ? '—' : `${sample.packVoltageV.toFixed(1)} V`}</span
-        >
+        <span class="pack-voltage">{source} {pack == null ? '—' : `${pack.toFixed(1)} V`}</span>
+        {#if warningLabel && activity === 'Charge cycling'}<span class="text-warning">{activity}</span>{/if}
+        {#if current}<span class="charge-current">{current}</span>{/if}
       </div>
       <p class="power-value font-mono font-semibold tabular-nums" class:setup-mismatch={batteryMismatch}>
         {batteryMismatch ? 'Setup mismatch' : batteryPercent == null ? '—' : `${batteryPercent.toFixed(0)}%`}
@@ -104,8 +120,8 @@
   </section>
 {:else}
   <section
-    class:battery-warning={!!warning}
-    class:over-voltage={warning === 'overVoltage'}
+    class:battery-warning={!!warningLabel}
+    class:over-voltage={high}
     class:with-bms={!!onbms}
     class="relative flex h-full min-h-0 flex-col overflow-hidden"
     aria-labelledby={`${idPrefix}-title`}
@@ -137,25 +153,37 @@
           </span>{:else}Battery{/if}
       </h2>
       <span
-        class:text-muted={sample?.packVoltageV == null}
-        class:text-foreground={sample?.packVoltageV != null}
+        class:text-muted={pack == null}
+        class:text-foreground={pack != null}
         class="font-mono text-sm font-semibold tabular-nums"
       >
-        {#if sample?.packVoltageV == null}
+        {#if pack == null}
           —
         {:else}
-          <span class="text-xs text-muted uppercase tall:text-xs taller:text-sm">Pack</span>
-          <span>{sample.packVoltageV.toFixed(1)} V</span>
-          {#if batterySeriesCells}
+          <span class="text-xs text-muted uppercase tall:text-xs taller:text-sm">{source}</span>
+          <span>{pack.toFixed(bms?.pack ? 2 : 1)} V</span>
+          {#if average != null}
             <span class="text-xs text-muted uppercase tall:text-xs taller:text-sm">Avg cell</span>
             <span style:color={batteryPercent == null ? undefined : batteryColor}>
-              {(sample.packVoltageV / batterySeriesCells).toFixed(2)} V
+              {average.toFixed(2)} V
             </span>
           {/if}
         {/if}
       </span>
     </div>
 
+    {#if current || bms?.highCell || (warning && bms?.pack) || (warningLabel && activity === 'Charge cycling')}
+      <div class="mb-1 flex flex-wrap gap-x-3 text-xs tabular-nums">
+        {#if warning && bms?.pack && sample?.packVoltageV != null}<span
+            >Controller {sample.packVoltageV.toFixed(2)} V</span
+          >{/if}
+        {#if bms?.highCell}<span class="text-warning"
+            >Cell {bms.highCell.number} · {bms.highCell.volts.toFixed(3)} V</span
+          >{/if}
+        {#if warningLabel && activity === 'Charge cycling'}<span class="text-warning">{activity}</span>{/if}
+        {#if current}<span>BMS current {current}</span>{/if}
+      </div>
+    {/if}
     {#if batteryMismatch}<p class="mb-2 text-xs text-warning" role="status">Battery setup mismatch</p>{/if}
     <div class="flex min-h-0 flex-1 items-start gap-1">
       <div class="min-w-0 flex-1">
@@ -258,6 +286,7 @@
     text-transform: uppercase;
     color: var(--color-muted);
   }
+  .charge-current,
   .pack-voltage,
   .power-scale {
     display: none;
@@ -286,6 +315,11 @@
     }
     .power-bar {
       height: 10px;
+    }
+  }
+  @container dashboard-power (min-height: 120px) {
+    .charge-current {
+      display: inline;
     }
   }
   @container dashboard-power (min-height: 90px) {
@@ -322,6 +356,20 @@
     }
   }
 
+  .multiple .power-scale {
+    display: none;
+  }
+  .multiple .power-value {
+    font-size: 12px;
+    line-height: 14px;
+  }
+  .multiple:not(.expanded) .power-labels {
+    font-size: 9px;
+    line-height: 10px;
+  }
+  .multiple:not(.expanded) h2 {
+    font: inherit;
+  }
   @media (max-height: 40rem) {
     .with-bms {
       padding-block: 0;

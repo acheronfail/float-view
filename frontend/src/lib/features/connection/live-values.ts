@@ -50,6 +50,9 @@ export function liveValue(
   };
   const definition = {
     ...liveValueCatalog[field],
+    // Explicit controller channels keep their raw values alongside the BMS summary.
+    ...(snapshot && field === 'batteryCurrentA' ? { label: 'VESC batt' } : {}),
+    ...(snapshot && field === 'packVoltageV' ? { label: 'VESC pack' } : {}),
     ...(hottest ? { label: hottest.label } : {}),
     ...(load ? { label: { duty: 'Duty', motor: 'Motor', battery: 'Battery' }[load.source] } : {}),
   };

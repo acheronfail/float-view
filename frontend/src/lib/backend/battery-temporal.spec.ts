@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { MockBattery } from '../../../backend-mock/battery';
+import { highCell, MockBattery } from '../../../backend-mock/battery';
 import { MockBackend } from '../../../backend-mock/api-v1';
 import type { ActiveConnection, AppState, BoardProfileValues } from './contract';
 const cases = JSON.parse(
@@ -95,4 +95,27 @@ describe('temporal battery mock independent oracles', () => {
     a.latestSample = { ...a.latestSample, sequence: 34, elapsedMs: 33000, batteryCurrentA: null };
     expect(mock.update(a, { revision: 1, values }).method).toBe('voltage_smoothed');
   });
+});
+
+it('reports a fresh matching high cell independently of a controller warning', () => {
+  const a = active();
+  a.deviceKind = 'board';
+  a.batteryWarning = 'overVoltage';
+  const estimate = { ...a.batteryEstimate, profileId: 'generic-linear', seriesCount: 20, unavailableReason: null };
+  a.bms = {
+    status: 'attached',
+    connection: { kind: 'can', canId: 10 },
+    candidates: [],
+    latestSnapshot: { observedAt: new Date().toISOString(), cellVoltagesV: Array(20).fill(4.2) } as NonNullable<
+      ActiveConnection['bms']['latestSnapshot']
+    >,
+  };
+  const snapshot = a.bms.latestSnapshot!;
+  expect(highCell(a, estimate)).toBeNull();
+  snapshot.cellVoltagesV[18] = 4.201;
+  expect(highCell(a, estimate)).toBe(19);
+  expect(a.batteryWarning).toBe('overVoltage');
+  expect(highCell(a, { ...estimate, seriesCount: 19 })).toBeNull();
+  snapshot.observedAt = new Date(Date.now() - 5000).toISOString();
+  expect(highCell(a, estimate)).toBeNull();
 });

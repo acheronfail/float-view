@@ -186,6 +186,8 @@ describe('BMS boxes and highest temperature', () => {
     expect(reading('bmsStateOfHealth').value).toBe(98);
     expect(reading('bmsTotalVoltageV').value).toBe(75);
     expect(reading('bmsInputCurrentA').value).toBe(-2);
+    expect(reading('batteryCurrentA').label).toBe('VESC batt');
+    expect(reading('packVoltageV').label).toBe('VESC pack');
     expect(reading('bmsChargeVoltageV').value).toBe(80);
     expect(reading('bmsMinCellVoltageV').value).toBe(4.05);
     expect(reading('bmsMaxCellVoltageV').value).toBe(4.1);

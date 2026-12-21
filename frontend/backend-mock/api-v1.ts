@@ -11,7 +11,7 @@ import { validUiCheckpoint } from '../src/lib/backend/ui-checkpoint.ts';
 import type { UiCheckpoint } from '../src/lib/backend/contract.ts';
 import { permissionInventory, locationSummary } from './permissions.ts';
 import { batteryPresets, batteryPresetCatalogVersion, applyBatteryPatch } from './battery-presets.ts';
-import { batteryCellProfiles, emptyEstimate, MockBattery } from './battery.ts';
+import { batteryCellProfiles, emptyEstimate, highCell, MockBattery } from './battery.ts';
 import { validCustomDashboard } from '../src/lib/backend/custom-dashboard.ts';
 import { bmsConfigurationFixtures } from '../../conformance/fixture/bms-configuration.ts';
 import {
@@ -1038,6 +1038,7 @@ export class MockBackend {
               latestSample: null,
               batteryEstimate: emptyEstimate(),
               batteryWarning: null,
+              bmsHighCell: null,
               liveWidgetSlots: [...defaultLiveWidgetSlots],
               latestLocation: null,
               currentLimits: {
@@ -2370,6 +2371,7 @@ export class MockBackend {
         latestSample: null,
         batteryEstimate: emptyEstimate(),
         batteryWarning: null,
+        bmsHighCell: null,
         liveWidgetSlots: [...defaultLiveWidgetSlots],
         latestLocation: null,
         currentLimits: null,
@@ -3538,6 +3540,7 @@ export class MockBackend {
         activeConnection: {
           ...next.activeConnection,
           batteryEstimate: estimate,
+          bmsHighCell: highCell(next.activeConnection, estimate),
           latestLocation:
             next.activeConnection.latestLocation &&
             (!next.settings.locationRecordingEnabled ||

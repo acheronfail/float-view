@@ -1,6 +1,6 @@
 import type { ActiveConnection, AlertReason, BatteryWarning, LiveSample, StopCondition } from '$lib/backend/contract';
 import type { ChargeActivity } from './charge-activity.svelte';
-import { batteryWarningLabel } from './battery';
+import { batteryWarningLabel, type BmsReadings } from './battery';
 import { telemetryState } from './telemetry';
 
 export function stopReasonLabel(reason: StopCondition | null | undefined): string {
@@ -40,7 +40,8 @@ export function liveStatus(
   state: ActiveConnection['state'] | undefined,
   sample: StatusSample | null | undefined,
   activity: ChargeActivity = sample?.charging ? 'Charging' : null,
-  warning?: BatteryWarning | null
+  warning?: BatteryWarning | null,
+  bms?: BmsReadings
 ): { display: string; safetyStateActive: boolean } {
   if (state !== 'ready') {
     return { display: state?.replaceAll('_', ' ') ?? 'Connecting', safetyStateActive: false };
@@ -61,8 +62,9 @@ export function liveStatus(
     return { display: ['Riding', ...conditions].join(' · '), safetyStateActive: conditions.length > 0 };
   }
 
-  const warningLabel = batteryWarningLabel(warning);
-  if (activity && warningLabel) return { display: warningLabel, safetyStateActive: true };
+  const warningLabel = batteryWarningLabel(warning, bms);
+  if ((activity || bms?.highCell || bms?.overcurrent) && warningLabel)
+    return { display: warningLabel, safetyStateActive: true };
   if (activity) return { display: activity, safetyStateActive: false };
   if (!sample) return { display: 'Connected', safetyStateActive: false };
 

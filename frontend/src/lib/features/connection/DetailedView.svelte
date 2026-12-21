@@ -7,18 +7,20 @@
     formatSpeedKph,
     formatTemperatureC,
   } from '$lib/features/measurements/format';
-  import { batteryPresentation } from './battery';
+  import { bmsReadings, batteryPresentation, batteryWarningLabel } from './battery';
   import { beepReasonLabel, stopReasonLabel } from './live-status';
   import BatteryConfigurationDetails from './BatteryConfigurationDetails.svelte';
   import BatterySetupWarning from './BatterySetupWarning.svelte';
   let {
     onconfigure,
     charging = false,
+    cycling = false,
     balancing = null,
     nowMs = Date.now(),
   }: {
     onconfigure?: (trigger: HTMLButtonElement) => void;
     charging?: boolean;
+    cycling?: boolean;
     balancing?: boolean | null;
     nowMs?: number;
   } = $props();
@@ -56,6 +58,21 @@
       }
     }
     const rows: [string, string, string?][] = [[battery.label, percentage(battery.percent), estimateDetail]];
+    const readings = bmsReadings(connection, Math.max(nowMs, Date.now()));
+    const warning = batteryWarningLabel(connection?.batteryWarning, readings);
+    if (warning) rows.push(['Battery warning', warning]);
+    if (readings?.pack)
+      rows.push(
+        ['BMS pack voltage', measured(readings.pack.volts, 'V', 2)],
+        ['Avg cell', measured(readings.pack.average, 'V', 3)]
+      );
+    if (readings?.highCell)
+      rows.push([
+        `Cell ${readings.highCell.number} above profile full voltage`,
+        measured(readings.highCell.volts, 'V', 3),
+      ]);
+    if (readings?.charging && readings.current != null)
+      rows.push(['BMS charging current', measured(readings.current, 'A', 2)]);
     if (!battery.needsSetup) {
       const reported = sample?.batteryLevel;
       rows.push([
@@ -121,6 +138,7 @@
         ['Wheelslip', telemetryFlag(sample?.wheelslip)],
         ['Darkride', telemetryFlag(sample?.darkride)],
         ['Charging', telemetryFlag(charging)],
+        ['Charge cycling', telemetryFlag(cycling)],
         ['Cell balancing', telemetryFlag(balancing)],
         ['Refloat charging', telemetryFlag(sample?.charging)],
         ['Last stop reason', stopReasonLabel(sample?.stopCondition)],
@@ -153,7 +171,7 @@
     <TelemetrySection
       title="Raw electrical load"
       items={[
-        ['Pack voltage', measured(sample?.packVoltageV, 'V', 2)],
+        ['Controller pack voltage', measured(sample?.packVoltageV, 'V', 2)],
         ['Duty ratio', scalar(sample?.dutyCycle, 3)],
         ...currentTelemetryFields.map(({ key, label }) => [
           label,
@@ -212,8 +230,8 @@
         ['Amp-hours charged', measured(sample?.ampHoursChargedAh, 'Ah', 2)],
         ['Watt-hours drawn', measured(sample?.wattHoursDrawnWh, 'Wh', 1)],
         ['Watt-hours charged', measured(sample?.wattHoursChargedWh, 'Wh', 1)],
-        ['Charging current', measured(sample?.chargingCurrentA, 'A')],
-        ['Charging voltage', measured(sample?.chargingVoltageV, 'V', 2)],
+        ['Refloat charging current', measured(sample?.chargingCurrentA, 'A')],
+        ['Refloat charging voltage', measured(sample?.chargingVoltageV, 'V', 2)],
       ] as [string, string][]}
     />
     <TelemetrySection

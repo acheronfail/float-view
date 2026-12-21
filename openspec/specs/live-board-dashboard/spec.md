@@ -320,7 +320,7 @@ The shared live dashboard SHALL present available detailed telemetry in coherent
 
 ### Requirement: Shared charging indication
 
-Live, Custom and Detailed SHALL share charging evidence. Charging requires a ready board and either the Refloat charging flag or an attached BMS reporting `CHARGING` in a fresh snapshot. Current alone SHALL NOT imply charging. Detailed view SHALL show the combined state as Charging and the raw firmware flag separately as Refloat charging.
+Live, Custom and Detailed SHALL share charging evidence. Charging requires a ready board and either the Refloat charging flag or an attached BMS reporting `CHARGING` or `CHARGING | BAL` in a fresh snapshot. Current alone SHALL NOT imply charging. Detailed view SHALL show the combined state as Charging and the raw firmware flag separately as Refloat charging.
 
 #### Scenario: Only the BMS reports charging
 
@@ -675,14 +675,14 @@ The live power widget and Detailed view SHALL prefer the shared battery estimate
 
 - **WHEN** the selected percentage source changes or becomes unavailable
 - **THEN** raw pack voltage and charging indication remain independent of that selection
-- **AND** the widget uses the same resolved series count as estimation for per-cell voltage and marks that voltage unavailable when the count is unknown
+- **AND** the controller fallback uses the same resolved series count as estimation for per-cell voltage and omits the average when the count is unknown
 
 #### Scenario: Zero or missing pack voltage
 
-- **WHEN** the controller reports zero pack voltage
+- **WHEN** no coherent BMS pack is available and the controller reports zero pack voltage
 - **THEN** Live, Detailed and Custom display zero wherever pack voltage is shown
 - **AND** Live shows `0.00 V` per cell when the series count is known and omits the cell reading when it is unknown
-- **WHEN** the pack voltage is missing
+- **WHEN** neither source supplies pack voltage
 - **THEN** the pack reading is unavailable and no per-cell voltage is calculated
 
 #### Scenario: Connection becomes nonready
@@ -990,7 +990,7 @@ Trends SHALL preserve missingness and gaps, reject stale arrivals as fresh point
 
 ### Requirement: Live battery voltage warning presentation
 
-Standard and custom battery widgets SHALL display the service-confirmed low/overVoltage warning independently of speech settings and cooldown. They SHALL show an icon, Battery low / Over voltage label, amber voltage and a full-track amber outline breathing over three seconds. High warnings SHALL add diagonal hatching. Warnings SHALL override charging animation, preserve actual fill/percentage and use no firmware fault display. Reduced motion SHALL keep steady warning cues.
+Standard and custom battery widgets SHALL display controller and cell warnings independently of speech settings and cooldown. They SHALL show an icon, source-specific warning text, amber voltage and a full-track amber outline breathing over three seconds. High warnings SHALL add diagonal hatching. Warnings SHALL override charging animation, preserve actual fill/percentage and use no firmware fault display. Reduced motion SHALL keep steady warning cues.
 
 #### Scenario: Low charge remains visible
 
@@ -1000,7 +1000,7 @@ Standard and custom battery widgets SHALL display the service-confirmed low/over
 #### Scenario: High warning overrides charging
 
 - **WHEN** an over-voltage warning is confirmed while charging
-- **THEN** Over voltage, an amber outline and diagonal hatching replace the charging animation without changing the reported charge
+- **THEN** a controller warning, an amber outline and diagonal hatching replace the charging animation without changing the reported charge
 
 #### Scenario: Speech is disabled
 
@@ -1066,17 +1066,17 @@ While idle and ready with charging or fresh attached BMS cell balancing evidence
 
 ### Requirement: Cell balancing presentation
 
-The Live header and Live and Custom battery widgets SHALL prefer Balancing over Charging when fresh attached BMS data reports any balancing cell. Bridge brief inactive readings for three seconds, clearing on stale or detached source, riding or connection change. Preserve fault, riding alert and voltage warning priority. Animate activity gently unless reduced motion is requested. Label pack voltage divided by series count as Avg cell.
+The Live header and Live and Custom battery widgets SHALL prefer Balancing over Charging when fresh attached BMS data reports any balancing cell. Bridge brief inactive readings for three seconds, clearing on stale or detached source, riding or connection change. Preserve fault, riding alert and voltage warning priority. Animate activity gently unless reduced motion is requested. Label the displayed cell average as Avg cell.
 
 #### Scenario: Balancing pauses
 
 - **WHEN** the BMS reports a balancing cell then clears all flags for two seconds while charging toggles
-- **THEN** Balancing stays visible and Detailed shows current charging and cell balancing separately
+- **THEN** Balancing stays visible unless interruptions qualify and Detailed shows current charging and cell balancing separately
 - **AND** after three seconds without balancing the display returns to charging or the ordinary board state
 
 #### Scenario: Warning during charge activity
 
-- **WHEN** the board reports charging or balancing and a visual voltage warning qualifies
+- **WHEN** the board reports ordinary charging or balancing and a visual voltage warning qualifies
 - **THEN** the warning replaces the activity label in the header and battery widget while firmware faults and IMU timeouts keep header priority
 
 #### Scenario: Missing evidence
@@ -1148,3 +1148,44 @@ Live View slots SHALL offer Elevation from the current authorized route fix in m
 
 - **WHEN** the rider assigns Elevation to a Live View slot
 - **THEN** the slot shows the current value when available and retains its assignment when location recording is disabled or the fix is lost
+
+### Requirement: Automatic BMS readings
+
+Live, Custom and Detailed SHALL prefer fresh attached BMS pack voltage and the mean measured cell voltage without user setup. They SHALL identify the source and fall back to controller readings on invalid, stale or mismatched data. Detailed SHALL retain raw controller measurements. The BMS view SHALL label charger voltage as measured and distinguish input from IC current.
+
+#### Scenario: Different readings
+
+- **WHEN** the controller reads 84.04 V and a coherent 20-cell BMS reports 82.98 V during charging
+- **THEN** battery widgets use the BMS reading, the average is 4.15 V where shown, and a controller warning identifies the controller
+- **AND** the BMS summary and live view surface signed charging current even if controller and BMS input currents are zero
+
+#### Scenario: Conflicting evidence
+
+- **WHEN** the pack differs from the sum of finite positive cells by more than one percent, the cell count conflicts or the source expires
+- **THEN** the pack display falls back without suppressing confirmed warnings or changing estimated percentage
+
+#### Scenario: Charge current and raw channels
+
+- **WHEN** a fresh BMS reports charging with zero input and nonzero IC current
+- **THEN** show the signed IC reading as charging current and keep both raw fields accessible
+- **AND** explicitly selected controller pack and battery current boxes retain their values and identify their source
+- **AND** a reported BMS charge overcurrent remains visible even during a held activity indication
+
+#### Scenario: Independent warnings
+
+- **WHEN** a fresh above-profile cell indication overlaps a controller warning and firmware fault
+- **THEN** both voltage sources remain identifiable and the firmware fault keeps header priority
+
+### Requirement: Recurring charge interruptions
+
+The live views SHALL distinguish recurring charging interruptions from ordinary charging and balancing on the same idle board. They SHALL require two observed BMS charging stops followed by resumptions within 30 seconds and expire the indication after 15 seconds without another resumption. Current or voltage alone SHALL NOT establish charging.
+
+#### Scenario: Repeated interruptions
+
+- **WHEN** two interruptions occur within the window despite brief pauses being bridged for charging animation
+- **THEN** the dashboard identifies charge cycling even if a voltage warning is present and Detailed retains separate charging and balancing flags
+
+#### Scenario: Interrupted observation
+
+- **WHEN** readings expire, the board reconnects, the route changes, riding begins or the view is recreated
+- **THEN** previous interruptions cannot qualify a new indication

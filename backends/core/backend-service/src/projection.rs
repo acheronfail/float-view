@@ -218,6 +218,12 @@ impl BackendService {
                 latest_sample: a.latest.as_ref().map(|v| sample(v, a.latest_load)),
                 battery_estimate: a.battery.estimate.clone(),
                 battery_warning: self.battery_warning(),
+                bms_high_cell: if state == "ready" && !runtime.standalone_bms {
+                    a.fresh_bms(&runtime.bms, p.exchange.epoch, 5_000)
+                        .and_then(|bms| a.battery.high_cell(&bms.cell_voltages_v))
+                } else {
+                    None
+                },
                 live_widget_slots: a.live_widget_slots.clone(),
                 latest_location: p.latest_location.clone(),
                 current_limits: runtime.current_limits.as_ref().map(|v| f::CurrentLimits {

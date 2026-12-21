@@ -685,6 +685,8 @@ export interface ActiveConnection extends Device {
   batteryEstimate: BatteryEstimate;
   /** Fresh service-confirmed voltage warning, independent of speech policy. */
   batteryWarning: BatteryWarning | null;
+  /** One-based highest fresh BMS cell above the validated profile's full voltage. */
+  bmsHighCell: number | null;
   /** Saved board layout, or the separate guest layout. */
   liveWidgetSlots: LiveWidgetSlots;
   latestLocation: LiveLocation | null;

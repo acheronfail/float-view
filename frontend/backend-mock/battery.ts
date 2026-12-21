@@ -21,6 +21,26 @@ export const emptyEstimate = (): BatteryEstimate => ({
   provisional: false,
   unavailableReason: 'not_applicable',
 });
+export function highCell(active: ActiveConnection, estimate: BatteryEstimate) {
+  const snapshot = active.bms.latestSnapshot;
+  const full = data.profiles.find((p) => p.id === estimate.profileId)?.curves[0]?.volts[0];
+  if (
+    active.state !== 'ready' ||
+    active.deviceKind !== 'board' ||
+    active.bms.status !== 'attached' ||
+    !active.bms.connection ||
+    !snapshot ||
+    snapshot.cellVoltagesV.length !== estimate.seriesCount ||
+    full == null ||
+    (estimate.unavailableReason && estimate.unavailableReason !== 'missing_voltage')
+  )
+    return null;
+  const age = Date.now() - Date.parse(snapshot.observedAt);
+  if (!(age >= 0 && age < 5000)) return null;
+  const peak = Math.max(...snapshot.cellVoltagesV);
+  return peak > full ? snapshot.cellVoltagesV.indexOf(peak) + 1 : null;
+}
+
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 const inverse = (v: number[], x: number) => {
   if (x >= v[0]!) return 1;

@@ -235,3 +235,16 @@ describe('BMS view', () => {
     expect(text).toContain('63.50 V');
   });
 });
+
+it('distinguishes charger voltage, charging current and raw inputs', () => {
+  const latestSnapshot = {
+    ...snapshot,
+    observedAt: new Date().toISOString(),
+    inputCurrentA: 0,
+    inputIcCurrentA: -5.11,
+    status: 'CHARGING',
+  };
+  const { body } = render(BmsView, { props: { bms: { ...attached, latestSnapshot }, units: 'metric' } });
+  expect(body).not.toContain('Charge target');
+  expect(body).toMatch(/Charge voltage[\s\S]*Charging current[\s\S]*-5.11 A[\s\S]*Input[\s\S]*0.00 A[\s\S]*IC current/);
+});

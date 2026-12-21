@@ -150,7 +150,8 @@ impl ChargeEvidence {
             bms: bms.map(|b| {
                 (
                     b.route,
-                    b.status.as_deref() == Some("CHARGING") || b.balancing.contains(&true),
+                    matches!(b.status.as_deref(), Some("CHARGING" | "CHARGING | BAL"))
+                        || b.balancing.contains(&true),
                 )
             }),
         }

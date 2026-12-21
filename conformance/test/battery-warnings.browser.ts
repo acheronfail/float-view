@@ -16,7 +16,7 @@ const cases = [
   { name: 'Charging', warning: null, charging: true, voltage: 83.4, level: 0.99 },
   { name: 'Balancing', warning: null, charging: false, voltage: 84.1, level: 0.99 },
   { name: 'Battery low', warning: 'low', charging: false, voltage: 60.1, level: 0.01 },
-  { name: 'Over voltage', warning: 'overVoltage', charging: true, voltage: 85, level: 0.99 },
+  { name: 'High controller voltage', warning: 'overVoltage', charging: true, voltage: 85, level: 0.99 },
 ] satisfies { name: string; warning: BatteryWarning | null; charging: boolean; voltage: number; level: number }[];
 
 for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
@@ -47,6 +47,7 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
       page.on('pageerror', (error) => errors.push(error.message));
       let scenario = cases[0]!;
       let measuring = false;
+      let replay: 'charging' | 'paused' | 'fault' | null = null;
       await page.route(`${endpoint.origin}/api/bootstrap`, (route) =>
         route.fulfill({ json: { webSocketUrl: endpoint.webSocketUrl, platform: 'web' } })
       );
@@ -107,6 +108,21 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
               firmwareFault: null,
               fatalErrorLatched: false,
             });
+            if (replay) {
+              const paused = replay === 'paused';
+              active.currentLimits.batterySeriesCells = 20;
+              active.bms.connection.canId = 10;
+              active.bmsHighCell = replay === 'fault' ? 19 : null;
+              active.latestSample.packVoltageV = 84.04;
+              active.latestSample.firmwareFault = replay === 'fault' ? 'overVoltage' : null;
+              Object.assign(active.bms.latestSnapshot, {
+                status: paused ? '' : 'CHARGING',
+                totalVoltageV: 82.98,
+                cellVoltagesV: Array.from({ length: 20 }, (_, i) => (i === 18 && replay === 'fault' ? 4.215 : 4.149)),
+                inputCurrentA: 0,
+                inputIcCurrentA: paused ? 0 : -5.11,
+              });
+            }
             state.settings.announcements.batteryChargeEnabled = false;
           }
           socket.send(JSON.stringify(message));
@@ -190,6 +206,31 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
           `<article class="preview-card"><h1>${entry.name}</h1><div class="preview-widget">${markup.replaceAll('power-title', `power-${cards.length}`)}</div></article>`
         );
       }
+      // A separate route replays a disagreeing controller, two interruptions and a genuine fault.
+      replay = 'charging';
+      await widget.getByText('82.98 V', { exact: true }).waitFor();
+      await widget.getByText('4.15 V', { exact: true }).waitFor();
+      await widget.getByText('Controller 84.04 V').waitFor();
+      const current = widget.getByText('BMS current -5.11 A');
+      await current.waitFor();
+      for (let i = 0; i < 2; i++) {
+        replay = 'paused';
+        await current.waitFor({ state: 'hidden' });
+        replay = 'charging';
+        await current.waitFor();
+      }
+      await widget.getByText('Charge cycling', { exact: true }).waitFor();
+      await page.screenshot({ path: path.join(output, engineName + '-cycling.png') });
+      replay = 'paused';
+      await widget.getByText('BMS current 0.00 A').waitFor();
+      replay = 'fault';
+      await widget.getByText('Cell 19 high · High controller voltage').waitFor();
+      await page
+        .locator('header')
+        .getByText(/Firmware fault/)
+        .filter({ visible: true })
+        .waitFor();
+      replay = null;
       // Restore ordinary state after a warning; no stale label or hatching may remain.
       scenario = cases[0]!;
       await page.waitForFunction(
@@ -230,7 +271,7 @@ for (const [engineName, engine] of Object.entries({ chromium, webkit })) {
         await page.waitForFunction(
           (label) =>
             [...document.querySelectorAll('.dashboard-power .battery-alert-label')].filter(
-              (node) => node.textContent?.trim() === label
+              (node) => node.getAttribute('aria-label') === label
             ).length === 3,
           entry.name
         );
