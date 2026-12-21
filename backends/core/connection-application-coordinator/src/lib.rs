@@ -34,6 +34,7 @@ pub use wheel_diameter::WheelDiameter;
 pub const INITIAL_IDENTIFICATION_ATTEMPT_TIMEOUT_MS: u64 = 2_000;
 pub const IDENTIFICATION_TIMEOUT_MS: u64 = 10_000;
 pub const CAN_PROBE_TIMEOUT_MS: u64 = 1_000;
+const MIN_CAN_SCAN_INTERVAL_MS: u64 = 2_000;
 pub const MAX_TRANSITION_EFFECTS: usize = 512;
 
 const GET_FIRMWARE_VERSION_COMMAND: u8 = 0;
@@ -206,6 +207,8 @@ pub enum MutationTimerToken {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TimerToken {
+    Identification,
+    GatewayRescan,
     Refloat(telemetry::TimerToken),
     Bms(bms::TimerToken),
     Mutation(MutationTimerToken),
@@ -474,6 +477,9 @@ pub struct ConnectionApplicationCoordinator {
     preferred_bms_can_id: Option<u8>,
     awaiting_activation: Option<ActivationFacts>,
     direct_firmware_attempt: u8,
+    identification_deadline_ms: u64,
+    selection_started_ms: u64,
+    can_rescan_at_ms: Option<u64>,
     unverified_controller: Option<discovery::RoutedIdentity>,
     reported_refloat_version: Option<String>,
     refloat_version: Option<compatibility::WireVersion>,
@@ -516,6 +522,9 @@ impl Default for ConnectionApplicationCoordinator {
             preferred_bms_can_id: None,
             awaiting_activation: None,
             direct_firmware_attempt: 0,
+            identification_deadline_ms: 0,
+            selection_started_ms: 0,
+            can_rescan_at_ms: None,
             unverified_controller: None,
             reported_refloat_version: None,
             refloat_version: None,
@@ -809,6 +818,17 @@ impl ConnectionApplicationCoordinator {
         };
         validate_now(now_ms)?;
         self.last_now_ms = Some(now_ms);
+        // A response or per-request timer can beat the overall timer callback
+        // to the queue. Never advance identification beyond its deadline.
+        if self.phase == Phase::Identifying
+            && now_ms >= self.identification_deadline_ms
+            && matches!(&command,
+                Command::Receive { generation, .. }
+                | Command::DeadlineFired { generation, .. }
+                | Command::TimerFired { generation, .. } if *generation == self.generation)
+        {
+            return self.expire_identification(now_ms);
+        }
         match command {
             Command::Begin(facts) => self.begin(facts),
             Command::SelectController {
@@ -918,11 +938,43 @@ impl ConnectionApplicationCoordinator {
         self.routing_hint = facts.routing_hint;
         self.continuity = facts.continuity;
         self.preferred_bms_can_id = facts.preferred_bms_can_id;
-        self.phase = Phase::Identifying;
+        self.start_identification(facts.now_ms, IDENTIFICATION_TIMEOUT_MS, &mut effects)?;
         self.direct_firmware_attempt = 1;
         let transition = self.discovery.begin();
         self.process_discovery(transition, facts.now_ms, &mut effects)?;
         self.publish_state(&mut effects)?;
+        Ok(effects)
+    }
+
+    fn start_identification(
+        &mut self,
+        now_ms: u64,
+        remaining_ms: u64,
+        effects: &mut Vec<Effect>,
+    ) -> Result<(), CoordinatorError> {
+        self.phase = Phase::Identifying;
+        self.identification_deadline_ms = now_ms + remaining_ms;
+        push_effect(
+            effects,
+            Effect::ReplaceTimer {
+                token: TimerToken::Identification,
+                interval_ms: remaining_ms,
+            },
+        )
+    }
+
+    fn expire_identification(&mut self, now_ms: u64) -> Result<Vec<Effect>, CoordinatorError> {
+        let mut effects = Vec::new();
+        let cancelled = self
+            .scheduler
+            .cancel_generation(self.scheduler.snapshot().generation, now_ms)?;
+        self.process_scheduler(cancelled, now_ms, 1, &mut effects)?;
+        let child = self.telemetry.apply(telemetry::Command::ResetConnection)?;
+        self.process_telemetry(child, now_ms, &mut effects)?;
+        self.unverified_controller = None;
+        let generation = self.discovery.snapshot().identification_generation;
+        let transition = self.discovery.identification_timed_out(generation);
+        self.process_discovery(transition, now_ms, &mut effects)?;
         Ok(effects)
     }
 
@@ -939,7 +991,8 @@ impl ConnectionApplicationCoordinator {
         validate_can_id(can_id)?;
         let transition = self.discovery.select_controller(can_id)?;
         let mut effects = Vec::new();
-        self.phase = Phase::Identifying;
+        let remaining = self.identification_deadline_ms - self.selection_started_ms;
+        self.start_identification(now_ms, remaining, &mut effects)?;
         self.process_discovery(transition, now_ms, &mut effects)?;
         self.publish_state(&mut effects)?;
         Ok(effects)
@@ -1077,6 +1130,16 @@ impl ConnectionApplicationCoordinator {
         }
         let mut effects = Vec::new();
         match token {
+            // Expiry is handled before dispatch. A cancelled or early timer is inert.
+            TimerToken::Identification => {}
+            TimerToken::GatewayRescan => {
+                if self.phase == Phase::Identifying
+                    && self.discovery.rescanning()
+                    && self.can_rescan_at_ms.is_some_and(|due| now_ms >= due)
+                {
+                    self.ping_can(now_ms, &mut effects)?;
+                }
+            }
             TimerToken::Refloat(token) => {
                 let child = self
                     .telemetry
@@ -1539,6 +1602,9 @@ impl ConnectionApplicationCoordinator {
         retain_session: bool,
         effects: &mut Vec<Effect>,
     ) -> Result<(), CoordinatorError> {
+        if self.phase == Phase::Identifying {
+            self.stop_identification(effects)?;
+        }
         if self.mutations.snapshot().configured {
             push_effect(
                 effects,
@@ -1578,6 +1644,9 @@ impl ConnectionApplicationCoordinator {
         self.bms_configuration = None;
         self.awaiting_activation = None;
         self.direct_firmware_attempt = 0;
+        self.identification_deadline_ms = 0;
+        self.selection_started_ms = 0;
+        self.can_rescan_at_ms = None;
         self.unverified_controller = None;
         self.reported_refloat_version = None;
         self.refloat_version = None;
@@ -1615,13 +1684,7 @@ impl ConnectionApplicationCoordinator {
                     )?;
                     self.enqueue(facts, now_ms, effects)?;
                 }
-                discovery::Effect::PingCan => {
-                    let facts = discovery_request_facts(
-                        DiscoveryRequest::CanPing,
-                        self.scheduler.snapshot().generation,
-                    )?;
-                    self.enqueue(facts, now_ms, effects)?;
-                }
+                discovery::Effect::PingCan => self.ping_can(now_ms, effects)?,
                 discovery::Effect::ClearRoutingHint => {
                     self.routing_hint = None;
                     push_effect(effects, Effect::ClearRoutingHint)?;
@@ -1654,10 +1717,13 @@ impl ConnectionApplicationCoordinator {
                     self.prepare_activation(effects)?;
                 }
                 discovery::Effect::SelectingController => {
+                    self.selection_started_ms = now_ms;
+                    self.stop_identification(effects)?;
                     self.phase = Phase::SelectingController;
                     self.publish_state(effects)?;
                 }
                 discovery::Effect::Failed(issue) => {
+                    self.stop_identification(effects)?;
                     self.phase = Phase::Failed;
                     self.awaiting_activation = None;
                     push_effect(effects, Effect::Failure(Failure::Discovery(issue)))?;
@@ -1666,6 +1732,38 @@ impl ConnectionApplicationCoordinator {
             }
         }
         Ok(())
+    }
+
+    fn stop_identification(&mut self, effects: &mut Vec<Effect>) -> Result<(), CoordinatorError> {
+        if self.can_rescan_at_ms.take().is_some() && self.discovery.rescanning() {
+            push_effect(effects, Effect::CancelTimer(TimerToken::GatewayRescan))?;
+        }
+        push_effect(effects, Effect::CancelTimer(TimerToken::Identification))
+    }
+
+    fn ping_can(&mut self, now_ms: u64, effects: &mut Vec<Effect>) -> Result<(), CoordinatorError> {
+        // Count time spent scanning and probing towards the boot delay.
+        if self.discovery.rescanning() {
+            if let Some(due) = self.can_rescan_at_ms
+                && now_ms < due
+            {
+                return push_effect(
+                    effects,
+                    Effect::ReplaceTimer {
+                        token: TimerToken::GatewayRescan,
+                        interval_ms: due - now_ms,
+                    },
+                );
+            }
+            self.can_rescan_at_ms = None;
+        } else {
+            self.can_rescan_at_ms = Some(now_ms + MIN_CAN_SCAN_INTERVAL_MS);
+        }
+        let facts = discovery_request_facts(
+            DiscoveryRequest::CanPing,
+            self.scheduler.snapshot().generation,
+        )?;
+        self.enqueue(facts, now_ms, effects)
     }
 
     fn prepare_activation(&mut self, effects: &mut Vec<Effect>) -> Result<(), CoordinatorError> {
@@ -1691,6 +1789,7 @@ impl ConnectionApplicationCoordinator {
             inventory: snapshot.inventory,
             inventory_complete: snapshot.inventory_complete,
         };
+        self.stop_identification(effects)?;
         self.phase = Phase::AwaitingActivation;
         self.awaiting_activation = Some(facts.clone());
         push_effect(effects, Effect::PrepareActivation(Box::new(facts)))?;
@@ -1703,6 +1802,7 @@ impl ConnectionApplicationCoordinator {
         now_ms: u64,
         effects: &mut Vec<Effect>,
     ) -> Result<(), CoordinatorError> {
+        self.stop_identification(effects)?;
         self.standalone_bms = true;
         if identity.custom_configuration_count > 0 {
             // Standalone activation already checked the exact supported BMS tuple.
@@ -1734,10 +1834,15 @@ impl ConnectionApplicationCoordinator {
 
     fn enqueue(
         &mut self,
-        facts: scheduler::RequestFacts,
+        mut facts: scheduler::RequestFacts,
         now_ms: u64,
         effects: &mut Vec<Effect>,
     ) -> Result<(), CoordinatorError> {
+        if self.phase == Phase::Identifying {
+            facts.timeout_ms = facts
+                .timeout_ms
+                .min(self.identification_deadline_ms.saturating_sub(now_ms));
+        }
         let scheduler_effects = self.scheduler.enqueue(facts, now_ms)?;
         self.process_scheduler(scheduler_effects, now_ms, 1, effects)
     }
@@ -2272,7 +2377,11 @@ impl ConnectionApplicationCoordinator {
                 }
                 scheduler::Route::Can(can_id) => {
                     let generation = self.discovery.snapshot().probe_generation;
-                    let transition = self.discovery.can_probe_timed_out(can_id, generation);
+                    let transition = if outcome == scheduler::Completion::TimedOut {
+                        self.discovery.can_probe_timed_out(can_id, generation)
+                    } else {
+                        self.discovery.reject_can_probe(can_id, generation)
+                    };
                     self.process_discovery(transition, now_ms, effects)
                 }
             },
@@ -2314,7 +2423,7 @@ impl ConnectionApplicationCoordinator {
                 // become a candidate or overwrite a saved routing hint.
                 push_effect(effects, Effect::Diagnostic(Diagnostic::UnexpectedResponse))?;
                 let generation = self.discovery.snapshot().probe_generation;
-                let transition = self.discovery.can_probe_timed_out(can_id, generation);
+                let transition = self.discovery.reject_can_probe(can_id, generation);
                 self.process_discovery(transition, now_ms, effects)
             }
         }

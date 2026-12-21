@@ -1,9 +1,9 @@
 mod support;
 
 use float_view_connection_application_coordinator::{
-    Command, ConnectionApplicationCoordinator, Diagnostic, Effect, Phase,
+    Command, ConnectionApplicationCoordinator, Diagnostic, Effect, Phase, TimerToken,
 };
-use float_view_controller_discovery::Route;
+use float_view_controller_discovery::{IssueCode, Route, RoutingHint};
 use support::*;
 
 fn scanning(ids: &[u8]) -> ConnectionApplicationCoordinator {
@@ -188,4 +188,223 @@ fn repeated_duplicate_can_reads_publish_a_nonfatal_warning_and_reset_on_reconnec
     assert_eq!(coordinator.snapshot().phase, Phase::SelectingController);
     coordinator.apply(Command::Begin(begin_facts(100))).unwrap();
     assert!(!coordinator.snapshot().possible_can_id_conflict);
+}
+
+#[test]
+fn booting_gateway_recovers_after_direct_and_learned_timeouts_and_bms_only_scan() {
+    let mut c = ConnectionApplicationCoordinator::default();
+    let mut facts = begin_facts(0);
+    facts.routing_hint = Some(RoutingHint::new(3, [42; 12]).unwrap());
+    let direct = c.apply(Command::Begin(facts)).unwrap();
+    let generation = c.snapshot().generation;
+    assert_eq!(write(&expire(&mut c, &direct, 2_009)).payload, [0]);
+    let learned = receive(&mut c, gateway_payload(1), 2_070);
+    assert_eq!(write(&learned).payload, [34, 3, 0]);
+    assert_eq!(write(&expire(&mut c, &learned, 3_089)).payload, [62]);
+    let first = receive(&mut c, vec![62, 10], 5_670);
+    assert_eq!(write(&first).payload, [34, 10, 0]);
+    let rescan = receive(&mut c, stock_bms_payload(), 5_730);
+    assert_eq!(c.snapshot().phase, Phase::Identifying);
+    assert!(c.snapshot().discovery.issue.is_none());
+    assert!(!c.snapshot().discovery.inventory_complete);
+    assert_eq!(write(&rescan).payload, [62]);
+    assert!(rescan.iter().any(|e| matches!(
+        e,
+        Effect::ArmDeadline {
+            timeout_ms: 4_270,
+            ..
+        }
+    )));
+
+    let second = receive(&mut c, vec![62, 3, 10], 8_310);
+    assert_eq!(write(&second).payload, [34, 3, 0]);
+    let bms = receive_can_motor(&mut c, motor_payload(42), 3, 8_520);
+    assert_eq!(write(&bms).payload, [34, 10, 0]);
+    let info = receive(&mut c, stock_bms_payload(), 8_580);
+    assert_eq!(write(&info).payload, [34, 3, 36, 101, 0, 2, 0]);
+    receive(&mut c, selectable_info_payload(), 8_640);
+    let activation = c.snapshot().awaiting_activation.unwrap();
+    assert_eq!(activation.selected.route, Route::Can(3));
+    assert_eq!(activation.inventory.len(), 3);
+    assert!(activation.inventory_complete);
+    activate(&mut c, 8_650);
+    assert_eq!(c.snapshot().generation, generation);
+    assert_eq!(c.snapshot().phase, Phase::Ready);
+}
+
+#[test]
+fn silent_preferred_motor_retries_only_its_configured_route_and_still_requires_proof() {
+    let mut c = ConnectionApplicationCoordinator::default();
+    let mut facts = begin_facts(0);
+    facts.preferred_controller_can_id = Some(7);
+    facts.routing_hint = Some(RoutingHint::new(7, [42; 12]).unwrap());
+    c.apply(Command::Begin(facts)).unwrap();
+    let first = receive(&mut c, gateway_payload(1), 20);
+    assert_eq!(write(&first).payload, [34, 7, 0]);
+    let second = expire(&mut c, &first, 1_020);
+    assert_eq!(write(&second).payload, [34, 7, 0]);
+    let third = expire(&mut c, &second, 2_020);
+    assert_eq!(write(&third).payload, [34, 7, 0]);
+    let info = receive_can_motor(&mut c, motor_payload(42), 7, 2_100);
+    assert_eq!(write(&info).payload, [34, 7, 36, 101, 0, 2, 0]);
+}
+
+#[test]
+fn rescan_cannot_outlive_the_startup_budget_or_cross_a_connection_reset() {
+    let mut c = ConnectionApplicationCoordinator::default();
+    c.apply(Command::Begin(begin_facts(0))).unwrap();
+    receive(&mut c, gateway_payload(1), 20);
+    let rescan = receive(&mut c, vec![62], 9_500);
+    assert_eq!(write(&rescan).payload, [62]);
+    let probe = receive(&mut c, vec![62, 1, 2], 9_900);
+    assert!(probe.iter().any(|e| matches!(
+        e,
+        Effect::ArmDeadline {
+            timeout_ms: 100,
+            ..
+        }
+    )));
+    let expired = expire(&mut c, &probe, 10_000);
+    assert_eq!(c.snapshot().phase, Phase::Failed);
+    assert_eq!(
+        c.snapshot().discovery.issue.unwrap().code,
+        IssueCode::IdentificationTimeout
+    );
+    assert!(c.snapshot().scheduler.in_flight.is_none());
+    assert!(expired.iter().all(|e| !matches!(e, Effect::Write(_))));
+
+    c.apply(Command::Begin(begin_facts(11_000))).unwrap();
+    receive(&mut c, gateway_payload(1), 11_020);
+    let rescan = receive(&mut c, vec![62], 11_500);
+    assert!(rescan.iter().any(|e| matches!(
+        e,
+        Effect::ReplaceTimer {
+            token: TimerToken::GatewayRescan,
+            interval_ms: 1_520
+        }
+    )));
+    let generation = c.snapshot().generation;
+    let reset = c.apply(Command::Reset { now_ms: 11_510 }).unwrap();
+    assert!(reset.contains(&Effect::CancelTimer(TimerToken::GatewayRescan)));
+    c.apply(Command::Begin(begin_facts(12_000))).unwrap();
+    let before = c.snapshot();
+    for stale in [
+        Command::Receive {
+            generation,
+            payload: vec![62, 1],
+            now_ms: 12_010,
+            observed_at_epoch_ms: 1,
+        },
+        Command::TimerFired {
+            generation,
+            token: TimerToken::GatewayRescan,
+            now_ms: 13_020,
+        },
+        Command::TimerFired {
+            generation,
+            token: TimerToken::Identification,
+            now_ms: 21_000,
+        },
+    ] {
+        assert_eq!(
+            c.apply(stale).unwrap(),
+            [Effect::Diagnostic(Diagnostic::StaleEvent)]
+        );
+        assert_eq!(c.snapshot(), before);
+    }
+}
+
+fn fire(c: &mut ConnectionApplicationCoordinator, token: TimerToken, now_ms: u64) -> Vec<Effect> {
+    c.apply(Command::TimerFired {
+        generation: c.snapshot().generation,
+        token,
+        now_ms,
+    })
+    .unwrap()
+}
+
+#[test]
+fn overall_timeout_cannot_restart_a_learned_or_configured_probe() {
+    for (preferred, expected) in [
+        (None, IssueCode::IdentificationTimeout),
+        (Some(7), IssueCode::PreferredControllerUnavailable),
+    ] {
+        let mut c = ConnectionApplicationCoordinator::default();
+        let mut facts = begin_facts(0);
+        facts.routing_hint = Some(RoutingHint::new(7, [42; 12]).unwrap());
+        facts.preferred_controller_can_id = preferred;
+        let first = c.apply(Command::Begin(facts)).unwrap();
+        expire(&mut c, &first, 2_000);
+        let probe = receive(&mut c, gateway_payload(1), 9_500);
+        assert_eq!(write(&probe).payload, [34, 7, 0]);
+        let expired = fire(&mut c, TimerToken::Identification, 10_000);
+        assert!(expired.contains(&Effect::CancelDeadline(deadline(&probe))));
+        assert!(
+            expired
+                .iter()
+                .all(|e| !matches!(e, Effect::Write(_) | Effect::ClearRoutingHint))
+        );
+        receive(&mut c, motor_payload(42), 10_001);
+        let snapshot = c.snapshot();
+        assert_eq!(snapshot.phase, Phase::Failed);
+        assert_eq!(snapshot.discovery.issue.unwrap().code, expected);
+        assert!(snapshot.discovery.active_probe_can_id.is_none());
+        assert!(snapshot.scheduler.in_flight.is_none());
+    }
+}
+
+#[test]
+fn fast_empty_scan_waits_once_and_accepts_a_late_motor() {
+    let mut c = scanning(&[]);
+    assert!(c.snapshot().scheduler.in_flight.is_none());
+    assert!(fire(&mut c, TimerToken::GatewayRescan, 2_019).is_empty());
+    let retry = fire(&mut c, TimerToken::GatewayRescan, 2_020);
+    assert_eq!(write(&retry).payload, [62]);
+    assert!(fire(&mut c, TimerToken::GatewayRescan, 2_021).is_empty());
+    receive(&mut c, vec![62, 1], 2_030);
+    receive_can_motor(&mut c, motor_payload(42), 1, 2_040);
+    receive(&mut c, legacy_info_payload(), 2_050);
+    assert_eq!(c.snapshot().phase, Phase::AwaitingActivation);
+}
+
+#[test]
+fn only_a_valid_selection_resumes_the_unused_identification_time() {
+    let mut c = scanning(&[1, 2]);
+    receive_can_motor(&mut c, motor_payload(41), 1, 40);
+    let choice = receive_can_motor(&mut c, motor_payload(42), 2, 50);
+    assert!(choice.contains(&Effect::CancelTimer(TimerToken::Identification)));
+    assert!(fire(&mut c, TimerToken::Identification, 10_010).is_empty());
+    let generation = c.snapshot().generation;
+    assert!(
+        c.apply(Command::SelectController {
+            generation,
+            can_id: 3,
+            now_ms: 15_000
+        })
+        .is_err()
+    );
+    assert_eq!(c.snapshot().phase, Phase::SelectingController);
+    let resumed = c
+        .apply(Command::SelectController {
+            generation,
+            can_id: 2,
+            now_ms: 20_000,
+        })
+        .unwrap();
+    assert!(resumed.contains(&Effect::ReplaceTimer {
+        token: TimerToken::Identification,
+        interval_ms: 9_960
+    }));
+    assert_eq!(write(&resumed).deadline_monotonic_ms, 29_960);
+    // The response reaches the queue before the timer, but the budget is spent.
+    let late = receive(&mut c, legacy_info_payload(), 29_960);
+    assert!(
+        late.iter()
+            .all(|e| !matches!(e, Effect::PrepareActivation(_) | Effect::Write(_)))
+    );
+    assert_eq!(
+        c.snapshot().discovery.issue.unwrap().code,
+        IssueCode::IdentificationTimeout
+    );
+    assert!(fire(&mut c, TimerToken::Identification, 29_961).is_empty());
 }

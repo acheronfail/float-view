@@ -74,7 +74,7 @@ pub(crate) enum Timer {
     Discovery,
     Request(u64),
     ReconnectLimit,
-    ConnectionAttempt,
+    BleSetup,
     BleWrite,
 }
 pub(crate) struct TimerEntry {
@@ -342,8 +342,7 @@ impl BackendService {
         let connection_before = self.policy.active.as_ref().map(|a| (a.generation, a.state));
         // Expire before accepting a delayed OS result, even when its timer fact is queued behind it.
         let deadline_expired = self.policy.timers.values().any(|t| {
-            matches!(t.kind, Timer::ConnectionAttempt | Timer::BleWrite)
-                && t.due <= envelope.monotonic_ms
+            matches!(t.kind, Timer::BleSetup | Timer::BleWrite) && t.due <= envelope.monotonic_ms
         });
         if deadline_expired {
             self.reconnect()?;
@@ -585,6 +584,7 @@ impl BackendService {
                             .as_mut()
                             .ok_or(Failure::InvalidState)?
                             .state = LinkState::Ready;
+                        self.cancel_timer(Timer::BleSetup);
                         self.begin_runtime()?;
                     }
                     Ok(false) => {}
@@ -933,7 +933,7 @@ impl BackendService {
             generation,
             device_id: id.into(),
         })?;
-        self.arm_timer(Timer::ConnectionAttempt, 10_000, None)?;
+        self.arm_timer(Timer::BleSetup, 10_000, None)?;
         self.changed()
     }
     fn begin_runtime(&mut self) -> Result<(), Failure> {
@@ -1265,7 +1265,7 @@ impl BackendService {
                 }
             }
             Timer::ReconnectLimit => self.disconnect("reconnect_timeout")?,
-            Timer::ConnectionAttempt | Timer::BleWrite => self.reconnect()?,
+            Timer::BleSetup | Timer::BleWrite => self.reconnect()?,
             Timer::Reconnect => {
                 if self
                     .policy
@@ -1291,7 +1291,7 @@ impl BackendService {
                         generation: a.generation,
                         device_id: a.device.id.clone(),
                     })?;
-                    self.arm_timer(Timer::ConnectionAttempt, 10_000, None)?;
+                    self.arm_timer(Timer::BleSetup, 10_000, None)?;
                 }
             }
             Timer::Deadline(token) => {
@@ -1440,12 +1440,13 @@ impl BackendService {
                     }
                     c::Effect::CancelDeadline(token) => self.cancel_timer(Timer::Deadline(token)),
                     c::Effect::ReplaceTimer { token, interval_ms } => {
-                        // Refloat owns periodic poll/layout timers. BMS consumes its
-                        // timer on fire and schedules a new one after the response;
-                        // mutation timers are also one-shot (lighting rearms itself).
+                        // Only Refloat polling and layout timers repeat.
                         let repeat = match token {
                             c::TimerToken::Refloat(_) => Some(interval_ms),
-                            c::TimerToken::Bms(_) | c::TimerToken::Mutation(_) => None,
+                            c::TimerToken::Identification
+                            | c::TimerToken::GatewayRescan
+                            | c::TimerToken::Bms(_)
+                            | c::TimerToken::Mutation(_) => None,
                         };
                         self.arm_timer(Timer::Kernel(token), interval_ms, repeat)?
                     }
@@ -1475,7 +1476,6 @@ impl BackendService {
                             }
                             self.cancel_timer(Timer::Reconnect);
                             self.cancel_timer(Timer::ReconnectLimit);
-                            self.cancel_timer(Timer::ConnectionAttempt);
                         }
                     }
                     c::Effect::PublishTelemetry(sample) => {
@@ -1571,10 +1571,7 @@ impl BackendService {
                         self.policy.timers.retain(|_, timer| {
                             !matches!(
                                 timer.kind,
-                                Timer::Reconnect
-                                    | Timer::ReconnectLimit
-                                    | Timer::ConnectionAttempt
-                                    | Timer::BleWrite
+                                Timer::Reconnect | Timer::ReconnectLimit | Timer::BleWrite
                             )
                         });
                         self.diagnostics.event(
@@ -5007,6 +5004,56 @@ mod tests {
         );
     }
     #[test]
+    fn slow_uart_setup_leaves_a_full_identification_window() {
+        let mut t = Test::new();
+        t.discover();
+        t.service.connect("test-device", false).unwrap();
+        let generation = t.service.policy.ble.generation;
+        let (&setup_id, setup) = t
+            .service
+            .policy
+            .timers
+            .iter()
+            .find(|(_, timer)| timer.kind == Timer::BleSetup)
+            .unwrap();
+        let setup_due = setup.due;
+        let ready = setup_due - 100;
+        t.fact(
+            Fact::Link {
+                generation,
+                state: LinkState::Ready,
+            },
+            ready,
+        )
+        .unwrap();
+        // A queued callback from the original setup timer cannot replace the link.
+        t.fact(Fact::Timer { id: setup_id }, setup_due).unwrap();
+        assert!(t.service.policy.ble.ready);
+        assert_eq!(
+            t.service.runtime.snapshot().application.phase,
+            c::Phase::Identifying
+        );
+        assert!(
+            !t.service
+                .policy
+                .timers
+                .values()
+                .any(|timer| timer.kind == Timer::BleSetup)
+        );
+        let mut attempts = t
+            .service
+            .policy
+            .timers
+            .values()
+            .filter(|timer| timer.kind == Timer::Kernel(c::TimerToken::Identification));
+        assert_eq!(
+            attempts.next().unwrap().due,
+            ready + c::IDENTIFICATION_TIMEOUT_MS
+        );
+        assert!(attempts.next().is_none());
+    }
+
+    #[test]
     fn ble_setup_and_write_deadlines_reject_late_success_and_failure_is_once() {
         let mut t = Test::new();
         t.discover();
@@ -5080,7 +5127,6 @@ mod tests {
             4,
         )
         .unwrap();
-        t.service.cancel_timer(Timer::ConnectionAttempt);
         let due = t
             .service
             .policy

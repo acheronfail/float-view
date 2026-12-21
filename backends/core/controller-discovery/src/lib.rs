@@ -278,6 +278,22 @@ enum ProbeIntent {
     Enumerating,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum GatewayRecovery {
+    Available,
+    Disabled,
+    Rescanning,
+    RetryingPreferred(u8),
+}
+
+impl GatewayRecovery {
+    fn disable_rescan(&mut self) {
+        if *self == Self::Available {
+            *self = Self::Disabled;
+        }
+    }
+}
+
 /// Complete pure direct/CAN discovery owner.
 pub struct ControllerDiscovery {
     selected: Option<RoutedIdentity>,
@@ -296,6 +312,7 @@ pub struct ControllerDiscovery {
     probed_nodes: Vec<RoutedIdentity>,
     pending_can_ids: Vec<u8>,
     probe_intent: Option<ProbeIntent>,
+    gateway_recovery: GatewayRecovery,
     recovery_controller_uuid: Option<[u8; 12]>,
     continuity: Continuity,
 }
@@ -355,6 +372,7 @@ impl ControllerDiscovery {
             probed_nodes: Vec::new(),
             pending_can_ids: Vec::new(),
             probe_intent: None,
+            gateway_recovery: GatewayRecovery::Available,
             recovery_controller_uuid: None,
             continuity: Continuity {
                 has_active_session: false,
@@ -539,6 +557,8 @@ impl ControllerDiscovery {
         for &can_id in raw_can_ids {
             if can_id <= MAX_CAN_ID {
                 present[can_id as usize] = true;
+            } else {
+                self.gateway_recovery.disable_rescan();
             }
         }
         let count = present.iter().filter(|value| **value).count();
@@ -611,16 +631,15 @@ impl ControllerDiscovery {
         if generation != self.identification_generation {
             return Transition::default();
         }
-        match self.probe_intent {
-            Some(ProbeIntent::Preferred(_)) => self.fail(
+        // Only an individual learned-route timeout can fall back to a scan.
+        // Once the entire window is spent no more probes may start.
+        self.active_probe_can_id = None;
+        self.pending_can_ids.clear();
+        match self.probe_intent.take() {
+            Some(ProbeIntent::Preferred(_)) if self.selected.is_none() => self.fail(
                 IssueCode::PreferredControllerUnavailable,
                 "The configured CAN controller did not respond.",
             ),
-            Some(ProbeIntent::Hint { .. }) => {
-                self.identification_generation = next_generation(self.identification_generation);
-                let next = self.begin_enumeration_effect();
-                Transition::clear_then(next)
-            }
             _ => self.fail(
                 IssueCode::IdentificationTimeout,
                 "Controller identification timed out.",
@@ -628,17 +647,47 @@ impl ControllerDiscovery {
         }
     }
 
-    /// Resolve one routed probe deadline only when its ID and generation match.
+    /// A second inventory may need to wait for a booting controller.
+    #[must_use]
+    pub fn rescanning(&self) -> bool {
+        self.gateway_recovery == GatewayRecovery::Rescanning
+    }
+
+    /// Resolve a silent CAN firmware read.
     pub fn can_probe_timed_out(&mut self, can_id: u8, generation: Generation) -> Transition {
+        self.finish_missing_probe(can_id, generation, true)
+    }
+
+    /// A failed route proof or scheduling error is not evidence of a booting motor.
+    pub fn reject_can_probe(&mut self, can_id: u8, generation: Generation) -> Transition {
+        self.finish_missing_probe(can_id, generation, false)
+    }
+
+    fn finish_missing_probe(
+        &mut self,
+        can_id: u8,
+        generation: Generation,
+        silent: bool,
+    ) -> Transition {
         if self.active_probe_can_id != Some(can_id) || generation != self.probe_generation {
             return Transition::default();
         }
         self.active_probe_can_id = None;
+        if !silent {
+            self.gateway_recovery.disable_rescan();
+        }
         match self.probe_intent {
-            Some(ProbeIntent::Preferred(_)) => self.fail(
-                IssueCode::PreferredControllerUnavailable,
-                "The configured CAN controller did not respond.",
-            ),
+            Some(ProbeIntent::Preferred(_)) => {
+                let retries = match self.gateway_recovery {
+                    GatewayRecovery::RetryingPreferred(count) => count,
+                    _ => 0,
+                };
+                if silent && retries < 2 {
+                    self.gateway_recovery = GatewayRecovery::RetryingPreferred(retries + 1);
+                    return self.probe(can_id);
+                }
+                self.identification_timed_out(self.identification_generation)
+            }
             Some(ProbeIntent::Hint { .. }) => {
                 let next = self.begin_enumeration_effect();
                 Transition::clear_then(next)
@@ -675,6 +724,7 @@ impl ControllerDiscovery {
         self.probed_nodes.clear();
         self.pending_can_ids.clear();
         self.probe_intent = None;
+        self.gateway_recovery = GatewayRecovery::Available;
         self.recovery_controller_uuid = None;
         self.continuity = Continuity::default();
     }
@@ -711,6 +761,13 @@ impl ControllerDiscovery {
     }
 
     fn finish_candidates(&mut self) -> Transition {
+        // A gateway can advertise and enumerate a BMS before the motor boots.
+        // Start with a fresh inventory, retaining only the identity expectations.
+        if self.probed_controllers.is_empty() && self.gateway_recovery == GatewayRecovery::Available
+        {
+            self.gateway_recovery = GatewayRecovery::Rescanning;
+            return self.begin_enumeration();
+        }
         self.inventory.clear();
         if let Some(transport) = &self.transport {
             self.inventory.push(RoutedIdentity {

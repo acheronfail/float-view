@@ -72,12 +72,51 @@ fn preferred_route_is_authoritative_for_identity_timeout_and_hardware() {
     );
 
     let mut timed_out = begun();
-    let probe = timed_out.accept_transport(identity(5, 6, 0, 0), Some(42), None);
+    let mut probe = timed_out.accept_transport(identity(5, 6, 0, 0), Some(42), None);
+    for _ in 0..2 {
+        let previous = probe_generation(&probe);
+        probe = timed_out.can_probe_timed_out(42, previous);
+        assert_eq!(probe_route(&probe), Some(Route::Can(42)));
+        assert!(timed_out.can_probe_timed_out(42, previous).is_empty());
+    }
     assert_failed(
         &timed_out.can_probe_timed_out(42, probe_generation(&probe)),
         IssueCode::PreferredControllerUnavailable,
     );
     assert!(timed_out.can_probe_timed_out(42, generation).is_empty());
+}
+
+#[test]
+fn rescan_exhausts_once_and_preserves_active_session_identity() {
+    let mut discovery = enumerating();
+    let continuity = Continuity::new(true, Some(Route::Can(7)), Some([7; 12]));
+    let probe = discovery.accept_can_ids(&[7], continuity);
+    let retry = discovery.can_probe_timed_out(7, probe_generation(&probe));
+    assert_eq!(retry.effects, [Effect::PingCan]);
+    assert!(discovery.snapshot().issue.is_none());
+    discovery.accept_can_ids(&[7], continuity);
+    assert!(
+        discovery
+            .can_probe_timed_out(7, probe_generation(&probe))
+            .is_empty()
+    );
+    assert_failed(
+        &discovery.accept_can_identity(7, identity(0, 6, 8, 0), continuity),
+        IssueCode::ControllerChanged,
+    );
+    assert!(discovery.snapshot().selected.is_none());
+
+    discovery.reset();
+    discovery.begin();
+    discovery.accept_transport(identity(5, 6, 0, 0), None, None);
+    assert_eq!(
+        discovery.accept_can_ids(&[], Continuity::default()).effects,
+        [Effect::PingCan]
+    );
+    assert_failed(
+        &discovery.accept_can_ids(&[], Continuity::default()),
+        IssueCode::NoControllerFound,
+    );
 }
 
 #[test]

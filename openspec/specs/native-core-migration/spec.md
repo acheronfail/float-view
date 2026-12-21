@@ -512,7 +512,7 @@ The repository SHALL provide one safe bounded Rust component for the direct/CAN 
 #### Scenario: Enumerate a bounded CAN network
 
 - **WHEN** CAN discovery supplies duplicates, IDs outside `0...253`, mixed hardware, missing responses, and valid controller identities
-- **THEN** the component SHALL normalize and sort at most 64 unique valid IDs, probe each sequentially at most once, retain a complete bounded classified inventory, and never select a non-motor node
+- **THEN** the component SHALL normalize and sort at most 64 unique valid IDs, probe each sequentially at most once per scan, retain a complete bounded classified inventory, and never select a non-motor node
 
 #### Scenario: Enforce enumeration bounds
 
