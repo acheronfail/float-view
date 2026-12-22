@@ -19,8 +19,6 @@ pub use float_view_refloat_compatibility::AUDITED_SCHEMAS;
 pub const REFLOAT_INDEX: u8 = 0;
 /// Maximum bytes requested in one command-92 schema page.
 pub const MAX_SCHEMA_CHUNK_BYTES: usize = 400;
-/// Native-equivalent scheduler timeout for one commands 92–95 request.
-pub const REQUEST_TIMEOUT_MS: u64 = 3_000;
 
 /// Audited standalone BMS firmware layouts.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

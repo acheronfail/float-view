@@ -393,8 +393,10 @@ impl Backend {
                 self.sync_service()?;
                 let result = match reply {
                     Dispatch::Complete(result) => Ok(*result),
-                    Dispatch::Pending(receiver) => {
-                        tokio::time::timeout(crate::limits::IO_TIMEOUT, receiver)
+                    Dispatch::Pending(receiver, timeout_ms) => {
+                        // Socket I/O limits do not bound a multi-request board operation.
+                        let wait = std::time::Duration::from_millis(timeout_ms + 500);
+                        tokio::time::timeout(wait, receiver)
                             .await
                             .map_err(|_| Failure::Unavailable)?
                             .map_err(|_| Failure::Unavailable)?

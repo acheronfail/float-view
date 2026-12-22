@@ -71,7 +71,7 @@ test('direct: temporary GPS calibration recommends and applies only the diameter
     telemetry.unpin('speedKph');
     state = await client.waitForState((s) => s.speedCalibration.applyAvailable, { timeoutMs: 5_000 });
     assert.equal(state.activeConnection?.latestLocation, null);
-    await client.request('speedCalibration.apply', {}, 12_000);
+    await client.request('speedCalibration.apply', {});
     state = await client.waitForState((s) => s.speedCalibration.status === 'applied');
     assert.ok(Math.abs(state.speedCalibration.currentDiameterMm! - 268.8) < 0.001);
     assert.equal(state.settings.locationRecordingEnabled, false);

@@ -1490,16 +1490,19 @@ mod tests {
         use crate::operations::Operation;
         let t = Temp::new();
         let mut s = configuration_service(&t.0, 0);
-        assert!(matches!(
-            s.dispatch(
+        let crate::Dispatch::Pending(_receiver, timeout_ms) = s
+            .dispatch(
                 1,
                 Operation::ReadConfiguration {
                     defaults: false,
-                    refresh: true
-                }
-            ),
-            Ok(crate::Dispatch::Pending(_))
-        ));
+                    refresh: true,
+                },
+            )
+            .unwrap()
+        else {
+            panic!("expected a pending read")
+        };
+        assert_eq!(timeout_ms, 4_000);
         let submitted = latest(&s, "configuration_operation");
         let id = submitted["operation"].as_u64().unwrap();
         assert!(matches!(
@@ -1530,7 +1533,7 @@ mod tests {
         let completed = latest(&s, "configuration_operation");
         assert_eq!(completed["operation"], id);
         assert_eq!(completed["outcome"], "failed");
-        assert_eq!(completed["duration_ms"], 3250);
+        assert_eq!(completed["duration_ms"], timeout_ms);
         assert!(
             s.diagnostics
                 .ring

@@ -102,15 +102,11 @@ for (const version of ['6.00', '6.06'] as const) {
       if (version === '6.06') {
         model.writeMode = 'dropAck';
         await assert.rejects(
-          client.request(
-            'bms.configuration.write',
-            {
-              ...request,
-              baseRevision: written.revision,
-              values: current.values,
-            },
-            8000
-          ),
+          client.request('bms.configuration.write', {
+            ...request,
+            baseRevision: written.revision,
+            values: current.values,
+          }),
           hasError('unavailable')
         );
         assert.equal(model.writes, 2);
@@ -336,15 +332,11 @@ for (const [scenario, hardwareName, minor] of [
         model.writeMode = 'refuse';
         const start = requests.length;
         await assert.rejects(
-          client.request(
-            'bms.configuration.write',
-            {
-              ...request,
-              baseRevision: written.revision,
-              values: current.values,
-            },
-            8000
-          ),
+          client.request('bms.configuration.write', {
+            ...request,
+            baseRevision: written.revision,
+            values: current.values,
+          }),
           hasError('unavailable')
         );
         const reread = await client.request('bms.configuration.read', {

@@ -14,10 +14,6 @@ use float_view_vesc_compatibility as vesc_compatibility;
 use float_view_vesc_firmware_identity::FirmwareIdentity;
 use float_view_vesc_request_scheduler as scheduler;
 
-/// Native-equivalent semantic-control confirmation timeout.
-pub const CONTROL_TIMEOUT_MS: u64 = 3_000;
-/// Native lighting-observation request timeout.
-pub const LIGHTING_TIMEOUT_MS: u64 = 1_000;
 /// Native shutdown-intent window.
 pub const SHUTDOWN_TIMEOUT_MS: u64 = 30_000;
 /// VESC `COMM_FORWARD_CAN`.
@@ -661,7 +657,7 @@ impl DeviceMutationCoordinator {
             },
             priority,
             context: scheduler::RequestContext::RefloatLighting(route),
-            timeout_ms: LIGHTING_TIMEOUT_MS,
+            timeout_ms: scheduler::timeout::PROBE_MS,
             generation: self.generation,
             expects_response: true,
         })])
@@ -1114,7 +1110,7 @@ impl DeviceMutationCoordinator {
             },
             priority: scheduler::Priority::RidingTelemetry,
             context: scheduler::RequestContext::RefloatControl(route),
-            timeout_ms: CONTROL_TIMEOUT_MS,
+            timeout_ms: scheduler::timeout::CONTROL_MS,
             generation: self.generation,
             expects_response,
         };

@@ -1,5 +1,5 @@
 import { requestFailures, type RequestFailureReporter } from './request-failures';
-import { requestTimeoutMs } from './request-timeout';
+import { DEFAULT_REQUEST_MS, requestTimeoutMs } from './request-timeout';
 import { backendErrorMessage } from './error-message';
 import { validUiCheckpoint } from './ui-checkpoint';
 import { validatePermissions } from './permissions';
@@ -63,7 +63,7 @@ export class ApiClient {
 
   constructor(
     private readonly socket: WebSocket,
-    private readonly defaultTimeoutMs = 5_000,
+    private readonly defaultTimeoutMs = DEFAULT_REQUEST_MS,
     private readonly failureReporter: RequestFailureReporter = requestFailures
   ) {
     socket.addEventListener('message', this.handleMessage);
@@ -97,7 +97,7 @@ export class ApiClient {
   private sendRequest<M extends BackendMethod>(
     method: M,
     params: BackendParams<M>,
-    timeoutMs = this.defaultTimeoutMs
+    timeoutMs: number
   ): Promise<BackendResult<M>> {
     if (!this.isOpen) return Promise.reject(new ApiProtocolError('Backend socket is not open'));
     const id = this.nextId++;
@@ -270,7 +270,7 @@ export class ApiClient {
 
 export function connectApiClient(
   url: string,
-  timeoutMs = 5_000,
+  timeoutMs = DEFAULT_REQUEST_MS,
   createSocket: (url: string) => WebSocket = (socketUrl) => new WebSocket(socketUrl)
 ): Promise<ApiClient> {
   return new Promise((resolve, reject) => {

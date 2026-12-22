@@ -183,8 +183,8 @@ export class BackendState {
 
   async speedCalibration(action: 'start' | 'finish' | 'cancel' | 'apply', diameterMm?: number): Promise<boolean> {
     return this.run(async (client) => {
-      if (action === 'start') await client.request('speedCalibration.start', { diameterMm: diameterMm! }, 12_000);
-      else await client.request(`speedCalibration.${action}`, {}, 12_000);
+      if (action === 'start') await client.request('speedCalibration.start', { diameterMm: diameterMm! });
+      else await client.request(`speedCalibration.${action}`, {});
     });
   }
 
@@ -282,7 +282,7 @@ export class BackendState {
         this.scanPermissionPending = true;
         let bluetooth: BluetoothState;
         try {
-          bluetooth = await client.request('bluetooth.requestPermission', {}, 35_000);
+          bluetooth = await client.request('bluetooth.requestPermission', {});
         } finally {
           this.permissionBusy = false;
           this.scanPermissionPending = false;
@@ -328,7 +328,7 @@ export class BackendState {
 
   async requestRemoteTilt(input: RemoteTiltInput): Promise<void> {
     if (!this.client?.isOpen) throw new Error('Backend is not connected');
-    await this.client.request('refloat.remoteTilt.input', input, 500);
+    await this.client.request('refloat.remoteTilt.input', input);
   }
 
   async getRefloatEditorDraft(deviceId: string): Promise<RefloatEditorDraft | null> {
@@ -346,7 +346,7 @@ export class BackendState {
   }
 
   openBmsConfiguration() {
-    return this.query((client) => client.request('bms.configuration.open', {}, 30_000));
+    return this.query((client) => client.request('bms.configuration.open', {}));
   }
 
   bmsConfigurationSchema(connectionGeneration: number, cursor: string | null = null) {
@@ -365,18 +365,14 @@ export class BackendState {
     return this.query(async (client) => {
       const { connectionGeneration, packageVersion, schemaFingerprint, wireSignature } = identity;
       try {
-        return await client.request(
-          'bms.configuration.write',
-          {
-            connectionGeneration,
-            packageVersion,
-            schemaFingerprint,
-            wireSignature,
-            baseRevision,
-            values,
-          },
-          8_000
-        );
+        return await client.request('bms.configuration.write', {
+          connectionGeneration,
+          packageVersion,
+          schemaFingerprint,
+          wireSignature,
+          baseRevision,
+          values,
+        });
       } catch (error) {
         if (
           error instanceof ApiRequestTimeoutError ||
@@ -564,7 +560,7 @@ export class BackendState {
       if (this.snapshot && updated.revision >= this.snapshot.settings.revision)
         this.acceptState({ ...this.snapshot, settings: updated });
       if (patch.locationRecordingEnabled === true && this.snapshot?.location.permissionAction === 'requestPermission') {
-        const location = await client.request('location.requestPermission', {}, 35_000);
+        const location = await client.request('location.requestPermission', {});
         if (this.snapshot) this.acceptState({ ...this.snapshot, location });
       }
     });
@@ -589,7 +585,7 @@ export class BackendState {
     this.permissionBusy = true;
     this.permissionError = null;
     try {
-      await this.client.request('permissions.recover', { permission: row.permission, action: row.action }, 35_000);
+      await this.client.request('permissions.recover', { permission: row.permission, action: row.action });
       if (row.permission === 'bluetooth' || row.permission === 'location') this.scanError = null;
     } catch (error) {
       this.permissionError = error instanceof Error ? error.message : 'Permission recovery failed. Try again.';
@@ -608,8 +604,8 @@ export class BackendState {
       const action = this.snapshot?.location.permissionAction;
       const location =
         action === 'openSettings'
-          ? await client.request('location.openSettings', {}, 35_000)
-          : await client.request('location.requestPermission', {}, 35_000);
+          ? await client.request('location.openSettings', {})
+          : await client.request('location.requestPermission', {});
       if (this.snapshot) this.acceptState({ ...this.snapshot, location });
     });
   }

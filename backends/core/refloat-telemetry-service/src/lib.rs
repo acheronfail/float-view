@@ -13,12 +13,12 @@ use float_view_refloat_dynamic_telemetry as dynamic;
 use float_view_refloat_legacy_telemetry as legacy;
 use float_view_vesc_request_scheduler::{
     ExpectedResponse, Generation, Priority, RequestContext, RequestFacts, Route,
+    timeout::TELEMETRY_MS,
 };
 
 pub const RIDING_INTERVAL_MS: u64 = 100;
 pub const COMPACT_INTERVAL_MS: u64 = 1_000;
 pub const FAULT_PROBE_INTERVAL_MS: u64 = 1_000;
-pub const REQUEST_TIMEOUT_MS: u64 = 900;
 pub const LAYOUT_RETRY_INTERVAL_MS: u64 = 1_000;
 pub const MAX_LAYOUT_ATTEMPTS: u8 = 5;
 pub const MIN_IDLE_INTERVAL_MS: u64 = 100;
@@ -267,7 +267,7 @@ pub fn fault_elapsed_ms(ticks: u32, clock: Option<FaultClock>, retrieved_ms: u64
     // A fast telemetry response is larger than an alerts reply. Its later
     // receipt can put the estimate slightly beyond retrieval; cap bounded
     // transport skew rather than pretending to have sub-poll precision.
-    (elapsed >= 0 && elapsed <= i128::from(retrieved_ms) + i128::from(REQUEST_TIMEOUT_MS))
+    (elapsed >= 0 && elapsed <= i128::from(retrieved_ms) + i128::from(TELEMETRY_MS))
         .then_some((elapsed as u64).min(retrieved_ms))
 }
 
@@ -731,7 +731,7 @@ impl RefloatTelemetryService {
                                 .settings
                                 .idle_interval_ms
                                 .max(FAULT_PROBE_INTERVAL_MS)
-                                .saturating_add(2 * REQUEST_TIMEOUT_MS)
+                                .saturating_add(2 * TELEMETRY_MS)
                 }) =>
             {
                 Some(false)
@@ -1610,7 +1610,7 @@ impl RefloatTelemetryService {
             },
             priority,
             context,
-            timeout_ms: REQUEST_TIMEOUT_MS,
+            timeout_ms: TELEMETRY_MS,
             generation,
             expects_response: true,
         })
@@ -2395,7 +2395,7 @@ mod tests {
                     100,
                     1_000_100,
                 );
-                let deadline = 100 + idle_ms.max(FAULT_PROBE_INTERVAL_MS) + 2 * REQUEST_TIMEOUT_MS;
+                let deadline = 100 + idle_ms.max(FAULT_PROBE_INTERVAL_MS) + 2 * TELEMETRY_MS;
                 assert_eq!(service.imu_timeout_state(deadline), Some(false));
                 assert_eq!(service.imu_timeout_state(deadline + 1), None);
                 service.pending_request = Some(RequestKind::SelectableFast);

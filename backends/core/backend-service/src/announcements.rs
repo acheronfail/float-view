@@ -15,6 +15,8 @@ use serde::{Deserialize, Serialize};
 
 mod battery;
 
+const SPEECH_TIMEOUT_MS: u64 = 10_000;
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum Battery {
@@ -387,7 +389,7 @@ impl BackendService {
         self.policy.exchange.push(Effect::Speak {
             speech: Speech {
                 id,
-                expires_at_ms: self.policy.exchange.now.saturating_add(10_000),
+                expires_at_ms: self.policy.exchange.now.saturating_add(SPEECH_TIMEOUT_MS),
                 footpad: if test || battery.is_some() {
                     None
                 } else {
@@ -412,7 +414,7 @@ impl BackendService {
         }
         self.policy.announcements.active = Some(Active {
             id,
-            deadline: self.policy.exchange.now.saturating_add(10_000),
+            deadline: self.policy.exchange.now.saturating_add(SPEECH_TIMEOUT_MS),
             generation,
             test,
             battery: battery.is_some(),
@@ -451,7 +453,7 @@ impl BackendService {
                 diagnostic_kind: None,
                 started_ms: self.policy.exchange.now,
                 application_generation: self.runtime.snapshot().application.generation.0,
-                deadline: self.policy.exchange.now.saturating_add(10_000),
+                deadline: self.policy.exchange.now.saturating_add(SPEECH_TIMEOUT_MS),
                 sender,
             },
         );
@@ -477,7 +479,7 @@ impl BackendService {
             self.finish_pending(id, Err(error.clone()));
             return Err(error);
         }
-        Ok(Dispatch::Pending(receiver))
+        Ok(Dispatch::Pending(receiver, SPEECH_TIMEOUT_MS))
     }
     fn qualified_footpad(&self) -> Option<Footpad> {
         let settings = &self.policy.settings.announcements;

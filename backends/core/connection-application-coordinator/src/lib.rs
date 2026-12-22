@@ -31,9 +31,8 @@ pub use float_view_vesc_request_scheduler as scheduler;
 mod wheel_diameter;
 pub use wheel_diameter::WheelDiameter;
 
-pub const INITIAL_IDENTIFICATION_ATTEMPT_TIMEOUT_MS: u64 = 2_000;
-pub const IDENTIFICATION_TIMEOUT_MS: u64 = 10_000;
-pub const CAN_PROBE_TIMEOUT_MS: u64 = 1_000;
+use scheduler::timeout;
+const LIGHTING_REFRESH_MS: u64 = 1_000;
 const MIN_CAN_SCAN_INTERVAL_MS: u64 = 2_000;
 pub const MAX_TRANSITION_EFFECTS: usize = 512;
 
@@ -938,7 +937,7 @@ impl ConnectionApplicationCoordinator {
         self.routing_hint = facts.routing_hint;
         self.continuity = facts.continuity;
         self.preferred_bms_can_id = facts.preferred_bms_can_id;
-        self.start_identification(facts.now_ms, IDENTIFICATION_TIMEOUT_MS, &mut effects)?;
+        self.start_identification(facts.now_ms, timeout::IDENTIFICATION_MS, &mut effects)?;
         self.direct_firmware_attempt = 1;
         let transition = self.discovery.begin();
         self.process_discovery(transition, facts.now_ms, &mut effects)?;
@@ -1197,7 +1196,7 @@ impl ConnectionApplicationCoordinator {
                             token: TimerToken::Mutation(MutationTimerToken::LightingRefresh(
                                 scheduler_generation,
                             )),
-                            interval_ms: mutation::LIGHTING_TIMEOUT_MS,
+                            interval_ms: LIGHTING_REFRESH_MS,
                         },
                     )?;
                 }
@@ -1264,7 +1263,7 @@ impl ConnectionApplicationCoordinator {
                     token: TimerToken::Mutation(MutationTimerToken::LightingRefresh(
                         scheduler_generation,
                     )),
-                    interval_ms: mutation::LIGHTING_TIMEOUT_MS,
+                    interval_ms: LIGHTING_REFRESH_MS,
                 },
             )?;
         } else {
@@ -2339,7 +2338,7 @@ impl ConnectionApplicationCoordinator {
                                 context: scheduler::RequestContext::ControllerRouteVerification(
                                     scheduler::Route::Can(can_id),
                                 ),
-                                timeout_ms: CAN_PROBE_TIMEOUT_MS,
+                                timeout_ms: timeout::PROBE_MS,
                                 generation: self.scheduler.snapshot().generation,
                                 expects_response: true,
                             };
@@ -2548,7 +2547,7 @@ impl ConnectionApplicationCoordinator {
                     mask1,
                     mask2,
                 },
-                timeout_ms: telemetry::REQUEST_TIMEOUT_MS,
+                timeout_ms: timeout::TELEMETRY_MS,
                 generation: self.scheduler.snapshot().generation,
                 expects_response: true,
             },
@@ -3138,11 +3137,11 @@ fn discovery_request_facts(
             direct_attempt,
         } => {
             let timeout_ms = match (route, direct_attempt) {
-                (discovery::Route::Direct, 1) => INITIAL_IDENTIFICATION_ATTEMPT_TIMEOUT_MS,
+                (discovery::Route::Direct, 1) => timeout::FIRST_FIRMWARE_MS,
                 (discovery::Route::Direct, _) => {
-                    IDENTIFICATION_TIMEOUT_MS - INITIAL_IDENTIFICATION_ATTEMPT_TIMEOUT_MS
+                    timeout::IDENTIFICATION_MS - timeout::FIRST_FIRMWARE_MS
                 }
-                (discovery::Route::Can(_), _) => CAN_PROBE_TIMEOUT_MS,
+                (discovery::Route::Can(_), _) => timeout::PROBE_MS,
             };
             let scheduler_route = scheduler_route(route)?;
             (
@@ -3162,7 +3161,7 @@ fn discovery_request_facts(
                 refloat_command: None,
             },
             scheduler::RequestContext::CanPing,
-            IDENTIFICATION_TIMEOUT_MS,
+            timeout::CAN_SCAN_MS,
         ),
         DiscoveryRequest::RefloatInfo { route } => {
             let scheduler_route = scheduler_route(route)?;
@@ -3173,7 +3172,7 @@ fn discovery_request_facts(
                     refloat_command: Some(REFLOAT_INFO_COMMAND),
                 },
                 scheduler::RequestContext::RefloatInfo(scheduler_route),
-                IDENTIFICATION_TIMEOUT_MS,
+                timeout::IDENTIFICATION_MS,
             )
         }
     };
@@ -3200,7 +3199,7 @@ fn current_limits_request_facts(
         },
         priority: scheduler::Priority::ControllerWork,
         context: scheduler::RequestContext::CurrentLimits(route),
-        timeout_ms: CAN_PROBE_TIMEOUT_MS,
+        timeout_ms: timeout::PROBE_MS,
         generation,
         expects_response: true,
     })
@@ -3300,10 +3299,9 @@ fn mutation_timer(token: mutation::MutationToken) -> Option<(MutationTimerToken,
         | mutation::PendingKind::Flywheel
         | mutation::PendingKind::Leds
         | mutation::PendingKind::Headlights
-        | mutation::PendingKind::ClearFatalError => Some((
-            MutationTimerToken::Confirmation(token),
-            mutation::CONTROL_TIMEOUT_MS,
-        )),
+        | mutation::PendingKind::ClearFatalError => {
+            Some((MutationTimerToken::Confirmation(token), timeout::CONTROL_MS))
+        }
         mutation::PendingKind::WheelDiameter
         | mutation::PendingKind::ConfigurationWrite
         | mutation::PendingKind::TuneApply => None,
@@ -3430,7 +3428,7 @@ fn configuration_request_facts(
         },
         priority: scheduler::Priority::ControllerWork,
         context,
-        timeout_ms: configuration::REQUEST_TIMEOUT_MS,
+        timeout_ms: timeout::CONFIGURATION_MS,
         generation,
         expects_response: true,
     })
@@ -3572,7 +3570,7 @@ fn validate_can_id(can_id: u8) -> Result<(), CoordinatorError> {
 }
 
 fn validate_now(now_ms: u64) -> Result<(), CoordinatorError> {
-    if now_ms <= u64::MAX - IDENTIFICATION_TIMEOUT_MS {
+    if now_ms <= u64::MAX - timeout::IDENTIFICATION_MS {
         Ok(())
     } else {
         Err(CoordinatorError::InvalidMonotonicTime)

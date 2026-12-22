@@ -43,7 +43,7 @@ function setup() {
 }
 
 describe('ApiClient', () => {
-  it.each(['refloat.configuration.write', 'refloat.tune.apply'] as const)(
+  it.each(['refloat.configuration.write', 'refloat.tune.apply', 'bms.configuration.write'] as const)(
     'waits for both stages of %s and still bounds a missing reply',
     async (method) => {
       vi.useFakeTimers();
@@ -65,6 +65,34 @@ describe('ApiClient', () => {
       }
     }
   );
+
+  it.each([
+    ['bluetooth.requestPermission', 35_000],
+    ['permissions.recover', 35_000],
+    ['refloat.control.set', 5_000],
+    ['refloat.fatalError.clear', 5_000],
+    ['refloat.configuration.read', 5_000],
+    ['bms.configuration.read', 5_000],
+    ['bms.configuration.open', 61_000],
+    ['speedCalibration.start', 6_000],
+    ['speedCalibration.apply', 11_000],
+    ['refloat.remoteTilt.input', 500],
+  ] as const)('bounds %s independently of the socket timeout', async (method, deadline) => {
+    vi.useFakeTimers();
+    const { client } = setup();
+    try {
+      const result = client.request(method, {} as never);
+      const settled = vi.fn();
+      void result.then(settled, settled);
+      await vi.advanceTimersByTimeAsync(deadline - 1);
+      expect(settled).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      await expect(result).rejects.toBeInstanceOf(ApiRequestTimeoutError);
+    } finally {
+      client.close();
+      vi.useRealTimers();
+    }
+  });
 
   it('sends the small request envelope and resolves exactly once', async () => {
     const { socket, client } = setup();

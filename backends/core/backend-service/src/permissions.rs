@@ -716,7 +716,7 @@ mod tests {
             Err(Failure::Unavailable)
         ));
         fact(&mut service, Fact::Foreground { foreground: true }, 3);
-        let Dispatch::Pending(mut reply) = service.dispatch(1, recover()).unwrap() else {
+        let Dispatch::Pending(mut reply, _) = service.dispatch(1, recover()).unwrap() else {
             panic!()
         };
         let id = service.policy.permission_presentation.unwrap().0;
@@ -735,7 +735,7 @@ mod tests {
             Err(Failure::Conflict)
         ));
         fact(&mut service, Fact::Clock {}, 30_004);
-        let Dispatch::Pending(mut next) = service.dispatch(2, recover()).unwrap() else {
+        let Dispatch::Pending(mut next, _) = service.dispatch(2, recover()).unwrap() else {
             panic!()
         };
         let next_id = service.policy.permission_presentation.unwrap().0;
@@ -756,7 +756,7 @@ mod tests {
         );
         assert!(matches!(next.try_recv(), Ok(Err(Failure::Unavailable))));
         assert!(!service.permission_rows().iter().any(|r| r.pending));
-        let Dispatch::Pending(mut timeout) = service.dispatch(3, recover()).unwrap() else {
+        let Dispatch::Pending(mut timeout, _) = service.dispatch(3, recover()).unwrap() else {
             panic!()
         };
         let id = service.policy.permission_presentation.unwrap().0;

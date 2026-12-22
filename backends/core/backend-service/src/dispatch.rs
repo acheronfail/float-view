@@ -11,7 +11,8 @@ use tokio::sync::oneshot;
 
 pub enum Dispatch {
     Complete(Box<f::Completion>),
-    Pending(oneshot::Receiver<Result<f::Completion, Failure>>),
+    /// The service timer owns completion. Loopback allows extra time for delivery.
+    Pending(oneshot::Receiver<Result<f::Completion, Failure>>, u64),
 }
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum PendingKind {
@@ -30,6 +31,40 @@ pub(crate) enum PendingKind {
     WheelDiameter,
     CalibrationStart { manual_diameter_mm: Option<f64> },
 }
+// Service budgets in milliseconds include time in the scheduler queue. Both
+// clients import the same values and allow extra time for returning the result.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct BoardTimeouts {
+    single_request: u64,
+    verified_write: u64,
+    calibration_start: u64,
+    calibration_apply: u64,
+    schema_download: u64,
+}
+
+static BOARD: std::sync::LazyLock<BoardTimeouts> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("board-timeouts.json")).expect("valid board timeouts")
+});
+
+impl PendingKind {
+    fn board_timeout_ms(self) -> Option<u64> {
+        match self {
+            Self::Controls | Self::Read(_) | Self::BmsRead(_) => Some(BOARD.single_request),
+            Self::Write | Self::BmsWrite => Some(BOARD.verified_write),
+            Self::CalibrationStart { .. } => Some(BOARD.calibration_start),
+            Self::WheelDiameter => Some(BOARD.calibration_apply),
+            Self::BmsOpen => Some(BOARD.schema_download),
+            Self::Speech
+            | Self::VoiceSettings
+            | Self::Permission
+            | Self::Bluetooth
+            | Self::Location
+            | Self::Settings => None,
+        }
+    }
+}
+
 pub(crate) struct Pending {
     pub owner: u64,
     pub kind: PendingKind,
@@ -896,11 +931,12 @@ impl BackendService {
         if !self.policy.foreground {
             return Err(Failure::Unavailable);
         }
-        let (id, receiver) = self.add_pending(owner, kind, 30_000)?;
+        const PERMISSION_MS: u64 = 30_000;
+        let (id, reply) = self.add_pending(owner, kind, PERMISSION_MS)?;
         self.policy.permission_presentation = Some((
             id,
             permission,
-            self.policy.exchange.now.saturating_add(30_000),
+            self.policy.exchange.now.saturating_add(PERMISSION_MS),
         ));
         self.policy.exchange.push(os::Effect::RecoverPermission {
             id,
@@ -908,7 +944,7 @@ impl BackendService {
             action,
         })?;
         self.changed()?;
-        Ok(Dispatch::Pending(receiver))
+        Ok(reply)
     }
     fn open_voice_settings(&mut self, owner: u64) -> Result<Dispatch, Failure> {
         if !self.policy.foreground || !self.policy.announcements.audio.voice_settings_available {
@@ -922,15 +958,16 @@ impl BackendService {
         {
             return Err(Failure::Conflict);
         }
-        let (id, receiver) = self.add_pending(owner, PendingKind::VoiceSettings, 5_000)?;
+        const VOICE_SETTINGS_MS: u64 = 5_000;
+        let (id, reply) = self.add_pending(owner, PendingKind::VoiceSettings, VOICE_SETTINGS_MS)?;
         if let Err(error) = self.policy.exchange.push(os::Effect::OpenVoiceSettings {
             id,
-            expires_at_ms: self.policy.exchange.now.saturating_add(5_000),
+            expires_at_ms: self.policy.exchange.now.saturating_add(VOICE_SETTINGS_MS),
         }) {
             self.finish_pending(id, Err(error.clone()));
             return Err(error);
         }
-        Ok(Dispatch::Pending(receiver))
+        Ok(reply)
     }
     pub(crate) fn complete_voice_settings(&mut self, id: u64, success: bool) {
         if self
@@ -953,7 +990,7 @@ impl BackendService {
         owner: u64,
         kind: PendingKind,
         timeout: u64,
-    ) -> Result<(u64, oneshot::Receiver<Result<f::Completion, Failure>>), Failure> {
+    ) -> Result<(u64, Dispatch), Failure> {
         let id = self.policy.exchange.id()?;
         let (sender, receiver) = oneshot::channel();
         self.pending.insert(
@@ -969,7 +1006,7 @@ impl BackendService {
             },
         );
         self.arm_timer(crate::policy::Timer::Request(id), timeout, None)?;
-        Ok((id, receiver))
+        Ok((id, Dispatch::Pending(receiver, timeout)))
     }
     fn kernel_request(
         &mut self,
@@ -984,19 +1021,12 @@ impl BackendService {
             self.record_configuration_contents(Some(&command));
         }
         let context = self.operation_context(&command);
-        if self.pending.values().any(|p| {
-            matches!(
-                p.kind,
-                PendingKind::CalibrationStart { .. }
-                    | PendingKind::WheelDiameter
-                    | PendingKind::Controls
-                    | PendingKind::Read(_)
-                    | PendingKind::Write
-                    | PendingKind::BmsOpen
-                    | PendingKind::BmsRead(_)
-                    | PendingKind::BmsWrite
-            )
-        }) {
+        let timeout = kind.board_timeout_ms().ok_or(Failure::Internal)?;
+        if self
+            .pending
+            .values()
+            .any(|p| p.kind.board_timeout_ms().is_some())
+        {
             if let Some(mut context) = context {
                 if let Some((&id, pending)) = self
                     .pending
@@ -1010,23 +1040,7 @@ impl BackendService {
             }
             return Err(Failure::InvalidState);
         }
-        let (id, receiver) = self.add_pending(
-            owner,
-            kind,
-            if kind == PendingKind::BmsOpen {
-                60_000
-            } else if matches!(kind, PendingKind::Write | PendingKind::BmsWrite) {
-                // Both the write acknowledgement and the verification read get a
-                // full request deadline, with room for scheduling and dispatch.
-                7_000
-            } else if kind == PendingKind::WheelDiameter {
-                10_000
-            } else if matches!(kind, PendingKind::CalibrationStart { .. }) {
-                5_000
-            } else {
-                3_250
-            },
-        )?;
+        let (id, reply) = self.add_pending(owner, kind, timeout)?;
         self.pending
             .get_mut(&id)
             .expect("new pending")
@@ -1041,7 +1055,7 @@ impl BackendService {
         }
         self.complete_configuration();
         self.changed()?;
-        Ok(Dispatch::Pending(receiver))
+        Ok(reply)
     }
     pub(crate) fn finish_pending(&mut self, id: u64, result: Result<f::Completion, Failure>) {
         if let Some(pending) = self.pending.remove(&id) {
@@ -1214,19 +1228,7 @@ impl BackendService {
         let ids: Vec<_> = self
             .pending
             .iter()
-            .filter(|(_, p)| {
-                matches!(
-                    p.kind,
-                    PendingKind::CalibrationStart { .. }
-                        | PendingKind::WheelDiameter
-                        | PendingKind::Controls
-                        | PendingKind::Read(_)
-                        | PendingKind::Write
-                        | PendingKind::BmsOpen
-                        | PendingKind::BmsRead(_)
-                        | PendingKind::BmsWrite
-                )
-            })
+            .filter(|(_, p)| p.kind.board_timeout_ms().is_some())
             .map(|(id, _)| *id)
             .collect();
         for id in ids {
@@ -1533,5 +1535,24 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod timeout_tests {
+    use super::BOARD;
+    use float_view_application_runtime::coordinator::scheduler::timeout;
+
+    #[test]
+    fn board_operations_allow_queueing_and_all_required_replies() {
+        const QUEUE_MS: u64 = 1_000;
+        assert!(
+            BOARD.single_request >= timeout::CONFIGURATION_MS.max(timeout::CONTROL_MS) + QUEUE_MS
+        );
+        assert!(BOARD.verified_write >= 2 * timeout::CONFIGURATION_MS + QUEUE_MS);
+        assert!(BOARD.calibration_start >= timeout::CALIBRATION_MS + QUEUE_MS);
+        assert!(BOARD.calibration_apply >= 3 * timeout::CALIBRATION_MS + QUEUE_MS);
+        assert!(BOARD.schema_download > timeout::CONFIGURATION_MS);
+        assert!(BOARD.schema_download <= 60_000);
     }
 }

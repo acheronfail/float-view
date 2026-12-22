@@ -5048,7 +5048,7 @@ mod tests {
             .filter(|timer| timer.kind == Timer::Kernel(c::TimerToken::Identification));
         assert_eq!(
             attempts.next().unwrap().due,
-            ready + c::IDENTIFICATION_TIMEOUT_MS
+            ready + c::scheduler::timeout::IDENTIFICATION_MS
         );
         assert!(attempts.next().is_none());
     }
@@ -5323,7 +5323,7 @@ mod tests {
         {
             let now = (index as u64 + 1) * 100;
             t.service.policy.exchange.now = now;
-            let crate::Dispatch::Pending(mut receiver) =
+            let crate::Dispatch::Pending(mut receiver, _) =
                 t.service.test_announcement(7, kind).unwrap()
             else {
                 panic!("pending")
@@ -5365,7 +5365,7 @@ mod tests {
             lowering_control: Lowering::Adjustable,
             voice_settings_available: false,
         };
-        let crate::Dispatch::Pending(mut receiver) =
+        let crate::Dispatch::Pending(mut receiver, _) =
             t.service.test_announcement(7, TestKind::Combined).unwrap()
         else {
             panic!("pending")
@@ -5397,7 +5397,7 @@ mod tests {
         t.service.complete_speech(speech.id, Outcome::Finished);
         assert!(t.service.pending.is_empty());
         t.service.policy.exchange.now = 5000;
-        let crate::Dispatch::Pending(mut receiver) =
+        let crate::Dispatch::Pending(mut receiver, _) =
             t.service.test_announcement(9, TestKind::Load).unwrap()
         else {
             panic!("pending")
@@ -5485,7 +5485,7 @@ mod tests {
             lowering_control: Lowering::Automatic,
             voice_settings_available: false,
         };
-        let crate::Dispatch::Pending(mut receiver) =
+        let crate::Dispatch::Pending(mut receiver, _) =
             t.service.test_announcement(1, TestKind::Speed).unwrap()
         else {
             panic!("pending")
@@ -5527,7 +5527,7 @@ mod tests {
         t.fact(Fact::Foreground { foreground: true }, 2).unwrap();
         t.drain();
         let settings = serde_json::to_value(&t.service.policy.settings).unwrap();
-        let Dispatch::Pending(mut first) =
+        let Dispatch::Pending(mut first, _) =
             t.service.dispatch(1, Operation::OpenVoiceSettings).unwrap()
         else {
             panic!()
@@ -5564,7 +5564,7 @@ mod tests {
             first.try_recv().unwrap(),
             Err(Failure::Unavailable)
         ));
-        let Dispatch::Pending(mut expired) =
+        let Dispatch::Pending(mut expired, _) =
             t.service.dispatch(1, Operation::OpenVoiceSettings).unwrap()
         else {
             panic!()
@@ -5587,7 +5587,7 @@ mod tests {
             expired.try_recv().unwrap(),
             Err(Failure::Unavailable)
         ));
-        let Dispatch::Pending(mut current) =
+        let Dispatch::Pending(mut current, _) =
             t.service.dispatch(1, Operation::OpenVoiceSettings).unwrap()
         else {
             panic!()

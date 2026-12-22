@@ -114,7 +114,7 @@ impl ConnectionApplicationCoordinator {
                 },
                 priority: scheduler::Priority::ControllerWork,
                 context: scheduler::RequestContext::WheelDiameter { route, stage },
-                timeout_ms: 2_000,
+                timeout_ms: timeout::CALIBRATION_MS,
                 generation: self.scheduler.snapshot().generation,
                 expects_response: true,
             },

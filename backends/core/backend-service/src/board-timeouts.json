@@ -1,0 +1,7 @@
+{
+  "singleRequest": 4000,
+  "verifiedWrite": 7000,
+  "calibrationStart": 5000,
+  "calibrationApply": 10000,
+  "schemaDownload": 60000
+}

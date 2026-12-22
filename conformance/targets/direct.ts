@@ -68,7 +68,7 @@ export function makeDirectTarget(options?: {
   let polling: NodeJS.Timeout | undefined;
   let locationTimer: NodeJS.Timeout | undefined;
   let locationObservations = 0;
-  let busy = false;
+  let draining: Promise<void> | undefined;
   const board = options?.board ? new VescSimulator(options.board) : null;
   let fixture = new FixtureRun();
   let session = fixture.create(options?.telemetry, options?.refloatVersion, options?.uartTilt, options?.firmware);
@@ -361,9 +361,8 @@ export function makeDirectTarget(options?: {
           },
         });
       polling = setInterval(() => {
-        if (busy) return;
-        busy = true;
-        void command('drain', {
+        if (draining) return;
+        draining = command('drain', {
           envelope: {
             lifetime,
             sequence: ++sequence,
@@ -377,7 +376,7 @@ export function makeDirectTarget(options?: {
           })
           .catch(fail)
           .finally(() => {
-            busy = false;
+            draining = undefined;
           });
       }, 5);
       return endpoint!;
@@ -394,6 +393,8 @@ export function makeDirectTarget(options?: {
     },
     async stop() {
       clearInterval(polling);
+      // Finish the current batch before clearing its timers and closing the relay.
+      await draining;
       clearInterval(locationTimer);
       fixture.close();
       for (const t of timers.values()) clearTimeout(t.timer);

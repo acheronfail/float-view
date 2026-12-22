@@ -165,6 +165,25 @@ Every command queue, effect batch, waiter, worker pool, collection, cache, trans
 - **WHEN** available storage crosses the existing stop threshold or a write fails
 - **THEN** shared policy exposes the canonical failure and preserves already committed data without a host-specific retention decision
 
+### Requirement: Bounded board operations across callers
+
+The service SHALL bound a board operation separately from individual replies. Service waits SHALL allow for scheduling around ordinary reads and control confirmation. Verified writes SHALL allow all required phases plus scheduling time. Opening BMS settings SHALL bound each schema chunk and the whole wait. Loopback and default client waits SHALL allow time to return the service result. One-way acceptance SHALL remain distinct from board confirmation.
+
+#### Scenario: Slow valid replies
+
+- **WHEN** a queued read or a verified write completes within its scheduling allowance and individual reply limits
+- **THEN** the caller receives its result even when the total elapsed time exceeds one reply limit
+
+#### Scenario: Slow schema download
+
+- **WHEN** a BMS schema download takes longer than the ordinary connection I/O timeout while staying inside its chunk and total limits
+- **THEN** the caller receives the complete schema summary
+
+#### Scenario: Missing verification or connection loss
+
+- **WHEN** verification expires or a replacement connection invalidates the request
+- **THEN** the caller cannot receive verified success from a late reply and the service never automatically repeats the write
+
 ### Requirement: Existing hosts preserve complete portable ownership
 
 Apple, Android and the direct Rust test host SHALL use the same service. Each production host SHALL use only its [Apple C](../apple-unified-runtime-cutover/spec.md) or [Android JNI](../android-unified-runtime-cutover/spec.md) binding, without per-protocol bridges, duplicate portable implementations or native fallbacks. The direct host SHALL implement only synthetic OS capabilities.

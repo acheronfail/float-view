@@ -1,6 +1,6 @@
 //! Admission and fixed stock VESC joystick payload for Refloat UART tilt.
 use super::{
-    CAN_PROBE_TIMEOUT_MS, ConnectionApplicationCoordinator, CoordinatorError, Phase, compatibility,
+    ConnectionApplicationCoordinator, CoordinatorError, Phase, compatibility,
     configuration_codec::{ConfigurationValue, ConfigurationValues},
     firmware, routed_payload, routed_scheduler_payload, scheduler,
 };
@@ -105,7 +105,7 @@ pub(super) fn read_config(
         },
         priority: scheduler::Priority::Auxiliary,
         context: scheduler::RequestContext::RemoteTiltConfiguration(route),
-        timeout_ms: CAN_PROBE_TIMEOUT_MS,
+        timeout_ms: scheduler::timeout::PROBE_MS,
         generation,
         expects_response: true,
     })

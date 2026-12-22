@@ -19,10 +19,6 @@ pub type AuxiliaryGeneration = discovery::Generation;
 
 /// Delay after a healthy BMS values request.
 pub const POLL_INTERVAL_MS: u64 = 1_000;
-/// Native-equivalent deadline for one command-96 request or firmware probe.
-pub const REQUEST_TIMEOUT_MS: u64 = 1_000;
-/// Native-equivalent deadline for one full CAN enumeration.
-pub const CAN_SCAN_TIMEOUT_MS: u64 = 10_000;
 /// Consecutive failures before a selected BMS becomes unavailable.
 pub const FAILURE_THRESHOLD: u8 = 3;
 const MAX_RETRY_INTERVAL_MS: u64 = 30_000;
@@ -822,7 +818,7 @@ pub fn request_facts(
             vec![PING_CAN_COMMAND],
             PING_CAN_COMMAND,
             scheduler::RequestContext::AuxiliaryCanPing,
-            CAN_SCAN_TIMEOUT_MS,
+            scheduler::timeout::CAN_SCAN_MS,
         ),
         RequestKind::Firmware => {
             let route = route.ok_or(ServiceError::InvalidRoute)?;
@@ -832,7 +828,7 @@ pub fn request_facts(
                 payload,
                 GET_FIRMWARE_VERSION_COMMAND,
                 scheduler::RequestContext::AuxiliaryFirmware(scheduler_route),
-                REQUEST_TIMEOUT_MS,
+                scheduler::timeout::PROBE_MS,
             )
         }
         RequestKind::Values => {
@@ -843,7 +839,7 @@ pub fn request_facts(
                 payload,
                 values::COMM_BMS_GET_VALUES,
                 scheduler::RequestContext::BmsValues(scheduler_route),
-                REQUEST_TIMEOUT_MS,
+                scheduler::timeout::PROBE_MS,
             )
         }
         RequestKind::CanScan => return Err(ServiceError::InvalidRoute),

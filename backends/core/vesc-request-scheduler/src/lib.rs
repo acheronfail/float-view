@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod timeout;
+
 use std::fmt;
 
 pub const MAX_QUEUED_REQUESTS: usize = 64;
