@@ -1,4 +1,5 @@
 import { requestFailures, type RequestFailureReporter } from './request-failures';
+import { requestTimeoutMs } from './request-timeout';
 import { backendErrorMessage } from './error-message';
 import { validUiCheckpoint } from './ui-checkpoint';
 import { validatePermissions } from './permissions';
@@ -77,7 +78,7 @@ export class ApiClient {
   async request<M extends BackendMethod>(
     method: M,
     params: BackendParams<M>,
-    timeoutMs = this.defaultTimeoutMs
+    timeoutMs = requestTimeoutMs(method, this.defaultTimeoutMs)
   ): Promise<BackendResult<M>> {
     const diagnostic = method.startsWith('diagnostics.');
     if (!diagnostic) this.failureReporter.flush();

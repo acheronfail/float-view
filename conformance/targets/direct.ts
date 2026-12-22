@@ -9,7 +9,7 @@ import type { FirmwareVersion } from '../fixture/firmware.ts';
 import type { TelemetrySource } from '../fixture/telemetry.ts';
 import { FixtureRun, type FixtureCommand } from '../fixture/session.ts';
 import type { Target } from '../src/suite.ts';
-import { VescSimulator } from '../fixture/simulator.ts';
+import { VescSimulator, type VescRequestKind } from '../fixture/simulator.ts';
 import type { BoardConfiguration, ComposedBoardConfiguration } from '../fixture/boards.ts';
 
 type Effect = {
@@ -48,6 +48,7 @@ export function makeDirectTarget(options?: {
   uartTilt?: boolean;
   firmware?: FirmwareVersion;
   board?: BoardConfiguration | ComposedBoardConfiguration;
+  responseDelayMs?(kind: VescRequestKind): number;
   onWrite?(bytes: Uint8Array): void;
   storageRoot?: string;
   onSpeech(speech: SpeechEffect): void;
@@ -63,6 +64,7 @@ export function makeDirectTarget(options?: {
     { resolve: (v: unknown) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }
   >();
   const timers = new Map<number, { timer: NodeJS.Timeout; connection: boolean }>();
+  const delayedResponses = new Set<NodeJS.Timeout>();
   let polling: NodeJS.Timeout | undefined;
   let locationTimer: NodeJS.Timeout | undefined;
   let locationObservations = 0;
@@ -81,8 +83,18 @@ export function makeDirectTarget(options?: {
       for (const progress of ['submitted', e.mode === 'with_response' ? 'acknowledged' : 'available']) {
         await fact({ fact: 'write_progress', generation: e.generation, operation: e.operation, progress });
       }
-      for (const { frame } of responses) {
-        await fact({ fact: 'bytes', generation: e.generation, bytes: Array.from(frame) });
+      for (const { frame, request } of responses) {
+        const deliver = () => fact({ fact: 'bytes', generation: e.generation, bytes: Array.from(frame) });
+        const delay = options?.responseDelayMs?.(request.kind);
+        if (!delay) await deliver();
+        else {
+          // Keep draining the service and processing its deadline timers during the delay.
+          const timer = setTimeout(() => {
+            delayedResponses.delete(timer);
+            void deliver().catch(fail);
+          }, delay);
+          delayedResponses.add(timer);
+        }
       }
       return;
     }
@@ -386,6 +398,8 @@ export function makeDirectTarget(options?: {
       fixture.close();
       for (const t of timers.values()) clearTimeout(t.timer);
       timers.clear();
+      for (const timer of delayedResponses) clearTimeout(timer);
+      delayedResponses.clear();
       const stopping = child;
       if (stopping && stopping.exitCode === null && stopping.signalCode === null)
         await new Promise<void>((resolve) => {

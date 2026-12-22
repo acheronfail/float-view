@@ -155,6 +155,33 @@ test('direct: writable Refloat settings and tune readback', { timeout: 150_000 }
   });
 });
 
+test('direct: slow Refloat writes and Tune applications wait for verified readback', async () => {
+  const board = composeBoard({ firmware: '6.05', refloat: '1.2.1', topology: 'direct' });
+  let writes = 0;
+  let verified = 0;
+  const target = makeDirectTarget({
+    board,
+    onSpeech: noSpeech,
+    responseDelayMs(kind) {
+      // Each leg fits three seconds. Together they exceed the old service and client deadlines.
+      if (kind === 'refloat-configuration-write') return ++writes === 1 ? 1800 : 2550;
+      if (kind === 'refloat-configuration-current' && verified < writes) return ++verified === 1 ? 1900 : 2550;
+      return 0;
+    },
+  });
+  await withClient(target, async (client) => {
+    await connect(client);
+    const ready = await client.waitForState(
+      (s) =>
+        s.activeConnection?.latestSample?.rideState === 'idle' &&
+        !!s.activeConnection.refloatConfiguration?.currentLoaded
+    );
+    await exerciseRefloatConfiguration(client, ready);
+    assert.equal(writes, 2);
+    assert.equal(verified, 2);
+  });
+});
+
 test('direct: board export', async () => {
   await runBoardExportConformance(makeDirectTarget(), 'boardExport');
 });

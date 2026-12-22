@@ -1,4 +1,5 @@
 import WebSocket from 'ws';
+import { requestTimeoutMs } from '../../frontend/src/lib/backend/request-timeout.ts';
 import type {
   AppState,
   BackendError,
@@ -111,7 +112,11 @@ export class ConformanceClient {
     });
   }
 
-  request<M extends BackendMethod>(method: M, params: BackendParams<M>, timeoutMs = 5_000): Promise<BackendResult<M>> {
+  request<M extends BackendMethod>(
+    method: M,
+    params: BackendParams<M>,
+    timeoutMs = requestTimeoutMs(method)
+  ): Promise<BackendResult<M>> {
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {

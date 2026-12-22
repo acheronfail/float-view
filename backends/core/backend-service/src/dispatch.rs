@@ -1015,7 +1015,9 @@ impl BackendService {
             kind,
             if kind == PendingKind::BmsOpen {
                 60_000
-            } else if kind == PendingKind::BmsWrite {
+            } else if matches!(kind, PendingKind::Write | PendingKind::BmsWrite) {
+                // Both the write acknowledgement and the verification read get a
+                // full request deadline, with room for scheduling and dispatch.
                 7_000
             } else if kind == PendingKind::WheelDiameter {
                 10_000

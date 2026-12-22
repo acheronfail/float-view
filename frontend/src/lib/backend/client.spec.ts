@@ -43,6 +43,29 @@ function setup() {
 }
 
 describe('ApiClient', () => {
+  it.each(['refloat.configuration.write', 'refloat.tune.apply'] as const)(
+    'waits for both stages of %s and still bounds a missing reply',
+    async (method) => {
+      vi.useFakeTimers();
+      const socket = new FakeWebSocket();
+      const client = new ApiClient(socket as unknown as WebSocket, undefined, new RequestFailureReporter());
+      try {
+        const result = client.request(method, {} as never);
+        vi.advanceTimersByTime(7_000);
+        socket.receive({ id: 1, result: { revision: 2 } });
+        await expect(result).resolves.toEqual({ revision: 2 });
+
+        const missing = client.request(method, {} as never);
+        vi.advanceTimersByTime(8_000);
+        await expect(missing).rejects.toBeInstanceOf(ApiRequestTimeoutError);
+        expect(socket.sent.filter((raw) => JSON.parse(raw).method === method)).toHaveLength(2);
+      } finally {
+        client.close();
+        vi.useRealTimers();
+      }
+    }
+  );
+
   it('sends the small request envelope and resolves exactly once', async () => {
     const { socket, client } = setup();
     const result = client.request('state.get', {});
