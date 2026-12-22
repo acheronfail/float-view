@@ -39,16 +39,16 @@ Shared native BLE policy MAY observe advertisements without a service filter. Fo
 
 ### Requirement: Exact direct VBMS connection classification
 
-After BLE UART setup, a structurally valid direct identity matching stock `HW_TYPE_VESC_BMS` version 6.00 or hardware name `VBMS32`, `HW_TYPE_CUSTOM_MODULE`, version 6.06 SHALL immediately establish a BMS-only connection. The backend MUST NOT run CAN controller discovery, Refloat negotiation, motor configuration, controller polling or controls, location capture, or durable-session work for that connection. All other identities SHALL retain the existing fail-closed controller or gateway path.
+A direct firmware identity matching the [audited BMS catalog](../vesc-bms-telemetry/spec.md#requirement-audited-auxiliary-node-compatibility-discovery) SHALL immediately establish a BMS-only connection. The backend MUST NOT run CAN controller discovery, Refloat negotiation, motor configuration, controller polling or controls, location capture, or durable-session work for that connection. Other identities SHALL retain fail-closed discovery.
 
 #### Scenario: Exact standalone VBMS connects
 
-- **WHEN** the direct endpoint returns an exact supported VBMS firmware identity
+- **WHEN** the direct endpoint returns an exact supported BMS firmware identity
 - **THEN** the backend reaches `ready` as a BMS device and sends no CAN ping, forwarded controller probe, or Refloat request
 
 #### Scenario: Numeric or custom Bluetooth name
 
-- **WHEN** a peripheral advertises a numeric, default, or user-configured name but returns an exact supported VBMS identity
+- **WHEN** a peripheral advertises a numeric, default, or user-configured name but returns an exact supported BMS identity
 - **THEN** classification uses the firmware identity and not the advertised name
 
 #### Scenario: Unlisted custom module

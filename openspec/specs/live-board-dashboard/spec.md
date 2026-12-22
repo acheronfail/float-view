@@ -455,7 +455,7 @@ The BMS action SHALL open a [full-screen overlay](../app-navigation/spec.md#requ
 
 #### Scenario: Version 1 BMS temperatures
 
-- **WHEN** BMS data version 1 reports the five fixed temperature readings
+- **WHEN** VBMS data version 1 reports the five fixed temperature readings
 - **THEN** the temperature section groups the coldest and hottest cell probe readings and the individual probes under Battery cells, with individual probes in reported order
 - **AND** the chip, MOSFET, ambient, and humidity sensor temperatures appear under BMS and environment, with chip and hottest-cell readings shown once each
 - **AND** unavailable temperatures retain a visible placeholder
@@ -479,6 +479,11 @@ The BMS action SHALL open a [full-screen overlay](../app-navigation/spec.md#requ
 
 - **WHEN** the WebView is recreated and navigates back to the live board while detected BMS state remains authoritative
 - **THEN** the menu and newly opened overlay reconstruct without requesting historical or platform-specific BMS data
+
+#### Scenario: ENNOID telemetry
+
+- **WHEN** an ENNOID BMS reports values
+- **THEN** the overlay SHALL show indexed temperature probes and omit unavailable IC temperature, health and pressure without substituting zero
 
 ### Requirement: Accessible BMS interactions
 

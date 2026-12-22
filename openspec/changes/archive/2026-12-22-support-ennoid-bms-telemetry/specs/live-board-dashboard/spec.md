@@ -2,7 +2,7 @@
 
 ### Requirement: Auxiliary BMS overlay
 
-The BMS action SHALL open a [full-screen overlay](../app-navigation/spec.md#requirement-full-screen-overlays) showing authoritative route, status, freshness, voltage, current, state of charge and health, cell voltages and balancing, sensor and device temperatures, humidity, pressure, session and lifetime counters, and optional data version and status. Values SHALL use configured units where applicable and explicit placeholders for unavailable readings.
+The BMS action SHALL open a [full-screen overlay](../../../../../specs/app-navigation/spec.md#requirement-full-screen-overlays) showing authoritative route, status, freshness, voltage, current, state of charge and health, cell voltages and balancing, sensor and device temperatures, humidity, pressure, session and lifetime counters, and optional data version and status. Values SHALL use configured units where applicable and explicit placeholders for unavailable readings.
 
 #### Scenario: Attached BMS values
 

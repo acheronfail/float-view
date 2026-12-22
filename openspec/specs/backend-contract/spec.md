@@ -1081,7 +1081,7 @@ The `device.connect` method SHALL accept `{ deviceId, trackingMode }`, where `tr
 
 ### Requirement: Authoritative active device kind
 
-Every non-null active connection snapshot SHALL contain required `deviceKind` equal to `null` while the direct endpoint is not yet classified, `board` when a motor-controller route owns the board experience, or `bms` when an exact directly connected supported VBMS owns a BMS-only experience. The value MUST be generation-scoped and MUST NOT be inferred by the frontend from display names, platform identifiers, firmware labels, nullable controller fields, or BMS status.
+Every non-null active connection snapshot SHALL contain required `deviceKind` equal to `null` while the direct endpoint is not yet classified, `board` when a motor-controller route owns the board experience, or `bms` when an exact directly connected supported BMS owns a BMS-only experience. The value MUST be generation-scoped and MUST NOT be inferred by the frontend from display names, platform identifiers, firmware labels, nullable controller fields, or BMS status.
 
 #### Scenario: Identification is pending
 
@@ -1090,7 +1090,7 @@ Every non-null active connection snapshot SHALL contain required `deviceKind` eq
 
 #### Scenario: Direct VBMS is classified
 
-- **WHEN** the direct firmware identity matches the exact supported VBMS catalog
+- **WHEN** the direct firmware identity matches the exact supported BMS catalog
 - **THEN** the same generation publishes `deviceKind: bms` before or with BMS-only readiness
 
 #### Scenario: Controller route is established
@@ -1114,17 +1114,17 @@ Every non-null active connection snapshot SHALL contain required `deviceKind` eq
 
 #### Scenario: Attached BMS
 
-- **WHEN** the backend receives and completely decodes values directly from the selected VBMS
+- **WHEN** the backend receives and completely decodes values directly from the selected BMS
 - **THEN** a newer authoritative state reports `attached`, the verified route, no ambiguity candidates, and one complete snapshot with bounded arrays
 
 #### Scenario: Ambiguous BMS
 
-- **WHEN** multiple unconfigured VBMS identities are detected
+- **WHEN** multiple unconfigured BMS identities are detected
 - **THEN** authoritative state reports `ambiguous`, a null selected connection and snapshot, and CAN-ID-sorted bounded candidates without private UUIDs
 
 #### Scenario: Unavailable after a prior sample
 
-- **WHEN** a previously attached VBMS exceeds its consecutive failure threshold
+- **WHEN** a previously attached BMS exceeds its consecutive failure threshold
 - **THEN** authoritative state reports `unavailable` while retaining the last snapshot and its original observation time
 
 #### Scenario: Frontend recreation
@@ -1136,6 +1136,12 @@ Every non-null active connection snapshot SHALL contain required `deviceKind` eq
 
 - **WHEN** discovery reports `unsupported`
 - **THEN** the connection and latest snapshot are null and candidates contain one to sixteen CAN-ID-sorted display-safe identities without UUIDs
+
+#### Scenario: ENNOID firmware
+
+- **WHEN** the selected profile uses ENNOID telemetry
+- **THEN** the backend SHALL include `ennoid: true` for that selection and omit the flag otherwise
+- **AND** `icTemperatureC`, `stateOfHealth` and `pressurePa` are null when the firmware has no such readings
 
 ### Requirement: Live BMS event semantics
 

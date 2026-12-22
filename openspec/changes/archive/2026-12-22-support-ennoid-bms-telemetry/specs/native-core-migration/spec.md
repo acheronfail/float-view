@@ -13,7 +13,7 @@ The `backends/core` workspace SHALL contain one safe Rust firmware identity comp
 #### Scenario: Decode an audited motor identity
 
 - **WHEN** the Rust component receives a source-derived THOR300 or VESC Express firmware payload with the established motor/custom-module tail
-- **THEN** each decoded field matches the corresponding [firmware fixture](../../../backends/fixtures/vesc/) for that device and release, including all 12 UUID bytes
+- **THEN** each decoded field matches the corresponding [firmware fixture](../../../../../../backends/fixtures/vesc/) for that device and release, including all 12 UUID bytes
 
 #### Scenario: Decode an audited BMS identity
 
@@ -29,7 +29,7 @@ The `backends/core` workspace SHALL contain one safe Rust firmware identity comp
 
 - **WHEN** a firmware identity payload is decoded or rejected
 - **THEN** the decoder emits no logs and its errors omit payloads, names, UUIDs, addresses, tokens and full identities
-- **AND** packet capture and export follow the [diagnostics policy for classified discovery payloads](../support-diagnostics/spec.md#requirement-privacy-by-construction)
+- **AND** packet capture and export follow the [diagnostics policy for classified discovery payloads](../../../../../specs/support-diagnostics/spec.md#requirement-privacy-by-construction)
 
 ### Requirement: Rust auxiliary-node discovery behavior
 

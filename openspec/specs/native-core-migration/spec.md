@@ -68,7 +68,7 @@ The `backends/core` workspace SHALL contain one safe Rust firmware identity comp
 
 - **WHEN** a bounded firmware identity payload is decoded
 - **THEN** it SHALL expose major and minor versions, a hardware name of at most 64 input bytes, the 12-byte hardware UUID, test-version marker, hardware type, custom-configuration count, an optional firmware name of at most 64 input bytes, and an optional big-endian four-byte hardware-configuration CRC. The decoder SHALL consume the pairing and capability bytes without exposing them.
-- **AND** the decoder SHALL accept the existing audited motor and custom-module tail, SHALL accept hardware type `1` only as exact stock VESC BMS 6.00 with no trailing bytes, and SHALL fail closed with typed unsupported-command or structural/truncation errors for every malformed prefix, missing or overlong terminator, incomplete capability tail, malformed BMS identity, invalid CRC-tail length, or unexpected trailing byte. Invalid UTF-8 in a bounded terminated name SHALL use replacement decoding.
+- **AND** the decoder SHALL accept the existing audited motor and custom-module tail, SHALL accept direct hardware type `1` only for the [audited BMS catalog](../vesc-bms-telemetry/spec.md#requirement-audited-auxiliary-node-compatibility-discovery) with no trailing bytes and retain other structurally valid type 1 CAN identities for display, and SHALL fail closed with typed unsupported-command or structural/truncation errors for every malformed prefix, missing or overlong terminator, incomplete capability tail, malformed BMS identity, invalid CRC-tail length, or unexpected trailing byte. Invalid UTF-8 in a bounded terminated name SHALL use replacement decoding.
 
 #### Scenario: Decode an audited motor identity
 
@@ -545,13 +545,13 @@ The repository SHALL provide one safe bounded Rust component for the auxiliary V
 
 #### Scenario: Select an exact direct BMS
 
-- **WHEN** the local routed identity is exact stock VESC BMS 6.00 or VBMS32 custom-module 6.06
+- **WHEN** the local routed identity matches the [audited BMS catalog](../vesc-bms-telemetry/spec.md#requirement-audited-auxiliary-node-compatibility-discovery)
 - **THEN** the component SHALL select the direct route and request values without CAN discovery
 
 #### Scenario: Reject an unaudited identity
 
 - **WHEN** a local or CAN identity has another hardware type, hardware name, version, or malformed route attribution
-- **THEN** the component SHALL NOT retain or poll it as a BMS and SHALL expose no private identity field
+- **THEN** the component SHALL NOT select or poll it as a BMS and SHALL expose no private identity field
 
 #### Scenario: Reuse a complete controller inventory
 
