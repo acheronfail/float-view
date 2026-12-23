@@ -948,13 +948,6 @@ impl BackendService {
             .transpose()
             .map_err(crate::store_failure)?
             .flatten();
-        let preference = |key: &str| {
-            profile
-                .as_ref()
-                .and_then(|p| p.values.get(key))
-                .and_then(|v| v.as_u64())
-                .and_then(|v| u8::try_from(v).ok())
-        };
         self.runtime_command(Command::Application(c::Command::Begin(c::BeginFacts {
             now_ms: self.policy.exchange.now,
             settings: telemetry::Settings::new(
@@ -962,8 +955,11 @@ impl BackendService {
                 self.policy.settings.post_ride_tail_ms,
             )
             .map_err(|_| Failure::InvalidRequest)?,
-            preferred_controller_can_id: preference("preferredCanId"),
-            preferred_bms_can_id: preference("preferredBmsCanId"),
+            preferred_controller_can_id: profile
+                .as_ref()
+                .and_then(|p| p.values.get("preferredCanId"))
+                .and_then(|v| v.as_u64())
+                .and_then(|v| u8::try_from(v).ok()),
             routing_hint: hint.and_then(|h| {
                 h.controller_uuid
                     .and_then(|uuid| c::discovery::RoutingHint::new(h.can_id, uuid).ok())
@@ -1528,6 +1524,22 @@ impl BackendService {
                             a.bms = Some(*sample);
                         }
                     }
+                    c::Effect::UpdateBmsRoutingHint(hint) => {
+                        if let Some(board) = self
+                            .policy
+                            .active
+                            .as_ref()
+                            .filter(|a| a.saved)
+                            .and_then(|a| a.board.as_ref())
+                        {
+                            self.store
+                                .set_bms_routing_hint(
+                                    &board.saved_device_id,
+                                    hint.map(|h| (h.can_id, h.firmware_uuid())),
+                                )
+                                .map_err(crate::store_failure)?;
+                        }
+                    }
                     c::Effect::StoreRoutingHint(identity) => {
                         if let Some(b) = self.policy.active.as_ref().and_then(|a| a.board.as_ref())
                             && let Some(can_id) = identity.route.can_id()
@@ -1856,6 +1868,7 @@ impl BackendService {
             self.policy.announcements.invalidate();
         }
         let mut session_started = false;
+        let mut bms_routing = c::bms::Routing::Automatic;
         if a.saved {
             let board = self
                 .store
@@ -1867,11 +1880,26 @@ impl BackendService {
                 )
                 .map_err(crate::store_failure)?;
             let previous_board = a.board.replace(board.clone());
+            // The transport may now lead to a different saved controller.
+            let profile = self
+                .store
+                .profile(&board.saved_device_id)
+                .map_err(crate::store_failure)?;
+            if let Some(id) = profile
+                .values
+                .get("preferredBmsCanId")
+                .and_then(|v| v.as_f64())
+            {
+                bms_routing = c::bms::Routing::Preferred(id as u8);
+            } else if let Some((id, uuid)) = self
+                .store
+                .bms_routing_hint(&board.saved_device_id)
+                .map_err(crate::store_failure)?
+                && let Ok(hint) = c::discovery::RoutingHint::new(id, uuid)
+            {
+                bms_routing = c::bms::Routing::Learned(hint);
+            }
             if let Some(can_id) = a.selected_can_id.take() {
-                let profile = self
-                    .store
-                    .profile(&board.saved_device_id)
-                    .map_err(crate::store_failure)?;
                 self.store
                     .update_profile(
                         &board.saved_device_id,
@@ -2089,6 +2117,7 @@ impl BackendService {
             now_ms: self.policy.exchange.now,
             session_started,
             cached_configuration_schema: cached,
+            bms_routing,
         }))
     }
     pub(crate) fn location_eligibility(&mut self) -> Result<(), Failure> {

@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use float_view_auxiliary_node_discovery::{Route, RoutedIdentity};
+use float_view_auxiliary_node_discovery::{Route, RoutedIdentity, Routing};
 use float_view_vesc_bms_telemetry_service::{
     AuxiliaryGeneration, Command, Configuration, Effect, RequestKind, RequestOutcome,
     SchedulerGeneration, TimerToken, VescBmsTelemetryService,
@@ -44,7 +44,7 @@ pub fn direct_configuration(service_generation: u64) -> Configuration {
         scheduler_generation: SchedulerGeneration(service_generation + 10),
         local_identity: bms(Route::Direct),
         reusable_inventory: None,
-        preferred_can_id: None,
+        routing: Routing::Automatic,
     }
 }
 
@@ -55,7 +55,11 @@ pub fn can_configuration(service_generation: u64, preferred: bool) -> Configurat
         scheduler_generation: SchedulerGeneration(service_generation + 10),
         local_identity: local.clone(),
         reusable_inventory: Some(vec![local, bms(Route::Can(42))]),
-        preferred_can_id: preferred.then_some(42),
+        routing: if preferred {
+            Routing::Preferred(42)
+        } else {
+            Routing::Automatic
+        },
     }
 }
 

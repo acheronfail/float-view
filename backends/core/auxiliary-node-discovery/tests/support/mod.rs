@@ -39,6 +39,7 @@ pub fn stable_effect(transition: &Transition) -> &'static str {
         Some(Effect::PingCan { .. }) => "ping_can",
         Some(Effect::ProbeFirmware { .. }) => "probe_firmware",
         Some(Effect::RequestValues { .. }) => "request_values",
+        Some(Effect::UpdateHint(_)) => "update_hint",
         None => "none",
     }
 }

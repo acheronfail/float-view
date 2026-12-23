@@ -1,6 +1,6 @@
 mod support;
 
-use float_view_auxiliary_node_discovery::{Route, Status};
+use float_view_auxiliary_node_discovery::{Route, Routing, Status};
 use float_view_vesc_bms_telemetry_service::{
     Command, Effect, RequestKind, RequestOutcome, VescBmsTelemetryService,
 };
@@ -39,7 +39,7 @@ fn shared_native_bms_lifecycle_vectors_match_exactly() {
                             float_view_vesc_bms_telemetry_service::SchedulerGeneration(11),
                         local_identity: local,
                         reusable_inventory: None,
-                        preferred_can_id: None,
+                        routing: Routing::Automatic,
                     },
                 );
                 let (_, generation, RequestKind::CanScan, None) =
@@ -163,7 +163,8 @@ fn shared_native_bms_lifecycle_vectors_match_exactly() {
         assert_eq!(snapshot.has_observation, columns[5] == "yes", "{name}");
         assert_eq!(snapshot.timer.is_some(), columns[6] == "yes", "{name}");
         assert!(
-            effects.len() <= 3,
+            effects.len()
+                <= 3 + usize::from(effects.iter().any(|e| matches!(e, Effect::UpdateHint(_)))),
             "{name}: effects remain bounded: {effects:?}"
         );
         assert!(effects.iter().all(|effect| !matches!(

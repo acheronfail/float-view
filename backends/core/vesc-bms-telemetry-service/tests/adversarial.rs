@@ -1,6 +1,6 @@
 mod support;
 
-use float_view_auxiliary_node_discovery::{Route, Status};
+use float_view_auxiliary_node_discovery::{Route, Routing, Status};
 use float_view_vesc_bms_telemetry_service::{
     Command, Diagnostic, Effect, FAILURE_THRESHOLD, POLL_INTERVAL_MS, RequestKind, RequestOutcome,
     SchedulerGeneration, ServiceError, VescBmsTelemetryService, request_facts,
@@ -515,7 +515,7 @@ fn reusable_inventory_accepts_64_can_nodes_and_rejects_65_atomically() {
         scheduler_generation: SchedulerGeneration(11),
         local_identity: controller(Route::Direct),
         reusable_inventory: Some(inventory.clone()),
-        preferred_can_id: None,
+        routing: Routing::Automatic,
     };
     assert!(service.apply(Command::Begin(configuration.clone())).is_ok());
     assert_eq!(service.snapshot().status, Status::NotFound);
@@ -530,7 +530,7 @@ fn reusable_inventory_accepts_64_can_nodes_and_rejects_65_atomically() {
                 scheduler_generation: SchedulerGeneration(12),
                 local_identity: controller(Route::Direct),
                 reusable_inventory: Some(oversized),
-                preferred_can_id: None,
+                routing: Routing::Automatic,
             },
         ))
         .unwrap_err();
@@ -541,4 +541,71 @@ fn reusable_inventory_accepts_64_can_nodes_and_rejects_65_atomically() {
         )
     );
     assert_eq!(service.snapshot(), before);
+}
+
+#[test]
+fn learned_route_falls_back_on_first_values_failure_only() {
+    let route = Route::Can(42);
+    for attach in [false, true] {
+        let mut service = VescBmsTelemetryService::new();
+        let mut config = support::can_configuration(1, false);
+        config.reusable_inventory = None;
+        config.routing = Routing::Learned(
+            float_view_auxiliary_node_discovery::RoutingHint::new(42, [42; 12]).unwrap(),
+        );
+        let effects = begin(&mut service, config);
+        let (_, generation, kind, requested) = support::pending_identity(&service, &effects);
+        assert_eq!((kind, requested), (RequestKind::Firmware, Some(route)));
+        complete(&mut service, kind, requested, RequestOutcome::Response);
+        let values = service.accept_firmware(1, generation, support::bms(route));
+        assert!(matches!(
+            values.as_slice(),
+            [Effect::Enqueue {
+                kind: RequestKind::Values,
+                ..
+            }]
+        ));
+        if attach {
+            complete(
+                &mut service,
+                RequestKind::Values,
+                Some(route),
+                RequestOutcome::Response,
+            );
+            let effects = receive_valid(&mut service, route, 100);
+            assert!(!effects.iter().any(|e| matches!(e, Effect::UpdateHint(_))));
+            fire_timer(&mut service);
+        }
+        let failed = complete(
+            &mut service,
+            RequestKind::Values,
+            Some(route),
+            RequestOutcome::TimedOut,
+        );
+        if attach {
+            assert!(timer(&failed).is_some());
+            assert_eq!(service.snapshot().route, Some(route));
+        } else {
+            assert!(matches!(
+                failed.as_slice(),
+                [
+                    Effect::UpdateHint(None),
+                    Effect::Enqueue {
+                        kind: RequestKind::CanScan,
+                        ..
+                    }
+                ]
+            ));
+            assert_eq!(service.snapshot().route, None);
+            assert_eq!(service.snapshot().timer, None);
+            let failed_scan = complete(
+                &mut service,
+                RequestKind::CanScan,
+                None,
+                RequestOutcome::TimedOut,
+            );
+            assert!(matches!(failed_scan.as_slice(), [Effect::PublishState(_)]));
+            assert_eq!(service.snapshot().status, Status::Unavailable);
+        }
+    }
 }

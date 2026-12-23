@@ -1,6 +1,8 @@
 mod support;
 
-use float_view_auxiliary_node_discovery::{AuxiliaryNodeDiscovery, Effect, Route, RoutedIdentity};
+use float_view_auxiliary_node_discovery::{
+    AuxiliaryNodeDiscovery, Effect, Route, RoutedIdentity, Routing,
+};
 
 use support::{effect, local, routed, stable_effect, stable_route};
 
@@ -59,7 +61,13 @@ fn shared_native_lifecycle_vectors_match_exactly() {
         });
         let mut discovery = AuxiliaryNodeDiscovery::<&'static str>::new();
         let mut transition = discovery
-            .begin(local, inventory.as_deref(), vector.preferred_can_id)
+            .begin(
+                local,
+                inventory.as_deref(),
+                vector
+                    .preferred_can_id
+                    .map_or(Routing::Automatic, Routing::Preferred),
+            )
             .unwrap_or_else(|error| panic!("{}: {error:?}", vector.name));
 
         for _ in 0..128 {
@@ -75,7 +83,7 @@ fn shared_native_lifecycle_vectors_match_exactly() {
                         discovery.probe_timed_out(route, generation)
                     }
                 }
-                Some(Effect::RequestValues { .. }) | None => break,
+                Some(Effect::RequestValues { .. } | Effect::UpdateHint(_)) | None => break,
             };
         }
 

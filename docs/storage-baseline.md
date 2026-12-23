@@ -45,6 +45,13 @@ can reuse its target ID. Pre-upgrade jobs have no size baseline, so their
 recovered bytes remain unknown.
 Recording files and portable archives keep their existing formats.
 
+## Supported transition 104 → 105
+
+Marker **105** adds a private BMS route hint per saved board. Startup validates
+the existing catalog and adds the empty table transactionally. A restart after
+commit completes marker publication without replaying maintenance upgrades.
+Recordings and portable archive formats are unchanged.
+
 ## Owned state and reset boundary
 
 The shared product store owns one root:

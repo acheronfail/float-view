@@ -32,7 +32,7 @@ The native backend SHALL classify all structurally valid local and probed CAN fi
 
 #### Scenario: Incomplete controller path
 
-- **WHEN** a direct, preferred, or privately hinted controller route reaches readiness without a complete CAN inventory
+- **WHEN** a direct, preferred, or privately hinted controller route reaches readiness without a complete CAN inventory, explicit BMS route or learned BMS hint
 - **THEN** auxiliary discovery performs its own low-priority bounded ping and sequential firmware pass
 
 #### Scenario: Auxiliary discovery overflow
@@ -59,7 +59,7 @@ The native backend SHALL classify all structurally valid local and probed CAN fi
 
 ### Requirement: Deterministic BMS route selection
 
-The backend SHALL select a directly connected local VBMS, an exact configured CAN route, or the sole automatically discovered CAN VBMS. Without a direct local VBMS or `preferredBmsCanId`, zero supported candidates SHALL produce `unsupported` for recognized BMS identities or `not_found` otherwise, one SHALL be selected, and more than one SHALL produce `ambiguous` with no values polling. The backend MUST NOT automatically select by CAN ordering or controller-cached BMS data.
+The backend SHALL select a local VBMS, an explicit CAN route, a verified learned route or the sole supported CAN VBMS. During automatic enumeration, zero supported candidates SHALL produce `unsupported` for recognized BMS identities or `not_found` otherwise, one SHALL be selected, and more than one SHALL produce `ambiguous` with no values polling. The backend MUST NOT automatically select by CAN ordering or controller-cached BMS data.
 
 #### Scenario: Unique CAN BMS
 
@@ -290,3 +290,33 @@ BMS status SHALL be one of `discovering`, `not_found`, `unsupported`, `attached`
 - **WHEN** a user requests a configuration operation on an admitted standalone BMS
 - **THEN** the operation follows [VESC BMS configuration](../vesc-bms-configuration/spec.md) and remains independent of BMS polling state and ride-session continuity
 - **AND** balance, reset, charge-control, bootloader, and firmware-write commands remain unavailable
+
+### Requirement: Private learned BMS route
+
+For each saved board the backend SHALL privately remember the sole automatically discovered supported BMS CAN ID and meaningful firmware UUID after valid values arrive. It SHALL verify that route on subsequent connections without a full scan if no complete inventory or explicit route exists. Guests and standalone BMS connections MUST NOT read or write hints. Learning SHALL leave public profiles, revisions, logs and exports unchanged.
+
+#### Scenario: Confirmed learned route
+
+- **WHEN** a saved board reconnects after a restart and the remembered ID reports the same supported BMS UUID
+- **THEN** request values on that ID without a CAN ping and require valid current values before attachment
+
+#### Scenario: Stale route
+
+- **WHEN** the remembered firmware probe fails, reports a different UUID or unsupported device, or the first values request fails
+- **THEN** discard the hint and perform one bounded automatic discovery pass without delaying controller readiness or changing ride continuity
+- **AND** learn a replacement only after successful automatic attachment
+
+#### Scenario: Complete inventory takes precedence
+
+- **WHEN** controller discovery already supplied a complete inventory and there is no manual BMS preference
+- **THEN** use that inventory without a separate hint probe or scan and discard contradicted hints, including when multiple supported BMS nodes are visible
+
+#### Scenario: Manual selection
+
+- **WHEN** the owner sets or clears the preferred BMS ID
+- **THEN** discard the learned BMS hint independently of the controller route and never fall back from an explicit ID
+
+#### Scenario: Missing or unusable identity
+
+- **WHEN** automatic discovery has no unique supported BMS with a meaningful UUID or receives no valid values
+- **THEN** retain normal discovery and polling behavior without learning a new hint

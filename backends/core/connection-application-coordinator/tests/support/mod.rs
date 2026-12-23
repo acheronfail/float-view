@@ -15,7 +15,6 @@ pub fn begin_facts(now_ms: u64) -> BeginFacts {
         preferred_controller_can_id: None,
         routing_hint: None,
         continuity: Continuity::default(),
-        preferred_bms_can_id: None,
     }
 }
 
@@ -85,6 +84,7 @@ pub fn activate_with_cache(
             now_ms,
             session_started: true,
             cached_configuration_schema,
+            bms_routing: Default::default(),
         })
         .expect("valid activation")
 }

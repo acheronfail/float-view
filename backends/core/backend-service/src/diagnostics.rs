@@ -1371,7 +1371,6 @@ mod tests {
                 preferred_controller_can_id: None,
                 routing_hint: None,
                 continuity: c::discovery::Continuity::default(),
-                preferred_bms_can_id: None,
             }),
         );
         let generation = s.runtime.snapshot().application.generation;
@@ -1410,6 +1409,7 @@ mod tests {
                 now_ms: 40,
                 session_started: true,
                 cached_configuration_schema: Some(schema.to_vec()),
+                bms_routing: Default::default(),
             },
         );
         let mut payload = vec![93, 0];

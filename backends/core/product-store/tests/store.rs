@@ -1618,7 +1618,7 @@ fn committed_baseline_upgrade_retries_marker_publication_without_data_loss() {
         .unwrap();
     drop(store);
     // The catalog transaction committed, then the process stopped before marker rename.
-    for previous in ["100", "101", "102", "103"] {
+    for previous in ["100", "101", "102", "103", "104"] {
         fs::write(root.0.join(".schema-version"), previous).unwrap();
         assert_eq!(root.open().settings().unwrap(), settings);
         assert_eq!(
@@ -2374,5 +2374,100 @@ fn bms_identity_and_alias_survive_restart_without_matching_a_board() {
             .unwrap()
             .session_count,
         0
+    );
+}
+
+#[test]
+fn bms_hint_is_private_per_board_and_independent_of_controller_selection() {
+    let root = Root::new();
+    let mut store = root.open();
+    let id = store
+        .ensure_board("a", None, Some(&[1; 12]), 1)
+        .unwrap()
+        .saved_device_id;
+    let other = store
+        .ensure_board("b", None, Some(&[2; 12]), 1)
+        .unwrap()
+        .saved_device_id;
+    let profile = store.profile(&id).unwrap();
+    let hint = Some((42, [8; 12]));
+    store.set_bms_routing_hint(&id, hint).unwrap();
+    drop(store);
+    let mut store = root.open();
+    assert_eq!(store.profile(&id).unwrap(), profile);
+    assert_eq!(store.bms_routing_hint(&other).unwrap(), None);
+    store
+        .update_profile(&id, 0, r#"{"preferredCanId":17}"#, 2)
+        .unwrap();
+    assert_eq!(store.bms_routing_hint(&id).unwrap(), hint);
+    let controller = RoutingHint {
+        can_id: 17,
+        controller_uuid: Some([1; 12]),
+    };
+    store.set_routing_hint(&id, Some(&controller), 2).unwrap();
+    store
+        .update_profile(&id, 1, r#"{"preferredBmsCanId":7}"#, 3)
+        .unwrap();
+    assert_eq!(store.bms_routing_hint(&id).unwrap(), None);
+    store.set_bms_routing_hint(&id, hint).unwrap();
+    assert_eq!(store.bms_routing_hint(&id).unwrap(), None);
+    store
+        .update_profile(&id, 2, r#"{"preferredBmsCanId":null}"#, 4)
+        .unwrap();
+    assert_eq!(store.routing_hint(&id).unwrap(), Some(controller));
+    store.set_bms_routing_hint(&id, hint).unwrap();
+    store.forget_board(&id).unwrap();
+    assert_eq!(store.bms_routing_hint(&id).unwrap(), None);
+}
+
+#[test]
+fn upgrade_104_preserves_board_and_progress_even_before_marker_publication() {
+    for marker in ["103", "104"] {
+        let root = Root::new();
+        let mut store = root.open();
+        let board = store.ensure_board("a", None, Some(&[1; 12]), 1).unwrap();
+        let id = &board.saved_device_id;
+        let controller = RoutingHint {
+            can_id: 17,
+            controller_uuid: Some([1; 12]),
+        };
+        store.set_routing_hint(id, Some(&controller), 2).unwrap();
+        drop(store);
+        let db = Connection::open(root.0.join("catalog.sqlite")).unwrap();
+        db.execute_batch("DROP TABLE bms_route_hint; INSERT INTO prune_progress(singleton,total,recovered_bytes) VALUES (1,7,234)").unwrap();
+        fs::write(root.0.join(".schema-version"), marker).unwrap();
+        let store = root.open();
+        assert_eq!(store.board(id).unwrap(), board);
+        assert_eq!(store.routing_hint(id).unwrap(), Some(controller));
+        assert_eq!(store.bms_routing_hint(id).unwrap(), None);
+        assert_eq!(
+            db.query_row("SELECT recovered_bytes FROM prune_progress", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            234
+        );
+        assert_eq!(
+            fs::read_to_string(root.0.join(".schema-version")).unwrap(),
+            "105"
+        );
+    }
+}
+
+#[test]
+fn upgrade_104_rejects_unknown_shape_without_publishing() {
+    let root = Root::new();
+    drop(root.open());
+    let db = Connection::open(root.0.join("catalog.sqlite")).unwrap();
+    db.execute_batch("DROP TABLE bms_route_hint; CREATE TABLE unexpected(value); INSERT INTO unexpected VALUES(73)").unwrap();
+    fs::write(root.0.join(".schema-version"), "104").unwrap();
+    assert!(matches!(ProductStore::open(&root.0), Err(Error::Corrupt)));
+    assert_eq!(
+        fs::read_to_string(root.0.join(".schema-version")).unwrap(),
+        "104"
+    );
+    assert_eq!(
+        db.query_row("SELECT value FROM unexpected", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        73
     );
 }

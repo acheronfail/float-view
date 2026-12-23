@@ -64,7 +64,6 @@ pub struct BeginFacts {
     pub preferred_controller_can_id: Option<u8>,
     pub routing_hint: Option<discovery::RoutingHint>,
     pub continuity: discovery::Continuity,
-    pub preferred_bms_can_id: Option<u8>,
 }
 
 impl BeginFacts {
@@ -73,7 +72,6 @@ impl BeginFacts {
             .validate()
             .map_err(CoordinatorError::Telemetry)?;
         validate_optional_can_id(self.preferred_controller_can_id)?;
-        validate_optional_can_id(self.preferred_bms_can_id)?;
         validate_optional_route(self.continuity.route)
     }
 }
@@ -281,6 +279,7 @@ pub enum Effect {
     PublishState(Box<Snapshot>),
     PublishTelemetry(Box<telemetry::NormalizedSample>),
     PublishFaultHistory(telemetry::FaultHistoryObservation),
+    UpdateBmsRoutingHint(Option<discovery::RoutingHint>),
     PublishBmsState(bms::Snapshot),
     PublishBmsObservation(Box<bms::BmsObservation>),
     ApplyConfigurationCache(ConfigurationCacheEffect),
@@ -318,6 +317,7 @@ pub enum Command {
         now_ms: u64,
         session_started: bool,
         cached_configuration_schema: Option<Vec<u8>>,
+        bms_routing: bms::Routing,
     },
     SetControl {
         generation: Generation,
@@ -474,7 +474,6 @@ pub struct ConnectionApplicationCoordinator {
     preferred_controller_can_id: Option<u8>,
     routing_hint: Option<discovery::RoutingHint>,
     continuity: discovery::Continuity,
-    preferred_bms_can_id: Option<u8>,
     awaiting_activation: Option<ActivationFacts>,
     direct_firmware_attempt: u8,
     identification_deadline_ms: u64,
@@ -520,7 +519,6 @@ impl Default for ConnectionApplicationCoordinator {
             preferred_controller_can_id: None,
             routing_hint: None,
             continuity: discovery::Continuity::default(),
-            preferred_bms_can_id: None,
             awaiting_activation: None,
             direct_firmware_attempt: 0,
             identification_deadline_ms: 0,
@@ -860,11 +858,13 @@ impl ConnectionApplicationCoordinator {
                 now_ms,
                 session_started,
                 cached_configuration_schema,
+                bms_routing,
             } => self.activate(
                 generation,
                 now_ms,
                 session_started,
                 cached_configuration_schema,
+                bms_routing,
             ),
             Command::SetControl {
                 generation,
@@ -940,7 +940,6 @@ impl ConnectionApplicationCoordinator {
         self.preferred_controller_can_id = facts.preferred_controller_can_id;
         self.routing_hint = facts.routing_hint;
         self.continuity = facts.continuity;
-        self.preferred_bms_can_id = facts.preferred_bms_can_id;
         self.start_identification(facts.now_ms, timeout::IDENTIFICATION_MS, &mut effects)?;
         self.direct_firmware_attempt = 1;
         let transition = self.discovery.begin();
@@ -1215,6 +1214,7 @@ impl ConnectionApplicationCoordinator {
         now_ms: u64,
         session_started: bool,
         cached_configuration_schema: Option<Vec<u8>>,
+        bms_routing: bms::Routing,
     ) -> Result<Vec<Effect>, CoordinatorError> {
         validate_now(now_ms)?;
         if generation != self.generation
@@ -1323,7 +1323,7 @@ impl ConnectionApplicationCoordinator {
             reusable_inventory: activation
                 .inventory_complete
                 .then_some(activation.inventory.clone()),
-            preferred_can_id: self.preferred_bms_can_id,
+            routing: bms_routing,
         }))?;
         self.process_bms(child, now_ms, &mut effects)?;
 
@@ -1660,7 +1660,6 @@ impl ConnectionApplicationCoordinator {
         self.preferred_controller_can_id = None;
         self.routing_hint = None;
         self.continuity = discovery::Continuity::default();
-        self.preferred_bms_can_id = None;
         if publish {
             self.publish_state(effects)?;
         }
@@ -1831,7 +1830,7 @@ impl ConnectionApplicationCoordinator {
                 identity,
             },
             reusable_inventory: None,
-            preferred_can_id: None,
+            routing: bms::Routing::Automatic,
         }))?;
         self.process_bms(child, now_ms, effects)
     }
@@ -3073,6 +3072,9 @@ impl ConnectionApplicationCoordinator {
     ) -> Result<(), CoordinatorError> {
         for effect in child_effects {
             match effect {
+                bms::Effect::UpdateHint(hint) => {
+                    push_effect(effects, Effect::UpdateBmsRoutingHint(hint))?
+                }
                 bms::Effect::Enqueue { facts, .. } => self.enqueue(facts, now_ms, effects)?,
                 bms::Effect::ReplaceTimer { token, interval_ms } => push_effect(
                     effects,
@@ -3602,7 +3604,6 @@ mod tests {
             preferred_controller_can_id: None,
             routing_hint: None,
             continuity: discovery::Continuity::default(),
-            preferred_bms_can_id: None,
         }
     }
 

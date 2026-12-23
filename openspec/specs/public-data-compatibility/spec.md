@@ -102,3 +102,17 @@ Marker 104 SHALL add durable pruning outcomes and deferred cleanup while preserv
 
 - **WHEN** a supported catalog has committed the upgrade but the old marker remains
 - **THEN** restart validates the committed schema and publishes the new marker without discarding confirmed membership or replaying pruning
+
+### Requirement: Supported BMS hint upgrade
+
+Marker 105 SHALL add private per-board BMS route storage while preserving supported data from markers 100 through 104, including existing controller hints, maintenance progress, recordings and portable archive formats.
+
+#### Scenario: Interrupted catalog publication
+
+- **WHEN** an older supported marker remains after a committed upgrade
+- **THEN** startup validates the committed catalog and completes publication without replaying previous upgrades or deleting supported data
+
+#### Scenario: Unexpected schema
+
+- **WHEN** an older catalog has an unrecognized shape
+- **THEN** refuse the upgrade and preserve the existing data and marker

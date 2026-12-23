@@ -179,3 +179,11 @@ CREATE TABLE IF NOT EXISTS prune_cleanup (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS prune_cleanup_due ON prune_cleanup(retry_at_ms) WHERE attempts < 3;
 CREATE INDEX IF NOT EXISTS prune_cleanup_operation ON prune_cleanup(operation_id, attempts);
+
+-- Private, verified auxiliary route. Independent of the controller route.
+CREATE TABLE IF NOT EXISTS bms_route_hint (
+  saved_device_id TEXT PRIMARY KEY NOT NULL
+    REFERENCES saved_device(saved_device_id) ON DELETE CASCADE,
+  can_id INTEGER NOT NULL CHECK (can_id BETWEEN 0 AND 253),
+  bms_uuid BLOB NOT NULL CHECK (length(bms_uuid) = 12)
+);

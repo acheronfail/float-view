@@ -650,7 +650,6 @@ mod tests {
             preferred_controller_can_id: None,
             routing_hint: None,
             continuity: Continuity::default(),
-            preferred_bms_can_id: None,
         })
     }
 
@@ -766,6 +765,7 @@ mod tests {
                     now_ms: base + 40,
                     session_started: index == 0,
                     cached_configuration_schema: None,
+                    bms_routing: Default::default(),
                 }))
                 .unwrap();
             let mut limits = vec![14];

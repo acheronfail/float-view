@@ -615,7 +615,7 @@ fn restore_pre_membership_catalog(dir: &TestDirectory, marker: &str) {
     Connection::open(dir.file("catalog.sqlite"))
         .unwrap()
         .execute_batch(
-            "DROP TABLE prune_cleanup; DROP TABLE prune_progress; DROP TABLE prune_member",
+            "DROP TABLE bms_route_hint; DROP TABLE prune_cleanup; DROP TABLE prune_progress; DROP TABLE prune_member",
         )
         .unwrap();
     std::fs::write(dir.file(".schema-version"), marker).unwrap();
@@ -658,7 +658,7 @@ fn older_batch_without_membership_stops_on_upgrade() {
         assert!(store.next_maintenance_work(3).unwrap().is_none());
         assert_eq!(
             std::fs::read_to_string(dir.file(".schema-version")).unwrap(),
-            "104"
+            float_view_product_store::STORAGE_VERSION
         );
         for id in ids {
             assert_eq!(store.session(&id).unwrap().history_revision, 0);
@@ -733,7 +733,9 @@ fn upgrade_from_103_preserves_frozen_batch_and_its_decision() {
     drop(store);
     Connection::open(dir.file("catalog.sqlite"))
         .unwrap()
-        .execute_batch("DROP TABLE prune_progress; DROP TABLE prune_cleanup")
+        .execute_batch(
+            "DROP TABLE bms_route_hint; DROP TABLE prune_progress; DROP TABLE prune_cleanup",
+        )
         .unwrap();
     std::fs::write(dir.file(".schema-version"), "103").unwrap();
     let mut store = ProductStore::open(dir.path()).unwrap();

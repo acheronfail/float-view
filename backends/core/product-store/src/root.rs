@@ -122,7 +122,7 @@ fn inspect_storage(root: &Path) -> Result<StorageAction> {
     }
     let text = read_marker(&marker)?;
     match text.as_deref().map(str::trim) {
-        Some(STORAGE_VERSION | "103" | "102" | "101" | "100") => {
+        Some(STORAGE_VERSION | "104" | "103" | "102" | "101" | "100") => {
             // A missing catalog beside recordings is corruption, not a new root.
             if !root.join("catalog.sqlite").try_exists()? && !initialization_only(root, true)? {
                 return Err(Error::Corrupt);
@@ -164,7 +164,7 @@ fn initialization_only(root: &Path, marked: bool) -> Result<bool> {
             ".schema-version.tmp" => {
                 if !matches!(
                     read_marker(&entry.path())?.as_deref(),
-                    Some(STORAGE_VERSION | "103" | "102" | "101" | "100")
+                    Some(STORAGE_VERSION | "104" | "103" | "102" | "101" | "100")
                 ) {
                     return Ok(false);
                 }
@@ -302,6 +302,9 @@ fn validate_catalog_shape(catalog: &Connection, fresh: bool, version: &str) -> R
     let expected = Connection::open_in_memory()?;
     expected.execute_batch(CATALOG_SCHEMA)?;
     if version != STORAGE_VERSION {
+        expected.execute_batch("DROP TABLE bms_route_hint")?;
+    }
+    if matches!(version, "100" | "101" | "102" | "103") {
         expected.execute_batch("DROP TABLE prune_cleanup; DROP TABLE prune_progress")?;
     }
     if matches!(version, "100" | "101" | "102") {
@@ -370,6 +373,19 @@ pub(crate) fn upgrade_catalog(root: &Path, catalog: &Connection, fresh: bool) ->
         return Ok(());
     }
     // Earlier upgrades can have committed before publishing their marker.
+    let previous = validate_catalog_shape(catalog, false, "104");
+    if version == "104" || previous.is_ok() {
+        // A committed 104 catalog already has authoritative prune progress.
+        previous?;
+        let tx = catalog.unchecked_transaction()?;
+        let start = CATALOG_SCHEMA
+            .find("CREATE TABLE IF NOT EXISTS bms_route_hint")
+            .ok_or(Error::Corrupt)?;
+        tx.execute_batch(&CATALOG_SCHEMA[start..])?;
+        validate_catalog_shape(&tx, false, STORAGE_VERSION)?;
+        tx.commit()?;
+        return Ok(());
+    }
     let has_membership = version == "103" || validate_catalog_shape(catalog, false, "103").is_ok();
     if version == "103"
         || (!has_membership
@@ -401,7 +417,7 @@ pub(crate) fn publish_storage_version(root: &Path) -> Result<()> {
         read_marker(&root.join(".schema-version"))?
             .as_deref()
             .map(str::trim),
-        Some("100" | "101" | "102" | "103")
+        Some("100" | "101" | "102" | "103" | "104")
     ) {
         write_marker(root)?;
     }

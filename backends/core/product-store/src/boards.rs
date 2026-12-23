@@ -232,6 +232,7 @@ impl ProductStore {
         let mut value = profile(&tx, id)?;
         check_revision(value.revision, expected_revision)?;
         let previous = value.values.get("preferredCanId").cloned();
+        let changes_bms_route = patch.contains_key("preferredBmsCanId");
         let changes_route = patch.contains_key("preferredCanId");
         crate::battery_presets::apply(&mut value.values, patch)?;
         validate_profile(&value.values)?;
@@ -247,11 +248,45 @@ impl ProductStore {
                 [id],
             )?;
         }
+        if changes_bms_route {
+            tx.execute("DELETE FROM bms_route_hint WHERE saved_device_id=?", [id])?;
+        }
         value.revision = next_revision(value.revision)?;
         tx.execute("UPDATE board_profile SET revision=?,json=?,updated_at_ms=? WHERE saved_device_id=? AND revision=?",params![value.revision,json(&value.values,limits::MAX_PROFILE_BYTES)?,at_ms,id,expected_revision])?;
         tx.commit()?;
         Ok(value)
     }
+    pub fn bms_routing_hint(&self, id: &str) -> Result<Option<(u8, [u8; 12])>> {
+        self.catalog
+            .query_row(
+                "SELECT can_id,bms_uuid FROM bms_route_hint WHERE saved_device_id=?",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    pub fn set_bms_routing_hint(&mut self, id: &str, hint: Option<(u8, [u8; 12])>) -> Result<()> {
+        if let Some((can_id, uuid)) = hint {
+            if can_id > 253 || uuid == [0; 12] || uuid == [255; 12] {
+                return Err(Error::InvalidInput);
+            }
+            // A manual preference may have arrived while discovery was in flight.
+            self.catalog.execute(
+                "INSERT INTO bms_route_hint(saved_device_id,can_id,bms_uuid)
+                 SELECT saved_device_id,?2,?3 FROM board_profile WHERE saved_device_id=?1
+                   AND json_extract(json,'$.preferredBmsCanId') IS NULL
+                 ON CONFLICT(saved_device_id) DO UPDATE SET can_id=excluded.can_id,bms_uuid=excluded.bms_uuid",
+                params![id,can_id,uuid],
+            )?;
+        } else {
+            self.catalog
+                .execute("DELETE FROM bms_route_hint WHERE saved_device_id=?", [id])?;
+        }
+        Ok(())
+    }
+
     pub fn routing_hint(&self, id: &str) -> Result<Option<RoutingHint>> {
         board(&self.catalog, id)?;
         let raw: Option<(u8, Option<String>)> = self

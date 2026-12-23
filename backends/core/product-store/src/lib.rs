@@ -45,7 +45,7 @@ pub use tunes::{
     is_tune_field, validate_tune_values,
 };
 
-pub const STORAGE_VERSION: &str = "104";
+pub const STORAGE_VERSION: &str = "105";
 pub const CATALOG_SCHEMA: &str = include_str!("../../../sql/catalog.sql");
 
 /// Errors intentionally exclude SQL, paths, identifiers and other private data.

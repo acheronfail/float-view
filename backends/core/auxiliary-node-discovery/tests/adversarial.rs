@@ -2,7 +2,7 @@ mod support;
 
 use float_view_auxiliary_node_discovery::{
     AuxiliaryNodeDiscovery, Effect, Generation, InputError, IssueCode, MAX_AUXILIARY_CAN_IDS,
-    MAX_BMS_CANDIDATES, Route, State, Status, supports_bms,
+    MAX_BMS_CANDIDATES, Route, Routing, RoutingHint, State, Status, supports_bms,
 };
 
 use support::{effect, local, routed};
@@ -88,7 +88,7 @@ fn candidate_limit_is_sorted_and_seventeenth_fails_closed() {
     let mut maximum = AuxiliaryNodeDiscovery::<u8>::new();
     assert!(
         maximum
-            .begin(local.clone(), Some(&sixteen), None)
+            .begin(local.clone(), Some(&sixteen), Routing::Automatic)
             .unwrap()
             .is_empty()
     );
@@ -106,7 +106,7 @@ fn candidate_limit_is_sorted_and_seventeenth_fails_closed() {
     let mut overflow = AuxiliaryNodeDiscovery::<u8>::new();
     assert!(
         overflow
-            .begin(local, Some(&seventeen), None)
+            .begin(local, Some(&seventeen), Routing::Automatic)
             .unwrap()
             .is_empty()
     );
@@ -120,7 +120,11 @@ fn preferred_route_is_authoritative_for_reuse_probe_timeout_and_identity() {
     let bms = routed(Route::Can(42), 1, 6, 0, "VBMS");
     let mut reused = AuxiliaryNodeDiscovery::<u8>::new();
     assert!(matches!(
-        effect(&reused.begin(local.clone(), Some(&[bms]), Some(42)).unwrap()),
+        effect(
+            &reused
+                .begin(local.clone(), Some(&[bms]), Routing::Preferred(42))
+                .unwrap()
+        ),
         Some(Effect::RequestValues {
             route: Route::Can(42),
             ..
@@ -128,7 +132,9 @@ fn preferred_route_is_authoritative_for_reuse_probe_timeout_and_identity() {
     ));
 
     let mut probed = AuxiliaryNodeDiscovery::<u8>::new();
-    let transition = probed.begin(local.clone(), Some(&[]), Some(42)).unwrap();
+    let transition = probed
+        .begin(local.clone(), Some(&[]), Routing::Preferred(42))
+        .unwrap();
     let generation = probed.generation();
     assert!(matches!(
         effect(&transition),
@@ -146,13 +152,15 @@ fn preferred_route_is_authoritative_for_reuse_probe_timeout_and_identity() {
     ));
 
     let mut wrong = AuxiliaryNodeDiscovery::<u8>::new();
-    wrong.begin(local.clone(), None, Some(42)).unwrap();
+    wrong
+        .begin(local.clone(), None, Routing::Preferred(42))
+        .unwrap();
     let generation = wrong.generation();
     wrong.accept_firmware(routed(Route::Can(42), 2, 6, 6, "Gateway"), generation);
     assert_issue(&wrong, IssueCode::PreferredBmsUnavailable);
 
     let mut timeout = AuxiliaryNodeDiscovery::<u8>::new();
-    timeout.begin(local, None, Some(42)).unwrap();
+    timeout.begin(local, None, Routing::Preferred(42)).unwrap();
     let generation = timeout.generation();
     timeout.probe_timed_out(Route::Can(42), generation);
     assert_issue(&timeout, IssueCode::PreferredBmsUnavailable);
@@ -161,7 +169,9 @@ fn preferred_route_is_authoritative_for_reuse_probe_timeout_and_identity() {
 #[test]
 fn current_observations_attach_retain_recover_and_reset() {
     let mut discovery = AuxiliaryNodeDiscovery::<String>::new();
-    let transition = discovery.begin(local(1, 6, 0, "VBMS"), None, None).unwrap();
+    let transition = discovery
+        .begin(local(1, 6, 0, "VBMS"), None, Routing::Automatic)
+        .unwrap();
     let generation = discovery.generation();
     assert!(matches!(
         effect(&transition),
@@ -232,18 +242,22 @@ fn invalid_begin_inputs_are_total_and_nonmutating() {
     let mut discovery = AuxiliaryNodeDiscovery::<u8>::new();
     let before = format!("{discovery:?}");
     assert_eq!(
-        discovery.begin(routed(Route::Can(42), 1, 6, 0, "VBMS"), None, None),
+        discovery.begin(
+            routed(Route::Can(42), 1, 6, 0, "VBMS"),
+            None,
+            Routing::Automatic
+        ),
         Err(InputError::InvalidLocalRoute)
     );
     assert_eq!(
-        discovery.begin(gateway(), None, Some(254)),
+        discovery.begin(gateway(), None, Routing::Preferred(254)),
         Err(InputError::InvalidPreferredCanId)
     );
     assert_eq!(
         discovery.begin(
             gateway(),
             Some(&[routed(Route::Can(255), 1, 6, 0, "VBMS")]),
-            None
+            Routing::Automatic
         ),
         Err(InputError::InvalidInventoryRoute)
     );
@@ -254,7 +268,7 @@ fn invalid_begin_inputs_are_total_and_nonmutating() {
                 routed(Route::Can(7), 1, 6, 0, "VBMS"),
                 routed(Route::Can(7), 1, 6, 0, "VBMS"),
             ]),
-            None
+            Routing::Automatic
         ),
         Err(InputError::InvalidInventoryRoute)
     );
@@ -262,7 +276,7 @@ fn invalid_begin_inputs_are_total_and_nonmutating() {
         .map(|can_id| routed(Route::Can(can_id), 0, 6, 6, "node"))
         .collect::<Vec<_>>();
     assert_eq!(
-        discovery.begin(gateway(), Some(&oversized), None),
+        discovery.begin(gateway(), Some(&oversized), Routing::Automatic),
         Err(InputError::InvalidInventorySize)
     );
     assert_eq!(format!("{discovery:?}"), before);
@@ -287,7 +301,9 @@ fn diagnostics_redact_candidates_identities_and_observations() {
     let private_name = "private-hardware-name".repeat(10);
     let inventory = [routed(Route::Can(42), 1, 6, 0, &private_name)];
     let mut discovery = AuxiliaryNodeDiscovery::<String>::new();
-    discovery.begin(gateway(), Some(&inventory), None).unwrap();
+    discovery
+        .begin(gateway(), Some(&inventory), Routing::Automatic)
+        .unwrap();
     let generation = discovery.generation();
     discovery.accept_observation(Route::Can(42), generation, "private-observation".to_owned());
     assert_eq!(discovery.state().connection, Some(Route::Can(42)));
@@ -303,7 +319,9 @@ fn gateway() -> float_view_auxiliary_node_discovery::RoutedIdentity {
 
 fn scanning() -> AuxiliaryNodeDiscovery<u8> {
     let mut discovery = AuxiliaryNodeDiscovery::new();
-    let transition = discovery.begin(gateway(), None, None).unwrap();
+    let transition = discovery
+        .begin(gateway(), None, Routing::Automatic)
+        .unwrap();
     assert!(matches!(effect(&transition), Some(Effect::PingCan { .. })));
     discovery
 }
@@ -314,4 +332,97 @@ fn assert_issue<O>(discovery: &AuxiliaryNodeDiscovery<O>, expected: IssueCode) {
         discovery.state().issue.map(|issue| issue.code),
         Some(expected)
     );
+}
+
+#[test]
+fn stale_learned_identity_scans_once_and_learns_only_after_valid_values() {
+    let hint = RoutingHint::new(42, [42; 12]).unwrap();
+    let route = Route::Can(42);
+    let mut replaced = routed(route, 1, 6, 0, "VBMS");
+    replaced.identity.controller_uuid = [7; 12];
+    for response in [
+        None,
+        Some(replaced),
+        Some(routed(route, 0, 6, 6, "motor")),
+        Some(routed(route, 1, 6, 1, "VBMS")),
+    ] {
+        let mut discovery = AuxiliaryNodeDiscovery::new();
+        let initial = discovery
+            .begin(gateway(), None, Routing::Learned(hint))
+            .unwrap();
+        let generation = discovery.generation();
+        assert_eq!(
+            initial.effects,
+            [Effect::ProbeFirmware { route, generation }]
+        );
+        assert!(discovery.probe_timed_out(route, Generation(0)).is_empty());
+        let scan = match response {
+            Some(node) => discovery.accept_firmware(node, generation),
+            None => discovery.probe_timed_out(route, generation),
+        };
+        assert_eq!(
+            scan.effects,
+            [Effect::UpdateHint(None), Effect::PingCan { generation }]
+        );
+        assert!(discovery.probe_timed_out(route, generation).is_empty());
+        let moved = Route::Can(7);
+        discovery.accept_can_ids(&[7], generation);
+        let selected = discovery.accept_firmware(routed(moved, 1, 6, 0, "VBMS"), generation);
+        assert_eq!(
+            selected.effects,
+            [Effect::RequestValues {
+                route: moved,
+                generation
+            }]
+        );
+        assert!(discovery.learned_values_failed(moved, generation).is_none());
+        assert!(
+            discovery
+                .accept_observation(route, generation, ())
+                .is_empty()
+        );
+        assert_eq!(
+            discovery.accept_observation(moved, generation, ()).effects,
+            [Effect::UpdateHint(Some(
+                RoutingHint::new(7, [42; 12]).unwrap()
+            ))]
+        );
+        assert!(
+            discovery
+                .accept_observation(moved, generation, ())
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn inventory_overrides_hints_and_unusable_uuids_are_never_learned() {
+    let mut discovery = AuxiliaryNodeDiscovery::new();
+    let mut node = routed(Route::Can(42), 1, 6, 0, "VBMS");
+    let other = routed(Route::Can(43), 1, 6, 0, "VBMS");
+    let learned = Routing::Learned(RoutingHint::new(42, [42; 12]).unwrap());
+    let ambiguous = discovery
+        .begin(gateway(), Some(&[node.clone(), other]), learned)
+        .unwrap();
+    assert_eq!(ambiguous.effects, [Effect::UpdateHint(None)]);
+    assert_eq!(discovery.state().status, Status::Ambiguous);
+    for uuid in [[0; 12], [255; 12]] {
+        node.identity.controller_uuid = uuid;
+        let result = discovery
+            .begin(gateway(), Some(&[node.clone()]), Routing::Automatic)
+            .unwrap();
+        let generation = discovery.generation();
+        assert_eq!(
+            result.effects,
+            [Effect::RequestValues {
+                route: node.route,
+                generation
+            }]
+        );
+        assert!(
+            discovery
+                .accept_observation(node.route, generation, ())
+                .is_empty()
+        );
+    }
 }

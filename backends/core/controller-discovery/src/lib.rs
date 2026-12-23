@@ -69,7 +69,7 @@ impl RoutingHint {
         })
     }
 
-    fn controller_uuid(self) -> [u8; 12] {
+    pub fn firmware_uuid(self) -> [u8; 12] {
         self.controller_uuid
     }
 }
@@ -459,16 +459,16 @@ impl ControllerDiscovery {
         }
         if let Some(can_id) = preferred_can_id.filter(|value| *value <= MAX_CAN_ID) {
             if routing_hint.is_some_and(|hint| hint.can_id == can_id) {
-                self.recovery_controller_uuid = routing_hint.map(RoutingHint::controller_uuid);
+                self.recovery_controller_uuid = routing_hint.map(RoutingHint::firmware_uuid);
             }
             self.probe_intent = Some(ProbeIntent::Preferred(can_id));
             return self.probe(can_id);
         }
         if let Some(hint) = routing_hint {
-            self.recovery_controller_uuid = Some(hint.controller_uuid());
+            self.recovery_controller_uuid = Some(hint.firmware_uuid());
             self.probe_intent = Some(ProbeIntent::Hint {
                 can_id: hint.can_id,
-                controller_uuid: hint.controller_uuid(),
+                controller_uuid: hint.firmware_uuid(),
             });
             return self.probe(hint.can_id);
         }

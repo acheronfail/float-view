@@ -11,7 +11,9 @@ use float_view_auxiliary_node_discovery as discovery;
 use float_view_vesc_bms_values as values;
 use float_view_vesc_request_scheduler as scheduler;
 
-pub use discovery::{Candidate, IssueCode, Route, RoutedIdentity, Status, supports_bms};
+pub use discovery::{
+    Candidate, IssueCode, Route, RoutedIdentity, Routing, RoutingHint, Status, supports_bms,
+};
 pub use scheduler::Generation as SchedulerGeneration;
 
 /// Current auxiliary-discovery generation.
@@ -140,7 +142,7 @@ pub struct Configuration {
     pub scheduler_generation: SchedulerGeneration,
     pub local_identity: RoutedIdentity,
     pub reusable_inventory: Option<Vec<RoutedIdentity>>,
-    pub preferred_can_id: Option<u8>,
+    pub routing: Routing,
 }
 
 /// Semantic scheduler request owned by this service.
@@ -215,6 +217,7 @@ pub struct Snapshot {
 /// Ordered runtime work returned by one transition.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
+    UpdateHint(Option<RoutingHint>),
     Enqueue {
         kind: RequestKind,
         route: Option<Route>,
@@ -437,7 +440,7 @@ impl VescBmsTelemetryService {
         let transition = self.discovery.begin(
             configuration.local_identity,
             configuration.reusable_inventory.as_deref(),
-            configuration.preferred_can_id,
+            configuration.routing,
         )?;
         let mut effects = self.cancel_timer_effect();
         self.service_generation = Some(configuration.service_generation);
@@ -588,11 +591,12 @@ impl VescBmsTelemetryService {
         let observation =
             BmsObservation::from_decoded(profile, &decoded, route, observed_at_epoch_ms);
         self.consecutive_failures = 0;
-        self.discovery
-            .accept_observation(route, auxiliary_generation, observation.clone());
+        let transition =
+            self.discovery
+                .accept_observation(route, auxiliary_generation, observation.clone());
         let mut effects = self.replace_poll_timer(expected);
         effects.push(Effect::PublishObservation(observation));
-        effects.push(Effect::PublishState(self.snapshot()));
+        effects.extend(self.translate_transition(transition));
         Ok(effects)
     }
 
@@ -657,12 +661,10 @@ impl VescBmsTelemetryService {
     }
 
     fn translate_transition(&mut self, transition: discovery::Transition) -> Vec<Effect> {
-        if transition.effects.is_empty() {
-            return vec![Effect::PublishState(self.snapshot())];
-        }
         let mut effects = Vec::with_capacity(transition.effects.len());
         for effect in transition.effects {
             effects.extend(match effect {
+                discovery::Effect::UpdateHint(hint) => vec![Effect::UpdateHint(hint)],
                 discovery::Effect::PingCan { generation } => {
                     self.enqueue(RequestKind::CanScan, None, generation)
                 }
@@ -673,6 +675,9 @@ impl VescBmsTelemetryService {
                     self.enqueue(RequestKind::Values, Some(route), generation)
                 }
             });
+        }
+        if self.pending_request.is_none() {
+            effects.push(Effect::PublishState(self.snapshot()));
         }
         effects
     }
@@ -724,6 +729,12 @@ impl VescBmsTelemetryService {
                 let Some(route) = request.route else {
                     return vec![Effect::Diagnostic(Diagnostic::MismatchedEvent)];
                 };
+                if let Some(transition) = self
+                    .discovery
+                    .learned_values_failed(route, request.auxiliary_generation)
+                {
+                    return self.translate_transition(transition);
+                }
                 let mut effects = self.record_values_failure(route, request.auxiliary_generation);
                 effects.extend(self.replace_poll_timer(request));
                 effects
@@ -909,7 +920,7 @@ mod tests {
                     },
                 },
                 reusable_inventory: None,
-                preferred_can_id: None,
+                routing: Routing::Automatic,
             })
             .unwrap();
         assert!(matches!(effects.as_slice(), [Effect::Enqueue { .. }]));

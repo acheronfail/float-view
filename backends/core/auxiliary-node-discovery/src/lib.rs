@@ -7,7 +7,7 @@
 
 use std::fmt::{self, Debug, Formatter};
 
-pub use float_view_controller_discovery::{Generation, Route, RoutedIdentity};
+pub use float_view_controller_discovery::{Generation, Route, RoutedIdentity, RoutingHint};
 use float_view_controller_discovery::{MAX_CAN_ID, MAX_CAN_IDS, MAX_CANDIDATES};
 
 pub use float_view_vesc_firmware_identity::BmsProfile;
@@ -94,9 +94,19 @@ pub struct Issue {
     pub message: &'static str,
 }
 
+/// An explicit preference is authoritative. A learned route is only a shortcut.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Routing {
+    #[default]
+    Automatic,
+    Preferred(u8),
+    Learned(RoutingHint),
+}
+
 /// Ordered work for the future runtime to execute.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Effect {
+    UpdateHint(Option<RoutingHint>),
     PingCan {
         generation: Generation,
     },
@@ -183,6 +193,9 @@ enum Phase {
     AwaitingCan,
     ProbingAutomatic,
     ProbingPreferred,
+    ProbingLearned(RoutingHint),
+    VerifyingLearned,
+    Learning(RoutingHint),
     Selected,
     Complete,
 }
@@ -267,16 +280,16 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         &mut self,
         local_identity: RoutedIdentity,
         reusable_inventory: Option<&[RoutedIdentity]>,
-        preferred_can_id: Option<u8>,
+        routing: Routing,
     ) -> Result<Transition, InputError> {
-        validate_begin(&local_identity, reusable_inventory, preferred_can_id)?;
+        validate_begin(&local_identity, reusable_inventory, routing)?;
         self.clear_next_generation();
 
         if let Some(profile) = local_identity.identity.bms_profile() {
             return Ok(self.select(Route::Direct, profile));
         }
 
-        if let Some(can_id) = preferred_can_id {
+        if let Routing::Preferred(can_id) = routing {
             let route = Route::Can(can_id);
             if let Some(identity) = reusable_inventory
                 .into_iter()
@@ -290,20 +303,52 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         }
 
         if let Some(inventory) = reusable_inventory {
-            for value in inventory {
-                if matches!(value.route, Route::Can(_))
-                    && let Some(failure) = self.record_bms(value)
-                {
-                    return Ok(failure);
+            let mut transition = inventory
+                .iter()
+                .filter(|value| matches!(value.route, Route::Can(_)))
+                .find_map(|value| self.record_bms(value))
+                .unwrap_or_else(|| self.finish());
+            if let Routing::Learned(hint) = routing {
+                if self.phase == Phase::Learning(hint) {
+                    self.phase = Phase::Selected;
+                } else {
+                    transition.effects.insert(0, Effect::UpdateHint(None));
                 }
             }
-            return Ok(self.finish());
+            return Ok(transition);
         }
+        if let Routing::Learned(hint) = routing {
+            self.phase = Phase::ProbingLearned(hint);
+            return Ok(self.probe(Route::Can(hint.can_id)));
+        }
+        Ok(self.scan())
+    }
 
+    fn scan(&mut self) -> Transition {
         self.phase = Phase::AwaitingCan;
-        Ok(Transition::one(Effect::PingCan {
+        Transition::one(Effect::PingCan {
             generation: self.generation,
-        }))
+        })
+    }
+
+    fn discard_and_scan(&mut self) -> Transition {
+        self.profile = None;
+        self.state.connection = None;
+        let mut transition = self.scan();
+        transition.effects.insert(0, Effect::UpdateHint(None));
+        transition
+    }
+
+    /// Only the first values request on a verified shortcut can restart discovery.
+    pub fn learned_values_failed(
+        &mut self,
+        route: Route,
+        generation: Generation,
+    ) -> Option<Transition> {
+        (self.generation == generation
+            && self.state.connection == Some(route)
+            && self.phase == Phase::VerifyingLearned)
+            .then(|| self.discard_and_scan())
     }
 
     /// Normalize one CAN ping result and begin sequential probing.
@@ -345,6 +390,17 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         self.active_probe = None;
         match self.phase {
             Phase::ProbingPreferred => self.preferred(&value),
+            Phase::ProbingLearned(hint) => {
+                if let Some(profile) = value.identity.bms_profile()
+                    && value.identity.controller_uuid == hint.firmware_uuid()
+                {
+                    let transition = self.select(value.route, profile);
+                    self.phase = Phase::VerifyingLearned;
+                    transition
+                } else {
+                    self.discard_and_scan()
+                }
+            }
             Phase::ProbingAutomatic => self.record_bms(&value).unwrap_or_else(|| self.next_probe()),
             _ => Transition::default(),
         }
@@ -357,6 +413,7 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         }
         self.active_probe = None;
         match self.phase {
+            Phase::ProbingLearned(_) => self.discard_and_scan(),
             Phase::ProbingPreferred => self.fail(
                 IssueCode::PreferredBmsUnavailable,
                 "The configured BMS route did not respond.",
@@ -390,6 +447,10 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         self.state.status = Status::Attached;
         self.state.latest_observation = Some(observation);
         self.state.issue = None;
+        let prior = std::mem::replace(&mut self.phase, Phase::Selected);
+        if let Phase::Learning(hint) = prior {
+            return Transition::one(Effect::UpdateHint(Some(hint)));
+        }
         Transition::default()
     }
 
@@ -475,7 +536,15 @@ impl<O> AuxiliaryNodeDiscovery<O> {
         if let Some(profile) = first_supported {
             self.discovered.retain(supports_bms);
             if let [node] = self.discovered.as_slice() {
-                return self.select(node.route, profile);
+                let hint = node
+                    .route
+                    .can_id()
+                    .and_then(|id| RoutingHint::new(id, node.identity.controller_uuid).ok());
+                let transition = self.select(node.route, profile);
+                if let Some(hint) = hint {
+                    self.phase = Phase::Learning(hint);
+                }
+                return transition;
             }
         }
         self.discovered.sort_by_key(|value| route_key(value.route));
@@ -530,12 +599,13 @@ impl<O> AuxiliaryNodeDiscovery<O> {
 fn validate_begin(
     local_identity: &RoutedIdentity,
     reusable_inventory: Option<&[RoutedIdentity]>,
-    preferred_can_id: Option<u8>,
+    routing: Routing,
 ) -> Result<(), InputError> {
     if local_identity.route != Route::Direct {
         return Err(InputError::InvalidLocalRoute);
     }
-    if preferred_can_id.is_some_and(|can_id| can_id > MAX_CAN_ID) {
+    if matches!(routing, Routing::Preferred(id) | Routing::Learned(RoutingHint {can_id: id, ..}) if id > MAX_CAN_ID)
+    {
         return Err(InputError::InvalidPreferredCanId);
     }
     if let Some(inventory) = reusable_inventory {
