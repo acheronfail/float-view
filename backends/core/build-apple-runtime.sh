@@ -75,6 +75,9 @@ for rust_target in "${rust_targets[@]}"; do
     else
       export IPHONEOS_DEPLOYMENT_TARGET=17.0
     fi
+    # macOS 27 can reject proc-macro dylibs stripped by Rust 1.93 (rust-lang/rust#157750).
+    # Keep release stripping for the app and disable it only for host build dependencies.
+    export CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP=none
     CARGO_TARGET_DIR="$cargo_target_dir" cargo "${cargo_arguments[@]}"
   )
   archives+=("$cargo_target_dir/$rust_target/$cargo_profile/$archive")
