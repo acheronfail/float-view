@@ -2,10 +2,15 @@ import type { SessionSeriesColumn } from '$lib/backend/session-data';
 import { buildPathSegments, type PlotPathOptions } from './history-geometry';
 import { recordingTimeline } from './recording-time';
 
+/** Use the retained line once eight screen pixels span a second or less. */
+export function trendWindowMs(duration: number, screenWidth: number): number {
+  const windowMs = (duration * 8) / Math.max(1, screenWidth);
+  return windowMs > 1000 ? windowMs : 0;
+}
+
 /** Average the retained, piecewise-linear readings over ~8 screen pixels.
  * The backend's extrema reduction is not a uniformly sampled series: weighting
  * by elapsed time avoids giving clustered spike samples disproportionate weight.
- * Zooming reduces the time window; below one second we show the retained line.
  */
 export function historyTrend(
   column: SessionSeriesColumn,
@@ -14,10 +19,9 @@ export function historyTrend(
   enabled = true
 ) {
   const axis = recordingTimeline(options.viewport, options.recordingBreaks, options.intervals);
-  const duration = axis.duration;
-  const windowMs = (duration * 8) / Math.max(1, screenWidth);
+  const windowMs = trendWindowMs(axis.duration, screenWidth);
   const raw = () => ({ paths: buildPathSegments(column, options), bands: [] as string[], smoothed: false });
-  if (!enabled || !options.domain || windowMs <= 1000) return raw();
+  if (!enabled || !options.domain || !windowMs) return raw();
 
   const paths: string[] = [];
   const bands: string[] = [];

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ENERGY_COUNTERS, defaultUnitPreferences } from '$lib/backend/contract';
+  import { ENERGY_COUNTERS, MAX_SESSION_SERIES_BUCKETS, defaultUnitPreferences } from '$lib/backend/contract';
   import { displayMeasurement, displayUnit } from '$lib/features/measurements/format';
   import { faultLabel, type RideFault } from '$lib/features/faults/faults';
   import {
@@ -21,10 +21,10 @@
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
   import { axisTicks, formatAxisTick, zeroReference, type NumericDomain } from './history-geometry';
   import { elevationPath, elevationY, inspectElevation, visibleElevation } from './elevation-history';
-  import { historyTrend } from './history-trend';
+  import { historyTrend, trendWindowMs } from './history-trend';
   import { loadSessionEnergy } from './session-energy';
   import { sessionSeriesGroups } from './session-series-groups';
-  import { Y_TICK_COUNT, chartDomain, chartExtrema, chartShowsMinimum } from './chart-extrema';
+  import { Y_TICK_COUNT, chartDomain, chartDomainFromExtrema, chartExtrema, chartShowsMinimum } from './chart-extrema';
   import { buildChartTooltipEntries, formatChartElapsedTime, rideTimeClock } from './chart-tooltip';
   import SessionHistoryPlot, { CHART_HEIGHT, CHART_WIDTH, type PlotReading } from './SessionHistoryPlot.svelte';
   import {
@@ -106,13 +106,14 @@
   let previewViewport = $state.raw<Viewport | null>(null);
   let pendingPreview: Viewport | null = null;
   let previewFrame: number | null = null;
-  const previewGroups = new SvelteMap<number, SessionSeriesResult>();
+  type ChartSeries = SessionSeriesResult & { previewWidth?: number };
+  const previewGroups = new SvelteMap<number, ChartSeries>();
   const previewReads = new SvelteSet<number>();
   let previewTimer: number | null = null;
   let previewGeneration = 0;
   // Keep the last painted range per group until its replacement arrives.
   // Only groupResults records completion of a settled query.
-  const paintedGroups = new SvelteMap<number, SessionSeriesResult>();
+  const paintedGroups = new SvelteMap<number, ChartSeries>();
   // Retain one reduced full-ride result per loaded group so a change to
   // visibility or smoothing also applies to newly exposed edges during a pan.
   const overviewGroups = new SvelteMap<number, SessionSeriesResult>();
@@ -162,6 +163,9 @@
   const chartGroups = $derived(sessionChartGroups(fields));
   const visibleViewport = $derived(previewViewport ?? viewport);
   const axis = $derived(recordingTimeline(visibleViewport, metadata.recordingBreaks, chartIntervals));
+  // The overview filling an exposed edge must follow the same zoom cutoff
+  // as the detail layer, even before the padded read completes.
+  const smoothVisible = $derived(smoothCharts && trendWindowMs(axis.duration, width) > 0);
   // Invert the source range's position on the compact time axis. This keeps
   // the preview surface plot-sized even at millisecond zoom on a long ride.
   function traceViewBox(range: Viewport) {
@@ -473,25 +477,24 @@
 
   interface ChartModel {
     range?: Viewport;
+    padded: boolean;
     domain: NumericDomain | null;
     hasColumns: boolean;
     hasFiniteValues: boolean;
-    yTicks: number[];
-    yTickLabels: number[];
-    zero: number | null;
     paths: Map<string, string[]>;
     bands: Map<string, string[]>;
   }
 
-  // The overview is drawn underneath the opaque detail layer. Match its Y
-  // coordinates to the detail scale, including the two-unit plot padding.
-  function overviewScale(source: NumericDomain, target: NumericDomain) {
+  // Fit cached traces to the visible readings without rebuilding paths on
+  // each pan frame. Both scales include the two-unit plot padding.
+  function traceScale(source: NumericDomain, target: NumericDomain) {
+    if (source.min === target.min && source.max === target.max) return undefined;
     const scale = (source.max - source.min) / (target.max - target.min);
     const offset = 2 - 2 * scale + ((target.max - source.max) * (CHART_HEIGHT - 4)) / (target.max - target.min);
     return `translate(0 ${offset}) scale(1 ${scale})`;
   }
 
-  function chartModelFor(chartGroup: SessionChartGroup, result: SessionSeriesResult | undefined): ChartModel {
+  function chartModelFor(chartGroup: SessionChartGroup, result: ChartSeries | undefined): ChartModel {
     const range = result?.range ?? fullRange;
     const domain = chartDomain(chartGroup, result?.columns, hiddenFields, range, chartIntervals, units);
     const paths = new SvelteMap<string, string[]>();
@@ -510,25 +513,22 @@
               recordingBreaks: metadata.recordingBreaks,
               domain,
             },
-            width,
-            smoothCharts
+            result?.previewWidth ?? width,
+            smoothVisible
           );
           paths.set(field.name, trend.paths);
           bands.set(field.name, trend.bands);
         }
       });
     }
-    const yTicks = axisTicks(domain, Y_TICK_COUNT);
     return {
       range: result?.range,
+      padded: result?.previewWidth !== undefined,
       domain,
       hasColumns: chartGroup.fields.some((field) => Boolean(result?.columns[field.name])),
       hasFiniteValues: chartGroup.fields.some((field) =>
         result?.columns[field.name]?.values.some((value) => value !== null && Number.isFinite(value))
       ),
-      yTicks,
-      yTickLabels: [...yTicks].reverse(),
-      zero: zeroReference(domain),
       paths,
       bands,
     };
@@ -571,8 +571,8 @@
     const threshold = backendState.settings?.historyGapThresholdSeconds ?? null;
     reviewController ??= backendState.createSessionReviewController(metadata);
     mapLoader ??= new MapSeriesLoader(reviewController);
-    // Reset and wide previews can reuse the overview even after LRU eviction.
-    if (!filterByMap && coversViewport(range, fullRange)) {
+    // A padded preview can cover the whole ride at a finer resolution.
+    if (!filterByMap && buckets === width && coversViewport(range, fullRange)) {
       const overview = overviewGroups.get(index);
       if (overview) return overview;
     }
@@ -585,7 +585,7 @@
           names,
           Math.max(0, Math.round(range.startElapsedMs)),
           Math.max(0, Math.round(range.endElapsedMs)),
-          Math.max(1, Math.min(1_024, Math.round(buckets))),
+          Math.max(1, Math.min(MAX_SESSION_SERIES_BUCKETS, Math.round(buckets))),
           threshold
         );
     const duty = result.columns.dutyCycle;
@@ -787,26 +787,31 @@
       previewTimer = null;
       const view = previewViewport;
       if (!view || coversViewport(viewport, view)) return;
-      const range = fromCompact(paddedViewport(compactViewport(view, metadata.recordingBreaks), compactDuration));
+      const padded = paddedViewport(compactViewport(view, metadata.recordingBreaks), compactDuration);
+      const range = fromCompact(padded);
+      // Extra time for panning occupies extra pixels at the current zoom.
+      // Keep both bucket density and the smoothing window at that scale.
+      const previewWidth = (width * (padded.endElapsedMs - padded.startElapsedMs)) / Math.max(1, axis.duration);
       for (const index of nearbyGroups) {
         // Wait for the settled read to finish before using its request channel.
         if (!groupResults.has(index) || previewReads.has(index)) continue;
         const previous = previewGroups.get(index);
         if (previous && coversViewport(previous.range, view)) continue;
-        void readPreview(index, range);
+        void readPreview(index, range, previewWidth);
       }
     }, 100);
   }
 
-  async function readPreview(index: number, range: Viewport) {
+  async function readPreview(index: number, range: Viewport, previewWidth: number) {
     const generation = previewGeneration;
     previewReads.add(index);
     try {
-      const result = await readSeriesGroup(index, range, width);
+      const result = await readSeriesGroup(index, range, Math.ceil(previewWidth));
       if (generation !== previewGeneration || !previewViewport || !nearbyGroups.has(index)) return;
       // The last move may have occurred while this request was in flight.
       if (!coversViewport(range, previewViewport)) schedulePreviewReads();
-      if (coverage(range) > coverage(previewGroups.get(index)?.range)) previewGroups.set(index, result);
+      if (coverage(range) > coverage(previewGroups.get(index)?.range))
+        previewGroups.set(index, { ...result, previewWidth });
     } catch {
       // Keep the previous traces. Only settled reads own errors and retry UI.
     } finally {
@@ -1267,13 +1272,22 @@
             {@const energyResets = (extendsRange && source ? source : painted)?.energyResets}
             {@const range = chartModel.range}
             {@const backdrop = extendsRange && chartModel !== full ? full : undefined}
-            {@const domain = chartModel.domain ?? { min: 0, max: 1 }}
+            {@const extrema = chartExtrema(
+              chartGroup,
+              (chartModel.padded ? painted : result)?.columns,
+              hiddenFields,
+              visibleViewport,
+              chartIntervals
+            )}
+            {@const visibleDomain =
+              chartModel.padded && extrema ? chartDomainFromExtrema(chartGroup, extrema, units) : chartModel.domain}
+            {@const domain = visibleDomain ?? { min: 0, max: 1 }}
             {@const hasColumns = chartModel.hasColumns}
             {@const hasFiniteValues = chartModel.hasFiniteValues}
             {@const allHidden = chartGroup.fields.every((field) => hiddenFields.has(field.name))}
-            {@const yTicks = chartModel.yTicks}
-            {@const yTickLabels = chartModel.yTickLabels}
-            {@const zero = chartModel.zero}
+            {@const yTicks = axisTicks(visibleDomain, Y_TICK_COUNT)}
+            {@const yTickLabels = yTicks.toReversed()}
+            {@const zero = zeroReference(visibleDomain)}
             {@const gridLines = yTicks.map(
               (tick) =>
                 CHART_HEIGHT -
@@ -1281,7 +1295,6 @@
                 2
             )}
             {@const unit = chartGroup.unit ? displayUnit(chartGroup.unit, units) : null}
-            {@const extrema = chartExtrema(chartGroup, result?.columns, hiddenFields, visibleViewport, chartIntervals)}
             <div
               class="nonselectable-surface"
               id={'session-chart-' + chartGroup.id}
@@ -1376,12 +1389,14 @@
                 {/snippet}
                 {#snippet context()}
                   {#if backdrop?.domain}
-                    <g transform={overviewScale(backdrop.domain, domain)}>
+                    <g transform={traceScale(backdrop.domain, domain)}>
                       {@render traces(chartGroup, backdrop)}
                     </g>
                   {/if}
                 {/snippet}
-                {@render traces(chartGroup, chartModel)}
+                <g transform={chartModel.domain ? traceScale(chartModel.domain, domain) : undefined}>
+                  {@render traces(chartGroup, chartModel)}
+                </g>
               </SessionHistoryPlot>
               <p class="mt-1 min-h-4 text-xs text-muted">
                 {#if allHidden}All lines hidden.

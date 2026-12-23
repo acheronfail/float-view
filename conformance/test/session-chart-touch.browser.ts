@@ -179,10 +179,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await guide.count(), 0);
       // The overview was loaded with smoothing enabled. Changing it while
       // zoomed should also update the preview beyond the detail window.
-      await menu.tap();
-      await page.getByRole('switch', { name: 'Smooth charts', exact: true }).tap();
-      await page.getByRole('button', { name: 'Done', exact: true }).tap();
-      await page.locator('[data-action-scroll]').waitFor({ state: 'hidden' });
+      const toggleSmoothing = async () => {
+        await menu.tap();
+        await page.getByRole('switch', { name: 'Smooth charts', exact: true }).tap();
+        await page.getByRole('button', { name: 'Done', exact: true }).tap();
+        await page.locator('[data-action-scroll]').waitFor({ state: 'hidden' });
+      };
+      await toggleSmoothing();
       // Both fingers move together. Discarding this preview must restore the previous window.
       await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
       const settled = [await value(start), await value(end)];
@@ -324,6 +327,36 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await guide.waitFor({ state: 'attached' });
       await clear.press('Enter');
       await guide.waitFor({ state: 'detached' });
+
+      // At phone width 30 seconds shows individual samples, but counting
+      // the extra time fetched on either side would turn smoothing back on.
+      await toggleSmoothing();
+      await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+      await traces.locator('[data-history-band]').waitFor({ state: 'attached' });
+      await chart.press('Shift+Equal');
+      await traces.locator('[data-history-band]').waitFor({ state: 'detached' });
+      await traces.locator('svg[viewBox="0 0 320 96"]').waitFor({ state: 'attached' });
+      const pan = await beginDrag(windowSlider);
+      const dx = (await windowSlider.boundingBox())!.width / 4;
+      holdSeries = new Promise<void>((resolve) => (resume = resolve));
+      try {
+        await pan('pointermove', dx);
+        await traces.locator('rect').waitFor({ state: 'attached' });
+        assert.equal(await chart.locator('[data-history-band]').count(), 0, 'the exposed edge stays unsmoothed');
+      } finally {
+        resume();
+        holdSeries = undefined;
+      }
+      await traces.locator('rect').waitFor({ state: 'detached' });
+      assert.equal(await traces.locator('[data-history-band]').count(), 0, 'panning keeps the retained line');
+      const labels = chart.locator('../..').locator('[aria-hidden="true"]').first();
+      const previewLabels = await labels.textContent();
+      await pan('pointerup', dx);
+      await traces.locator('svg[viewBox="0 0 320 96"]').waitFor({ state: 'attached' });
+      assert.equal(await labels.textContent(), previewLabels, 'offscreen padding does not change the scale');
+      await reset.tap();
+      await timeline.waitFor({ state: 'detached' });
+
       // Zoom until the true range is narrower than one pixel on the ruler.
       await chart.focus();
       for (let i = 0; i < 9; i++) await page.keyboard.press('Shift+Equal');

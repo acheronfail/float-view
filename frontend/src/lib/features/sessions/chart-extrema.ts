@@ -18,6 +18,14 @@ export function chartDomain(
 ) {
   if (group.fields.every((field) => hidden.has(field.name))) return null;
   const extrema = chartExtrema(group, columns, hidden, viewport, intervals);
+  return chartDomainFromExtrema(group, extrema, units);
+}
+
+export function chartDomainFromExtrema(
+  group: SessionChartGroup,
+  extrema: { min: number; max: number } | null,
+  units = defaultUnitPreferences
+) {
   const domain = finiteDomain(extrema ? [extrema.min, extrema.max] : [], group.axis);
   if (!domain || group.axis.kind === 'fixed') return domain;
 
