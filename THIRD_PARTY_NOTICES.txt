@@ -15,6 +15,13 @@ Source: https://crates.io/crates/adler2/2.0.1
   LICENSE-APACHE: document 1bc86297d0320153
   LICENSE-MIT: document 30fefc3a7d6a0041
 
+Rust: aho-corasick 1.1.5
+Licence: Unlicense OR MIT
+Source: https://crates.io/crates/aho-corasick/1.1.5
+  COPYING: document 65314a6c96683f76
+  LICENSE-MIT: document 154c1af2b38e25e5
+  UNLICENSE: document ca2abdf695884c77
+
 Rust: atomic-waker 1.1.2
 Licence: Apache-2.0 OR MIT
 Source: https://crates.io/crates/atomic-waker/1.1.2
@@ -418,6 +425,24 @@ Licence: MIT OR Apache-2.0
 Source: https://crates.io/crates/rand_core/0.9.5
   LICENSE-APACHE: document 179c83ef07a51414
   LICENSE-MIT: document cc367a7134c2b07d
+
+Rust: regex 1.13.1
+Licence: MIT OR Apache-2.0
+Source: https://crates.io/crates/regex/1.13.1
+  LICENSE-APACHE: document 954f335b8baf5e1a
+  LICENSE-MIT: document 14435fbcd271e278
+
+Rust: regex-automata 0.4.18
+Licence: MIT OR Apache-2.0
+Source: https://crates.io/crates/regex-automata/0.4.18
+  LICENSE-APACHE: document 954f335b8baf5e1a
+  LICENSE-MIT: document 14435fbcd271e278
+
+Rust: regex-syntax 0.8.11
+Licence: MIT OR Apache-2.0
+Source: https://crates.io/crates/regex-syntax/0.8.11
+  LICENSE-APACHE: document 954f335b8baf5e1a
+  LICENSE-MIT: document 14435fbcd271e278
 
 Rust: rusqlite 0.37.0
 Licence: MIT

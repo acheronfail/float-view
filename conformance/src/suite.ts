@@ -2612,15 +2612,21 @@ async function exerciseDiagnostics(client: ConformanceClient) {
   assert.ok(report.summary.length < 8192);
   assert.equal(report.complete, false);
   assert.match(report.summary, /Excludes routes/);
-  await expectError(
-    client.request('diagnostics.uiError', {
-      category: 'exception',
-      feature: 'app',
-      line: null,
-      column: null,
-      message: 'PRIVATE',
-    } as never),
-    'invalid_request'
+  const uiError = { category: 'exception', feature: 'app', line: 1, column: 2 } as const;
+  for (const invalid of [
+    { message: '🛹'.repeat(513) },
+    { stack: 'a'.repeat(8193) },
+    { message: {} },
+    { url: 'PRIVATE' },
+  ])
+    await expectError(client.request('diagnostics.uiError', { ...uiError, ...invalid } as never), 'invalid_request');
+  assert.deepEqual(
+    await client.request('diagnostics.uiError', {
+      ...uiError,
+      message: 'Something failed',
+      stack: 'at update (app.js:1:2)',
+    }),
+    { accepted: true }
   );
   await expectError(client.request('diagnostics.prepare', { incidentId: '999999' }), 'not_found');
   const after = await client.request('state.get', {});

@@ -19,9 +19,9 @@ The ZIP contains `report.md`, `events.jsonl` and `manifest.json`. See
 collects and excludes. The report includes build and firmware details, connection
 generations, failure categories, request outcomes, timing and queue counters.
 It can also include configuration values, schema identities, sampled non-location
-telemetry and selected VESC packet payloads. Check saved tune and board names
-and persistent IDs before sharing publicly. The ZIP excludes tune descriptions,
-saved tune values, advertised Bluetooth names and platform identifiers.
+telemetry and selected VESC packet payloads. Before sharing publicly, review the
+device identifiers and names, saved tune values, error messages and stacks.
+Tune descriptions are excluded.
 
 In `manifest.json`, `incident` describes the retained trigger and `current`
 describes preparation. Each window indexes `events.jsonl` by zero-based
@@ -32,13 +32,19 @@ an event. `current.snapshot.connectionIndex` selects the active entry in
 A missing index means there is no identified current Refloat context.
 Historical incidents may have no connection summaries.
 
+Each window's `lastConnectionAttempt` identifies the most recent transport
+attempt at that snapshot, including failed setup. Match its run and generation
+to `bluetooth_device` events. The `detail.bluetooth` object holds the platform
+identifier and advertised name. Scan results alone do not create these records.
+
 Compare `current.snapshot.tunes` with that connection's schema. An audited
 fingerprint alias can match even when the fingerprints differ. A matching
 identity can still have a separate apply blocker. A structural comparison
 explains unfamiliar layouts against the closest audited release in the same
 minor family when possible. It never grants write access. Counts refer to
-the included tunes. Check truncation, omissions and missing facts before
-drawing conclusions.
+the included tunes. Each item's `values` holds saved settings at preparation,
+even for incompatible tunes. Nonempty text is masked as for board configuration.
+Check truncation, omissions and missing facts before drawing conclusions.
 
 Discovery records preserve the exact payload bytes, including controller and BMS
 UUIDs, firmware text and outgoing CAN forwarding headers. These bytes help diagnose
@@ -86,8 +92,14 @@ The existing authenticated control channel exposes `diagnostics.list` and
 `diagnostics.export` with its prepared `reportId`, and `diagnostics.clear` with
 empty parameters. Preparing another preview can explicitly release the previous
 owned handle with `replaceReportId`; native presentation leases remain pinned.
-`diagnostics.uiError` accepts only closed category/feature
-codes and optional numeric source positions, with per-client/service rate limits.
+`diagnostics.uiError` accepts closed category/feature codes, optional numeric
+source positions and optional message and stack strings, with per-client and
+service rate limits. Messages are limited to 2,048 UTF-8 bytes and stacks to
+8,192. Within each window, group `ui_error` events by `facts.content_id`.
+Concatenate `detail.message` and `detail.stack` separately in `facts.offset`
+order. Compare each length with `facts.total_bytes` to spot missing fragments.
+The frontend marks shortened text with an ellipsis. App URLs and source
+positions can appear in frames. Review free text before posting publicly.
 `diagnostics.report` accepts bounded UI timing aggregates, closed tune review
 events and blocked selections with a tune ID for lookup. Responses
 use existing error envelopes; unknown fields/invalid input fail with
@@ -100,17 +112,18 @@ product revisions or expose event streams in application state.
 Every failed authenticated backend control request records its allowlisted
 operation name and stable error code, including validation, state, permission,
 not-found and conflict errors. Unknown method text becomes `unknown`. These failure records
-exclude request parameters, response bodies and raw error messages.
+include the service error message and exclude request parameters and response
+bodies. OS failures supplied only as codes have no associated stack.
 Session HTTP read/import/export failures use fixed route categories. Diagnostic
 requests are excluded to prevent recursion.
 
 Failures trigger bounded incidents even when the UI handles the error. Coalesced
 backend failures remain in the incident after its ten-second follow-up window,
 within existing event/byte limits, without extending that window. Client-side
-transport, timeout and HTTP response-validation failures queue only closed UI
-categories in memory: at most ten per minute and ten pending, retried on an
-ordinary request or reconnect. Backend responses are recorded by the service;
-HTTP failures may additionally have a generic UI failure. Deliberately cancelled
+transport, timeout and HTTP response-validation failures queue UI categories
+and available messages and stacks in memory. At most ten per minute and ten
+pending are allowed. The frontend retries on an ordinary request or reconnect.
+The service records backend responses. HTTP failures can also have a UI failure. Deliberately cancelled
 session reads are excluded. Pending frontend evidence can be lost if its WebView
 is destroyed before reconnection. Successful tune changes and every user tap
 are not recorded as an activity history.

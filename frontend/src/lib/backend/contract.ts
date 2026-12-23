@@ -1353,7 +1353,12 @@ export const tuneReviewEvents = [
 ] as const;
 export type TuneReviewEvent = (typeof tuneReviewEvents)[number];
 
+export const MAX_DIAGNOSTIC_MESSAGE_BYTES = 2048;
+export const MAX_DIAGNOSTIC_STACK_BYTES = 8192;
+
 export interface DiagnosticUiError {
+  message?: string;
+  stack?: string;
   category: 'exception' | 'rejection' | 'protocol' | 'request';
   feature: 'app' | 'connection' | 'configuration' | 'sessions' | 'storage';
   line: number | null;

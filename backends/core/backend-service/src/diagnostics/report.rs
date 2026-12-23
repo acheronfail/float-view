@@ -141,15 +141,20 @@ impl Aliases {
             serde_json::to_writer(&mut *bytes, &record).map_err(|_| Failure::Internal)?;
             bytes.push(b'\n');
         }
+        let device = context.iter_mut().find(|r| r.kind == Kind::Device).map(|record| {
+            self.record(record);
+            json!({"run":record.run,"generation":record.facts.get(&Key::Generation),"detail":record.detail})
+        });
         let environment = context
             .iter_mut()
+            .filter(|r| r.kind != Kind::Device)
             .map(|r| {
                 self.record(r);
                 json!({"run":r.run,"kind":r.kind,"facts":r.facts})
             })
             .collect::<Vec<_>>();
         Ok(
-            json!({"eventOffset":offset,"eventCount":events.len(),"spanMs":span,"environment":environment,
+            json!({"eventOffset":offset,"eventCount":events.len(),"spanMs":span,"environment":environment,"lastConnectionAttempt":device,
             "truncatedContents":events.iter().any(|r|matches!(r.facts.get(&Key::Truncated),Some(Datum::Flag(true))))}),
         )
     }
@@ -237,7 +242,7 @@ impl ReportWork {
         };
         let context = serde_json::to_string_pretty(context).map_err(|_| Failure::Internal)?;
         let summary = format!(
-            "Float View diagnostic report {id}\nBuild: {build}\nVersion: {version}\nChannel: {channel}\nReason: {reason}\nEvents: {count}\nOccurrences: {occurrences}\nComplete capture: {}\nContext clipped: {}\nDropped records: {}\n\nRetained incident: {retained}. Preparation: {} recent events, state {}. See manifest.json for both windows, connection identities, configuration values, schema differences and saved Tune checks. Null facts are unknown or unavailable. A null blocker means no known block. Event offsets are zero-based and times restart at each window. Windows may overlap.\n\nIncludes saved board and Tune names and IDs, configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, Bluetooth identifiers, credentials, raw errors and unclassified or location-bearing packets.\n\nConnection correlation: generation identifies the transport connection and application_generation identifies the controller protocol generation. Run, generations, operation and configuration_operation are separate report-local namespaces. blocking_operation refers to operation.\nContent fragments: within each window group by content_id and category, order by byte offset, hex-decode and concatenate. Configuration and telemetry are UTF-8 JSON with nonempty configuration text redacted. Packets are VESC payload bytes after framing. Discovery retains outgoing CAN forwarding headers. total_bytes gives original size. truncated flags disclose the 32 KiB cap. Clipping can omit fragments.\n\nPrimary window environment:\n{context}\n",
+            "Float View diagnostic report {id}\nBuild: {build}\nVersion: {version}\nChannel: {channel}\nReason: {reason}\nEvents: {count}\nOccurrences: {occurrences}\nComplete capture: {}\nContext clipped: {}\nDropped records: {}\n\nRetained incident: {retained}. Preparation: {} recent events, state {}. See manifest.json for both windows, connection identities, configuration values, schema differences and saved Tune checks. Null facts are unknown or unavailable. A null blocker means no known block. Event offsets are zero-based and times restart at each window. Windows may overlap.\n\nIncludes Bluetooth identifiers and advertised names for connection attempts, error messages and stacks, saved board and Tune names and IDs, Tune values, configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, credentials and unclassified or location-bearing packets.\n\nConnection correlation: generation identifies the transport connection and application_generation identifies the controller protocol generation. Run, generations, operation and configuration_operation are separate report-local namespaces. blocking_operation refers to operation.\nError text: concatenate detail.message or detail.stack by content_id and byte offset within each window.\nContent fragments: within each window group by content_id and category, order by byte offset, hex-decode and concatenate. Configuration and telemetry are UTF-8 JSON with nonempty configuration text redacted. Packets are VESC payload bytes after framing. Discovery retains outgoing CAN forwarding headers. total_bytes gives original size. truncated flags disclose the 32 KiB cap. Clipping can omit fragments.\n\nPrimary window environment:\n{context}\n",
             preview.complete,
             preview.clipped,
             preview.dropped_records,
@@ -250,7 +255,7 @@ impl ReportWork {
         preview.summary = summary.clone();
         let manifest = json!({"version":2,"reportId":id,"complete":preview.complete,"clipped":preview.clipped,"droppedRecords":preview.dropped_records,
             "eventCount":count,"preWindowMs":30000,"postWindowMs":10000,"incident":incident,"current":current,
-            "omissions":["locations","bluetoothIdentifiers","credentials","firmwareTextOutsideDiscovery","rawErrors","unclassifiedPackets","locationBearingPackets","savedTuneValues","tuneDescriptions"],"maxReportBytes":MAX_REPORT_BYTES});
+            "omissions":["locations","credentials","firmwareTextOutsideDiscovery","unclassifiedPackets","locationBearingPackets","tuneDescriptions"],"maxReportBytes":MAX_REPORT_BYTES});
         let path = self.prepared.file.path();
         let f = OpenOptions::new()
             .write(true)
@@ -482,6 +487,11 @@ impl BackendService {
         let now = self.monotonic_ms();
         let epoch = self.epoch_ms();
         let d = &mut self.diagnostics;
+        if error.message.as_ref().is_some_and(|s| s.len() > 2048)
+            || error.stack.as_ref().is_some_and(|s| s.len() > 8192)
+        {
+            return Err(Failure::InvalidRequest);
+        }
         if d.ui_limits.len() >= 64 && !d.ui_limits.contains_key(&client) {
             return Err(Failure::Unavailable);
         }
@@ -498,7 +508,7 @@ impl BackendService {
         }
         limit.1 += 1;
         d.ui_window.1 += 1;
-        d.event(now,epoch,"ui_error",json!({"category":error.category,"feature":error.feature,"line":error.line,"column":error.column}),true);
+        d.error_details(now, epoch, error);
         d.capture(now, epoch, "ui_failure", false);
         Ok(())
     }

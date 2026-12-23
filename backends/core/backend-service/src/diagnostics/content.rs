@@ -22,13 +22,13 @@ impl Diagnostics {
             facts["total_bytes"] = json!(bytes.len());
             facts["truncated"] = json!(retained.len() != bytes.len());
             let hex = chunk.iter().map(|byte| format!("{byte:02x}")).collect();
-            self.event_with_content(
+            self.event_with_payload(
                 now,
                 epoch,
                 event,
                 facts,
                 persist,
-                Some(Content { category, hex }),
+                Some(Payload::Content(Content { category, hex })),
             );
         }
     }
@@ -297,6 +297,92 @@ impl BackendService {
     }
 }
 
+/// The client applies the same rules before queueing. Direct callers cannot
+/// bypass them. Keep frame boundaries and printable source locations.
+fn filtered(text: &str) -> String {
+    use std::sync::LazyLock;
+    static FILTER: LazyLock<regex::Regex> = LazyLock::new(|| {
+        let patterns: Vec<String> =
+            serde_json::from_str(include_str!("filters.json")).expect("diagnostic filters");
+        regex::RegexBuilder::new(&patterns.join("|"))
+            .case_insensitive(true)
+            .build()
+            .expect("diagnostic patterns")
+    });
+    FILTER
+        .replace_all(text, "[redacted]")
+        .chars()
+        .map(|c| {
+            if c.is_control() && !matches!(c, '\n' | '\r' | '\t') {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+impl Diagnostics {
+    pub(crate) fn connection_attempt(
+        &mut self,
+        now: u64,
+        epoch: i64,
+        connection: &crate::policy::Connection,
+    ) {
+        self.generation = connection.generation;
+        let bounded = |text: &str| {
+            let mut s = filtered(text);
+            s.truncate(s.floor_char_boundary(128));
+            s
+        };
+        self.event_with_payload(
+            now,
+            epoch,
+            "bluetooth_device",
+            json!({}),
+            true,
+            Some(Payload::Detail(Detail::Device {
+                identifier: bounded(&connection.device.id),
+                advertised_name: connection.device.name.as_deref().map(bounded),
+            })),
+        );
+    }
+
+    pub(super) fn error_details(&mut self, now: u64, epoch: i64, error: UiError) {
+        let mut facts = json!({"category":error.category,"feature":error.feature,"line":error.line,"column":error.column});
+        let id = self.sequence.saturating_add(1);
+        for (text, is_stack) in [(error.message, false), (error.stack, true)] {
+            let Some(text) = text else { continue };
+            let text = filtered(&text);
+            let mut offset = 0;
+            while offset < text.len() {
+                let end = text.floor_char_boundary((offset + 256).min(text.len()));
+                let fragment = text[offset..end].to_owned();
+                let detail = if is_stack {
+                    Detail::Stack(fragment)
+                } else {
+                    Detail::Message(fragment)
+                };
+                facts["content_id"] = json!(id);
+                facts["offset"] = json!(offset);
+                facts["total_bytes"] = json!(text.len());
+                self.event_with_payload(
+                    now,
+                    epoch,
+                    "ui_error",
+                    facts.clone(),
+                    true,
+                    Some(Payload::Detail(detail)),
+                );
+                offset = end;
+            }
+        }
+        if self.sequence < id {
+            self.event(now, epoch, "ui_error", facts, true);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -317,5 +403,23 @@ mod tests {
         let captured = configuration_values(&schema, &values);
         assert_eq!(captured[&name], json!({"redacted":true,"type":"text"}));
         assert!(!captured.to_string().contains("PRIVATE"));
+    }
+
+    #[test]
+    fn filter_location_and_secrets_but_keep_source_locations() {
+        for text in [
+            "latitude=12.345678",
+            "lon: -12.345678",
+            "-12.345678, 14.234567",
+            "Authorization: Bearer PRIVATE",
+            "token=PRIVATE",
+            "file:///private/PRIVATE",
+            "/data/PRIVATE",
+        ] {
+            assert_eq!(filtered(text), "[redacted]");
+        }
+        assert_eq!(filtered(&"f".repeat(64)), "[redacted]");
+        let source = "at f (http://127.0.0.1:11001/assets/app.js:99:2)";
+        assert_eq!(filtered(source), source);
     }
 }

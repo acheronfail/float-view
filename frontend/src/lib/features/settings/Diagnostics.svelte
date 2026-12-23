@@ -23,9 +23,10 @@
 <section id="diagnostics" aria-label="Diagnostics" class="space-y-3">
   <SectionTitle title="Help with a problem" />
   <p class="text-sm text-muted">
-    Save a troubleshooting file with saved board and tune names and IDs, configuration values, telemetry and VESC
-    discovery packets. These packets can include hardware identifiers and firmware details. Ride locations are excluded.
-    You choose whether to share the file.
+    The file can contain saved board and tune names and IDs, saved tune values, configuration, telemetry, error messages
+    and stack traces. It includes Bluetooth identifiers and advertised names for devices you tried to connect to. VESC
+    discovery packets can include hardware identifiers and firmware details. Ride locations are excluded. Review the
+    file for personal information before sharing it.
   </p>
   <button
     type="button"

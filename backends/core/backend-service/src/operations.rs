@@ -13,6 +13,19 @@ pub enum Failure {
     Unavailable,
     Internal,
 }
+impl Failure {
+    pub fn message(&self) -> &'static str {
+        match self {
+            Failure::InvalidRequest => "Request is invalid",
+            Failure::InvalidState => "Backend state does not permit the operation",
+            Failure::PermissionRequired => "Permission is required",
+            Failure::NotFound => "Resource was not found",
+            Failure::Conflict => "Resource revision changed",
+            Failure::Unavailable => "Backend service is unavailable",
+            Failure::Internal => "Backend operation failed",
+        }
+    }
+}
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {

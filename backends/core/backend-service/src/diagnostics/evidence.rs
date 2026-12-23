@@ -1,5 +1,5 @@
 //! Connection facts survive ring eviction. Never retain frontend lookup text,
-//! advertised Bluetooth names, descriptions, or arbitrary firmware suffixes.
+//! descriptions, or arbitrary firmware suffixes.
 use super::*;
 use float_view_application_runtime::coordinator as c;
 use float_view_product_store::{TuneIdentity, TuneMetadata};
@@ -155,9 +155,25 @@ fn tune_summary(tune: TuneMetadata, board: Option<&TuneIdentity>) -> Value {
     } else {
         reasons.push("board_identity_unavailable");
     }
+    use float_view_product_store::TuneValue;
+    let count = tune.values.len();
+    let mut values = serde_json::Map::new();
+    for (key, value) in tune.values {
+        if !schema::field_name(&key) {
+            continue;
+        }
+        let value = match value {
+            TuneValue::String(text) if !text.is_empty() => json!({"redacted":true,"type":"text"}),
+            TuneValue::String(text) => json!(text),
+            TuneValue::Double(v) => json!(v),
+            TuneValue::Integer(v) => json!(v),
+            TuneValue::Boolean(v) => json!(v),
+        };
+        values.insert(key, value);
+    }
     json!({"tuneId":valid_id(&tune.id).then_some(&tune.id),"name":valid_name(&tune.name).then_some(&tune.name),
         "version":version(&id.package_version),"schemaFingerprint":id.schema_fingerprint,
-        "wireSignature":id.wire_signature,"valueCount":tune.value_count,
+        "wireSignature":id.wire_signature,"valueCount":count,"omitted":count-values.len(),"values":values,
         "compatible":checks.map(|m|m.compatible()),"checks":checks,"reasons":reasons,
         "auditedFingerprintAlias":board.zip(checks).is_some_and(|(b,m)|m.fingerprint_matches && b.schema_fingerprint!=id.schema_fingerprint)})
 }
@@ -174,6 +190,7 @@ pub(super) fn diagnostic_library(
         .into_iter()
         .map(|t| tune_summary(t, board.as_ref()))
         .collect();
+    let truncated = truncated || items.iter().any(|t| t["omitted"] != 0);
     let matching = items.iter().filter(|t| t["compatible"] == true).count();
     json!({"status":"available","included":items.len(),"compatibleCount":board.map(|_|matching),
             "truncated":truncated,"items":items})
@@ -403,6 +420,7 @@ impl BackendService {
                 kind: Kind::TuneReview,
                 facts,
                 content: None,
+                detail: None,
                 selection: Some(Selection {
                     reason,
                     tune_version: tune

@@ -135,7 +135,7 @@ pub struct TuneMetadata {
     pub id: String,
     pub name: String,
     pub identity: TuneIdentity,
-    pub value_count: usize,
+    pub values: TuneValues,
 }
 
 impl TuneIdentity {
@@ -280,8 +280,8 @@ impl ProductStore {
     }
 }
 impl DiagnosticTunes {
-    /// Read a bounded primary-key page without materializing descriptions or
-    /// values. The extra row discloses truncation without scanning the library.
+    /// Read one bounded snapshot page without descriptions. A selection lookup
+    /// on the service thread needs only identity and name.
     pub fn read(self, selected: Option<&str>) -> Result<(Vec<TuneMetadata>, bool)> {
         const LIMIT: usize = 64;
         let filter = if selected.is_some() {
@@ -289,9 +289,14 @@ impl DiagnosticTunes {
         } else {
             ""
         };
+        let values = if selected.is_some() {
+            "NULL"
+        } else {
+            "values_json"
+        };
         let mut query = self.0.prepare(&format!(
             "SELECT configuration_id,name,package_name,package_version,schema_fingerprint,wire_signature,
-             (SELECT count(*) FROM json_each(values_json))
+             {values}
              FROM refloat_configuration {filter} ORDER BY configuration_id LIMIT {}", LIMIT + 1))?;
         let mut rows = query.query(rusqlite::params_from_iter(selected))?;
         let mut items = Vec::new();
@@ -308,14 +313,24 @@ impl DiagnosticTunes {
                     schema_fingerprint: row.get(4)?,
                     wire_signature: row.get(5)?,
                 },
-                value_count: row.get(6)?,
+                values: if selected.is_some() {
+                    TuneValues::new()
+                } else {
+                    let bytes = row.get_ref(6)?.as_str().map_err(|_| Error::InvalidInput)?;
+                    if bytes.len() > limits::MAX_TUNE_VALUES_BYTES {
+                        return Err(Error::InvalidInput);
+                    }
+                    let values: TuneValues =
+                        serde_json::from_str(bytes).map_err(|_| Error::InvalidInput)?;
+                    if !(1..=codec::MAX_FIELDS).contains(&values.len()) {
+                        return Err(Error::InvalidInput);
+                    }
+                    values
+                },
             };
             validate_id(&item.id)?;
             validate_text(&item.name, None)?;
             item.identity.validate()?;
-            if !(1..=codec::MAX_FIELDS).contains(&item.value_count) {
-                return Err(Error::InvalidInput);
-            }
             items.push(item);
         }
         Ok((items, false))

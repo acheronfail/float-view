@@ -64,7 +64,7 @@ describe('request failure reporting', () => {
   });
 });
 
-it('captures HTTP/body failures without private text and ignores deliberately cancelled reads', async () => {
+it('captures HTTP/body failure details and ignores deliberately cancelled reads', async () => {
   const { requestFailures, reportSessionRequestFailure } = await import('./request-failures');
   const sent: unknown[] = [];
   const detach = requestFailures.attach(async (failure) => {
@@ -72,9 +72,9 @@ it('captures HTTP/body failures without private text and ignores deliberately ca
   });
   await expect(
     reportSessionRequestFailure(async () => {
-      throw new Error('PRIVATE /path token tune');
+      throw new Error('Read failed token=PRIVATE');
     })
-  ).rejects.toThrow('PRIVATE');
+  ).rejects.toThrow('Read failed');
   const controller = new AbortController();
   controller.abort();
   await expect(
@@ -83,7 +83,14 @@ it('captures HTTP/body failures without private text and ignores deliberately ca
     }, controller.signal)
   ).rejects.toBeDefined();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(sent).toEqual([{ category: 'request', feature: 'sessions', line: null, column: null }]);
+  expect(sent).toMatchObject([
+    {
+      category: 'request',
+      feature: 'sessions',
+      message: 'Read failed [redacted]',
+      stack: expect.stringContaining('Read failed'),
+    },
+  ]);
   expect(JSON.stringify(sent)).not.toContain('PRIVATE');
   detach();
 });

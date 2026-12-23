@@ -1,6 +1,6 @@
 import type { DiagnosticUiError } from './contract';
+import { errorDetails } from './ui-errors';
 
-/** Receives only closed categories. Never accepts an Error, payload, URL or identifier. */
 export class RequestFailureReporter {
   private readonly queue: DiagnosticUiError[] = [];
   private sender: ((failure: DiagnosticUiError) => Promise<unknown>) | null = null;
@@ -18,14 +18,14 @@ export class RequestFailureReporter {
     };
   }
 
-  record(category: 'request' | 'protocol', feature: DiagnosticUiError['feature'] = 'app') {
+  record(category: 'request' | 'protocol', feature: DiagnosticUiError['feature'] = 'app', error?: unknown) {
     if (this.now() - this.windowStart >= 60_000) {
       this.windowStart = this.now();
       this.count = 0;
     }
     if (this.count >= 10 || this.queue.length >= 10) return;
     this.count++;
-    this.queue.push({ category, feature, line: null, column: null });
+    this.queue.push({ category, feature, line: null, column: null, ...errorDetails(error) });
     this.flush();
   }
 
@@ -58,7 +58,7 @@ export async function reportSessionRequestFailure<T>(action: () => Promise<T>, s
   try {
     return await action();
   } catch (error) {
-    if (!signal?.aborted) requestFailures.record('request', 'sessions');
+    if (!signal?.aborted) requestFailures.record('request', 'sessions', error);
     throw error;
   }
 }

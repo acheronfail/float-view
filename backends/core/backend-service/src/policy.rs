@@ -935,6 +935,11 @@ impl BackendService {
             reconnect_attempt: 0,
             selected_can_id: None,
         });
+        self.diagnostics.connection_attempt(
+            self.policy.exchange.now,
+            self.policy.exchange.epoch,
+            self.policy.active.as_ref().expect("just connected"),
+        );
         self.policy.ble.begin(generation);
         self.policy.exchange.push(Effect::Connect {
             generation,
@@ -1290,6 +1295,11 @@ impl BackendService {
                     a.reconnect_attempt += 1;
                     a.generation = self.policy.exchange.id()?;
                     a.state = LinkState::Connecting;
+                    self.diagnostics.connection_attempt(
+                        self.policy.exchange.now,
+                        self.policy.exchange.epoch,
+                        a,
+                    );
                     self.policy.ble.begin(a.generation);
                     self.policy.exchange.push(Effect::Connect {
                         generation: a.generation,
@@ -2332,6 +2342,16 @@ mod tests {
         for saved in [false, true] {
             let mut t = Test::new();
             t.discover();
+            t.service.policy.devices.insert(
+                "nearby".into(),
+                Device {
+                    id: "nearby".into(),
+                    name: Some("Scan only".into()),
+                    rssi: None,
+                    seen: 3,
+                    epoch: 0,
+                },
+            );
             let revision = t.service.catalog_revision();
             t.service.connect("test-device", saved).unwrap();
             let generation = t.service.policy.active.as_ref().unwrap().generation;
@@ -2356,6 +2376,19 @@ mod tests {
                 .unwrap();
             assert!(!preview.complete);
             assert!(preview.summary.contains("Excludes routes"));
+            assert!(!preview.summary.contains("test-device"));
+            let (transfer, _) = t.service.diagnostic_export(1, &preview.report_id).unwrap();
+            let path = t.service.present_export(1, transfer, 0).unwrap();
+            let mut zip = zip::ZipArchive::new(std::fs::File::open(path).unwrap()).unwrap();
+            let manifest: serde_json::Value =
+                serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+            assert!(!manifest.to_string().contains("Scan only"));
+            let events = std::io::read_to_string(zip.by_name("events.jsonl").unwrap()).unwrap();
+            assert!(!events.contains("nearby"));
+            let device = &manifest["incident"]["lastConnectionAttempt"]["detail"]["bluetooth"];
+            assert_eq!(device["identifier"], "test-device");
+            assert_eq!(device["advertisedName"], "Board");
+            t.service.finish_presentation(transfer).unwrap();
         }
     }
     #[test]

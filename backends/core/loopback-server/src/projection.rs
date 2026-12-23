@@ -136,16 +136,7 @@ pub fn state(facts: &Snapshot, revision: u64, catalog_revision: u64) -> Value {
         "sessionOperation":facts.maintenance.as_ref().map(maintenance)})
 }
 pub fn error(failure: &Failure) -> Value {
-    let message = match failure {
-        Failure::InvalidRequest => "Request is invalid",
-        Failure::InvalidState => "Backend state does not permit the operation",
-        Failure::PermissionRequired => "Permission is required",
-        Failure::NotFound => "Resource was not found",
-        Failure::Conflict => "Resource revision changed",
-        Failure::Unavailable => "Backend service is unavailable",
-        Failure::Internal => "Backend operation failed",
-    };
-    json!({"code":failure,"message":message})
+    json!({"code":failure,"message":failure.message()})
 }
 pub fn identity(summary: &ConfigurationSummary) -> Option<Value> {
     Some(

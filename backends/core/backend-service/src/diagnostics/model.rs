@@ -1,4 +1,4 @@
-//! Closed diagnostic vocabulary: never serialize peer text or Error objects.
+//! Typed diagnostic vocabulary. Free text is limited to specific evidence.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -58,7 +58,7 @@ vocabulary!(Kind {
     Failure => "failure", Request => "request", BleWriteStart => "ble_write_start", BleWrite => "ble_write",
     Recording => "recording", Sample => "sample", Summary => "summary", UiDelivery => "ui_delivery",
     TelemetryGap => "telemetry_gap", Discontinuity => "clock_or_sequence_discontinuity",
-    RideMarker => "ride_marker", UiError => "ui_error", Bluetooth => "bluetooth", Discovery => "discovery"
+    Device => "bluetooth_device", RideMarker => "ride_marker", UiError => "ui_error", Bluetooth => "bluetooth", Discovery => "discovery"
 });
 vocabulary!(Reason {
     CalibrationComplete => "calibration_complete", Calibration => "calibration_failure", BackendRequest => "backend_request_failure", Manual => "manual", Configuration => "configuration_failure", Protocol => "protocol_failure",
@@ -364,6 +364,20 @@ pub fn fingerprint_valid(s: &str) -> bool {
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
+pub enum Detail {
+    #[serde(rename = "bluetooth")]
+    Device {
+        identifier: String,
+        #[serde(rename = "advertisedName")]
+        advertised_name: Option<String>,
+    },
+    #[serde(rename = "message")]
+    Message(String),
+    #[serde(rename = "stack")]
+    Stack(String),
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Record {
     #[serde(default)]
     pub run: u64,
@@ -374,11 +388,28 @@ pub struct Record {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<Content>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Detail>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selection: Option<super::evidence::Selection>,
 }
 impl Record {
     pub fn valid(&self) -> bool {
         self.facts.len() <= 32
+            && self.detail.as_ref().is_none_or(|detail| match detail {
+                Detail::Device {
+                    identifier,
+                    advertised_name,
+                } => {
+                    self.kind == Kind::Device
+                        && crate::policy::checked_device(identifier, advertised_name.as_deref())
+                            .is_ok()
+                }
+                Detail::Message(value) => {
+                    matches!(self.kind, Kind::UiError | Kind::ApiRequestFailure)
+                        && value.len() <= 256
+                }
+                Detail::Stack(value) => self.kind == Kind::UiError && value.len() <= 256,
+            })
             && self
                 .selection
                 .as_ref()
@@ -453,7 +484,7 @@ impl Incident {
                 .connections
                 .iter()
                 .all(super::evidence::Connection::valid)
-            && self.context.len() <= 3
+            && self.context.len() <= 4
             && self.context.iter().all(Record::valid)
             && self.events.len() <= 768
             && self.events.iter().all(Record::valid)
@@ -467,6 +498,8 @@ pub struct UiError {
     pub feature: Feature,
     pub line: Option<u32>,
     pub column: Option<u32>,
+    pub message: Option<String>,
+    pub stack: Option<String>,
 }
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]

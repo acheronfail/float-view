@@ -104,12 +104,22 @@ Diagnostic journal and incident files SHALL occupy at most 8 MiB, retain at most
 
 ### Requirement: Privacy by construction
 
-Diagnostics SHALL use bounded fields and classified payloads. Only classified discovery payloads SHALL retain raw hardware UUIDs, firmware text and CAN forwarding headers. Diagnostics SHALL exclude coordinates, traveled routes, Bluetooth identifiers, credentials, paths and raw errors. Board and Tune IDs, custom board names and saved Tune names are permitted. Exports SHALL use report-local correlation and relative times. Sharing SHALL be manual.
+Diagnostics SHALL use bounded fields, relative times and report-local correlation. Only classified discovery payloads SHALL retain raw hardware UUIDs, firmware text and CAN headers. Diagnostics SHALL exclude routes, coordinates, credentials and private filesystem paths. They SHALL retain available error messages and stacks, Bluetooth identifiers and advertised names for connection attempts, board and Tune IDs and names. Sharing SHALL be manual.
+
+#### Scenario: Connection attempt fails
+
+- **WHEN** a connection fails before controller identification
+- **THEN** diagnostics retain the attempted device identifier and available advertised name, excluding devices seen only in scans
+
+#### Scenario: Error details
+
+- **WHEN** an exception includes a stack with application URLs and a launch token
+- **THEN** bounded message and stack details including application source locations survive export with token values removed
 
 #### Scenario: Adversarial private values
 
-- **WHEN** Bluetooth names, OS errors, frontend errors or location-bearing or unclassified protocol responses contain private sentinel strings, coordinates, credentials or control characters
-- **THEN** neither local diagnostic records, prepared summary, ZIP, filename nor GitHub URL contains those values
+- **WHEN** errors include credential parameters, private paths or GPS coordinates, or a location-bearing or unclassified packet contains private data
+- **THEN** those values are excluded from diagnostic records, prepared summaries, ZIPs, filenames and GitHub links
 
 #### Scenario: Useful hardware model
 
@@ -172,7 +182,7 @@ The export flow SHALL automatically prepare an immutable report for the current 
 
 ### Requirement: Single-button reporting
 
-Settings and error surfaces SHALL share one desktop and touch export control without a visible preview, incident picker or additional controls. Export text SHALL disclose saved board and Tune names and identifiers, discovery identifiers, firmware details, privacy exclusions, manual GitHub attachment and public visibility. Reports SHALL disclose capture limits. The backend SHALL support clearing diagnostic data while preserving product data, active native file presentation and external copies.
+Settings and error surfaces SHALL share a single desktop and touch export control without a preview or incident picker. Disclose board, Tune and Bluetooth names and IDs, Tune values, discovery IDs, firmware details, error messages and stacks, exclusions and manual public GitHub attachment. Reports SHALL disclose capture limits. The backend SHALL support clearing diagnostics while preserving product data, active file presentation and external copies.
 
 #### Scenario: Primary pointer and keyboard activation
 
@@ -214,7 +224,7 @@ Diagnostic storage and ZIP manifests SHALL use version 2 independently of owned 
 
 ### Requirement: Explain configuration operation failures
 
-Configuration and control diagnostics SHALL retain admission, completion and rejection context: failure layer/category, authoritative write blocker, readiness, pending work, revision and identity match facts, and transport/application correlation when available. Context SHALL be captured at the operation boundary with permitted technical contents, excluding device identities and raw errors. Public error behavior and mutation authorization SHALL remain unchanged.
+Configuration and control diagnostics SHALL retain admission, completion and rejection context: failure layer/category, authoritative write blocker, readiness, pending work, revision and identity match facts, and transport/application correlation when available. Context SHALL be captured at the operation boundary with permitted technical contents, subject to Privacy by construction. Public error behavior and mutation authorization SHALL remain unchanged.
 
 #### Scenario: Rejected configuration write
 
@@ -248,7 +258,12 @@ Configuration and control diagnostics SHALL retain admission, completion and rej
 
 ### Requirement: Trace Tune review decisions
 
-Diagnostics SHALL record bounded Tune confirmation starts, reasons for stopping or invalidation, submission and outcome, and recovery match results using only closed events. Unavailable selections SHALL identify failed checks even without submission. Reports SHALL exclude saved Tune values, descriptions and arbitrary input text.
+Diagnostics SHALL record bounded Tune confirmation starts, reasons for stopping or invalidation, submission and outcome, and recovery match results using only closed events. Unavailable selections SHALL identify failed checks even without submission. Reports SHALL include the saved values of listed Tunes under configuration text redaction rules and exclude descriptions and unrelated input text.
+
+#### Scenario: Compare a saved Tune with current settings
+
+- **WHEN** a report is prepared with saved Tunes
+- **THEN** the report includes their field values as of preparation, independently of compatibility, and discloses clipping or unavailable data
 
 #### Scenario: Late recovery
 

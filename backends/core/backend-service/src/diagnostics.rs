@@ -19,6 +19,11 @@ use std::{
 };
 use store::Sink;
 
+enum Payload {
+    Content(Content),
+    Detail(Detail),
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct UiReport {
@@ -235,16 +240,16 @@ impl Diagnostics {
         data: Value,
         persist: bool,
     ) {
-        self.event_with_content(now, epoch, event, data, persist, None);
+        self.event_with_payload(now, epoch, event, data, persist, None);
     }
-    fn event_with_content(
+    fn event_with_payload(
         &mut self,
         now: u64,
         epoch: i64,
         event: &'static str,
         data: Value,
         persist: bool,
-        content: Option<Content>,
+        payload: Option<Payload>,
     ) {
         let Some(kind) = Kind::parse(event) else {
             return;
@@ -332,6 +337,11 @@ impl Diagnostics {
                 }
             }
         }
+        let (content, detail) = match payload {
+            Some(Payload::Content(c)) => (Some(c), None),
+            Some(Payload::Detail(d)) => (None, Some(d)),
+            None => (None, None),
+        };
         let record = Record {
             run: self.run,
             sequence: self.sequence,
@@ -339,6 +349,7 @@ impl Diagnostics {
             kind,
             facts,
             content,
+            detail,
             selection: None,
         };
         self.retain_record(record, epoch, persist);
@@ -365,7 +376,10 @@ impl Diagnostics {
         {
             self.ring.pop_front();
         }
-        if matches!(kind, Kind::Metadata | Kind::Native | Kind::Bluetooth) {
+        if matches!(
+            kind,
+            Kind::Metadata | Kind::Native | Kind::Bluetooth | Kind::Device
+        ) {
             self.context.insert(kind, record.clone());
         }
         let encoded = serde_json::to_string(&record).unwrap_or_default();
@@ -402,6 +416,8 @@ impl Diagnostics {
             || matches!(
                 kind,
                 Kind::TuneReview
+                    | Kind::UiError
+                    | Kind::Device
                     | Kind::CalibrationOutcome
                     | Kind::ConfigurationOperation
                     | Kind::ConfigurationFailure
@@ -660,17 +676,18 @@ impl BackendService {
             return;
         }
         // Method strings come from untrusted envelopes; retain only known API
-        // names, never parameters, peer text, IDs or formatted error messages.
+        // names and the same service message returned to the caller.
         let method = ApiMethod::parse(method).unwrap_or(ApiMethod::Unknown);
         self.record_configuration_contents(None);
         let now = self.policy.exchange.now;
         let epoch = self.policy.exchange.epoch;
-        self.diagnostics.event(
+        self.diagnostics.event_with_payload(
             now,
             epoch,
             "backend_request_failure",
             json!({"method": method, "code": failure}),
             true,
+            Some(Payload::Detail(Detail::Message(failure.message().into()))),
         );
         self.diagnostics
             .capture(now, epoch, "backend_request_failure", false);
@@ -1143,6 +1160,7 @@ mod tests {
         assert_eq!(records[0]["kind"], "backend_request_failure");
         assert_eq!(records[0]["facts"]["method"], "refloat.tune.apply");
         assert_eq!(records[4]["facts"]["code"], "conflict");
+        assert_eq!(records[4]["detail"]["message"], "Resource revision changed");
         assert_eq!(records[7]["facts"]["method"], "unknown");
         assert!(!serde_json::to_string(&records).unwrap().contains("PRIVATE"));
         assert_eq!(s.diagnostics.incidents.len(), 1);
@@ -2132,6 +2150,47 @@ mod tests {
     }
 
     #[test]
+    fn error_messages_and_frames_survive_export_without_private_values() {
+        let t = Temp::new();
+        let mut s = BackendService::open(&t.0).unwrap();
+        let frame = "at update (http://127.0.0.1:11011/app.js:41:19)\n";
+        let stack = format!("Error: failed\n{}{}", "🛹".repeat(80), frame.repeat(12));
+        let mut error = UiError {
+            category: UiCategory::Exception,
+            feature: Feature::App,
+            line: Some(41),
+            column: Some(19),
+            message: Some("🛹".repeat(513)),
+            stack: Some(stack.clone()),
+        };
+        assert!(matches!(
+            s.diagnostic_ui_error(1, error.clone()),
+            Err(Failure::InvalidRequest)
+        ));
+        assert!(s.diagnostics.incidents.is_empty());
+        error.message = Some("Failed ws://127.0.0.1/api/ws?token=PRIVATE /home/PRIVATE/map".into());
+        s.diagnostic_ui_error(1, error).unwrap();
+        let work = s.begin_diagnostic_report(1, Some("1")).unwrap();
+        let (m, events) = read_report(&mut s, work);
+        let events = &events[..m["incident"]["eventCount"].as_u64().unwrap() as usize];
+        assert_eq!(events[0]["facts"]["line"], 41);
+        assert!(
+            events[0]["detail"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("Failed ws://127.0.0.1/api/ws")
+        );
+        assert_eq!(
+            events
+                .iter()
+                .filter_map(|e| e["detail"]["stack"].as_str())
+                .collect::<String>(),
+            stack
+        );
+        assert!(s.diagnostics.incidents[0].valid());
+    }
+
+    #[test]
     fn clipped_gap_keeps_identity_riding_selection_and_frozen_tune_checks() {
         use float_view_application_runtime::coordinator::compatibility::AUDITED_SCHEMAS;
         let t = Temp::new();
@@ -2143,7 +2202,7 @@ mod tests {
             .unwrap();
         // Synthetic metadata only. No private library or recording is needed.
         let insert = |id: &str, name: &str, version: &str, fingerprint: &str, signature: u32| {
-            db.execute(r#"INSERT INTO refloat_configuration VALUES (?,1,?,'PRIVATE-description','refloat',?,?,?, '{"PRIVATE-value":1}',1,1)"#,
+            db.execute(r#"INSERT INTO refloat_configuration VALUES (?,1,?,'PRIVATE-description','refloat',?,?,?, '{"kp":{"type":"double","value":4.25},"text":{"type":"string","value":"PRIVATE-value"}}',1,1)"#,
                 rusqlite::params![id,name,version,fingerprint,signature]).unwrap();
         };
         insert(
@@ -2178,8 +2237,11 @@ mod tests {
         s.report_unavailable_tune("b", SelectionBlock::NotListed);
         s.report_unavailable_tune("PRIVATE-lookup", SelectionBlock::NotListed);
         let work = s.begin_diagnostic_report(1, Some("1")).unwrap();
-        db.execute("UPDATE refloat_configuration SET name='PRIVATE-later'", [])
-            .unwrap();
+        db.execute(
+            "UPDATE refloat_configuration SET name='PRIVATE-later', values_json='{}'",
+            [],
+        )
+        .unwrap();
         let (m, events) = read_report(&mut s, work);
         let old = &m["incident"];
         assert_eq!(old["reason"], "telemetry_gap");
@@ -2215,6 +2277,9 @@ mod tests {
         assert_eq!(tunes["included"], 4);
         let items = &tunes["items"];
         assert_eq!(items[0]["name"], "Test red");
+        assert_eq!(items[0]["values"]["kp"], 4.25);
+        assert_eq!(items[1]["values"]["kp"], 4.25);
+        assert_eq!(items[0]["values"]["text"]["redacted"], true);
         assert_eq!(items[0]["auditedFingerprintAlias"], true);
         assert_eq!(
             items[1]["reasons"],
@@ -2261,7 +2326,7 @@ mod tests {
         db.execute(
             r#"WITH RECURSIVE ids(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM ids WHERE x<65)
           INSERT INTO refloat_configuration SELECT printf('tune-%03d',x),1,'Preset',NULL,'refloat',
-          '1.3.2-PRIVATE',?,421162011,'{"kp":1}',1,1 FROM ids"#,
+          '1.3.2-PRIVATE',?,421162011,'{"kp":{"type":"integer","value":1}}',1,1 FROM ids"#,
             ["a".repeat(64)],
         )
         .unwrap();

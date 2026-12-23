@@ -1,4 +1,9 @@
-import { tuneReviewEvents, tuneSelectionBlocks } from '../src/lib/backend/contract.ts';
+import {
+  MAX_DIAGNOSTIC_MESSAGE_BYTES,
+  MAX_DIAGNOSTIC_STACK_BYTES,
+  tuneReviewEvents,
+  tuneSelectionBlocks,
+} from '../src/lib/backend/contract.ts';
 import type {
   DiagnosticIncident,
   DiagnosticPreview,
@@ -133,7 +138,7 @@ export class MockDiagnostics {
       const complete = !incident || now - incident.created >= 10_000;
       const preview = {
         reportId,
-        summary: `Float View diagnostic report ${reportId}\nBuild: mock\nReason: ${incident?.reason ?? 'manual'}\nComplete capture: ${complete}\nController/motor/battery: unknown\n\nIncludes structured connection, protocol, lifecycle and timing facts.\nIncludes current context, saved board and tune names and IDs, configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, Bluetooth identifiers, credentials, raw errors and unclassified or location-bearing packets.\n`,
+        summary: `Float View diagnostic report ${reportId}\nBuild: mock\nReason: ${incident?.reason ?? 'manual'}\nComplete capture: ${complete}\nController/motor/battery: unknown\n\nIncludes structured connection, protocol, lifecycle and timing facts.\nIncludes current context, attempted Bluetooth device identifiers and advertised names, error messages and stacks, saved tune values, saved board and tune names and IDs, configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, credentials and unclassified or location-bearing packets.\n`,
         complete,
         clipped: false,
         droppedRecords: 0,
@@ -159,7 +164,12 @@ export class MockDiagnostics {
     if (method === 'diagnostics.uiError') {
       const e = params as unknown as DiagnosticUiError;
       if (
-        !only('category', 'feature', 'line', 'column') ||
+        !only('category', 'feature', 'line', 'column', 'message', 'stack') ||
+        (e.message != null &&
+          (typeof e.message !== 'string' ||
+            new TextEncoder().encode(e.message).length > MAX_DIAGNOSTIC_MESSAGE_BYTES)) ||
+        (e.stack != null &&
+          (typeof e.stack !== 'string' || new TextEncoder().encode(e.stack).length > MAX_DIAGNOSTIC_STACK_BYTES)) ||
         !['exception', 'rejection', 'protocol', 'request'].includes(e.category) ||
         !['app', 'connection', 'configuration', 'sessions', 'storage'].includes(e.feature) ||
         ['line', 'column'].some(

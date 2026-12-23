@@ -88,7 +88,7 @@ export class ApiClient {
       // Error envelopes are already recorded centrally by the backend. Capture
       // failures without a valid backend response here, even when callers catch them.
       if (!diagnostic && !(error instanceof ApiRequestError)) {
-        this.failureReporter.record(error instanceof ApiProtocolError ? 'protocol' : 'request');
+        this.failureReporter.record(error instanceof ApiProtocolError ? 'protocol' : 'request', 'app', error);
       }
       throw error;
     }

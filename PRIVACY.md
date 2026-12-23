@@ -80,15 +80,22 @@ reports can include app and firmware details, connection events, error categorie
 timing, configuration values, non-location telemetry and selected VESC packets.
 Discovery packets preserve controller and battery management system (BMS)
 UUIDs, firmware text and CAN IDs. The same hardware identifier can appear in
-multiple reports. Reports may also include persistent board and tune IDs, custom
-board names, saved tune names, compatibility checks and configuration field names.
-The saved tune library's values and descriptions are excluded. Review names
-before attaching a ZIP to a public issue.
+multiple reports. Logs include Bluetooth identifiers and available advertised
+names for devices Float View tries to connect to, including failed attempts.
+Devices seen only during a scan are excluded. Reports can include persistent
+board and tune IDs, custom board names, saved tune names and values, compatibility
+checks and configuration field names. Tune descriptions are excluded and
+nonempty configuration text is masked.
 
-Logs exclude recorded routes, coordinates, Bluetooth identifiers and advertised names,
-credentials and raw exception messages or stacks. Float View retains up to ten
-incidents for up to seven days, with an 8 MiB limit for the journal and incidents
-combined. Older incidents may expire sooner to stay within storage limits.
+Logs can contain error messages and stack traces, including app URLs and source
+locations. Float View excludes recorded routes and location fields and filters
+recognizable coordinates, credentials and private filesystem paths from error
+text. Messages and device names may still contain personal information. Review
+the ZIP before sharing it publicly.
+
+Float View retains up to ten incidents for up to seven days, with an 8 MiB
+limit for the journal and incidents combined. Older incidents may expire sooner
+to stay within storage limits.
 
 Settings → Help with a problem lets you save a troubleshooting ZIP using the system
 save/share interface. Float View never uploads reports automatically. You choose

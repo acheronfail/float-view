@@ -1790,12 +1790,13 @@ Authenticated `diagnostics.report` SHALL accept the existing timing summary, a s
 
 ### Requirement: Structured frontend error ingestion
 
-`diagnostics.uiError` SHALL accept only a closed error category, closed feature identifier and optional bounded numeric source positions defined in the contract, and return `Accepted`. Raw messages, stacks, URLs, DOM text and arbitrary objects SHALL be rejected. Ingestion SHALL be rate limited to ten reports per minute per client with bounded aggregate service admission and no error-reporting recursion.
+`diagnostics.uiError` SHALL accept a closed category and feature, optional numeric source positions and optional UTF-8 message (2,048 bytes) and stack (8,192 bytes), returning `Accepted`. Other fields, objects and oversize details SHALL be rejected. Ingestion SHALL retain ten reports per minute per client, bounded aggregate admission and no error-reporting recursion.
 
 #### Scenario: Error contains user content
 
-- **WHEN** a frontend exception includes a board name, route, URL, token or private text
-- **THEN** the frontend sends only the mapped category/feature/source positions and those private strings never enter the diagnostic request
+- **WHEN** a frontend exception or rejected promise includes a message and stack
+- **THEN** the client submits bounded text with sensitive values masked under the support diagnostic privacy rules, preserving application URLs, frames and source positions where available
+- **AND** the backend enforces bounds and privacy even on direct submissions
 
 #### Scenario: Reporting itself fails
 
@@ -1804,22 +1805,23 @@ Authenticated `diagnostics.report` SHALL accept the existing timing summary, a s
 
 ### Requirement: Central backend request failure capture
 
-Every failed authenticated control request SHALL record a closed operation name
-and stable error code and trigger a bounded diagnostic incident, including handled
-invalid-request, invalid-state, permission, not-found and conflict responses.
+Every failed authenticated control request SHALL trigger a bounded incident
+with a closed operation name, stable error code and service message. This
+includes handled invalid-request, invalid-state, permission, not-found and
+conflict responses.
 Unknown method names SHALL be represented as unknown. Diagnostic requests SHALL
 be excluded to prevent recursion. Session HTTP failures SHALL use fixed route
-categories. Neither parameters nor arbitrary error text SHALL be logged.
+categories. Request parameters and response bodies SHALL be excluded.
 
 #### Scenario: Handled tune failure
 
 - **WHEN** applying a saved tune returns an error that the frontend handles
-- **THEN** its operation and stable failure code enter diagnostic logs without tune identifiers or values
+- **THEN** its operation, stable failure code and message enter the failure event without request parameters
 
 #### Scenario: Missing backend response
 
 - **WHEN** a control request times out or loses its connection
-- **THEN** the frontend queues a closed failure category within ten pending/ten-per-minute limits, retries on ordinary requests or reconnect, and never reports diagnostic failures recursively
+- **THEN** the frontend queues a closed category with available error details within ten pending/ten-per-minute limits, retries on ordinary requests or reconnect, and never reports diagnostic failures recursively
 
 #### Scenario: Failure after incident completion
 

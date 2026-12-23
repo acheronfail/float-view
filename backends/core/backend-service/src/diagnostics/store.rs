@@ -604,6 +604,7 @@ mod tests {
             kind: Kind::Link,
             facts: Default::default(),
             content: None,
+            detail: None,
             selection: None,
         }
     }
