@@ -426,6 +426,15 @@ impl VescRequestScheduler {
         Ok(effects)
     }
 
+    /// Withdraw undispatched work only. An in-flight request still owns its
+    /// reply and deadline, even after its caller stops waiting.
+    pub fn cancel_queued(&mut self, matches: impl Fn(&ScheduledRequest) -> bool) -> Vec<Effect> {
+        self.queue
+            .extract_if(.., |p| matches(&p.request))
+            .map(|p| Self::completion(p.request, Completion::Cancelled))
+            .collect()
+    }
+
     pub fn cancel_matching(
         &mut self,
         selector: &CancellationSelector,

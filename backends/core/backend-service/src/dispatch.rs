@@ -1057,6 +1057,25 @@ impl BackendService {
         self.changed()?;
         Ok(reply)
     }
+    pub(crate) fn timeout_operation(&mut self, id: u64) -> Result<(), Failure> {
+        let expired_write = self
+            .pending
+            .get(&id)
+            .filter(|p| p.kind == PendingKind::Write)
+            .map(|p| c::Command::ExpireConfigurationWrite {
+                generation: c::Generation(p.application_generation),
+                started_ms: p.started_ms,
+                now_ms: self.policy.exchange.now,
+            });
+        self.record_operation_timeout(id);
+        self.finish_pending(id, Err(Failure::Unavailable));
+        // Process expiry before the OS fact that could release a queued write.
+        if let Some(command) = expired_write {
+            self.runtime_command(Command::Application(command))?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn finish_pending(&mut self, id: u64, result: Result<f::Completion, Failure>) {
         if let Some(pending) = self.pending.remove(&id) {
             if let Some(kind) = pending.diagnostic_kind {

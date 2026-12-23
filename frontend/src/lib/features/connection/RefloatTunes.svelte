@@ -209,7 +209,7 @@
     return () => {
       if (review && !review.dismissed) backendState.reportTuneEvent('review_closed');
       review = null;
-      finishRead?.(false);
+      settlement?.finish(false);
     };
   });
 
@@ -331,23 +331,31 @@
     }
   }
 
-  let finishRead = $state<((settled: boolean) => void) | null>(null);
+  type WaitingFor = 'read' | 'write' | 'applyTune';
+  let settlement = $state<{ operation: WaitingFor; finish: (settled: boolean) => void } | null>(null);
   const readPending = $derived(
     connection.refloatConfiguration?.pendingOperation === 'readCurrent' ||
       (!!review?.recovery && !connection.refloatConfiguration?.currentLoaded)
   );
   $effect(() => {
-    if (finishRead && (!readPending || !review || review.invalidated)) finishRead(true);
+    if (!settlement) return;
+    const { operation, finish } = settlement;
+    if (!review || review.invalidated) finish(false);
+    else if (operation === 'read') {
+      if (!readPending) finish(true);
+    } else if (review.dismissed || backendState.busy || targetChanged(review.target)) finish(false);
+    else if (connection.refloatConfiguration?.pendingOperation !== operation) finish(canCheckBoard);
   });
 
-  function waitForRead() {
+  function waitForSettlement(operation: WaitingFor) {
     return new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => finishRead?.(false), 1500);
-      finishRead = (settled) => {
+      const timer = setTimeout(() => finish(false), 1500);
+      function finish(settled: boolean) {
         clearTimeout(timer);
-        finishRead = null;
+        settlement = null;
         resolve(settled);
-      };
+      }
+      settlement = { operation, finish };
     });
   }
 
@@ -369,8 +377,8 @@
       return null;
     }
     if (pending.recovery !== checking) return null;
-    if (readPending && !(await waitForRead())) {
-      if (pending !== review) return null;
+    if (readPending && !(await waitForSettlement('read'))) {
+      if (pending !== review || pending.invalidated) return null;
       pending.recovery ??= 'read';
       applyError = 'The board is still busy. Read the current settings again.';
       backendState.reportTuneEvent('settle_timeout');
@@ -458,9 +466,13 @@
         pending.recovery = 'apply';
         current = null;
         applyError = checkMessage;
-        // Let a disconnect or pending-operation snapshot invalidate the preview.
-        // Recovery is a single fresh read. Never defer it across a reconnect.
+        // A failure can arrive before the snapshot clearing our write. Never
+        // wait through competing work or carry recovery across a reconnect.
         await tick();
+        const operation = connection.refloatConfiguration?.pendingOperation;
+        if (operation === 'write' || operation === 'applyTune') {
+          if (!(await waitForSettlement(operation))) return;
+        }
         if (review === pending && !pending.invalidated && !pending.dismissed && canCheckBoard && !backendState.busy) {
           await refreshReview(pending);
         }

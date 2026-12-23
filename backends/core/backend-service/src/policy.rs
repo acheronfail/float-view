@@ -366,7 +366,7 @@ impl BackendService {
             .map(|(id, _)| *id)
             .collect();
         for id in expired {
-            self.timeout_operation(id);
+            self.timeout_operation(id)?;
         }
         if self
             .policy
@@ -1261,7 +1261,7 @@ impl BackendService {
                             None,
                         )?;
                     } else {
-                        self.timeout_operation(request);
+                        self.timeout_operation(request)?;
                     }
                 }
             }

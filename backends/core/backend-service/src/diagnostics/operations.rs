@@ -329,13 +329,12 @@ impl BackendService {
         }
     }
 
-    pub(crate) fn timeout_operation(&mut self, id: u64) {
+    pub(crate) fn record_operation_timeout(&mut self, id: u64) {
         if let Some(p) = self.pending.get(&id)
             && let Some(kind) = p.diagnostic_kind
         {
             self.operation_event(json!({"kind":kind,"operation":id,"application_generation":p.application_generation}), "timeout", Some("request_timeout"));
         }
-        self.finish_pending(id, Err(Failure::Unavailable));
     }
 
     pub(crate) fn cancel_operation(&mut self, id: u64, reason: &'static str) {

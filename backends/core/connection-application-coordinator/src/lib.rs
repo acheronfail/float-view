@@ -353,6 +353,11 @@ pub enum Command {
         action: BmsConfigurationAction,
         now_ms: u64,
     },
+    ExpireConfigurationWrite {
+        generation: Generation,
+        started_ms: u64,
+        now_ms: u64,
+    },
     WriteConfiguration {
         generation: Generation,
         mutation: mutation::ConfigurationMutation,
@@ -811,6 +816,7 @@ impl ConnectionApplicationCoordinator {
             | Command::ShutdownController { now_ms, .. }
             | Command::ReadConfiguration { now_ms, .. }
             | Command::BmsConfiguration { now_ms, .. }
+            | Command::ExpireConfigurationWrite { now_ms, .. }
             | Command::WriteConfiguration { now_ms, .. }
             | Command::UpdateSettings { now_ms, .. }
             | Command::Refresh { now_ms, .. }
@@ -898,6 +904,26 @@ impl ConnectionApplicationCoordinator {
                 action,
                 now_ms,
             } => self.configure_bms(generation, action, now_ms),
+            Command::ExpireConfigurationWrite {
+                generation,
+                started_ms,
+                now_ms,
+            } => {
+                let mut effects = Vec::new();
+                if self.generation == generation && self.configuration_token.is_some() {
+                    // The single configuration lease enqueues its write synchronously
+                    // at admission. Never cancel a verification read or a newer lease.
+                    let cancelled = self.scheduler.cancel_queued(|request| {
+                        request.enqueued_at_ms == started_ms
+                            && matches!(
+                                request.context,
+                                scheduler::RequestContext::RefloatConfigurationWrite { .. }
+                            )
+                    });
+                    self.process_scheduler(cancelled, now_ms, 1, &mut effects)?;
+                }
+                Ok(effects)
+            }
             Command::WriteConfiguration {
                 generation,
                 mutation,

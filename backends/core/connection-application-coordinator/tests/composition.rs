@@ -299,8 +299,7 @@ fn scanning_with_configuration(test_version: u8) -> (ConnectionApplicationCoordi
     (coordinator, lighting_timer)
 }
 
-#[test]
-fn a_tune_queued_during_discovery_waits_for_both_replies_and_verifies_once() {
+fn queue_tune_during_discovery() -> ConnectionApplicationCoordinator {
     let (mut c, _) = scanning_with_configuration(0);
     let snapshot = c.snapshot();
     let generation = snapshot.generation;
@@ -323,6 +322,41 @@ fn a_tune_queued_during_discovery_waits_for_both_replies_and_verifies_once() {
         })
         .unwrap();
     assert!(!queued.iter().any(|e| matches!(e, Effect::Write(_))));
+    c
+}
+
+#[test]
+fn expired_tune_releases_its_lease_without_writing_when_discovery_finishes() {
+    let mut c = queue_tune_during_discovery();
+    let generation = c.snapshot().generation;
+    let expire = |started_ms| Command::ExpireConfigurationWrite {
+        generation,
+        started_ms,
+        now_ms: 7_100,
+    };
+    assert!(c.apply(expire(99)).unwrap().is_empty());
+    assert!(c.snapshot().mutations.pending.is_some());
+    let expired = c.apply(expire(100)).unwrap();
+    assert!(expired.iter().any(|e| matches!(e, Effect::Mutation(MutationEvent::Failed { token, .. }) if token.kind == PendingKind::TuneApply)));
+    assert!(c.snapshot().mutations.pending.is_none());
+    assert!(c.snapshot().configuration.pending.is_none());
+    assert!(c.apply(expire(100)).unwrap().is_empty());
+    let done = receive(&mut c, vec![62], 8_500);
+    assert!(
+        !done
+            .iter()
+            .any(|e| matches!(e, Effect::Write(r) if r.payload[0] == 95))
+    );
+    let timings = c.take_request_timings();
+    let mut writes = timings.iter().filter(|r| r.stage == Some("write_ack"));
+    assert_eq!(writes.next().unwrap().outcome, "cancelled");
+    assert!(writes.next().is_none());
+}
+
+#[test]
+fn a_tune_queued_during_discovery_waits_for_both_replies_and_verifies_once() {
+    let mut c = queue_tune_during_discovery();
+    let generation = c.snapshot().generation;
     let observation = c
         .apply(Command::Refresh {
             generation,
@@ -334,6 +368,16 @@ fn a_tune_queued_during_discovery_waits_for_both_replies_and_verifies_once() {
     assert!(!scan.iter().any(|e| matches!(e, Effect::Write(_))));
     let dispatch = receive(&mut c, dynamic_idle_payload(), 630);
     assert_eq!(write(&dispatch).payload[..2], [95, 0]);
+    // Expiry once dispatched must leave the acknowledgement and verification intact.
+    assert!(
+        c.apply(Command::ExpireConfigurationWrite {
+            generation,
+            started_ms: 100,
+            now_ms: 640,
+        })
+        .unwrap()
+        .is_empty()
+    );
     assert_eq!(write(&receive(&mut c, vec![95], 1500)).payload, [93, 0]);
     let done = receive(&mut c, configuration_readback_response_1_2_3(), 1600);
     assert!(done.iter().any(|e| matches!(e, Effect::Mutation(MutationEvent::Confirmed(token)) if token.kind == PendingKind::TuneApply)));

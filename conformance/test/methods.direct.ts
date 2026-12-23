@@ -1,3 +1,4 @@
+import type { RefloatConfigurationSchemaPage } from '../../frontend/src/lib/backend/contract.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ambiguousThor, composeBoard, composeInteractiveBoard, directThor } from '../fixture/boards.ts';
@@ -156,8 +157,8 @@ test('direct: writable Refloat settings and tune readback', { timeout: 150_000 }
   });
 });
 
-test('direct: live samples continue during slow auxiliary CAN discovery', async () => {
-  const board = composeInteractiveBoard({
+function slowScanBoard() {
+  return composeInteractiveBoard({
     advertisedName: 'Slow scan',
     topology: 'direct',
     controllers: [{ alias: 'Motor', firmware: '6.05', refloat: '1.2.1', uuid: thor300.uuid, canId: 1 }],
@@ -165,6 +166,10 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
     canPingIds: [canonicalCanBms.canId!],
     bmsNodes: [canonicalCanBms],
   });
+}
+
+test('direct: live samples continue during slow auxiliary CAN discovery', async () => {
+  const board = slowScanBoard();
   const delay = 2600;
   let scanStarted = 0;
   let duringScan = 0;
@@ -193,6 +198,56 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
     await client.waitForState((s) => s.activeConnection?.bms.status === 'attached');
     const current = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
     assert.equal(current.identity.packageVersion, '1.2.1');
+  });
+});
+
+test('direct: a Tune that times out behind a CAN scan never reaches the board', async () => {
+  let scanning = false;
+  let writes = 0;
+  const target = makeDirectTarget({
+    board: slowScanBoard(),
+    onSpeech: noSpeech,
+    responseDelayMs(kind) {
+      if (kind === 'can-ping') {
+        scanning = true;
+        return 8500;
+      }
+      if (kind === 'refloat-configuration-write') writes++;
+      return 0;
+    },
+  });
+  await withClient(target, async (client) => {
+    await connect(client);
+    await client.waitForState((s) => scanning && !!s.activeConnection?.refloatConfiguration?.currentLoaded);
+    const current = await client.request('refloat.configuration.read', { source: 'current', refresh: false });
+    const values: typeof current.values = {};
+    let cursor: string | null = null;
+    do {
+      const page: RefloatConfigurationSchemaPage = await client.request('refloat.configuration.schema', { cursor });
+      for (const field of page.fields) if (field.tunable) values[field.name] = current.values[field.name]!;
+      cursor = page.nextCursor;
+    } while (cursor);
+    assert.ok(values.kp?.type === 'double');
+    values.kp = { type: 'double', value: values.kp.value + 1 };
+    const tune = await client.request('refloat.tune.create', {
+      name: 'Expired Tune',
+      description: null,
+      identity: current.identity,
+      sourceRevision: current.revision,
+      values,
+    });
+    await assert.rejects(
+      client.request('refloat.tune.apply', {
+        tuneId: tune.tuneId,
+        expectedRevision: tune.revision,
+        baseRevision: current.revision,
+      }),
+      (error) => error instanceof ConformanceError && error.error.code === 'unavailable'
+    );
+    await client.waitForState((s) => s.activeConnection?.bms.status === 'attached');
+    const after = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
+    assert.equal(writes, 0);
+    assert.deepEqual(after.values, current.values);
   });
 });
 

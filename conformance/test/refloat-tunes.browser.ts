@@ -828,6 +828,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         let reads = 0;
         let recovery: 'fail' | 'previous' | 'different' | 'disconnect' | 'target' | 'busy' = 'fail';
         let busy = false;
+        let holdWrite = false;
+        let delayWrite = false;
         const events: string[] = [];
         let pendingReply = 0;
         await context.routeWebSocket('**/api/ws?*', (socket) => {
@@ -839,6 +841,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             const config = message.data.activeConnection.refloatConfiguration;
             if (reconnecting) message.data.activeConnection.state = 'reconnecting';
             if (holdRead) config.pendingOperation = 'readCurrent';
+            if (holdWrite) config.pendingOperation = 'write';
             if (busy) config.pendingOperation = 'readDefault';
             if (lostCurrent) {
               config.currentLoaded = false;
@@ -848,7 +851,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             socket.send(JSON.stringify(message));
           }
           function unavailable(id: number) {
-            lostCurrent = true;
+            lostCurrent = !holdWrite;
             publish();
             socket.send(
               JSON.stringify({ id, error: { code: 'unavailable', message: 'Backend service is unavailable' } })
@@ -896,6 +899,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             }
             if (request.method === 'refloat.tune.apply') {
               applies++;
+              holdWrite = delayWrite;
               failRead = recovery === 'fail';
               differentValues = recovery === 'different';
               reconnecting = recovery === 'disconnect';
@@ -994,10 +998,20 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           'check_target',
         ])
           assert.ok(events.includes(code), code);
+        // Real BLE can fail the apply before the write-cleared snapshot arrives.
         recovery = 'target';
         await button(/^Base/).tap();
+        await apply.waitFor();
+        const beforeLateSnapshot = reads;
+        delayWrite = true;
         await apply.tap();
+        await dialog.getByText('Checking…', { exact: true }).waitFor();
+        assert.equal(reads, beforeLateSnapshot + 1, 'no recovery while the write is pending');
+        holdWrite = false;
+        delayWrite = false;
+        lostCurrent = true;
         await dialog.waitFor({ state: 'hidden' });
+        assert.equal(reads, beforeLateSnapshot + 2, 'one recovery read after the write clears');
         await button(/^Base.*Active/).waitFor();
         await page.getByText('Base is active.').waitFor();
         assert.equal(applies, 5, 'checking in the modal must never issue another write');
@@ -1021,6 +1035,27 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await dialog.getByText(/still has the previous settings/).waitFor();
         await dialog.getByRole('button', { name: 'Cancel' }).tap();
         assert.equal(applies, 6);
+
+        // A write that never settles leaves only manual recovery, even if it clears later.
+        recovery = 'previous';
+        delayWrite = true;
+        await button(/^Target/).tap();
+        await apply.waitFor();
+        const beforeStall = reads;
+        await apply.tap();
+        await dialog.getByText(/Could not confirm whether/).waitFor();
+        assert.ok(await check.isDisabled());
+        holdWrite = false;
+        delayWrite = false;
+        lostCurrent = true;
+        await page.waitForFunction(
+          () => !document.querySelector<HTMLButtonElement>('[role="alertdialog"] button:disabled')
+        );
+        assert.equal(reads, beforeStall + 1);
+        await check.tap();
+        await dialog.getByText(/still has the previous settings/).waitFor();
+        await dialog.getByRole('button', { name: 'Cancel' }).tap();
+        assert.equal(applies, 7);
 
         // Disconnect after submission. A return to the same board allows only a fresh read.
         for (const dismiss of [false, true]) {
@@ -1065,7 +1100,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         replaceSchema = false;
         holdRead = false;
         assert.equal(await apply.isDisabled(), true);
-        assert.equal(applies, 8);
+        assert.equal(applies, 9);
       } finally {
         client.close();
         await browser.close();
