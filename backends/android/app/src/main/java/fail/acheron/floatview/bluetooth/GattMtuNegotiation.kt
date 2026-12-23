@@ -23,7 +23,7 @@ internal class GattMtuNegotiation {
     fun close() { phase = Phase.CLOSED }
 
     companion object {
-        // Negotiate receive capacity independently of the shared 244-byte write
+        // Negotiate receive capacity independently of the shared outbound write
         // cap. Older Express firmware chunks notifications at min(MTU, 255)
         // without subtracting ATT overhead; MTU 247 loses three bytes per chunk.
         const val REQUESTED_MTU = 517

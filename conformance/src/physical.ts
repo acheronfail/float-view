@@ -68,10 +68,7 @@ export async function runPhysicalConformance(
       try {
         const result = await runPhysicalScenario(target, fixturePath, name, report);
         const durationMs = performance.now() - started;
-        assert.ok(
-          result.writePayloadMaximum <= (target.platform === 'android' ? 20 : 244),
-          'Native write exceeded platform payload ceiling'
-        );
+        assert.ok(result.writePayloadMaximum <= 20, 'Native write exceeded the shared 20-byte ceiling');
         results.push({ ...result, durationMs });
         report(`✓ ${name} (${formatDuration(durationMs)})`);
       } catch (error) {

@@ -1322,6 +1322,7 @@ impl BackendService {
                 operation,
                 self.policy.exchange.now,
                 self.policy.exchange.epoch,
+                mode,
                 bytes.len(),
             );
             self.arm_timer(Timer::BleWrite, crate::ble::DEADLINE_MS, None)?;

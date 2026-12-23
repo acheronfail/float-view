@@ -812,6 +812,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         });
         if (name === 'chromium') await context.grantPermissions(['local-network-access'], { origin: endpoint.origin });
         await context.route(endpoint.origin + '/', (route) => route.fulfill({ contentType: 'text/html', body: html }));
+        let reconnecting = false;
         let differentValues = false;
         let delayNextRead = false;
         let holdRead = false,
@@ -829,6 +830,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           function publish() {
             const message = JSON.parse(lastState);
             const config = message.data.activeConnection.refloatConfiguration;
+            if (reconnecting) message.data.activeConnection.state = 'reconnecting';
             if (holdRead) config.pendingOperation = 'readCurrent';
             if (lostCurrent) {
               config.currentLoaded = false;
@@ -979,6 +981,30 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await button(/^Base.*Active/).waitFor();
         assert.equal(applies, 4, 'checking in the modal must never issue another write');
 
+        // Disconnect after submission. A return to the same board allows only a fresh read.
+        for (const dismiss of [false, true]) {
+          outcome = 'before';
+          await button(/^Target/).tap();
+          await apply.tap();
+          await check.waitFor();
+          const submissions: number = applies;
+          reconnecting = true;
+          await dialog.getByText(/Reconnect to the same board/).waitFor();
+          assert.equal(await check.count(), 0);
+          assert.equal(await apply.count(), 0);
+          if (dismiss) {
+            await dialog.getByRole('button', { name: 'Close', exact: true }).tap();
+            await dialog.waitFor({ state: 'hidden' });
+            await page.getByText(/Reconnect to the same board/).waitFor();
+            assert.equal(await button('Retry').count(), 0);
+          }
+          reconnecting = false;
+          await check.tap();
+          await dialog.waitFor({ state: 'hidden' });
+          await button(/^Base.*Active/).waitFor();
+          assert.equal(applies, submissions, 'a reconnect check cannot submit the old preview');
+        }
+
         // A replacement schema also invalidates a list-only Active badge.
         replaceSchema = true;
         await button('Retry').waitFor();
@@ -997,7 +1023,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         replaceSchema = false;
         holdRead = false;
         assert.equal(await apply.isDisabled(), true);
-        assert.equal(applies, 4);
+        assert.equal(applies, 6);
       } finally {
         client.close();
         await browser.close();

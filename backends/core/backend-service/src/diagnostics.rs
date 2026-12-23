@@ -96,7 +96,14 @@ pub(crate) struct Diagnostics {
     report_slots: [std::sync::Weak<ReportFile>; 2],
 }
 impl Diagnostics {
-    pub fn write_started(&mut self, operation: u64, now: u64, epoch: i64, bytes: usize) {
+    pub fn write_started(
+        &mut self,
+        operation: u64,
+        now: u64,
+        epoch: i64,
+        mode: crate::ble::WriteMode,
+        bytes: usize,
+    ) {
         if self.writes.len() >= 128 {
             self.writes.clear();
         }
@@ -105,7 +112,7 @@ impl Diagnostics {
             now,
             epoch,
             "ble_write_start",
-            json!({"operation":operation,"bytes":bytes}),
+            json!({"operation":operation,"write_mode":mode,"bytes":bytes}),
             false,
         );
     }
@@ -713,6 +720,25 @@ mod tests {
             let _ = fs::remove_dir_all(&self.0);
         }
     }
+    #[test]
+    fn ble_events_preserve_write_mode_and_completion() {
+        use crate::ble::{Progress, WriteMode};
+        let t = Temp::new();
+        let mut s = BackendService::open(&t.0).unwrap();
+        for (mode, completion) in [
+            (WriteMode::WithResponse, Progress::Acknowledged),
+            (WriteMode::WithoutResponse, Progress::Available),
+            (WriteMode::WithResponse, Progress::Failed),
+        ] {
+            s.diagnostics.write_started(1, 0, 0, mode, 20);
+            assert_eq!(latest(&s, "ble_write_start")["write_mode"], json!(mode));
+            for step in [Progress::Submitted, completion] {
+                s.diagnostics.write_progress(1, 10, 10, step);
+                assert_eq!(latest(&s, "ble_write")["progress"], json!(step));
+            }
+        }
+    }
+
     #[test]
     fn tune_review_events_are_bounded_and_recovery_survives_the_post_window() {
         let t = Temp::new();

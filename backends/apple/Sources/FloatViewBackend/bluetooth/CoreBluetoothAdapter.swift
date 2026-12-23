@@ -248,7 +248,9 @@ private final class BluetoothSession: NSObject, CBCentralManagerDelegate, CBPeri
   }
 
   func write(_ bytes: Data, operation: UInt64, response: Bool) {
-    guard !cancelled, current == nil, bytes.count <= 244 else { fail(); return }
+    guard !cancelled, current == nil, let peripheral,
+          bytes.count <= peripheral.maximumWriteValueLength(for: response ? .withResponse : .withoutResponse)
+    else { fail(); return }
     current = (operation, bytes, response, false); submit()
   }
 
@@ -265,7 +267,7 @@ private final class BluetoothSession: NSObject, CBCentralManagerDelegate, CBPeri
       progress(value.id, "submitted")
       if !reportedWrite {
         diagnostic(
-          "gatt_write mode=\(value.response ? "with_response" : "without_response") negotiated=\(peripheral.maximumWriteValueLength(for: value.response ? .withResponse : .withoutResponse)) cap=244 payload=\(value.bytes.count)"
+          "gatt_write mode=\(value.response ? "with_response" : "without_response") negotiated=\(peripheral.maximumWriteValueLength(for: value.response ? .withResponse : .withoutResponse)) payload=\(value.bytes.count)"
         )
         reportedWrite = true
       }

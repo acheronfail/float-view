@@ -2,6 +2,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+// A negotiated GATT capacity can exceed what the peer's UART bridge accepts.
+// Use the default ATT payload for outbound chunks only, as in VESC Tool.
+const MAX_WRITE_BYTES: usize = 20;
 const MAX_CHUNKS: usize = 128;
 const MAX_BYTES: usize = 65_536;
 pub(crate) const DEADLINE_MS: u64 = 10_000;
@@ -31,7 +34,7 @@ impl Profile {
         } else {
             (WriteMode::WithoutResponse, self.without_response)
         };
-        (ceiling > 0 && ceiling <= 512).then_some((mode, ceiling.min(244)))
+        (ceiling > 0 && ceiling <= 512).then_some((mode, ceiling.min(MAX_WRITE_BYTES)))
     }
 }
 

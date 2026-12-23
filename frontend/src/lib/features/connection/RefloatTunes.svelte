@@ -132,13 +132,26 @@
   const applyUnavailableReason = $derived(
     refloatConfigurationWriteUnavailableReason(connection, connection.refloatConfiguration, 'applyTune')
   );
-  const pendingApplyReason = $derived(
-    pendingApply?.invalidated
-      ? 'The board connection changed. Close this dialog and select the tune again.'
-      : pendingApply && !pendingApply.recovery
-        ? (incompatibility(pendingApply.tune) ?? applyUnavailableReason)
-        : null
+  const interruptedApply = $derived(!!review?.invalidated && review.recovery === 'apply');
+  const reconnecting = $derived(backendState.status !== 'connected' || connection.state !== 'ready');
+  const canRecheck = $derived(
+    interruptedApply &&
+      !!review &&
+      !targetChanged(review.target) &&
+      connection.refloatConfiguration?.availability === 'ready' &&
+      !connection.refloatConfiguration.pendingOperation
   );
+  const interruptedMessage = $derived(
+    canRecheck
+      ? 'The connection dropped before we could confirm the tune. Check the board to see which settings are active.'
+      : 'The connection dropped before we could confirm the tune. Reconnect to the same board to check its settings.'
+  );
+  const pendingApplyReason = $derived.by(() => {
+    if (interruptedApply) return canRecheck ? null : interruptedMessage;
+    if (pendingApply?.invalidated) return 'The board connection changed. Close this dialog and select the tune again.';
+    if (pendingApply && !pendingApply.recovery) return incompatibility(pendingApply.tune) ?? applyUnavailableReason;
+    return null;
+  });
   const recoveryLabel = $derived(review?.recovery === 'apply' ? 'Check board' : 'Retry read');
   const recoveryMessage = $derived(
     review?.recovery === 'apply' ? checkMessage : 'Could not read the board’s current settings. Try reading again.'
@@ -388,10 +401,18 @@
 
   async function confirmApply() {
     const pending = review;
-    if (!pending || pending.invalidated || pendingApplyReason || switchingTuneId || backendState.busy) return;
+    if (!pending || pendingApplyReason || switchingTuneId || backendState.busy) return;
+    if (pending.invalidated && !canRecheck) return;
     switchingTuneId = pending.tune.tuneId;
     applyError = null;
     try {
+      if (pending.invalidated) {
+        // A reconnect permits a new read only. Discard the preview and return to
+        // the list even if the board still differs, so applying needs a new review.
+        review = { ...pending, current: null, invalidated: false, dismissed: true };
+        await refreshReview(review);
+        return;
+      }
       const reviewed = pending.current;
       if (pending.dismissed || pending.recovery || !reviewed) {
         await refreshReview(pending);
@@ -596,21 +617,25 @@
   }
 </script>
 
-{#if review?.dismissed && review.recovery && !review.invalidated}
-  <p role="alert" class="mb-2 text-warning">{applyError ?? recoveryMessage}</p>
-  <button
-    type="button"
-    class="mb-3 touch-manipulation rounded-lg bg-elevated px-4 py-2 disabled:opacity-50"
-    disabled={!!switchingTuneId || backendState.busy}
-    onpointerdown={(event) => activateFromPointer(event, confirmApply)}
-    onclick={(event) => activateFromKeyboardOrAssistiveClick(event, confirmApply)}
-    >{switchingTuneId ? 'Checking…' : recoveryLabel}</button
-  >
+{#if review?.dismissed && review.recovery && (!review.invalidated || canRecheck || (interruptedApply && reconnecting))}
+  <p role="alert" class="mb-2 text-warning">
+    {interruptedApply ? interruptedMessage : (applyError ?? recoveryMessage)}
+  </p>
+  {#if !interruptedApply || canRecheck}
+    <button
+      type="button"
+      class="mb-3 touch-manipulation rounded-lg bg-elevated px-4 py-2 disabled:opacity-50"
+      disabled={!!switchingTuneId || backendState.busy}
+      onpointerdown={(event) => activateFromPointer(event, confirmApply)}
+      onclick={(event) => activateFromKeyboardOrAssistiveClick(event, confirmApply)}
+      >{switchingTuneId ? 'Checking…' : recoveryLabel}</button
+    >
+  {/if}
 {:else if (backendState.error || (!current && listLoaded && !loading)) && !switchError && !saveConfirmation && !renameConfirmation && !deleteConfirmation && !overwriteConfirmation && !pendingApply}
   <p role="alert" class="text-warning">{backendState.error ?? 'Read the board’s current settings again.'}</p>
   <button
     type="button"
-    class="touch-manipulation rounded-lg bg-elevated px-4 py-2"
+    class="mb-3 touch-manipulation rounded-lg bg-elevated px-4 py-2"
     onpointerdown={(event) => activateFromPointer(event, initialize)}
     onclick={(event) => activateFromKeyboardOrAssistiveClick(event, initialize)}>Retry</button
   >
@@ -743,8 +768,8 @@
     : connection.latestSample?.rideState !== 'idle'
       ? 'The board is not idle. Applying a tune can cause the board to cut out momentarily. Review the changes before applying.'
       : 'Replace the board’s current tune with this saved tune.'}
-  cancelLabel={applyMatchesCurrent ? 'Done' : 'Cancel'}
-  showConfirm={!applyMatchesCurrent}
+  cancelLabel={interruptedApply ? 'Close' : applyMatchesCurrent ? 'Done' : 'Cancel'}
+  showConfirm={!applyMatchesCurrent && (!interruptedApply || canRecheck)}
   confirmLabel={pendingApply?.recovery || !pendingApply?.current ? recoveryLabel : 'Apply tune'}
   appearance={connection.latestSample?.rideState !== 'idle' ? 'warning' : 'normal'}
   busy={!!switchingTuneId || backendState.busy}
@@ -756,11 +781,13 @@
   confirmDisabled={!!pendingApplyReason || (!!pendingApply?.current && !pendingApply.recovery && !applyHasChanges)}
   error={switchingTuneId
     ? null
-    : (pendingApplyReason ?? applyError ?? (pendingApply?.recovery ? recoveryMessage : null))}
+    : interruptedApply
+      ? interruptedMessage
+      : (pendingApplyReason ?? applyError ?? (pendingApply?.recovery ? recoveryMessage : null))}
   onconfirm={confirmApply}
   oncancel={() => {
     if (review && !applyMatchesCurrent) backendState.reportTuneEvent('review_closed');
-    if (review?.recovery && !review.invalidated) review.dismissed = true;
+    if (review?.recovery && (!review.invalidated || interruptedApply)) review.dismissed = true;
     else review = null;
     applyError = null;
   }}
