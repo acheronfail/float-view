@@ -73,6 +73,7 @@ describe('ApiClient', () => {
     ['refloat.fatalError.clear', 5_000],
     ['refloat.configuration.read', 5_000],
     ['bms.configuration.read', 5_000],
+    ['refloat.configuration.open', 61_000],
     ['bms.configuration.open', 61_000],
     ['speedCalibration.start', 6_000],
     ['speedCalibration.apply', 11_000],

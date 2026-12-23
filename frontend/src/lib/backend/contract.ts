@@ -468,7 +468,7 @@ export interface ControllerActions {
   pendingAction: 'shutdown' | null;
 }
 
-export type RefloatConfigurationAvailability = 'loading' | 'ready' | 'unavailable';
+export type RefloatConfigurationAvailability = 'deferred' | 'loading' | 'ready' | 'unavailable';
 export type RefloatConfigurationOperation = 'schema' | 'readCurrent' | 'readDefault' | 'write' | 'applyTune';
 
 /** Shared backend admission blocker for edited configuration writes, independent of Tune policy. */

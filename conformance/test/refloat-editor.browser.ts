@@ -8,7 +8,7 @@ import { ConformanceClient } from '../src/client.ts';
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
   test(`${name}: Refloat edits and position survive a destroyed frontend`, { timeout: 60000 }, async () => {
-    const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
+    const port = await startMockServer(11002, { safetyDisclaimerAccepted: true, deferRefloatSchema: true });
     const endpoint = getMockBootstrap(port);
     const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
     const browser = await engine.launch();
@@ -17,7 +17,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await client.request('bluetooth.scan', { timeoutMs: 100 });
       const scan = await client.waitForState((s) => s.discoveredDevices.length > 0);
       await client.request('device.connect', { deviceId: scan.discoveredDevices[0]!.deviceId, trackingMode: 'saved' });
-      const state = await client.waitForState((s) => s.activeConnection?.state === 'ready');
+      const state = await client.waitForState(
+        (s) =>
+          s.activeConnection?.state === 'ready' && s.activeConnection.refloatConfiguration?.availability === 'deferred'
+      );
       const deviceId = state.activeConnection!.deviceId;
       const context = await browser.newContext({ viewport: { width: 390, height: 600 }, hasTouch: true });
       if (name === 'chromium') await context.grantPermissions(['local-network-access'], { origin: endpoint.origin });

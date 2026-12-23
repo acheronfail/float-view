@@ -51,20 +51,24 @@ impl Limits {
 /// Never apply the newer interpretation to older packages or infer cell count.
 pub(super) fn resolve(snapshot: &c::Snapshot) -> Option<(u64, Limits)> {
     let config = &snapshot.configuration;
-    if config.availability != c::configuration::Availability::Ready
-        || matches!(
-            config.pending,
-            Some(
-                c::configuration::PendingOperation::Schema
-                    | c::configuration::PendingOperation::ReadCurrent
-                    | c::configuration::PendingOperation::Write
+    let version = if let Some(version) = config.observation_version {
+        // Downloading the editor schema does not invalidate a checked Live read.
+        version
+    } else {
+        if config.availability != c::configuration::Availability::Ready
+            || matches!(
+                config.pending,
+                Some(
+                    c::configuration::PendingOperation::Schema
+                        | c::configuration::PendingOperation::ReadCurrent
+                        | c::configuration::PendingOperation::Write
+                )
             )
-        )
-    {
-        return None;
-    }
-    let version = &config.identity.as_ref()?.package_version;
-    let version = c::compatibility::parse_wire_version(version)?;
+        {
+            return None;
+        }
+        c::compatibility::parse_wire_version(&config.identity.as_ref()?.package_version)?
+    };
     let per_cell = version.minor >= 2;
     let current = config.current.as_ref()?;
     if current.source != c::configuration::ValueSource::Current {
@@ -566,6 +570,15 @@ mod tests {
             },
         });
         let expected = Limits::new(60., 86.).unwrap();
+        let mut live = snapshot.clone();
+        live.reported_refloat_version = Some("1.2.3-3".into());
+        live.configuration.identity = None;
+        live.configuration.observation_version = c::compatibility::parse_wire_version("1.2.3");
+        live.configuration.availability = c::configuration::Availability::Deferred;
+        assert_eq!(resolve(&live), Some((7, expected)));
+        live.configuration.availability = c::configuration::Availability::Loading;
+        live.configuration.pending = Some(c::configuration::PendingOperation::Schema);
+        assert_eq!(resolve(&live), Some((7, expected)));
         for version in [
             "1.0.0",
             "1.0.1",

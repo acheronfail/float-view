@@ -50,6 +50,7 @@ for (const versions of [
               (s) =>
                 s.activeConnection?.state === 'ready' && s.activeConnection.refloatConfiguration?.currentLoaded === true
             );
+            await client.request('refloat.configuration.open', {});
             const current = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
             assert.equal(current.identity.packageVersion, refloatVersion);
             if (!tune) {

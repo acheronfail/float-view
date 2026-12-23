@@ -67,6 +67,55 @@ def lighting_command(code):
     return str(command)
 
 
+def layout_key(schema):
+    # CRC32C omits fixed-point scales and all presentation fields. Audit both
+    # before sharing a decoder, including members of the General Tune group.
+    general = {name for group in schema["groups"] if group["name"] == "General"
+               for section in group["subgroups"] for name in section["entries"]}
+    # This excluded input setting changed presentation within a testing series.
+    general.discard("inputtilt_deadband")
+    keys = ("name", "type", "wireType", "wireScale", "choices", "maximumLength")
+    presentation = ("longName", "editorScale", "editorDecimals", "editAsPercentage", "suffix")
+    return [
+        (tuple(f.get(k) for k in keys),
+         tuple(f.get(k) for k in presentation) if f["name"] in general else None,
+         max(abs(f["minimum"]), abs(f["maximum"])) if f["name"] in general and f.get("editAsPercentage") else None)
+        for f in schema["fields"]
+    ]
+
+
+def catalog(layouts, check):
+    directory = ROOT / "backends/core/refloat-configuration-service/src"
+    blob = directory / "live-layouts.bin"
+    index = directory / "live-layouts.tsv"
+    packed = bytearray()
+    rows = []
+    for signature, (_, record, versions) in sorted(layouts.items()):
+        offset = len(packed)
+        packed.extend(struct.pack(">I", len(record)) + zlib.compress(record, 9))
+        rows.append(f"{signature:08x}\t{offset}\t{len(packed)}\t{','.join(sorted(versions))}\n")
+    if check:
+        # zlib output can vary by host. Compare the expanded records instead.
+        stored = blob.read_bytes()
+        lines = index.read_text().splitlines()
+        assert len(lines) == len(layouts)
+        end = 0
+        for line, signature in zip(lines, sorted(layouts)):
+            key, start, stop, versions = line.split("\t")
+            _, record, expected = layouts[signature]
+            assert int(key, 16) == signature and versions.split(",") == sorted(expected)
+            assert int(start) == end
+            end = int(stop)
+            chunk = stored[int(start):end]
+            assert int.from_bytes(chunk[:4], "big") == len(record)
+            assert zlib.decompress(chunk[4:]) == record
+        assert end == len(stored)
+    else:
+        index.write_text("".join(rows))
+        blob.write_bytes(packed)
+    print(f"Checked {len(layouts)} Live layouts.")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", type=Path, help="additional repository with release tags")
@@ -101,6 +150,7 @@ def main():
     directory.mkdir(parents=True, exist_ok=True)
     release = json.loads((FIXTURES / "configuration-release.json").read_text())
     rows = []
+    layouts = {}
     write_safety_source = 0
     for tag, (repo, commit) in sorted(sources.items()):
         version = git(repo, "show", f"{commit}:version").decode().strip()
@@ -144,6 +194,17 @@ def main():
                 path = f"doc/commands/{document}.md"
                 assert git(repo, "show", f"{commit}:{path}") == git(stable_repo, "show", f"{stable_commit}:{path}")
         status = config_status(inspector, schema_file, wire, xml, schema, signature)
+        key = layout_key(schema)
+        compact = re.sub(rb"<description>.*?</description>", b"<description>-</description>", xml, flags=re.S)
+        compact = re.sub(rb">\s+<", b"><", compact)
+        previous, record, versions = layouts.setdefault(signature, (key, compact, set()))
+        layout = directory / f"{signature:08x}.live"
+        layout.write_bytes(struct.pack(">I", len(record)) + zlib.compress(record, 9))
+        subprocess.run([inspector, layout, wire, schema_file.with_suffix(".defaults.bin")],
+                       stdout=subprocess.DEVNULL, check=True)
+        if previous != key:
+            raise ValueError(f"Conflicting Live decode or Tune presentation for {tag} ({signature:08x})")
+        versions.add(wire)
         rows.append((tag, version, commit, wire, "33" if public else "-", schema_hash, str(len(xml)), str(signature), lighting, "yes" if imu_timeout else "no", status))
 
     header = ("tag", "source_version", "commit", "info_version", "selectable_command",
@@ -154,6 +215,7 @@ def main():
             raise SystemExit("Refloat release corpus differs from the checked-in inventory.")
     else:
         manifest.write_text(inventory)
+    catalog(layouts, args.check)
     print(f"Checked {len(rows)} tags and {len({row[5] for row in rows})} distinct schemas.")
     print(f"Lighting command 20 in {sum(row[8] == '20' for row in rows)} tags, "
           f"command 202 in {sum(row[8] == '202' for row in rows)} tags.")

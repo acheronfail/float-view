@@ -406,15 +406,7 @@ impl Backend {
             }
             "refloat.configuration.open" => {
                 p.only(&[])?;
-                return self
-                    .publisher
-                    .lock()
-                    .map_err(|_| Failure::Internal)?
-                    .facts
-                    .as_ref()
-                    .filter(|f| f.bms_configuration.is_none())
-                    .map(|f| projection::value(&f.configuration))
-                    .ok_or(Failure::Unavailable);
+                Operation::OpenConfiguration
             }
             "bms.configuration.open" => {
                 p.only(&[])?;

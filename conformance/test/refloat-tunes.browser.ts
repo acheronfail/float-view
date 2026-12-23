@@ -12,7 +12,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     `${name}: Tune presets save reliably and confirm all switches with differences by touch or keyboard`,
     { timeout: 60000 },
     async () => {
-      const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
+      const port = await startMockServer(11002, { safetyDisclaimerAccepted: true, deferRefloatSchema: true });
       const endpoint = getMockBootstrap(port);
       const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
       const browser = await engine.launch();
@@ -24,7 +24,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           deviceId: scan.discoveredDevices[0]!.deviceId,
           trackingMode: 'saved',
         });
-        await client.waitForState((s) => s.activeConnection?.state === 'ready');
+        await client.waitForState(
+          (s) =>
+            s.activeConnection?.state === 'ready' &&
+            s.activeConnection.refloatConfiguration?.availability === 'deferred'
+        );
         const context = await browser.newContext({ viewport: { width: 390, height: 700 }, hasTouch: true });
         if (name === 'chromium') await context.grantPermissions(['local-network-access'], { origin: endpoint.origin });
         await context.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));

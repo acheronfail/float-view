@@ -114,7 +114,7 @@ export async function runRefloatReleaseConformance(target: Target, release: Refl
         (s) =>
           s.activeConnection?.state === 'ready' &&
           s.activeConnection.latestSample?.imuTimeoutActive === (hasTimeout ? false : null) &&
-          s.activeConnection.refloatConfiguration?.availability === 'ready',
+          s.activeConnection.refloatConfiguration?.currentLoaded === true,
         { timeoutMs: 30000 }
       );
 
@@ -1756,7 +1756,7 @@ export async function exerciseRefloatConfiguration(
       (value) => {
         const configuration = value.activeConnection?.refloatConfiguration;
         return (
-          configuration?.availability === 'ready' &&
+          (configuration?.availability === 'ready' || configuration?.availability === 'deferred') &&
           configuration.pendingOperation === null &&
           configuration.currentLoaded
         );
@@ -1765,6 +1765,7 @@ export async function exerciseRefloatConfiguration(
     );
     ready = required(state.activeConnection?.refloatConfiguration, 'configuration summary disappeared');
   }
+  if (ready.availability === 'deferred') ready = await client.request('refloat.configuration.open', {});
   assert.equal(ready.pendingOperation, null);
   assert.equal(typeof ready.packageVersion, 'string');
   assert.equal(typeof ready.schemaFingerprint, 'string');
@@ -2454,7 +2455,7 @@ export function assertState(state: AppState) {
       'writable',
       'writeBlockReason',
     ]);
-    assert.ok(['loading', 'ready', 'unavailable'].includes(configuration.availability));
+    assert.ok(['loading', 'deferred', 'ready', 'unavailable'].includes(configuration.availability));
     assert.equal(typeof configuration.tuneApplySupported, 'boolean');
     if (configuration.ridingTuneApplySupported) assert.equal(configuration.tuneApplySupported, true);
     if (configuration.writeBlockReason === null) {

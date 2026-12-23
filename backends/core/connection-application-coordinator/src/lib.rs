@@ -343,6 +343,10 @@ pub enum Command {
         diameter_mm: f64,
         now_ms: u64,
     },
+    OpenConfiguration {
+        generation: Generation,
+        now_ms: u64,
+    },
     ReadConfiguration {
         generation: Generation,
         defaults: bool,
@@ -748,7 +752,9 @@ impl ConnectionApplicationCoordinator {
         }
         let configuration = self.configuration.snapshot();
         match configuration.availability {
-            configuration::Availability::Loading => return Some(R::Loading),
+            configuration::Availability::Deferred | configuration::Availability::Loading => {
+                return Some(R::Loading);
+            }
             configuration::Availability::Unavailable => return Some(R::Unavailable),
             configuration::Availability::Ready => {}
         }
@@ -803,6 +809,10 @@ impl ConnectionApplicationCoordinator {
         self.configuration.loaded_schema()
     }
 
+    pub fn observation_schema(&self) -> Option<&configuration_codec::ConfigurationSchema> {
+        self.configuration.observation_schema()
+    }
+
     pub fn apply(&mut self, command: Command) -> Result<Vec<Effect>, CoordinatorError> {
         let now_ms = match &command {
             Command::Begin(facts) => facts.now_ms,
@@ -814,6 +824,7 @@ impl ConnectionApplicationCoordinator {
             | Command::SetControl { now_ms, .. }
             | Command::ClearFatalError { now_ms, .. }
             | Command::ShutdownController { now_ms, .. }
+            | Command::OpenConfiguration { now_ms, .. }
             | Command::ReadConfiguration { now_ms, .. }
             | Command::BmsConfiguration { now_ms, .. }
             | Command::ExpireConfigurationWrite { now_ms, .. }
@@ -894,6 +905,13 @@ impl ConnectionApplicationCoordinator {
                 diameter_mm,
                 now_ms,
             } => self.begin_wheel_diameter(generation, expected_mm, diameter_mm, now_ms),
+            Command::OpenConfiguration { generation, now_ms } => {
+                self.ready_generation(generation, now_ms)?;
+                let child = self.configuration.open()?;
+                let mut effects = Vec::new();
+                self.process_configuration(child, now_ms, &mut effects)?;
+                Ok(effects)
+            }
             Command::ReadConfiguration {
                 generation,
                 defaults,
@@ -1318,6 +1336,7 @@ impl ConnectionApplicationCoordinator {
                 .is_some_and(|controls| controls.writable),
             limited: verified.is_none(),
             flywheel: false,
+            defer_schema: true,
             cached_schema: cached_configuration_schema,
         });
         self.process_configuration(child, now_ms, &mut effects)?;
@@ -2240,7 +2259,9 @@ impl ConnectionApplicationCoordinator {
         let generation = configuration::Generation(request.generation.0);
         let scheduler::Completion::Response(payload) = outcome else {
             if outcome != scheduler::Completion::Sent {
-                self.configuration.request_failed(context, generation);
+                if let Some(transition) = self.configuration.request_failed(context, generation) {
+                    return self.process_configuration(transition, now_ms, effects);
+                }
                 push_effect(
                     effects,
                     Effect::Failure(Failure::Configuration(
@@ -2276,7 +2297,9 @@ impl ConnectionApplicationCoordinator {
         let response = match configuration_response(&payload) {
             Ok(response) => response,
             Err(_) => {
-                self.configuration.request_failed(context, generation);
+                if let Some(transition) = self.configuration.request_failed(context, generation) {
+                    return self.process_configuration(transition, now_ms, effects);
+                }
                 push_effect(
                     effects,
                     Effect::Diagnostic(Diagnostic::MalformedResponse(
@@ -2308,7 +2331,9 @@ impl ConnectionApplicationCoordinator {
                 }
             }
             Err(error) => {
-                self.configuration.request_failed(context, generation);
+                if let Some(transition) = self.configuration.request_failed(context, generation) {
+                    return self.process_configuration(transition, now_ms, effects);
+                }
                 push_effect(effects, Effect::Failure(Failure::Configuration(error)))?;
                 self.fail_configuration_token(
                     mutation::FailureReason::RequestFailed,

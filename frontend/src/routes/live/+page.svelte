@@ -31,6 +31,7 @@
   import BmsView from '$lib/features/connection/BmsView.svelte';
   import { bmsMenuVisible } from '$lib/features/connection/bms';
   import {
+    canOpenRefloat,
     controllerShutdownConfirmation,
     controllerShutdownDisabled,
     flywheelDisableUnavailable,
@@ -186,13 +187,10 @@
             bmsOpen = !!connection && bmsMenuVisible(connection.bms);
             break;
           case 'refloatConfiguration':
-            refloatConfigurationOpen = connection?.refloatConfiguration?.availability === 'ready';
+            refloatConfigurationOpen = canOpenRefloat(connection?.refloatConfiguration);
             break;
           case 'refloatTunes':
-            refloatTunesOpen =
-              connection?.refloatConfiguration?.availability === 'ready' &&
-              !!connection.refloatConfiguration.packageVersion &&
-              !!connection.refloatConfiguration.schemaFingerprint;
+            refloatTunesOpen = canOpenRefloat(connection?.refloatConfiguration, true);
             break;
           case 'boardConfiguration':
             if (
@@ -276,7 +274,7 @@
   });
 
   $effect(() => {
-    refloatConfiguration.reconcile(connection?.refloatConfiguration ?? null);
+    if (refloatConfigurationOpen) refloatConfiguration.reconcile(connection?.refloatConfiguration ?? null);
   });
 
   $effect(() => {
@@ -497,14 +495,13 @@
               },
             ]
           : []),
-        ...(connection.refloatConfiguration?.packageVersion && connection.refloatConfiguration.schemaFingerprint
+        ...(canOpenRefloat(connection.refloatConfiguration, true)
           ? [
               {
                 label: 'Tunes…',
                 shortLabel: 'Tunes',
                 icon: 'sliders-vertical' as const,
                 group: 'Refloat settings',
-                disabled: connection.refloatConfiguration.availability !== 'ready',
                 onactivate: (closeMenu: () => void) => {
                   closeMenu();
                   refloatTunesOpen = true;
@@ -519,7 +516,7 @@
                 icon: 'sliders-horizontal' as const,
                 label: 'Refloat config',
                 detail: connection.refloatConfiguration.availability === 'loading' ? 'Loading…' : undefined,
-                disabled: connection.refloatConfiguration.availability !== 'ready',
+                disabled: !canOpenRefloat(connection.refloatConfiguration),
                 onactivate: (closeMenu: () => void) => {
                   closeMenu();
                   refloatConfigurationOpen = true;
@@ -964,7 +961,7 @@
     onsaveDirection={(remoteTiltDirectionReversed) =>
       backendState.updateSessionSettings({ remoteTiltDirectionReversed })}
     oninput={(request) => backendState.requestRemoteTilt(request)}
-    onconfigure={connection.refloatConfiguration?.availability === 'ready'
+    onconfigure={canOpenRefloat(connection.refloatConfiguration)
       ? () => {
           remoteTiltSetupBoard = connection.deviceId;
           remoteTiltBoard = null;

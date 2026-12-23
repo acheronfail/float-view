@@ -149,12 +149,61 @@ test('direct: writable Refloat settings and tune readback', { timeout: 150_000 }
     const ready = await client.waitForState(
       (s) =>
         s.activeConnection?.latestSample?.rideState === 'idle' &&
-        s.activeConnection.refloatConfiguration?.availability === 'ready',
+        s.activeConnection.refloatConfiguration?.availability === 'deferred',
       { timeoutMs: 20000 }
     );
     await exerciseRefloatConfiguration(client, ready, true);
     assertMethodCoverage('refloatSettings', client);
   });
+});
+
+test('direct: failed schema open retains Live values and can be retried', async () => {
+  const board = composeBoard({ firmware: '6.05', refloat: '1.2.1', topology: 'direct' });
+  const model = board.refloatConfiguration!;
+  const respond = model.respond.bind(model);
+  let fail = true;
+  model.respond = (payload, mode) => {
+    if (payload[0] === 92 && fail) {
+      fail = false;
+      return Uint8Array.of(92, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
+    return respond(payload, mode);
+  };
+  await withClient(makeDirectTarget({ board, onSpeech: noSpeech }), async (client) => {
+    await connect(client);
+    await client.waitForState((s) => s.activeConnection?.refloatConfiguration?.availability === 'deferred');
+    await assert.rejects(client.request('refloat.configuration.open', {}), ConformanceError);
+    const live = await client.waitForState(
+      (s) => s.activeConnection?.refloatConfiguration?.availability === 'deferred'
+    );
+    assert.equal(live.activeConnection!.refloatConfiguration!.currentLoaded, true);
+    assert.equal((await client.request('refloat.configuration.open', {})).availability, 'ready');
+  });
+});
+
+test('direct: disconnect cancels a deferred open before the next generation', async () => {
+  const board = slowScanBoard();
+  await withClient(
+    makeDirectTarget({
+      board,
+      onSpeech: noSpeech,
+      responseDelayMs: (kind) => (kind === 'refloat-configuration-schema' ? 500 : 0),
+    }),
+    async (client) => {
+      const deviceId = await connect(client);
+      await client.waitForState((s) => s.activeConnection?.refloatConfiguration?.availability === 'deferred');
+      const cancelled = assert.rejects(client.request('refloat.configuration.open', {}), ConformanceError);
+      await client.waitForState((s) => s.activeConnection?.refloatConfiguration?.pendingOperation === 'schema');
+      await client.request('device.disconnect', {});
+      await cancelled;
+      await client.waitForState((s) => !s.activeConnection);
+      await client.request('device.connect', { deviceId, trackingMode: 'saved' });
+      const next = await client.waitForState(
+        (s) => s.activeConnection?.refloatConfiguration?.availability === 'deferred'
+      );
+      assert.equal(next.activeConnection!.refloatConfiguration!.schemaFingerprint, null);
+    }
+  );
 });
 
 function slowScanBoard() {
@@ -173,6 +222,7 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
   const delay = 2600;
   let scanStarted = 0;
   let duringScan = 0;
+  let pages = 0;
   const target = makeDirectTarget({
     board,
     onSpeech: noSpeech,
@@ -181,6 +231,7 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
         scanStarted = performance.now();
         return delay;
       }
+      if (kind === 'refloat-configuration-schema') pages++;
       if (scanStarted && performance.now() - scanStarted < delay) {
         assert.ok(kind === 'telemetry' || kind === 'refloat-control', kind);
         if (kind === 'telemetry') duringScan++;
@@ -195,20 +246,40 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
     await client.waitForState((s) => (s.activeConnection?.latestSample?.sequence ?? 0) >= sequence + 2);
     assert.ok(performance.now() - scanStarted < delay, 'samples stalled until the CAN reply');
     assert.ok(duringScan >= 2);
-    await client.waitForState((s) => s.activeConnection?.bms.status === 'attached');
+    const live = await client.waitForState((s) => s.activeConnection?.bms.status === 'attached');
+    const summary = live.activeConnection!.refloatConfiguration!;
+    assert.equal(summary.availability, 'deferred');
+    assert.equal(summary.currentLoaded, true);
+    assert.equal(summary.writable, false);
+    assert.equal(summary.tuneApplySupported, false);
+    assert.equal(summary.schemaFingerprint, null);
+    const sessionId = live.activeConnection!.activeSession!.sessionId;
+    assert.equal((await client.request('session.get', { sessionId })).tuneCount, 1);
+    assert.equal(live.activeConnection!.refloatControls?.remoteTilt, 'configurationRequired');
+    await assert.rejects(
+      client.request('refloat.configuration.read', { source: 'current', refresh: false }),
+      invalidState
+    );
+    assert.equal(pages, 0);
+    const opened = await client.request('refloat.configuration.open', {});
+    assert.equal(opened.availability, 'ready');
+    assert.ok(pages > 1);
     const current = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
     assert.equal(current.identity.packageVersion, '1.2.1');
   });
 });
 
 test('direct: a Tune that times out behind a CAN scan never reaches the board', async () => {
+  const board = slowScanBoard();
+  board.controllers[0]!.firmware.payload = encodeFirmwarePayload(thor300, 6, 5, Uint8Array.of(1, 2, 3, 4), 0, 1);
+  let warm = false;
   let scanning = false;
   let writes = 0;
   const target = makeDirectTarget({
-    board: slowScanBoard(),
+    board,
     onSpeech: noSpeech,
     responseDelayMs(kind) {
-      if (kind === 'can-ping') {
+      if (warm && kind === 'can-ping') {
         scanning = true;
         return 8500;
       }
@@ -217,7 +288,17 @@ test('direct: a Tune that times out behind a CAN scan never reaches the board', 
     },
   });
   await withClient(target, async (client) => {
-    await connect(client);
+    // Admit and cache the schema before racing a Tune against the next scan.
+    await client.request('bluetooth.scan', { timeoutMs: 5000 });
+    const scan = await client.waitForState((s) => s.discoveredDevices.length > 0);
+    const deviceId = scan.discoveredDevices[0]!.deviceId;
+    await client.request('device.connect', { deviceId, trackingMode: 'guest' });
+    await client.waitForState((s) => s.activeConnection?.refloatConfiguration?.availability === 'deferred');
+    await client.request('refloat.configuration.open', {});
+    await client.request('device.disconnect', {});
+    await client.waitForState((s) => !s.activeConnection);
+    warm = true;
+    await client.request('device.connect', { deviceId, trackingMode: 'saved' });
     await client.waitForState((s) => scanning && !!s.activeConnection?.refloatConfiguration?.currentLoaded);
     const current = await client.request('refloat.configuration.read', { source: 'current', refresh: false });
     const values: typeof current.values = {};

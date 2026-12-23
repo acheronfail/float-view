@@ -12,6 +12,7 @@ const boardOperations: Partial<Record<BackendMethod, number>> = {
   'refloat.configuration.write': board.verifiedWrite,
   'refloat.tune.apply': board.verifiedWrite,
   'bms.configuration.write': board.verifiedWrite,
+  'refloat.configuration.open': board.schemaDownload,
   'bms.configuration.open': board.schemaDownload,
   'speedCalibration.start': board.calibrationStart,
   'speedCalibration.apply': board.calibrationApply,

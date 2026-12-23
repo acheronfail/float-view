@@ -438,6 +438,7 @@ export class MockBackend {
   private standaloneBms?: BmsSnapshot;
   private bmsSettings = structuredClone(bmsConfigurationFixtures['6.06'].currentValues);
   private bmsSettingsRevision = 1;
+  private readonly deferRefloatSchema: boolean;
   private readonly remoteTiltEnabled: boolean;
   private readonly configurationFields: RefloatConfigurationField[];
   private readonly refloatDefaultValues: Record<string, RefloatConfigurationValue>;
@@ -686,10 +687,12 @@ export class MockBackend {
       autoConnectSavedDeviceId?: string | null;
       advertising?: boolean;
       initialRefloatTunes?: RefloatTune[];
+      deferRefloatSchema?: boolean;
       remoteTiltPreview?: boolean;
     } = {}
   ) {
     this.publish = publish;
+    this.deferRefloatSchema = !!options.deferRefloatSchema;
     this.remoteTiltEnabled = options.remoteTiltPreview === true;
     this.configurationFields = this.remoteTiltEnabled ? [...refloatFields, ...remoteTiltFields] : refloatFields;
     this.refloatDefaultValues = Object.fromEntries(
@@ -1020,14 +1023,14 @@ export class MockBackend {
               refloatControls: readyRefloatControls(),
               refloatSupport: { mode: 'verified', alertHistorySupported: true },
               refloatConfiguration: {
-                availability: 'ready',
+                availability: this.deferRefloatSchema ? 'deferred' : 'ready',
                 writeBlockReason: null,
-                tuneApplySupported: true,
-                ridingTuneApplySupported: true,
-                writable: true,
-                packageVersion: refloatIdentity.packageVersion,
-                schemaFingerprint: refloatIdentity.schemaFingerprint,
-                wireSignature: refloatIdentity.wireSignature,
+                tuneApplySupported: !this.deferRefloatSchema,
+                ridingTuneApplySupported: !this.deferRefloatSchema,
+                writable: !this.deferRefloatSchema,
+                packageVersion: this.deferRefloatSchema ? null : refloatIdentity.packageVersion,
+                schemaFingerprint: this.deferRefloatSchema ? null : refloatIdentity.schemaFingerprint,
+                wireSignature: this.deferRefloatSchema ? null : refloatIdentity.wireSignature,
                 currentLoaded: true,
                 defaultLoaded: false,
                 pendingOperation: null,
@@ -1362,6 +1365,23 @@ export class MockBackend {
       case 'refloat.configuration.open': {
         if (Object.keys(params).length !== 0)
           return failure(id, 'invalid_request', 'Configuration open takes no parameters');
+        const active = this.state.activeConnection;
+        if (active?.refloatConfiguration?.availability === 'deferred') {
+          this.change({
+            ...this.state,
+            activeConnection: {
+              ...active,
+              refloatConfiguration: {
+                ...active.refloatConfiguration,
+                availability: 'ready',
+                writable: active.firmware?.accessMode === 'readWrite',
+                packageVersion: refloatIdentity.packageVersion,
+                schemaFingerprint: refloatIdentity.schemaFingerprint,
+                wireSignature: refloatIdentity.wireSignature,
+              },
+            },
+          });
+        }
         const summary = this.state.activeConnection?.refloatConfiguration;
         return summary ? success(id, summary) : failure(id, 'invalid_state', 'Refloat configuration is unavailable');
       }
@@ -3592,10 +3612,12 @@ export class MockBackend {
             ...updatedActive.refloatConfiguration,
             writeBlockReason: configurationWriteBlockReason(updatedActive),
             tuneApplySupported:
+              updatedActive.refloatConfiguration.availability === 'ready' &&
               updatedActive.state === 'ready' &&
               updatedActive.firmware?.accessMode === 'readWrite' &&
               (updatedActive.refloatSupport?.mode === 'verified' || this.limitedFixtureAccess === 'tune'),
             ridingTuneApplySupported:
+              updatedActive.refloatConfiguration.availability === 'ready' &&
               updatedActive.state === 'ready' &&
               updatedActive.firmware?.accessMode === 'readWrite' &&
               updatedActive.refloatSupport?.mode === 'verified' &&
@@ -3959,7 +3981,7 @@ function parseArchiveIdentity(archive: Uint8Array): {
 function configurationWriteBlockReason(active: ActiveConnection): RefloatConfigurationWriteBlockReason | null {
   const summary = active.refloatConfiguration!;
   if (active.state !== 'ready') return 'reconnecting';
-  if (summary.availability === 'loading') return 'loading';
+  if (summary.availability === 'loading' || summary.availability === 'deferred') return 'loading';
   if (summary.availability !== 'ready') return 'unavailable';
   if (active.refloatSupport?.mode === 'limited' && !active.refloatControls?.imuTimeoutAvailable)
     return 'unverifiedFirmware';

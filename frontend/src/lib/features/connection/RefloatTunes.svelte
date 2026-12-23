@@ -136,8 +136,10 @@
   const reconnecting = $derived(backendState.status !== 'connected' || connection.state !== 'ready');
   const canCheckBoard = $derived(
     !!review &&
-      !targetChanged(review.target) &&
-      connection.refloatConfiguration?.availability === 'ready' &&
+      ((connection.refloatConfiguration?.availability === 'ready' && !targetChanged(review.target)) ||
+        (review.invalidated &&
+          connection.refloatConfiguration?.availability === 'deferred' &&
+          targetChanged(review.target) !== 'connection_changed')) &&
       !connection.refloatConfiguration.pendingOperation
   );
   const canRecheck = $derived(interruptedApply && canCheckBoard);
@@ -430,6 +432,11 @@
     applyError = null;
     try {
       if (pending.invalidated) {
+        if (connection.refloatConfiguration?.availability === 'deferred') {
+          const summary = await backendState.openRefloatConfiguration();
+          await tick();
+          if (!summary || pending !== review || targetChanged(pending.target)) return;
+        }
         // A reconnect permits a new read only. Discard the preview and return to
         // the list even if the board still differs, so applying needs a new review.
         review = { ...pending, current: null, invalidated: false, dismissed: true };

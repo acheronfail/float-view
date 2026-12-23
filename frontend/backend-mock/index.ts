@@ -290,6 +290,7 @@ export function startMockServer(
   options: {
     safetyDisclaimerAccepted?: boolean;
     autoConnectSavedDeviceId?: string | null;
+    deferRefloatSchema?: boolean;
     initialRefloatTunes?: RefloatTune[];
     remoteTiltPreview?: boolean;
   } = {}
@@ -317,6 +318,7 @@ function createWebSocketServer(
   options: {
     safetyDisclaimerAccepted?: boolean;
     autoConnectSavedDeviceId?: string | null;
+    deferRefloatSchema?: boolean;
     initialRefloatTunes?: RefloatTune[];
     remoteTiltPreview?: boolean;
   } = {}

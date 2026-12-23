@@ -47,6 +47,11 @@ INFO version, command-33, lighting command and IMU timeout implementation.
 The runtime 1.3 wire result identifies the signature family. Live writes also
 require independently qualified alert semantics and current runtime evidence.
 
+The audit also checks the embedded read-only layouts under
+`backends/core/refloat-configuration-service/src/live-layouts.*`. Run
+`python3 tools/audit-refloat-releases.py` without `--check` to regenerate
+both the corpus and these layouts after reviewing new tags.
+
 Fetch the upstream tags into the submodule and recheck the inventory from the
 repository root:
 

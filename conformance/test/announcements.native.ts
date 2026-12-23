@@ -57,6 +57,7 @@ for (const host of ['macos', 'android'] as const) {
             });
           };
           await connect();
+          await client.request('refloat.configuration.open', {});
           let current = await client.request('refloat.configuration.read', { source: 'current', refresh: false });
           const changeLimits = async (low: number, high: number) => {
             current = await client!.request('refloat.configuration.write', {

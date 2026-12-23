@@ -220,6 +220,8 @@ vocabulary!(Code {
     DetailClientDisconnected => "client_disconnected",
     DetailCompressedTooLarge => "compressed_too_large",
     DetailWheelDiameter => "wheel_diameter",
+    DetailConfigurationOpen => "configuration_open",
+    DetailDeferred => "deferred",
     DetailConfigurationWrite => "configuration_write",
     DetailConfirmationTimedOut => "confirmation_timed_out",
     DetailConnectionReplaced => "connection_replaced",

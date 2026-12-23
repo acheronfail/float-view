@@ -155,6 +155,14 @@ for (const topology of ['direct', 'express'] as const) {
           deviceId: scan.discoveredDevices[0]!.deviceId,
           trackingMode: 'saved',
         });
+        if (verified) {
+          const startup = await connected.waitForState(
+            (value) => !!value.activeConnection?.refloatConfiguration?.currentLoaded
+          );
+          if (startup.activeConnection!.refloatConfiguration!.availability === 'deferred') {
+            await connected.request('refloat.configuration.open', {});
+          }
+        }
         const state = await connected.waitForState((value) => {
           const active = value.activeConnection;
           if (scenario === 'invalid-core') return active?.state === 'failed';

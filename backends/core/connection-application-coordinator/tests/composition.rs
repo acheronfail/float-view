@@ -721,7 +721,22 @@ fn cold_schema_download(duplicate_each_page: bool) {
     let mut schema_requests = 0;
     let mut stale_chunks = 0;
     for step in 0..256 {
-        if coordinator.snapshot().configuration.current.is_some() {
+        let snapshot = coordinator.snapshot();
+        if snapshot.configuration.availability == Availability::Deferred {
+            assert_eq!(schema_requests, 0);
+            assert!(snapshot.configuration.current.is_some());
+            assert!(snapshot.configuration.identity.is_none());
+            effects.extend(
+                coordinator
+                    .apply(Command::OpenConfiguration {
+                        generation: snapshot.generation,
+                        now_ms: 51 + step * 10,
+                    })
+                    .unwrap(),
+            );
+        } else if snapshot.configuration.availability == Availability::Ready
+            && snapshot.configuration.current.is_some()
+        {
             break;
         }
         let request = write(&effects).payload.clone();
@@ -813,7 +828,7 @@ fn cold_schema_download(duplicate_each_page: bool) {
     assert!(controls_ready_during_download);
     assert!(
         schema_requests > 1,
-        "cold bootstrap must download the entire schema"
+        "opening configuration must download the entire schema"
     );
     assert_eq!(config.availability, Availability::Ready);
     assert_eq!(config.identity.unwrap().package_version, "1.3.0");
@@ -844,7 +859,7 @@ fn can_configuration_is_forwarded_once_and_corrupt_cache_is_removed() {
         Effect::ApplyConfigurationCache(cache)
             if matches!(cache.as_inner(), CacheEffect::Remove { .. })
     )));
-    assert_eq!(write(&activation).payload[0..2], [92, 0]);
+    assert_eq!(write(&activation).payload, [93, 0]);
 }
 
 #[test]

@@ -99,6 +99,7 @@ pub enum Operation {
         revision: u64,
         values: BTreeMap<String, ConfigurationValue>,
     },
+    OpenConfiguration,
     ReadConfiguration {
         defaults: bool,
         refresh: bool,

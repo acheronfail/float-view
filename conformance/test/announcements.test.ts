@@ -219,6 +219,7 @@ for (const perCell of [false, true])
           expectedRevision: profile.revision,
           patch: { seriesCount: 20, parallelCount: 2, batteryCellProfileId: 'molicel-p45b' },
         });
+        await client.request('refloat.configuration.open', {});
         const current = await client.request('refloat.configuration.read', { source: 'current', refresh: false });
         await client.request('refloat.configuration.write', {
           packageVersion: current.identity.packageVersion,

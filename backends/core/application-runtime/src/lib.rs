@@ -186,6 +186,12 @@ impl ApplicationRuntime {
         self.application.configuration_schema()
     }
 
+    pub fn observation_schema(
+        &self,
+    ) -> Option<&coordinator::configuration_codec::ConfigurationSchema> {
+        self.application.observation_schema()
+    }
+
     pub fn current_configuration_allowed(&self, now_ms: u64) -> bool {
         self.application.current_configuration_allowed(now_ms)
     }

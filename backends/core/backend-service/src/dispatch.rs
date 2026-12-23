@@ -25,6 +25,7 @@ pub(crate) enum PendingKind {
     Controls,
     Read(bool),
     Write,
+    Open,
     BmsOpen,
     BmsRead(bool),
     BmsWrite,
@@ -54,7 +55,7 @@ impl PendingKind {
             Self::Write | Self::BmsWrite => Some(BOARD.verified_write),
             Self::CalibrationStart { .. } => Some(BOARD.calibration_start),
             Self::WheelDiameter => Some(BOARD.calibration_apply),
-            Self::BmsOpen => Some(BOARD.schema_download),
+            Self::Open | Self::BmsOpen => Some(BOARD.schema_download),
             Self::Speech
             | Self::VoiceSettings
             | Self::Permission
@@ -447,8 +448,27 @@ impl BackendService {
                         .ok_or(Failure::InvalidState)?,
                 ))
             }
+            Operation::OpenConfiguration => {
+                let app = self.runtime.snapshot().application;
+                if app.standalone_bms {
+                    return Err(Failure::Unavailable);
+                }
+                if app.configuration.availability == c::configuration::Availability::Deferred {
+                    return self.kernel_request(
+                        owner,
+                        PendingKind::Open,
+                        c::Command::OpenConfiguration {
+                            generation,
+                            now_ms: now,
+                        },
+                    );
+                }
+                f::Completion::ConfigurationSummary(p::configuration(&app))
+            }
             Operation::ReadConfiguration { defaults, refresh } => {
-                if self.runtime.snapshot().application.standalone_bms {
+                if self.runtime.snapshot().application.standalone_bms
+                    || self.runtime.configuration_schema().is_none()
+                {
                     return Err(Failure::InvalidState);
                 }
                 if !defaults && !self.runtime.current_configuration_allowed(now) {
@@ -1217,6 +1237,16 @@ impl BackendService {
         if let Some((id, result)) = self.pending.iter().find_map(|(&id, pending)| {
             let result = match pending.kind {
                 PendingKind::Read(defaults) => self.configuration_result(defaults),
+                PendingKind::Open => app
+                    .configuration
+                    .identity
+                    .as_ref()
+                    .filter(|_| {
+                        !app.configuration.current_mode_allowed
+                            || app.configuration.current.is_some()
+                    })
+                    .map(|_| f::Completion::ConfigurationSummary(p::configuration(&app)))
+                    .ok_or(Failure::Unavailable),
                 PendingKind::BmsOpen => p::bms_configuration(&app)
                     .filter(|summary| summary.summary.schema_fingerprint.is_some())
                     .map(f::Completion::BmsConfigurationSummary)

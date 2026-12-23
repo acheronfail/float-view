@@ -1194,3 +1194,12 @@ The live views SHALL distinguish recurring charging interruptions from ordinary 
 
 - **WHEN** readings expire, the board reconnects, the route changes, riding begins or the view is recreated
 - **THEN** previous interruptions cannot qualify a new indication
+
+### Requirement: Open deferred board settings
+
+Live SHALL offer Tunes and Refloat settings when Refloat configuration is deferred. Both surfaces SHALL wait for full configuration admission before showing editable data or enabling application.
+
+#### Scenario: First open
+
+- **WHEN** the rider selects either entry with only read-only startup values
+- **THEN** the app opens the selected surface, shows loading during retrieval and permits retry after a failed load

@@ -480,7 +480,13 @@ export class RefloatConfigurationController<I extends ConfigurationIdentity = Re
         summary.currentLoaded
     );
     if (!valid) this.fresh = false;
-    if (summary?.availability === 'ready' && summary.currentLoaded && !this.fresh && this.loaded && !this.loading)
+    if (
+      (summary?.availability === 'ready' || (summary?.availability === 'deferred' && !this.error)) &&
+      summary.currentLoaded &&
+      !this.fresh &&
+      this.loaded &&
+      !this.loading
+    )
       void this.open();
   }
 

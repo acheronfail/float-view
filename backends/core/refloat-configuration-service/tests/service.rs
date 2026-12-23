@@ -46,6 +46,7 @@ fn facts(
         },
         reported_version: version.into(),
         writable: true,
+        defer_schema: false,
         limited: false,
         flywheel: false,
         cached_schema,
@@ -703,4 +704,162 @@ fn reconnect_does_not_reuse_a_draft_revision_even_after_a_fresh_cache_hit() {
         ),
         Err(ServiceError::InvalidState)
     );
+}
+
+fn probe(service: &mut ConfigurationService, version: &str) -> RequestContext {
+    let mut start = facts(version, Route(42), Generation(3), None);
+    start.defer_schema = true;
+    let Some(RequestEffect::Values {
+        route,
+        defaults: false,
+        operation,
+    }) = service.begin(start).request
+    else {
+        panic!("expected one Live read for {version}");
+    };
+    RequestContext::Values {
+        route,
+        index: 0,
+        defaults: false,
+        operation,
+    }
+}
+
+#[test]
+fn live_reads_match_real_current_fixtures_without_admitting_an_editor() {
+    let mut service = ConfigurationService::new();
+    for version in AUDITED_SCHEMAS
+        .iter()
+        .flat_map(|entry| entry.versions.iter().copied())
+    {
+        let fixture = fixture_version(version);
+        let source = if fixture == "1.3.2-beta1" {
+            "1.3.1-beta2"
+        } else {
+            fixture
+        };
+        let reported = if version.starts_with("1.0.") {
+            "1.0"
+        } else {
+            version
+        };
+        let context = probe(&mut service, reported);
+        let schema = decode_qt_compressed(&bytes(&format!("schemas/{fixture}.qcompress"))).unwrap();
+        let payload = bytes(&format!("values/{source}-current.bin"));
+        let expected = decode_values(&payload, &schema).unwrap();
+        let transition = service
+            .accept(
+                Response::Values {
+                    command: ValuesCommand::Current,
+                    index: 0,
+                    bytes: payload,
+                },
+                context,
+                Generation(3),
+            )
+            .unwrap();
+        assert!(transition.request.is_none(), "{version}");
+        let live = service.snapshot();
+        assert_eq!(live.availability, Availability::Deferred);
+        assert!(!live.writable && !live.tune_apply_supported);
+        assert!(live.identity.is_none() && service.loaded_schema().is_none());
+        assert!(service.request_values(false).is_err());
+        assert_eq!(service.settled_current().unwrap().values, expected);
+        assert_eq!(live.observation_version.unwrap().to_string(), reported);
+    }
+}
+
+#[test]
+fn unrecognized_incomplete_or_failed_probe_falls_back_once() {
+    let mut service = ConfigurationService::new();
+    let valid = bytes("values/1.2.3-current.bin");
+    for payload in [
+        vec![],
+        valid[..valid.len() - 1].to_vec(),
+        bytes("values/1.0.0-current.bin"),
+    ] {
+        let context = probe(&mut service, "1.2.3");
+        let transition = service
+            .accept(
+                Response::Values {
+                    command: ValuesCommand::Current,
+                    index: 0,
+                    bytes: payload,
+                },
+                context,
+                Generation(3),
+            )
+            .unwrap();
+        assert!(matches!(
+            transition.request,
+            Some(RequestEffect::SchemaChunk { offset: 0, .. })
+        ));
+        assert!(service.settled_current().is_none());
+    }
+    let context = probe(&mut service, "1.2.3");
+    assert!(service.request_failed(context, Generation(2)).is_none());
+    assert!(matches!(
+        service
+            .request_failed(context, Generation(3))
+            .unwrap()
+            .request,
+        Some(RequestEffect::SchemaChunk { offset: 0, .. })
+    ));
+    assert!(service.request_failed(context, Generation(3)).is_none());
+    let mut start = facts("1.4.0", Route(42), Generation(4), None);
+    start.defer_schema = true;
+    assert!(matches!(
+        service.begin(start).request,
+        Some(RequestEffect::SchemaChunk { offset: 0, .. })
+    ));
+}
+
+#[test]
+fn retry_open_keeps_live_observations_until_mode_or_generation_changes() {
+    let mut service = ConfigurationService::new();
+    let context = probe(&mut service, "1.2.3");
+    service
+        .accept(
+            Response::Values {
+                command: ValuesCommand::Current,
+                index: 0,
+                bytes: bytes("values/1.2.3-current.bin"),
+            },
+            context,
+            Generation(3),
+        )
+        .unwrap();
+    let Some(RequestEffect::SchemaChunk {
+        route,
+        operation,
+        offset,
+        ..
+    }) = service.open().unwrap().request
+    else {
+        panic!("schema")
+    };
+    let page = RequestContext::Schema {
+        route,
+        operation,
+        offset,
+        index: 0,
+    };
+    assert!(service.open().is_err());
+    assert!(service.request_failed(page, Generation(3)).is_none());
+    assert!(service.settled_current().is_some());
+    service.set_flywheel(true);
+    assert!(service.settled_current().is_none());
+    assert!(matches!(
+        service.set_flywheel(false).request,
+        Some(RequestEffect::Values { .. })
+    ));
+    service.set_flywheel(true);
+    assert!(matches!(
+        service.open().unwrap().request,
+        Some(RequestEffect::SchemaChunk { offset: 0, .. })
+    ));
+    service.reset();
+    assert!(service.observation_schema().is_none());
+    assert!(service.open().is_err());
+    assert!(service.request_failed(page, Generation(3)).is_none());
 }

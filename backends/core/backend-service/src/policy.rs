@@ -1752,7 +1752,7 @@ impl BackendService {
         {
             return;
         }
-        let Some(schema) = self.runtime.configuration_schema() else {
+        let Some(schema) = self.runtime.observation_schema() else {
             return;
         };
         active.last_tune_read = Some(key);

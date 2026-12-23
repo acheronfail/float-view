@@ -1,6 +1,6 @@
 import type { UiCheckpoint, UiRoute, UiSurface, AppState } from '$lib/backend/contract';
 import { bmsMenuVisible } from '$lib/features/connection/bms';
-import { flywheelOverlayVisible } from '$lib/features/connection/live';
+import { canOpenRefloat, flywheelOverlayVisible } from '$lib/features/connection/live';
 import { routeSearchParams } from './navigation';
 import { connectionHref } from './connection-navigation';
 
@@ -96,11 +96,9 @@ export function resolveUiCheckpoint(checkpoint: UiCheckpoint, state: AppState): 
       (surface.kind === 'bmsDetails'
         ? bmsMenuVisible(connection.bms)
         : surface.kind === 'refloatConfiguration'
-          ? connection.refloatConfiguration?.availability === 'ready'
+          ? canOpenRefloat(connection.refloatConfiguration)
           : surface.kind === 'refloatTunes'
-            ? connection.refloatConfiguration?.availability === 'ready' &&
-              !!connection.refloatConfiguration.packageVersion &&
-              !!connection.refloatConfiguration.schemaFingerprint
+            ? canOpenRefloat(connection.refloatConfiguration, true)
             : surface.kind === 'boardConfiguration'
               ? surface.savedDeviceId === connection.savedDeviceId &&
                 state.savedDevices.some((d) => d.savedDeviceId === surface.savedDeviceId)

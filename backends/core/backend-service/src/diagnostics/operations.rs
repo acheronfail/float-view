@@ -141,6 +141,7 @@ pub(crate) fn operation_kind(command: &c::Command) -> Option<&'static str> {
         } => "tune_apply",
         c::Command::WriteConfiguration { .. } => "configuration_write",
         c::Command::ApplyWheelDiameter { .. } => "wheel_diameter",
+        c::Command::OpenConfiguration { .. } => "configuration_open",
         c::Command::ReadConfiguration { defaults: true, .. } => "read_default",
         c::Command::ReadConfiguration { .. } => "read_current",
         c::Command::SetControl { control, .. } => match control {
@@ -210,6 +211,7 @@ impl BackendService {
             "mutation_pending":state.mutations.pending.map(|p| mutation_kind(p.kind)),
             "write_block":block,"current_revision":config.current.as_ref().map(|v| v.revision),
             "availability": match config.availability {
+                c::configuration::Availability::Deferred => "deferred",
                 c::configuration::Availability::Ready => "ready",
                 c::configuration::Availability::Loading => "loading",
                 c::configuration::Availability::Unavailable => "unavailable",

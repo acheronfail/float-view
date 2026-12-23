@@ -8,6 +8,13 @@ import type {
   RefloatControl,
 } from '$lib/backend/contract';
 
+export function canOpenRefloat(summary: RefloatConfigurationSummary | null | undefined, tunes = false): boolean {
+  return (
+    summary?.availability === 'deferred' ||
+    (summary?.availability === 'ready' && (!tunes || (!!summary.packageVersion && !!summary.schemaFingerprint)))
+  );
+}
+
 export type RefloatMenuAction = {
   kind: 'control';
   control: 'package' | 'flywheel';

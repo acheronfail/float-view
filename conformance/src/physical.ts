@@ -440,6 +440,8 @@ async function runImuTimeoutBetaCheckpoint(
 ) {
   const model = runner.scenario.board.controllers[0]!.refloatControls!;
   const sessionId = ready.activeConnection!.activeSession!.sessionId;
+  await client.waitForState((s) => !!s.activeConnection?.refloatConfiguration?.currentLoaded, { timeoutMs: 90_000 });
+  await client.request('refloat.configuration.open', {});
   let state = await client.waitForState(
     (s) =>
       s.activeConnection?.firmware?.packageVersion === '1.3.1-beta2' &&
@@ -618,7 +620,7 @@ async function runFaultHistoryCheckpoint(
       s.activeConnection.latestSample?.lastFirmwareFault?.code === 4 &&
       s.activeConnection.latestSample.fatalErrorLatched === true &&
       s.activeConnection.refloatControls?.fatalErrorClearable === true &&
-      s.activeConnection.refloatConfiguration?.availability === 'ready' &&
+      s.activeConnection.refloatConfiguration?.currentLoaded === true &&
       s.activeConnection.refloatConfiguration.pendingOperation === null,
     { afterRevision: state.revision, timeoutMs: 90_000 }
   );
