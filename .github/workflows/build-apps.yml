@@ -34,14 +34,22 @@ on:
         options: [none, check, upload]
         default: none
 
+# Hold the slot through publication. Never replace a pending tag with a newer push.
+concurrency:
+  group: build-apps
+  queue: max
+
 permissions:
   contents: read
+  actions: read
 
 jobs:
   prepare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
+      frontend-artifact: ${{ steps.frontend.outputs.name }}
+      frontend-sha256: ${{ steps.frontend.outputs.sha256 }}
       version: ${{ steps.version.outputs.version }}
       build-number: ${{ steps.version.outputs.buildNumber }}
       configuration: ${{ steps.version.outputs.configuration }}
@@ -57,9 +65,6 @@ jobs:
       android-store-delivery: ${{ steps.version.outputs.androidStoreDelivery }}
       store-build: ${{ steps.version.outputs.storeBuild }}
       store-delivery: ${{ steps.version.outputs.storeDelivery }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
       - name: Check out version history
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -70,22 +75,28 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
       - name: Test release tooling
         run: |
           node --strip-types --test .github/scripts/*.test.ts
-          python3 -B .github/scripts/android-backup.test.py
-          python3 -B .github/scripts/android-store.test.py
-          python3 -B .github/scripts/android-upload.test.py
-          python3 -B .github/scripts/mac-store.test.py
-          python3 -B .github/scripts/mac-upload.test.py
-          python3 -B .github/scripts/ios-store.test.py
-          python3 -B .github/scripts/ios-upload.test.py
+          for test in .github/scripts/*.test.py; do python3 -B "$test"; done
       - name: Validate bundled Refloat schemas against all pinned releases
         working-directory: backends/core
         run: cargo test --locked -p float-view-refloat-configuration-service --lib
+      # The tag often arrives while Linux checks are running. Checkout may also
+      # have pinned origin/master to the event SHA of a queued run.
+      - &refresh-nightly
+        name: Refresh master and tags for Nightly
+        if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --tags origin '+refs/heads/master:refs/remotes/origin/master'
       - name: Resolve version and publication channel
         id: version
         env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           FLOAT_VIEW_BUILD_RECORD: ${{ runner.temp }}/build-record.json
           FLOAT_VIEW_BUILD_ANDROID_STORE: ${{ inputs.android-store }}
           FLOAT_VIEW_ANDROID_DELIVERY: ${{ inputs.android-delivery }}
@@ -103,12 +114,39 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-  ipa:
+      - name: Build the shared frontend
+        id: frontend
+        if: >-
+          steps.version.outputs.skip == 'false' || steps.version.outputs.storeBuild == 'true'
+          || (steps.version.outputs.macStoreBuild == 'true' && vars.MACOS_STORE_SIGNING_ENABLED == 'true')
+          || (steps.version.outputs.androidStoreBuild == 'true' && vars.ANDROID_STORE_SIGNING_ENABLED == 'true')
+        working-directory: frontend
+        env:
+          FLOAT_VIEW_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npm ci
+          npm run build
+          echo "sha256=$(sha256sum build/index.html | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "name=frontend-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Retain the shared frontend for native jobs and retries
+        if: steps.frontend.outcome == 'success'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ steps.frontend.outputs.name }}
+          path: frontend/build/index.html
+          if-no-files-found: error
+          retention-days: 14
+
+  apple-direct:
     needs: prepare
-    if: needs.prepare.outputs.skip == 'false' && needs.prepare.outputs.ios-enabled == 'true'
+    if: needs.prepare.outputs.skip == 'false' && (needs.prepare.outputs.ios-enabled == 'true' || needs.prepare.outputs.macos-enabled == 'true')
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 90
+    outputs:
+      attempt: ${{ steps.tools.outputs.attempt }}
     env:
+      BUILD_IOS: ${{ needs.prepare.outputs.ios-enabled }}
+      BUILD_MAC: ${{ needs.prepare.outputs.macos-enabled }}
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
       FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
@@ -123,8 +161,22 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
+
+      - &restore-frontend
+        name: Restore and verify the shared frontend
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT: ${{ needs.prepare.outputs.frontend-artifact }}
+          SHA256: ${{ needs.prepare.outputs.frontend-sha256 }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "${ARTIFACT:?}" --dir "$RUNNER_TEMP/frontend"
+          html="$RUNNER_TEMP/frontend/index.html"
+          test -s "$html" && test ! -L "$html" || exit 1
+          test "$(shasum -a 256 "$html" | cut -d ' ' -f 1)" = "${SHA256:?}"
+          mkdir -p frontend/build
+          cp "$html" frontend/build/index.html
+          echo "FLOAT_VIEW_CI_FRONTEND=true" >> "$GITHUB_ENV"
 
       - name: Install build tools
         id: tools
@@ -132,11 +184,16 @@ jobs:
           brew install just ripgrep
           toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
           rustup toolchain install "$toolchain" --profile minimal
-          rustup target add aarch64-apple-ios
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          targets=()
+          if [[ "$BUILD_IOS" == true ]]; then targets+=(aarch64-apple-ios); fi
+          if [[ "$BUILD_MAC" == true ]]; then targets+=(aarch64-apple-darwin x86_64-apple-darwin); fi
+          rustup target add "${targets[@]}"
           xcodebuild -version
           echo "xcode=$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Cargo downloads and iOS compilation
+        if: needs.prepare.outputs.ios-enabled == 'true'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
@@ -147,23 +204,74 @@ jobs:
           restore-keys: |
             ios-rust-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.xcode }}-${{ hashFiles('rust-toolchain.toml', 'backends/core/Cargo.lock') }}-
 
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
+      - name: Cache Cargo downloads and macOS compilation
+        if: needs.prepare.outputs.macos-enabled == 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backends/core/target/apple/macos/cargo
+          key: macos-rust-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.xcode }}-${{ hashFiles('rust-toolchain.toml', 'backends/core/Cargo.lock') }}-${{ hashFiles('backends/core/**/*.rs', 'backends/core/**/src/**/*.json', 'backends/core/**/Cargo.toml', 'backends/core/*.sh', 'backends/sql/**') }}
+          restore-keys: |
+            macos-rust-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.xcode }}-${{ hashFiles('rust-toolchain.toml', 'backends/core/Cargo.lock') }}-
 
       # The Xcode build phase invokes Cargo with --locked --offline.
-      - name: Fetch locked Rust dependencies
+      - name: Fetch locked iOS dependencies
+        if: needs.prepare.outputs.ios-enabled == 'true'
         working-directory: backends/core
         run: cargo fetch --locked --target aarch64-apple-ios
 
       - name: Build unsigned IPA
+        if: needs.prepare.outputs.ios-enabled == 'true'
         run: just ipa
 
       - name: Upload IPA
+        if: needs.prepare.outputs.ios-enabled == 'true'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: FloatView-ipa-${{ env.FLOAT_VIEW_VERSION }}
+          name: FloatView-ipa-${{ env.FLOAT_VIEW_VERSION }}-attempt-${{ github.run_attempt }}
           path: FloatView-*.ipa
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Fetch locked macOS dependencies
+        if: needs.prepare.outputs.macos-enabled == 'true'
+        working-directory: backends/core
+        run: cargo fetch --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+
+      - name: Build universal macOS app
+        if: needs.prepare.outputs.macos-enabled == 'true'
+        id: macos
+        run: |
+          cp frontend/build/index.html backends/apple/macos/Resources/index.html
+          bash backends/apple/build-macos-release.sh
+
+      - name: Sign, notarize and package macOS app
+        if: needs.prepare.outputs.macos-enabled == 'true'
+        uses: acheronfail/dist-tools/actions/apple-release@v1
+        with:
+          app-path: ${{ steps.macos.outputs.app-path }}
+          bundle-id: fail.acheron.float-view.macos
+          output-archive: ${{ steps.macos.outputs.output-archive }}
+          team-id: ${{ secrets.APPLE_TEAM_ID }}
+          p12-base64: ${{ secrets.MACOS_CODE_SIGN_P12_BASE64 }}
+          p12-password: ${{ secrets.MACOS_CODE_SIGN_P12_PASSWORD }}
+          notary-auth-mode: ${{ vars.APPLE_NOTARY_AUTH_MODE || 'apple-id' }}
+          notary-api-key: ${{ (vars.APPLE_NOTARY_AUTH_MODE == 'api-team' || vars.APPLE_NOTARY_AUTH_MODE == 'api-individual') && secrets.APPLE_NOTARY_API_KEY || '' }}
+          notary-key-id: ${{ (vars.APPLE_NOTARY_AUTH_MODE == 'api-team' || vars.APPLE_NOTARY_AUTH_MODE == 'api-individual') && secrets.APPLE_NOTARY_KEY_ID || '' }}
+          notary-issuer-id: ${{ vars.APPLE_NOTARY_AUTH_MODE == 'api-team' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
+          notary-apple-id: ${{ (vars.APPLE_NOTARY_AUTH_MODE == 'apple-id' || vars.APPLE_NOTARY_AUTH_MODE == '') && secrets.APPLE_NOTARY_APPLE_ID || '' }}
+          notary-password: ${{ (vars.APPLE_NOTARY_AUTH_MODE == 'apple-id' || vars.APPLE_NOTARY_AUTH_MODE == '') && secrets.APPLE_NOTARY_PASSWORD || '' }}
+          ticket-network-workaround: 'true'
+
+      - name: Upload macOS app
+        if: needs.prepare.outputs.macos-enabled == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: FloatView-macos-${{ env.FLOAT_VIEW_VERSION }}-attempt-${{ github.run_attempt }}
+          path: FloatView-*-macos-universal.zip
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -176,9 +284,6 @@ jobs:
     environment: apple-store-signing
     outputs:
       artifact-name: ${{ steps.artifact-name.outputs.name }}
-    permissions:
-      contents: read
-      actions: read
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       FLOAT_VIEW_VERSION: v${{ needs.prepare.outputs.app-version }}
@@ -202,8 +307,6 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - name: Install build tools
         run: |
           brew install just ripgrep
@@ -211,9 +314,7 @@ jobs:
           rustup toolchain install "$toolchain" --profile minimal
           rustup target add aarch64-apple-ios
           xcodebuild -version
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
+      - *restore-frontend
       - name: Fetch locked Rust dependencies
         working-directory: backends/core
         run: cargo fetch --locked --target aarch64-apple-ios
@@ -251,9 +352,6 @@ jobs:
     environment: apple-store-signing
     outputs:
       artifact-name: ${{ steps.artifact-name.outputs.name }}
-    permissions:
-      contents: read
-      actions: read
     env:
       FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
       FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
@@ -276,8 +374,6 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - name: Install build tools
         run: |
           brew install just ripgrep
@@ -285,9 +381,7 @@ jobs:
           rustup toolchain install "$toolchain" --profile minimal
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           xcodebuild -version
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
+      - *restore-frontend
       - name: Fetch locked Rust dependencies
         working-directory: backends/core
         run: |
@@ -320,110 +414,58 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  ios-upload:
-    needs: [prepare, ios-store]
-    if: needs.prepare.outputs.store-build == 'true' && needs.prepare.outputs.store-delivery != 'none' && needs.ios-store.result == 'success'
+  apple-upload:
+    needs: [prepare, ios-store, mac-store]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && (
+        (needs.ios-store.result == 'success' && needs.prepare.outputs.store-delivery != 'none')
+        || (needs.mac-store.result == 'success' && needs.prepare.outputs.mac-store-delivery != 'none'
+            && (vars.MACOS_STORE_UPLOAD_ENABLED == 'true' || needs.prepare.outputs.mac-store-delivery == 'check')))
     runs-on: macos-26
     timeout-minutes: 45
     environment: apple-store-upload
-    permissions:
-      contents: read
-      actions: read
     env:
       FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
+      IOS_DELIVERY: ${{ needs.ios-store.result == 'success' && needs.prepare.outputs.store-delivery || 'none' }}
+      MAC_DELIVERY: >-
+        ${{ needs.mac-store.result == 'success' &&
+            (vars.MACOS_STORE_UPLOAD_ENABLED == 'true' || needs.prepare.outputs.mac-store-delivery == 'check')
+            && needs.prepare.outputs.mac-store-delivery || 'none' }}
     steps:
       - name: Check out approved source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - name: Download exact signed artifact and previous receipts
+      - name: Download exact signed packages and previous delivery evidence
+        id: download
         env:
           GH_TOKEN: ${{ github.token }}
-          STORE_ARTIFACT: ${{ needs.ios-store.outputs.artifact-name }}
-          RECEIPT_PREFIX: ios-store-upload-receipt-${{ env.FLOAT_VIEW_BUILD_NUMBER }}-attempt-
-        run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$STORE_ARTIFACT" --dir "$RUNNER_TEMP/ios-export"
-          mkdir -p "$RUNNER_TEMP/ios-upload-prior"
-          has_receipts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts | any(.name | startswith(env.RECEIPT_PREFIX))')"
-          if [[ "$has_receipts" == true ]]; then
-            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "$RECEIPT_PREFIX*" --dir "$RUNNER_TEMP/ios-upload-prior"
-          fi
-      - name: Verify signed release and check or upload to Apple
+          IOS_ARTIFACT: ${{ needs.ios-store.outputs.artifact-name }}
+          MAC_ARTIFACT: ${{ needs.mac-store.outputs.artifact-name }}
+        run: python3 -B .github/scripts/apple-delivery.py download
+      - name: Verify and deliver selected Apple packages independently
+        # A download failure for one platform must not strand the other.
+        if: "!cancelled() && (steps.download.outcome == 'success' || steps.download.outcome == 'failure')"
         env:
           IOS_STORE_UPLOAD_READY: ${{ vars.IOS_STORE_UPLOAD_READY }}
+          MACOS_STORE_UPLOAD_READY: ${{ vars.MACOS_STORE_UPLOAD_READY }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           ASC_API_KEY_ID: ${{ vars.ASC_API_KEY_ID }}
           ASC_API_ISSUER_ID: ${{ vars.ASC_API_ISSUER_ID }}
-          ASC_APP_ID: ${{ vars.ASC_IOS_APP_ID }}
+          ASC_IOS_APP_ID: ${{ vars.ASC_IOS_APP_ID }}
+          ASC_MAC_APP_ID: ${{ vars.ASC_MAC_APP_ID }}
           ASC_API_PRIVATE_KEY_BASE64: ${{ secrets.ASC_API_PRIVATE_KEY_BASE64 }}
-          DELIVERY_ACTION: ${{ needs.prepare.outputs.store-delivery }}
-        run: |
-          args=()
-          case "$DELIVERY_ACTION" in
-            check) args+=(--check-only) ;;
-            upload) ;;
-            *) echo "Invalid delivery action" >&2; exit 1 ;;
-          esac
-          python3 backends/apple/ios-upload.py "$RUNNER_TEMP/ios-export" "$RUNNER_TEMP/ios-upload-receipt" --prior-receipts "$RUNNER_TEMP/ios-upload-prior" "${args[@]}"
-      - name: Retain upload attempt and processing receipt
-        if: always()
+        run: python3 -B .github/scripts/apple-delivery.py deliver
+      - name: Retain iOS upload attempt and processing receipt
+        if: always() && env.IOS_DELIVERY != 'none'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: ios-store-upload-receipt-${{ env.FLOAT_VIEW_BUILD_NUMBER }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ios-upload-receipt/*.json
           if-no-files-found: warn
           retention-days: 90
-
-
-  mac-upload:
-    needs: [prepare, mac-store]
-    if: needs.prepare.outputs.mac-store-build == 'true' && needs.prepare.outputs.mac-store-delivery != 'none' && needs.mac-store.result == 'success' && (vars.MACOS_STORE_UPLOAD_ENABLED == 'true' || needs.prepare.outputs.mac-store-delivery == 'check')
-    runs-on: macos-26
-    timeout-minutes: 45
-    environment: apple-store-upload
-    permissions:
-      contents: read
-      actions: read
-    env:
-      FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
-    steps:
-      - name: Check out approved source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Download exact signed artifact and previous receipts
-        env:
-          GH_TOKEN: ${{ github.token }}
-          STORE_ARTIFACT: ${{ needs.mac-store.outputs.artifact-name }}
-          RECEIPT_PREFIX: mac-store-upload-receipt-${{ env.FLOAT_VIEW_BUILD_NUMBER }}-attempt-
-        run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$STORE_ARTIFACT" --dir "$RUNNER_TEMP/mac-package"
-          mkdir -p "$RUNNER_TEMP/mac-upload-prior"
-          has_receipts="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --jq '.artifacts | any(.name | startswith(env.RECEIPT_PREFIX))')"
-          if [[ "$has_receipts" == true ]]; then
-            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "$RECEIPT_PREFIX*" --dir "$RUNNER_TEMP/mac-upload-prior"
-          fi
-      - name: Verify signed release and check or upload to Apple
-        env:
-          MACOS_STORE_UPLOAD_READY: ${{ vars.MACOS_STORE_UPLOAD_READY }}
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          ASC_API_KEY_ID: ${{ vars.ASC_API_KEY_ID }}
-          ASC_API_ISSUER_ID: ${{ vars.ASC_API_ISSUER_ID }}
-          ASC_APP_ID: ${{ vars.ASC_MAC_APP_ID }}
-          ASC_API_PRIVATE_KEY_BASE64: ${{ secrets.ASC_API_PRIVATE_KEY_BASE64 }}
-          DELIVERY_ACTION: ${{ needs.prepare.outputs.mac-store-delivery }}
-        run: |
-          args=()
-          case "$DELIVERY_ACTION" in
-            check) args+=(--check-only) ;;
-            upload) ;;
-            *) echo "Invalid delivery action" >&2; exit 1 ;;
-          esac
-          python3 backends/apple/mac-upload.py "$RUNNER_TEMP/mac-package" "$RUNNER_TEMP/mac-upload-receipt" --prior-receipts "$RUNNER_TEMP/mac-upload-prior" "${args[@]}"
-      - name: Retain upload attempt and processing receipt
-        if: always()
+      - name: Retain Mac upload attempt and processing receipt
+        if: always() && env.MAC_DELIVERY != 'none'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: mac-store-upload-receipt-${{ env.FLOAT_VIEW_BUILD_NUMBER }}-attempt-${{ github.run_attempt }}
@@ -447,13 +489,6 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
 
       - name: Install build tools
         run: |
@@ -482,11 +517,7 @@ jobs:
           restore-keys: |
             android-rust-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'backends/core/Cargo.lock') }}-
 
-      - name: Build frontend
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run build
+      - *restore-frontend
 
       # The Gradle Rust build helper invokes Cargo with --locked --offline.
       - name: Fetch locked Rust dependencies
@@ -556,13 +587,6 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -590,11 +614,7 @@ jobs:
           restore-keys: |
             android-rust-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'backends/core/Cargo.lock') }}-
 
-      - name: Build frontend
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run build
+      - *restore-frontend
 
       # The Gradle Rust build helper invokes Cargo with --locked --offline.
       - name: Fetch locked Rust dependencies
@@ -667,9 +687,6 @@ jobs:
     concurrency:
       group: google-play-internal-upload
       cancel-in-progress: false
-    permissions:
-      contents: read
-      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
@@ -721,99 +738,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
-  macos:
-    needs: prepare
-    if: needs.prepare.outputs.skip == 'false' && needs.prepare.outputs.macos-enabled == 'true'
-    runs-on: macos-15
-    timeout-minutes: 65
-    env:
-      FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
-      FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
-      FLOAT_VIEW_BUILD_CONFIGURATION: ${{ needs.prepare.outputs.configuration }}
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install build tools
-        id: tools
-        run: |
-          brew install ripgrep
-          toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
-          rustup toolchain install "$toolchain" --profile minimal
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          xcodebuild -version
-          echo "xcode=$(xcodebuild -version | shasum -a 256 | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Cargo downloads and macOS compilation
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            backends/core/target/apple/macos/cargo
-          key: macos-rust-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.xcode }}-${{ hashFiles('rust-toolchain.toml', 'backends/core/Cargo.lock') }}-${{ hashFiles('backends/core/**/*.rs', 'backends/core/**/src/**/*.json', 'backends/core/**/Cargo.toml', 'backends/core/*.sh', 'backends/sql/**') }}
-          restore-keys: |
-            macos-rust-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.xcode }}-${{ hashFiles('rust-toolchain.toml', 'backends/core/Cargo.lock') }}-
-
-      - name: Build frontend
-        run: |
-          (cd frontend && npm ci && npm run build)
-          cp frontend/build/index.html backends/apple/macos/Resources/index.html
-
-      - name: Fetch locked Rust dependencies
-        working-directory: backends/core
-        run: cargo fetch --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
-
-      - name: Build universal macOS app
-        id: macos
-        run: bash backends/apple/build-macos-release.sh
-
-      - name: Sign, notarize and package macOS app
-        uses: acheronfail/dist-tools/actions/apple-release@v1
-        with:
-          app-path: ${{ steps.macos.outputs.app-path }}
-          bundle-id: fail.acheron.float-view.macos
-          output-archive: ${{ steps.macos.outputs.output-archive }}
-          team-id: ${{ secrets.APPLE_TEAM_ID }}
-          p12-base64: ${{ secrets.MACOS_CODE_SIGN_P12_BASE64 }}
-          p12-password: ${{ secrets.MACOS_CODE_SIGN_P12_PASSWORD }}
-          notary-auth-mode: ${{ vars.APPLE_NOTARY_AUTH_MODE || 'apple-id' }}
-          notary-api-key: ${{ (vars.APPLE_NOTARY_AUTH_MODE == 'api-team' || vars.APPLE_NOTARY_AUTH_MODE == 'api-individual') && secrets.APPLE_NOTARY_API_KEY || '' }}
-          notary-key-id: ${{ (vars.APPLE_NOTARY_AUTH_MODE == 'api-team' || vars.APPLE_NOTARY_AUTH_MODE == 'api-individual') && secrets.APPLE_NOTARY_KEY_ID || '' }}
-          notary-issuer-id: ${{ vars.APPLE_NOTARY_AUTH_MODE == 'api-team' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
-          notary-apple-id: ${{ (vars.APPLE_NOTARY_AUTH_MODE == 'apple-id' || vars.APPLE_NOTARY_AUTH_MODE == '') && secrets.APPLE_NOTARY_APPLE_ID || '' }}
-          notary-password: ${{ (vars.APPLE_NOTARY_AUTH_MODE == 'apple-id' || vars.APPLE_NOTARY_AUTH_MODE == '') && secrets.APPLE_NOTARY_PASSWORD || '' }}
-          ticket-network-workaround: 'true'
-
-      - name: Upload macOS app
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: FloatView-macos-${{ env.FLOAT_VIEW_VERSION }}
-          path: FloatView-*-macos-universal.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
   release:
-    needs: [prepare, ipa, apk, macos]
+    needs: [prepare, apple-direct, apk]
     if: >-
       !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.skip == 'false'
-      && (needs.prepare.outputs.ios-enabled == 'false' || needs.ipa.result == 'success')
+      && ((needs.prepare.outputs.ios-enabled == 'false' && needs.prepare.outputs.macos-enabled == 'false')
+          || needs.apple-direct.result == 'success')
       && (needs.prepare.outputs.android-enabled == 'false' || needs.apk.result == 'success')
-      && (needs.prepare.outputs.macos-enabled == 'false' || needs.macos.result == 'success')
-    # Serialize only publication. A store approval/upload must not hold nightlies.
-    concurrency:
-      group: app-distribution
-      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -823,6 +754,7 @@ jobs:
       FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      APPLE_ATTEMPT: ${{ needs.apple-direct.outputs.attempt }}
     steps:
       - name: Check out version history
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -835,13 +767,14 @@ jobs:
           node-version: "24"
       - name: Download iOS artifact
         if: needs.prepare.outputs.ios-enabled == 'true'
-        run: gh run download "$GITHUB_RUN_ID" --name "FloatView-ipa-$FLOAT_VIEW_VERSION" --dir .
+        run: gh run download "$GITHUB_RUN_ID" --name "FloatView-ipa-$FLOAT_VIEW_VERSION-attempt-$APPLE_ATTEMPT" --dir .
       - name: Download Android artifact
         if: needs.prepare.outputs.android-enabled == 'true'
         run: gh run download "$GITHUB_RUN_ID" --name "FloatView-apk-$FLOAT_VIEW_VERSION" --dir .
       - name: Download macOS artifact
         if: needs.prepare.outputs.macos-enabled == 'true'
-        run: gh run download "$GITHUB_RUN_ID" --name "FloatView-macos-$FLOAT_VIEW_VERSION" --dir .
+        run: gh run download "$GITHUB_RUN_ID" --name "FloatView-macos-$FLOAT_VIEW_VERSION-attempt-$APPLE_ATTEMPT" --dir .
 
+      - *refresh-nightly
       - name: Publish stable release or rolling Nightly
         run: node --strip-types .github/scripts/publish.ts

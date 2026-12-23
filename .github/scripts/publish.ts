@@ -10,7 +10,7 @@ import {
   type Release,
 } from './github.ts';
 import { releaseNotes, releaseNotesBase } from './notes.ts';
-import { assetNames, git, parseVersion, resolveVersion, selectedPlatforms } from './version.ts';
+import { assetNames, git, parseVersion, resolveVersion, selectedPlatforms, skipNightly } from './version.ts';
 import { ciBuildIdentity } from './build-record.ts';
 
 const commit = process.env.GITHUB_SHA!;
@@ -27,12 +27,12 @@ if (metadata) {
 } else if (!version.endsWith(`.g${git(['rev-parse', '--short=12', commit])}`)) {
   throw new Error('Nightly version does not identify the build commit');
 }
-// Use the prepared nightly base: a newly pushed stable tag must not invalidate an in-flight build.
 const stable = channel === 'stable';
 const nightly = channel === 'nightly';
 const previousTag = releaseNotesBase(tag, commit);
 const files = assetNames(version, selectedPlatforms(commit));
 if (files.length === 0) throw new Error('No platforms selected for publication');
+if (nightly && skipNightly(commit)) process.exit(0);
 for (const file of files) if (!existsSync(file)) throw new Error(`Missing release asset ${file}`);
 let release = nightly ? getNightlyRelease() : getRelease(tag);
 const publishedBuild = release?.body?.match(/<!-- float-view-build-number:([1-9][0-9]*) -->/)?.[1];

@@ -135,7 +135,7 @@ class MacStoreTests(unittest.TestCase):
 
     def test_workflow_keeps_mac_signing_protected_and_publication_independent(self):
         text = (store.ROOT/'.github/workflows/build-apps.yml').read_text()
-        job = text.split('\n  mac-store:\n', 1)[1].split('\n  ios-upload:', 1)[0]
+        job = text.split('\n  mac-store:\n', 1)[1].split('\n  apple-upload:', 1)[0]
         self.assertIn("needs.prepare.outputs.mac-store-build == 'true'", job)
         self.assertIn("vars.MACOS_STORE_SIGNING_ENABLED == 'true'", job)
         self.assertIn('environment: apple-store-signing', job)
@@ -150,7 +150,7 @@ class MacStoreTests(unittest.TestCase):
             self.assertNotIn('secrets.MAC_APP_SIGN_P12', signing_job)
 
         release = text.split('\n  release:\n', 1)[1]
-        self.assertIn('needs: [prepare, ipa, apk, macos]', release)
+        self.assertIn('needs: [prepare, apple-direct, apk]', release)
 
 
 

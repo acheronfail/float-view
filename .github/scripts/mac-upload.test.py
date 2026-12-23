@@ -88,6 +88,21 @@ class MacUploadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'uncertain'): self.transfer(api)
         self.assertEqual(len(api.uploads),1); self.assertEqual(self.receipt()['status'],'uploadStarted')
 
+    def test_mac_only_resume_after_failed_signing_then_skip_processed_delivery(self):
+        os.environ['GITHUB_RUN_ATTEMPT']='2'
+        jobs=[{'run_attempt':1,'name':'mac-store','conclusion':'failure'},
+              {'run_attempt':1,'name':'apple-upload','conclusion':'success'}]
+        (self.prior/'jobs.json').write_text(json.dumps(jobs))
+        api=FakeApple([None,'VALID'])
+        receipt=self.transfer(api)
+        self.assertEqual(api.uploads,[self.pkg])
+        (self.prior/'upload-receipt.json').write_text(json.dumps(receipt))
+        os.environ['GITHUB_RUN_ATTEMPT']='3'
+        api=FakeApple([None])
+        self.assertEqual(self.transfer(api),receipt)
+        self.assertEqual(api.queries,[])
+        self.assertEqual(api.uploads,[])
+
     def test_invalid_or_pending_processing_retains_transport_receipt(self):
         for state in ['INVALID','FAILED',None]:
             with self.subTest(state=state), self.assertRaises(ValueError): self.transfer(FakeApple([None,state]))

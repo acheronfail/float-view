@@ -58,6 +58,12 @@ tag a new commit whose message omits its marker.
 
 ## Build and publication behavior
 
+Build apps queues whole runs so nightlies and tagged releases cannot overlap.
+Master builds refresh the branch and tags after Linux checks. A newer master
+commit or a stable or numbered RC tag on the same commit skips nightly packaging.
+If either arrives during packaging, the publication check preserves the previous
+Nightly. A queued release waits for the active run to finish.
+
 Master pushes and manual master builds use the greatest stable ancestor's
 version and append `-nightly.<count>.g<hash>`. For example, two commits after
 `v1.8.0`, commit `fae1b088630d` produces `v1.8.0-nightly.2.gfae1b088630d`.
@@ -71,9 +77,11 @@ nightlies and reruns of older commits are skipped. Failed builds remain retryabl
 
 The retained Build apps workflow counter plus its fixed offset of 60 supplies an independent numeric native
 build identifier across both channels. The offset preserves the sequence from the former `ipa.yml` workflow.
-The same preparation output feeds the IPA, APK, Mac ZIP and optional iOS store
-job. Build records retain source, run ID, attempt and CI URL; GitHub release notes
-link the number to that run. Build `N` maps to workflow run number `N - 60`.
+Linux preparation builds the versioned frontend once. All selected packages
+verify and consume the same HTML. The direct Apple job shares one runner for
+the unsigned IPA and notarized Mac ZIP. Store signing stays independent of
+GitHub publication. Build records retain source, run ID, attempt and CI URL.
+GitHub release notes link the number to that run. Build `N` maps to workflow run number `N - 60`.
 The allocator rejects other workflow paths; keep `.github/workflows/build-apps.yml`
 and its counter/offset through version and tag cleanup. Changing its display name
 is safe; moving its path requires an explicit continuity migration. Reruns keep
@@ -113,9 +121,10 @@ Apple signing/delivery credentials, readiness gates and retry commands are
 maintained in the [Apple host guide](../backends/apple/README.md#protected-apple-delivery).
 Store retries do not replace published GitHub packages, invite testers or submit review.
 
-Run the focused release-tooling checks with
-`node --strip-types --test .github/scripts/*.test.ts` and
-`python3 -B .github/scripts/ios-store.test.py` and
-`python3 -B .github/scripts/ios-upload.test.py`. Android delivery checks are
-`python3 -B .github/scripts/android-store.test.py` and
-`python3 -B .github/scripts/android-upload.test.py` (JDK 17+ and OpenSSL required).
+Run the release-tooling checks from the repository root with Node 24,
+Python 3, JDK 17+ and OpenSSL.
+
+```sh
+node --strip-types --test .github/scripts/*.test.ts
+(set -e; for test in .github/scripts/*.test.py; do python3 -B "$test"; done)
+```

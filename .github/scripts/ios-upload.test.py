@@ -126,6 +126,64 @@ class UploadTests(unittest.TestCase):
             self.transfer(api)
         self.assertEqual(api.uploads, [])
 
+    def test_no_runner_or_failed_signing_permits_first_transport_only_after_apple_check(self):
+        os.environ["GITHUB_RUN_ATTEMPT"] = "3"
+        jobs = [{"run_attempt": 1, "name": "ios-store", "conclusion": "cancelled"},
+                {"run_attempt": 1, "name": "apple-upload", "conclusion": "success"},
+                {"run_attempt": 2, "name": "apple-upload", "conclusion": "cancelled",
+                 "runner_id": 0, "steps": 0}]
+        (self.prior / "jobs.json").write_text(json.dumps(jobs))
+        api = FakeApple([None, "VALID"])
+        self.assertEqual(self.transfer(api)["status"], "processed")
+        self.assertEqual(api.uploads, [self.ipa])
+        self.assertEqual(api.queries[1][0], "/v1/builds")
+        with self.assertRaisesRegex(ValueError, "without a matching"):
+            self.transfer(FakeApple(["PROCESSING"]))
+
+    def test_partial_history_other_platform_failure_or_lost_runner_after_start_cannot_authorize_upload(self):
+        os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+        job = {"run_attempt": 1, "name": "apple-upload", "conclusion": "cancelled",
+               "runner_id": 0, "steps": 0}
+        for jobs in [[], [{**job, "runner_id": 1}], [{**job, "steps": 1}],
+                     [{**job, "conclusion": "failure"}, {**job, "name": "mac-store"}]]:
+            (self.prior / "jobs.json").write_text(json.dumps(jobs))
+            api = FakeApple([None])
+            with self.assertRaisesRegex(ValueError, "earlier attempt"):
+                self.transfer(api)
+            self.assertFalse(api.uploads)
+
+    def test_processed_peer_is_skipped_only_for_the_same_run_and_digest(self):
+        old = self.transfer(FakeApple([None, "VALID"]))
+        path = self.prior / "upload-receipt.json"
+        path.write_text(json.dumps(old))
+        os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+        api = FakeApple(["VALID"])
+        self.assertEqual(self.transfer(api), old)
+        self.assertFalse(api.queries)
+        self.assertFalse(api.uploads)
+        for key in ["runId", "ipaSHA256", "appId", "commit", "version", "buildNumber"]:
+            path.write_text(json.dumps({**old, key: "changed"}))
+            with self.assertRaisesRegex(ValueError, "without a matching"):
+                self.transfer(api)
+        self.assertFalse(api.uploads)
+
+    def test_retry_can_recover_from_failed_preflight_but_never_from_uncertain_transport(self):
+        os.environ["GITHUB_RUN_ATTEMPT"] = "2"
+        jobs = [{"run_attempt": 1, "name": "apple-upload", "conclusion": "failure"}]
+        (self.prior / "jobs.json").write_text(json.dumps(jobs))
+        old = {k: self.record[k] for k in ["commit", "version", "buildNumber", "ipaSHA256"]}
+        old.update(appId="123456", runId="123", attempt="1")
+        for status in ["uploadStarted", "transportAccepted", "checked"]:
+            (self.prior / "upload-receipt.json").write_text(json.dumps({**old, "status": status}))
+            api = FakeApple([None, "VALID"])
+            if status == "checked":
+                self.assertEqual(self.transfer(api)["status"], "processed")
+                self.assertEqual(api.uploads, [self.ipa])
+            else:
+                with self.assertRaisesRegex(ValueError, "earlier attempt"):
+                    self.transfer(api)
+                self.assertFalse(api.uploads)
+
     def test_failed_transport_keeps_attempt_receipt_and_never_retries(self):
         api = FakeApple([None], fail=True)
         with self.assertRaisesRegex(ValueError, "uncertain"):

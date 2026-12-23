@@ -134,7 +134,7 @@ release bump="" ref="":
     node --strip-types .github/scripts/release.ts {{ quote(bump) }} {{ if ref == "" { "" } else { quote(ref) } }}
 
 build:
-    cd frontend && npm run build
+    if [ "${FLOAT_VIEW_CI_FRONTEND:-}" = true ]; then test -s frontend/build/index.html; else cd frontend && npm run build; fi
     cp frontend/build/index.html backends/apple/macos/Resources/index.html
 
 # Unsigned Release archive structure check; no Apple account required.

@@ -17,6 +17,17 @@ export function isCandidateVersion(value: string): boolean {
   return candidatePattern.test(value);
 }
 
+export function skipNightly(commit: string): boolean {
+  if (git(['rev-parse', 'origin/master']) !== commit) {
+    console.log('Skipping Nightly because master has advanced.');
+    return true;
+  }
+  const release = git(['tag', '--points-at', commit]).split('\n')
+    .find(tag => stablePattern.test(tag) || isCandidateVersion(tag));
+  if (release) console.log(`Skipping Nightly because ${release} selects this commit.`);
+  return Boolean(release);
+}
+
 export function parseVersion(value: string) {
   const match = displayPattern.exec(value);
   if (!match || match[0] !== value) throw new Error(`Invalid app version: ${value}`);

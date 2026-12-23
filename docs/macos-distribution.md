@@ -222,8 +222,8 @@ Keep the former environment during migration until both paths are verified.
 Configure `ASC_API_PRIVATE_KEY_BASE64` as its sole secret. Configure
 `ASC_API_KEY_ID`, `ASC_API_ISSUER_ID`, `APPLE_TEAM_ID`, `ASC_IOS_APP_ID` and
 `ASC_MAC_APP_ID` as variables. Per-platform readiness remains independent:
-`IOS_STORE_UPLOAD_READY` and `MACOS_STORE_UPLOAD_READY`. The delivery jobs receive
-only their selected numeric app ID. Signing and sideload jobs do not receive the
+`IOS_STORE_UPLOAD_READY` and `MACOS_STORE_UPLOAD_READY`. Each delivery process receives
+only its selected numeric app ID. Signing and sideload jobs do not receive the
 API key. Keep its download and secure backup outside public artifacts.
 
 For a new candidate containing the Mac audit and uploader changes, first request
@@ -243,20 +243,17 @@ RC7 predates these audit/record changes and must not be used to bypass validatio
 After that check and owner acceptance, set the environment variable
 `MACOS_STORE_UPLOAD_READY=true` and repository variable
 `MACOS_STORE_UPLOAD_ENABLED=true`. An explicit `just release ...` stable or
-candidate tag then automatically selects Mac signing and upload. A deliberate
-store-only retry uses the actual immutable tag with `mac-delivery=upload`;
-ordinary master/nightly builds never select this job. Neither flag is required
+candidate tag then automatically selects Mac signing and upload. Ordinary
+master/nightly builds never select this job. Neither flag is required
 for the existing direct-download ZIP.
 
 Delivery verifies the PKG again, uploads once using Apple's package transport,
 and polls processing to `VALID`. It does not invite testers, submit review or
 release the app. The receipt records the package digest, exact source/build/run,
-transport outcome and Apple processing identity for 90 days. On uncertain
-transport, inspect Apple and the receipt before retrying. A rerun never blindly
-resends an absent number; an existing number is accepted only with a matching
-prior accepted-transport receipt from that run and binary. Corrected, invalid or
-uncertain absent builds need a fresh run and number. Preserve any receipts needed
-beyond Actions retention. A Mac delivery failure does not block GitHub or iOS.
+transport outcome and Apple processing identity for 90 days. See
+[Retry a single Apple delivery](../backends/apple/README.md#retry-a-single-apple-delivery)
+for same-run recovery, uncertainty checks and fresh Mac-only retries.
+A Mac delivery failure does not block GitHub or iOS.
 
 After Apple processing, install through TestFlight and scope physical acceptance
 to Bluetooth/location permissions, a short recording, optional speech, native

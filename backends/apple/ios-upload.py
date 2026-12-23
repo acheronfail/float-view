@@ -5,6 +5,7 @@ import base64
 import contextlib
 import hashlib
 import importlib.util
+from itertools import islice
 import json
 import os
 from pathlib import Path
@@ -171,18 +172,62 @@ def write_receipt(path, receipt):
     temporary.replace(path)
 
 
+def never_submitted(prior, signing_job, attempt, receipts):
+    """Prove every earlier attempt stopped before transport for this platform."""
+    if attempt == 1:
+        return not receipts
+    history = prior / "jobs.json"
+    if not history.exists() or not 1 < attempt <= 100:
+        return False
+    jobs = json.loads(history.read_text())
+    for old in receipts:
+        if old.get("status") != "checked" or old.get("transportAccepted"):
+            return False
+    for number in range(1, attempt):
+        previous = [j for j in jobs if j["run_attempt"] == number]
+        signing = [j for j in previous if j["name"] == signing_job]
+        uploads = [j for j in previous if j["name"] == "apple-upload"]
+        # A failed signing job excludes this platform even if its sibling uploaded.
+        if len(signing) == 1 and signing[0]["conclusion"] in ("failure", "cancelled", "skipped", "timed_out"):
+            continue
+        if len(uploads) != 1:
+            return False
+        job = uploads[0]
+        if job["conclusion"] == "skipped":
+            continue
+        if job["conclusion"] == "cancelled" and job["runner_id"] == 0 and job["steps"] == 0:
+            continue
+        # The checked receipt is atomically replaced before calling the transport.
+        if not any(old.get("attempt") == str(number) for old in receipts):
+            return False
+    return True
+
+
 def transfer(api, record, ipa, output, prior, *, sleep=time.sleep, polls=20, check_only=False,
              bundle_id=APP_ID, platform="IOS", hash_field="ipaSHA256"):
     app = os.environ.get("ASC_APP_ID", "")
     require(re.fullmatch(r"[1-9][0-9]{0,19}", app), "Set ASC_APP_ID to the numeric app record ID")
-    response = api.get("/v1/apps/" + app)
-    require(response["data"]["id"] == app and response["data"]["attributes"]["bundleId"] == bundle_id,
-            "App Store Connect record does not match the approved bundle ID")
-    output.mkdir(parents=True, exist_ok=True)
     receipt = {"schema": 1, "appId": app, "bundleId": bundle_id, "commit": record["commit"],
                "version": record["version"], "buildNumber": record["buildNumber"],
                hash_field: record[hash_field], "runId": record["ci"]["runId"],
                "attempt": os.environ.get("GITHUB_RUN_ATTEMPT"), "status": "checked"}
+    files = list(islice(prior.rglob("upload-receipt.json"), 101))
+    require(len(files) <= 100, "Too many previous Apple receipts to establish submission history")
+    previous = [json.loads(file.read_text()) for file in files]
+    fields = ("appId", "commit", "version", "buildNumber", hash_field, "runId")
+    matching = [old for old in previous if all(old.get(k) == receipt[k] for k in fields)]
+    accepted = [old for old in matching if old.get("transportAccepted") is True]
+    if not check_only:
+        for old in accepted:
+            if (old.get("status") == "processed" and old.get("bundleId") == bundle_id
+                    and old.get("appleBuild", {}).get("processingState") == "VALID"):
+                print(f"{platform} already processed for this run and binary. Skipping delivery.")
+                return old
+
+    response = api.get("/v1/apps/" + app)
+    require(response["data"]["id"] == app and response["data"]["attributes"]["bundleId"] == bundle_id,
+            "App Store Connect record does not match the approved bundle ID")
+    output.mkdir(parents=True, exist_ok=True)
     path = output / "upload-receipt.json"
     write_receipt(path, receipt)
     existing = existing_build(api, app, record, platform=platform)
@@ -193,15 +238,12 @@ def transfer(api, record, ipa, output, prior, *, sleep=time.sleep, polls=20, che
     if existing:
         receipt.update(status="alreadyReceived", appleBuild=existing)
         write_receipt(path, receipt)
-        trusted = False
-        for file in list(prior.rglob("upload-receipt.json"))[:100]:
-            old = json.loads(file.read_text())
-            trusted |= (old.get("transportAccepted") is True and all(old.get(k) == receipt[k]
-                        for k in ["appId", "commit", "version", "buildNumber", hash_field, "runId"]))
-        require(trusted, "Number already consumed without a matching prior transport receipt; inspect Apple and use a fresh run")
+        require(accepted, "Number already consumed without a matching prior transport receipt; inspect Apple and use a fresh run")
+        receipt["transportAccepted"] = True
     else:
-        require(os.environ.get("GITHUB_RUN_ATTEMPT") == "1",
-                "An earlier attempt may have submitted this number; do not reupload while Apple visibility is uncertain. Use a fresh run")
+        safe = len(matching) == len(previous) and never_submitted(
+            prior, record["ci"]["buildJob"], int(receipt["attempt"]), matching)
+        require(safe, "An earlier attempt may have submitted this number. Inspect Apple before using a fresh run.")
         receipt["status"] = "uploadStarted"
         write_receipt(path, receipt)
         api.upload(ipa)  # Exactly one transport attempt. Never retry a failed/uncertain submission.

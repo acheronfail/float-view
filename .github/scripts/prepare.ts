@@ -1,7 +1,7 @@
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { ciBuildIdentity } from './build-record.ts';
 import { getNightlyRelease, getRelease, sourceMarker } from './github.ts';
-import { assetNames, git, isAncestor, resolveVersion, selectedPlatforms } from './version.ts';
+import { assetNames, git, isAncestor, resolveVersion, selectedPlatforms, skipNightly } from './version.ts';
 
 const commit = git(['rev-parse', 'HEAD']);
 if (commit !== process.env.GITHUB_SHA) throw new Error('Checkout differs from workflow source');
@@ -36,7 +36,11 @@ if (androidExplicitlyRequested && (!isTag || event !== 'workflow_dispatch'))
 const androidStoreRequested = androidEnabled && isTag && (event === 'push' || (event === 'workflow_dispatch' && androidExplicitlyRequested));
 const androidStoreDelivery = androidStoreRequested ? (event === 'push' ? 'upload' : androidDelivery) : 'none';
 const identity = ciBuildIdentity();
-const existing = metadata.channel === 'nightly' ? getNightlyRelease() : getRelease(metadata.tag);
+// An explicit Apple delivery retry is store-only, even if the GitHub release is still a draft.
+const appleRetry = event === 'workflow_dispatch' && (delivery !== 'none' || macDelivery !== 'none');
+const nightly = metadata.channel === 'nightly';
+const skipDirect = appleRetry || (nightly && skipNightly(commit));
+const existing = skipDirect ? null : nightly ? getNightlyRelease() : getRelease(metadata.tag);
 const publishedSource = existing?.body?.match(/<!-- float-view-source:([0-9a-f]{40}) -->/)?.[1];
 const newerNightly = publishedSource && publishedSource !== commit && isAncestor(commit, publishedSource);
 const publishedBuild = existing?.body?.match(/<!-- float-view-build-number:([1-9][0-9]*) -->/)?.[1];
@@ -48,14 +52,10 @@ const expectedAssets = assetNames(publishedVersion ?? metadata.version, selected
 const completeAssets =
   existing?.assets.length === expectedAssets.length &&
   existing.assets.every((asset) => expectedAssets.includes(asset.name));
-const skip =
-  metadata.channel !== 'nightly'
-    ? Boolean(existing && !existing.draft)
-    : Boolean(
-        existing &&
-          !existing.draft &&
-          (newerNightly || newerBuild || (completeAssets && existing.body?.includes(sourceMarker(commit))))
-      );
+const skip = skipDirect || Boolean(
+  existing && !existing.draft &&
+  (!nightly || newerNightly || newerBuild || (completeAssets && existing.body?.includes(sourceMarker(commit))))
+);
 const output = {
   ...metadata, iosEnabled, androidEnabled, macosEnabled,
   storeBuild: String(storeRequested), storeDelivery, macStoreBuild: String(macStoreRequested), macStoreDelivery,

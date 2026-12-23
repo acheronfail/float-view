@@ -259,14 +259,30 @@ test('nightly preparation skips older reruns and rejects manual builds from othe
   assert.match(invalid.stderr, /require master/);
 });
 
-test('a new stable tag during a nightly build does not change its prepared package version', () => {
+test('a stable or candidate tag suppresses automatic and manual nightlies, including at publication', () => {
+  for (const tag of ['v0.2.0', 'v0.2.0-rc.1']) {
+    const f = fixture();
+    for (const other of ['other', 'v0.2.0-rc.0', f.metadata.version]) git(['tag', other], f.cwd);
+    assert.match(f.run('prepare').stdout, /"skip":"false"/);
+    git(['tag', '-a', tag, '-m', 'release'], f.cwd);
+    const before = f.state();
+    assert.equal(f.run('publish').status, 0);
+    assert.deepEqual(f.state(), before);
+    for (const event of ['push', 'workflow_dispatch'])
+      assert.match(f.run('prepare', { GITHUB_EVENT_NAME: event }).stdout, /"skip":"true"/);
+    assert.match(f.run('prepare', { GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/tags/' + tag }).stdout, /"skip":"false"/);
+  }
+});
+
+test('queued and in-flight nightlies yield to newer master even before publication', () => {
   const f = fixture();
-  assert.equal(f.run('prepare').status, 0);
-  git(['tag', 'v0.2.0'], f.cwd);
+  git(['-c', 'core.hooksPath=/dev/null', 'commit', '--allow-empty', '-m', 'next'], f.cwd);
+  git(['update-ref', 'refs/remotes/origin/master', 'HEAD'], f.cwd);
+  git(['checkout', '--detach', f.sha], f.cwd);
+  assert.match(f.run('prepare').stdout, /"skip":"true"/);
+  const before = f.state();
   assert.equal(f.run('publish').status, 0);
-  assert.match(f.state().releases[0]!.body!, new RegExp(f.metadata.version));
-  assert.equal(f.run('prepare').status, 0);
-  assert.ok(f.output().endsWith('skip=true\n'));
+  assert.deepEqual(f.state(), before);
 });
 
 test('publication failure preserves the previous nightly body and assets for retry', () => {
@@ -494,9 +510,12 @@ test('stable notes aggregate while candidate and nightly notes stay incremental'
   assert.match(releases[1]!.body!, /Fix candidate regression/);
   assert.match(releases[1]!.body!, /compare\/v0.1.49\.\.\.v1.0.0/);
   assert.match(releases[2]!.body!, /compare\/v1.0.0\.\.\.v1.0.1-rc.1/);
-  const nightly = resolveVersion(sha, null, f.cwd).version;
+  git(['-c', 'core.hooksPath=/dev/null', 'commit', '--allow-empty', '-m', 'app: Next nightly'], f.cwd);
+  const next = git(['rev-parse', 'HEAD'], f.cwd);
+  git(['update-ref', 'refs/remotes/origin/master', next], f.cwd);
+  const nightly = resolveVersion(next, null, f.cwd).version;
   for (const file of assetNames(nightly)) writeFileSync(join(f.cwd, file), 'package');
-  const result = f.run('publish', { GITHUB_SHA: sha, FLOAT_VIEW_VERSION: nightly });
+  const result = f.run('publish', { GITHUB_SHA: next, FLOAT_VIEW_VERSION: nightly });
   assert.equal(result.status, 0, result.stderr);
   assert.match(f.state().releases[3]!.body!, /compare\/v1.0.1-rc.1\.\.\./);
 });
@@ -519,6 +538,22 @@ test('Mac store builds use explicit release tags and independent manual retries'
   assert.equal(f.run('prepare', { ...manual, FLOAT_VIEW_BUILD_MAC_STORE: 'false', FLOAT_VIEW_BUILD_IOS_STORE: 'true' }).status, 0);
   assert.match(f.output(), /macStoreBuild=false/);
   assert.match(f.output(), /storeBuild=true/);
+});
+
+test('manual Apple delivery targets only the requested store even before GitHub publication', () => {
+  const f = fixture();
+  git(['tag', 'v1.0.0'], f.cwd);
+  const ref = { GITHUB_REF: 'refs/tags/v1.0.0', GITHUB_EVENT_NAME: 'workflow_dispatch' };
+  for (const platform of ['IOS', 'MAC']) {
+    const result = f.run('prepare', { ...ref, [`FLOAT_VIEW_${platform}_DELIVERY`]: 'upload' });
+    assert.equal(result.status, 0, result.stderr);
+    const plan = JSON.parse(result.stdout);
+    assert.equal(plan.skip, 'true');
+    assert.equal(plan.storeDelivery, platform === 'IOS' ? 'upload' : 'none');
+    assert.equal(plan.macStoreDelivery, platform === 'MAC' ? 'upload' : 'none');
+    assert.equal(plan.androidStoreBuild, 'false');
+  }
+  assert.match(f.run('prepare', ref).stdout, /"skip":"false"/);
 });
 
 test('Mac upload checks and retries remain independent and forbidden on master', () => {
@@ -657,6 +692,7 @@ test('all markers prevent publication and markers on ancestors do not carry forw
   assert.deepEqual(f.state().releases, []);
 
   git(['-c', 'core.hooksPath=/dev/null', 'commit', '--allow-empty', '-m', 'app: Resume platform builds'], f.cwd);
+  git(['update-ref', 'refs/remotes/origin/master', 'HEAD'], f.cwd);
   const unmarked = f.run('prepare', { GITHUB_SHA: git(['rev-parse', 'HEAD'], f.cwd) });
   assert.equal(unmarked.status, 0, unmarked.stderr);
   assert.match(unmarked.stdout, /"iosEnabled":true,"androidEnabled":true,"macosEnabled":true/);

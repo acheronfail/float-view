@@ -187,10 +187,30 @@ delivery or `ios-delivery=upload` uploads and retains a processing receipt; neit
 invites testers nor submits review. Complete hardware review instructions/video
 before external beta review, not necessarily before the owner's first upload.
 
-Inspect receipts and Apple state before retrying an uncertain transport result.
-Never blindly resubmit; corrected binaries need fresh source/run/build numbers.
-Pending processing is not completed delivery. Download receipts needed beyond
-Actions retention. Public build artifacts and receipts are not confidential.
+#### Retry a single Apple delivery
+
+Use **Re-run failed jobs** to keep the original build number. Both platforms
+share `apple-upload` and keep separate receipts. The job skips Apple requests
+for a matching, processed binary and resumes polling an accepted upload when
+Apple confirms it. If Apple has no visible build, the job can send only when
+earlier attempts provably stopped before transport, such as an unassigned runner.
+Inspect Apple and the retained receipts if the result is uncertain.
+
+For a fresh build number on just one platform, run **one** of these commands
+against the original immutable stable or RC tag after checking the previous
+submission. Replace `vX.Y.Z` with that tag.
+
+```sh
+gh workflow run build-apps.yml --ref vX.Y.Z -f ios-delivery=upload --repo acheronfail/float-view
+gh workflow run build-apps.yml --ref vX.Y.Z -f mac-delivery=upload --repo acheronfail/float-view
+```
+
+Use `check` in place of `upload` for a read-only Apple check. These delivery
+inputs skip GitHub downloads even for an unpublished tag. To resume GitHub
+publication, run the tag without store inputs. Older tags use the workflow
+in their own revision. Corrected source needs a new tag. Download receipts
+needed beyond Actions retention. Public build artifacts and receipts are
+not confidential.
 
 ### Mac App Store preparation
 
