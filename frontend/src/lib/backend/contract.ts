@@ -1329,6 +1329,9 @@ export interface DiagnosticPreview {
   droppedRecords: number;
   expiresInMs: number;
 }
+export const tuneSelectionBlocks = ['identity_unavailable', 'not_listed', 'write_blocked'] as const;
+export type TuneSelectionBlock = (typeof tuneSelectionBlocks)[number];
+
 export const tuneReviewEvents = [
   'confirm_started',
   'connection_changed',
@@ -1379,6 +1382,7 @@ export interface BackendMethods {
   'diagnostics.report': {
     params:
       | { tuneEvent: TuneReviewEvent }
+      | { tuneUnavailable: TuneSelectionBlock; tuneId: string }
       | { snapshots: number; max_sample_age_ms: number; max_delivery_gap_ms: number; max_handler_ms: number };
     result: { accepted: true };
   };

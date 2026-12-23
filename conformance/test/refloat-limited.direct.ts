@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { RefloatConfigurationSchemaPage } from '../../frontend/src/lib/backend/contract.ts';
 import { composeBoard } from '../fixture/boards.ts';
@@ -125,7 +129,9 @@ for (const topology of ['direct', 'express'] as const) {
       };
       const frames = new FrameAssembler();
       const requests: number[][] = [];
+      const diagnosticRoot = scenario === 'verified' ? mkdtempSync(join(tmpdir(), 'half-switch-')) : null;
       const target = makeDirectTarget({
+        ...(diagnosticRoot ? { storageRoot: join(diagnosticRoot, 'Sessions') } : {}),
         board,
         telemetry: board.telemetry,
         onSpeech() {},
@@ -310,6 +316,54 @@ for (const topology of ['direct', 'express'] as const) {
             assert.equal(current.identity.wireSignature, 1515515682);
             assert.equal(current.identity.schemaFingerprint, board.refloatConfiguration.fingerprint);
             assert.deepEqual(current.values.startup_delay_switch_half, { type: 'integer', value: 0 });
+            if (diagnosticRoot) {
+              const saved = state.savedDevices.find((device) => device.savedDeviceId === active.savedDeviceId)!;
+              await connected.request('savedDevice.update', {
+                savedDeviceId: saved.savedDeviceId,
+                expectedRevision: saved.revision,
+                customDisplayName: 'Board Red',
+              });
+              await connected.request('diagnostics.report', { tuneUnavailable: 'write_blocked', tuneId: tune.tuneId });
+              const { incidents } = await connected.request('diagnostics.list', {});
+              const prepared = await connected.request('diagnostics.prepare', { incidentId: incidents[0]!.incidentId });
+              const path = join(diagnosticRoot, 'Diagnostics', 'float-view-diagnostics-0.zip');
+              execFileSync('unzip', ['-t', path]);
+              const read = (file: string) =>
+                execFileSync('unzip', ['-p', path, file], { encoding: 'utf8', maxBuffer: 5 * 1024 * 1024 });
+              assert.equal(read('report.md'), prepared.summary);
+              const manifest = JSON.parse(read('manifest.json'));
+              const snapshot = manifest.current.snapshot;
+              const connection = manifest.current.connections[snapshot.connectionIndex];
+              assert.equal(connection.boardName, 'Board Red');
+              assert.equal(connection.savedDeviceId, saved.savedDeviceId);
+              assert.equal(connection.boardId, saved.deviceHistoryId);
+              assert.equal(connection.gitHash, Buffer.from(info.slice(48, 52)).toString('hex'));
+              assert.equal(connection.schema.source, 'board');
+              assert.equal(connection.schema.recognizedIdentity, false);
+              assert.equal(connection.schema.fingerprint, current.identity.schemaFingerprint);
+              assert.equal(connection.schema.wireSignature, 1515515682);
+              assert.equal(connection.schema.comparison.referenceSignature, 421162011);
+              assert.equal(connection.schema.comparison.referenceVersion, '1.3.2');
+              assert.deepEqual(connection.schema.comparison.added, {
+                count: 1,
+                names: ['startup_delay_switch_half'],
+                truncated: false,
+              });
+              assert.equal(connection.schema.comparison.reordered.count, 0);
+              assert.equal(snapshot.current.values.startup_delay_switch_half, 0);
+              assert.equal(snapshot.tunes.items[0].tuneId, tune.tuneId);
+              assert.equal(snapshot.tunes.items[0].compatible, true);
+              assert.equal(connection.tuneApplyBlock, 'unverified_firmware');
+              assert.equal(connection.writeEligible, true);
+              const rows = read('events.jsonl')
+                .trim()
+                .split('\n')
+                .map((line) => JSON.parse(line));
+              assert.ok(
+                rows.some((r) => r.selection?.tune_id === tune.tuneId && r.facts.write_block === 'unverified_firmware')
+              );
+              assert.ok(requests.every((frame) => (frame[0] === 34 ? frame[2] : frame[0]) !== 95));
+            }
             await assert.rejects(connected.request('refloat.tune.apply', tuneRequest), denied);
             const expected = board.refloatConfiguration.respond(Uint8Array.of(93, 0), true)!;
             const delay = { type: 'integer' as const, value: 1000 };
@@ -448,6 +502,7 @@ for (const topology of ['direct', 'express'] as const) {
       } finally {
         client?.close();
         await target.stop();
+        if (diagnosticRoot) rmSync(diagnosticRoot, { recursive: true, force: true });
       }
     });
   }

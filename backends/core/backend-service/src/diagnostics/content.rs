@@ -47,6 +47,9 @@ fn configuration_values(
     let values = values
         .iter()
         .filter_map(|(name, value)| {
+            if !super::schema::field_name(name) {
+                return None;
+            }
             let kind = fields.get(name.as_str())?;
             let value = match (kind, value) {
                 (T::Decimal, V::Decimal(v)) if v.is_finite() => json!(v),
@@ -63,11 +66,43 @@ fn configuration_values(
 }
 
 impl BackendService {
+    /// Freeze permitted values outside the rolling event budget. Preparation
+    /// must never append fragments to an active incident or displace its events.
+    pub(super) fn preparation_snapshot(&self, app: &c::Snapshot) -> Value {
+        let pending = self.diagnostic_link_pending();
+        let schema = self
+            .runtime
+            .configuration_schema()
+            .filter(|_| !pending && !app.standalone_bms && app.phase == c::Phase::Ready);
+        let values = |loaded: &Option<c::configuration::LoadedValues>| {
+            schema.zip(loaded.as_ref()).map(|(schema, v)| {
+                let mut data = configuration_values(schema, &v.values);
+                let mut count = data.as_object().map_or(0, |o| o.len());
+                if !serde_json::to_vec(&data).is_ok_and(|bytes| bytes.len() <= MAX_CONTENT_BYTES) {
+                    data = Value::Null;
+                    count = 0;
+                }
+                json!({
+                    "revision": v.revision,
+                    "values": data,
+                    "omitted": v.values.len().saturating_sub(count)
+                })
+            })
+        };
+        json!({
+            "state": if pending {"link_pending"} else {operations::phase_code(app.phase)},
+            "standaloneBms": app.standalone_bms,
+            "current": values(&app.configuration.current),
+            "defaults": values(&app.configuration.defaults)
+        })
+    }
+
     pub(crate) fn record_configuration_contents(&mut self, requested: Option<&c::Command>) {
         let state = self.runtime.snapshot().application;
+        self.observe_configuration(&state);
         // Standalone settings are connection-scoped. The existing diagnostic
         // record format belongs to Refloat configuration.
-        if state.standalone_bms {
+        if state.standalone_bms || self.diagnostic_link_pending() {
             return;
         }
         let Some(schema) = self.runtime.configuration_schema() else {

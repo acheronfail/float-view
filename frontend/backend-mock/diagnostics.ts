@@ -1,4 +1,4 @@
-import { tuneReviewEvents } from '../src/lib/backend/contract.ts';
+import { tuneReviewEvents, tuneSelectionBlocks } from '../src/lib/backend/contract.ts';
 import type {
   DiagnosticIncident,
   DiagnosticPreview,
@@ -58,6 +58,17 @@ export class MockDiagnostics {
     this.incidents = this.incidents.filter((i) => now - i.created < 7 * 86_400_000);
     for (const [key, r] of this.reports) if (now >= r.expires) this.reports.delete(key);
     if (method === 'diagnostics.report') {
+      if ('tuneUnavailable' in params) {
+        if (
+          !only('tuneUnavailable', 'tuneId') ||
+          !tuneSelectionBlocks.some((reason) => reason === params.tuneUnavailable) ||
+          typeof params.tuneId !== 'string' ||
+          !/^[A-Za-z0-9_.-]{1,128}$/.test(params.tuneId)
+        )
+          return fail('invalid_request');
+        this.recordFailure('configuration_failure');
+        return ok({ accepted: true });
+      }
       if ('tuneEvent' in params) {
         if (Object.keys(params).length !== 1 || !tuneReviewEvents.some((event) => event === params.tuneEvent))
           return fail('invalid_request');
@@ -122,7 +133,7 @@ export class MockDiagnostics {
       const complete = !incident || now - incident.created >= 10_000;
       const preview = {
         reportId,
-        summary: `Float View diagnostic report ${reportId}\nBuild: mock\nReason: ${incident?.reason ?? 'manual'}\nComplete capture: ${complete}\nController/motor/battery: unknown\n\nIncludes structured connection, protocol, lifecycle and timing facts.\nIncludes configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, Bluetooth identifiers, credentials, raw errors and unclassified or location-bearing packets.\n`,
+        summary: `Float View diagnostic report ${reportId}\nBuild: mock\nReason: ${incident?.reason ?? 'manual'}\nComplete capture: ${complete}\nController/motor/battery: unknown\n\nIncludes structured connection, protocol, lifecycle and timing facts.\nIncludes current context, saved board and tune names and IDs, configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, Bluetooth identifiers, credentials, raw errors and unclassified or location-bearing packets.\n`,
         complete,
         clipped: false,
         droppedRecords: 0,

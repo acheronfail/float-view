@@ -41,7 +41,8 @@ pub use settings::{
     valid_accent,
 };
 pub use tunes::{
-    Tune, TuneIdentity, TunePage, TuneValue, TuneValues, is_tune_field, validate_tune_values,
+    DiagnosticTunes, Tune, TuneIdentity, TuneMatch, TuneMetadata, TunePage, TuneValue, TuneValues,
+    is_tune_field, validate_tune_values,
 };
 
 pub const STORAGE_VERSION: &str = "104";

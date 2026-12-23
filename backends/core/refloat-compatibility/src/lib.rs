@@ -623,6 +623,20 @@ pub fn public_read_candidate(payload: &[u8]) -> Option<WireVersion> {
     .then_some(version)
 }
 
+/// COMMAND_INFO v2 in upstream src/main.c appends GIT_HASH as a big-endian
+/// uint32 immediately after the 20-byte suffix. Legacy INFO has no hash.
+#[must_use]
+pub fn info_git_hash(payload: &[u8]) -> Option<u32> {
+    decode_info_identity(payload).ok()?;
+    (payload[3] == INFO_PROTOCOL_VERSION).then(|| {
+        u32::from_be_bytes(
+            payload[48..52]
+                .try_into()
+                .expect("validated INFO-v2 extent"),
+        )
+    })
+}
+
 /// Decode the INFO-v2 capability word without interpreting device identity.
 pub fn decode_info_capabilities(payload: &[u8]) -> Result<u32, CompatibilityError> {
     let _ = decode_info(payload)?;
@@ -1053,6 +1067,16 @@ mod tests {
             .iter()
             .map(|value| value.as_bytes())
             .collect()
+    }
+
+    #[test]
+    fn git_hash_requires_complete_v2_identity() {
+        let mut info = info_v2(1, 3, 2);
+        info[48..52].copy_from_slice(&[0x01, 0x23, 0xab, 0xcd]);
+        assert_eq!(info_git_hash(&info), Some(0x0123_abcd));
+        assert_eq!(info_git_hash(&info[..52]), None);
+        info[3] = 10;
+        assert_eq!(info_git_hash(&info), None);
     }
 
     fn info_v2(major: u8, minor: u8, patch: u8) -> [u8; INFO_V2_RESPONSE_BYTES] {

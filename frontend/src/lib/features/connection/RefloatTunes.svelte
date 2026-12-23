@@ -293,6 +293,14 @@
     if (!board || !current || review || listBusy) return;
     const reason = incompatibility(summary) ?? applyUnavailableReason;
     if (reason) {
+      backendState.reportUnavailableTune(
+        summary.tuneId,
+        !compatibleIdentity || !sameRefloatIdentity(current.identity, compatibleIdentity)
+          ? 'identity_unavailable'
+          : !compatibleTuneIds.has(summary.tuneId)
+            ? 'not_listed'
+            : 'write_blocked'
+      );
       informationTrigger = trigger;
       information = reason;
       return;

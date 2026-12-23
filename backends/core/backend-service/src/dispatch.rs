@@ -48,7 +48,7 @@ static BOARD: std::sync::LazyLock<BoardTimeouts> = std::sync::LazyLock::new(|| {
 });
 
 impl PendingKind {
-    fn board_timeout_ms(self) -> Option<u64> {
+    pub(crate) fn board_timeout_ms(self) -> Option<u64> {
         match self {
             Self::Controls | Self::Read(_) | Self::BmsRead(_) => Some(BOARD.single_request),
             Self::Write | Self::BmsWrite => Some(BOARD.verified_write),
@@ -1190,6 +1190,7 @@ impl BackendService {
     }
     pub(crate) fn complete_configuration(&mut self) {
         let app = self.runtime.snapshot().application;
+        self.sample_configuration(&app);
         self.record_current_tune(&app);
         if app.configuration.pending.is_some() {
             return;

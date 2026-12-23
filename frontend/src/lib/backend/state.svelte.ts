@@ -28,6 +28,7 @@ import type {
   RefloatTune,
   RefloatTuneListPage,
   TuneReviewEvent,
+  TuneSelectionBlock,
 } from '$lib/backend/contract';
 import { connectBootstrap, loadBootstrap, type FrontendPlatform } from './bootstrap';
 import { ApiRequestError, ApiRequestTimeoutError, type ApiClient } from './client';
@@ -475,6 +476,10 @@ export class BackendState {
     return this.run((client) =>
       client.request('refloat.tune.delete', { tuneId, expectedRevision }).then(() => undefined)
     );
+  }
+
+  reportUnavailableTune(tuneId: string, tuneUnavailable: TuneSelectionBlock) {
+    void this.client?.request('diagnostics.report', { tuneId, tuneUnavailable }).catch(() => {});
   }
 
   reportTuneEvent(tuneEvent: TuneReviewEvent) {

@@ -310,6 +310,7 @@ version = "0.1.0"
 dependencies = [
  "float-view-application-runtime",
  "float-view-product-store",
+ "float-view-refloat-configuration-codec",
  "getrandom",
  "rusqlite",
  "serde",

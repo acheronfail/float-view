@@ -56,48 +56,168 @@ pub(super) struct Prepared {
 }
 pub struct ReportWork {
     prepared: Prepared,
-    events: Vec<Record>,
-    reason: Reason,
-    occurrences: u64,
-    context: Vec<Record>,
+    incident: Option<Incident>,
+    current: Vec<Record>,
+    environment: Vec<Record>,
+    connections: Vec<evidence::Connection>,
+    current_clipped: bool,
+    preparation: Value,
+    tunes: float_view_product_store::Result<float_view_product_store::DiagnosticTunes>,
+    identity: Option<float_view_product_store::TuneIdentity>,
+    now: u64,
+    epoch: i64,
     _permit: crate::files::Permit,
 }
 pub struct ReportCompletion(Prepared);
+
+#[derive(Default)]
+struct Aliases {
+    runs: BTreeMap<u64, u64>,
+    keys: BTreeMap<Key, BTreeMap<(u64, u64), u64>>,
+}
+impl Aliases {
+    fn run(&mut self, id: u64) -> u64 {
+        let next = self.runs.len() as u64 + 1;
+        *self.runs.entry(id).or_insert(next)
+    }
+    fn key(&mut self, run: u64, key: Key, id: u64) -> u64 {
+        let map = self.keys.entry(key).or_default();
+        let next = map.len() as u64 + 1;
+        *map.entry((run, id)).or_insert(next)
+    }
+    fn record(&mut self, record: &mut Record) {
+        record.run = self.run(record.run);
+        for (key, datum) in &mut record.facts {
+            let key = match key {
+                Key::Generation
+                | Key::ApplicationGeneration
+                | Key::Operation
+                | Key::ConfigurationOperation
+                | Key::ContentId => *key,
+                Key::BlockingOperation => Key::Operation,
+                _ => continue,
+            };
+            if let Datum::Count(id) = datum {
+                *id = self.key(record.run, key, *id);
+            }
+        }
+    }
+    fn connections(
+        &mut self,
+        connections: &mut [evidence::Connection],
+        at: Option<u64>,
+    ) -> Vec<Value> {
+        connections
+            .iter_mut()
+            .map(|c| {
+                c.run = self.run(c.run);
+                c.generation = c.generation.map(|id| self.key(c.run, Key::Generation, id));
+                c.application_generation =
+                    self.key(c.run, Key::ApplicationGeneration, c.application_generation);
+                let mut v = c.export();
+                v.as_object_mut().unwrap().remove("observedMs");
+                v["ageAtSnapshotMs"] = json!(at.map(|now| now.saturating_sub(c.observed_ms)));
+                v
+            })
+            .collect()
+    }
+    fn window(
+        &mut self,
+        events: &mut [Record],
+        context: &mut [Record],
+        offset: usize,
+        bytes: &mut Vec<u8>,
+    ) -> Result<Value, Failure> {
+        let first = events.first().map_or(0, |e| e.elapsed_ms);
+        let span = events
+            .last()
+            .map_or(0, |e| e.elapsed_ms.saturating_sub(first));
+        for record in events.iter_mut() {
+            self.record(record);
+            record.elapsed_ms = record.elapsed_ms.saturating_sub(first);
+            if !record.valid() {
+                return Err(Failure::Unavailable);
+            }
+            serde_json::to_writer(&mut *bytes, &record).map_err(|_| Failure::Internal)?;
+            bytes.push(b'\n');
+        }
+        let environment = context
+            .iter_mut()
+            .map(|r| {
+                self.record(r);
+                json!({"run":r.run,"kind":r.kind,"facts":r.facts})
+            })
+            .collect::<Vec<_>>();
+        Ok(
+            json!({"eventOffset":offset,"eventCount":events.len(),"spanMs":span,"environment":environment,
+            "truncatedContents":events.iter().any(|r|matches!(r.facts.get(&Key::Truncated),Some(Datum::Flag(true))))}),
+        )
+    }
+}
+
 impl ReportWork {
     pub fn run(mut self) -> Result<ReportCompletion, Failure> {
         if self.prepared.file.cancelled.load(Ordering::Relaxed) {
             return Err(Failure::NotFound);
         }
         let id = self.prepared.preview.report_id.clone();
-        // Every source record has already passed the closed serializer. Recheck
-        // loaded incident records before emitting any file.
-        if self.events.len() > 768 || self.events.iter().any(|e| !e.valid()) {
-            return Err(Failure::Unavailable);
-        }
-        let mut transport_generations = BTreeMap::new();
-        let mut application_generations = BTreeMap::new();
-        let mut operations = BTreeMap::new();
-        let mut configuration_operations = BTreeMap::new();
-        let mut content_ids = BTreeMap::new();
-        for record in self.events.iter_mut().chain(self.context.iter_mut()) {
-            record.run = 1;
-            for (key, aliases) in [
-                (Key::Generation, &mut transport_generations),
-                (Key::ApplicationGeneration, &mut application_generations),
-                (Key::Operation, &mut operations),
-                (Key::ConfigurationOperation, &mut configuration_operations),
-                (Key::ContentId, &mut content_ids),
-            ] {
-                if let Some(Datum::Count(g)) = record.facts.get_mut(&key) {
-                    let next = aliases.len() as u64 + 1;
-                    *g = *aliases.entry(*g).or_insert(next);
-                }
+        let mut aliases = Aliases::default();
+        let mut events = Vec::new();
+        let mut offset = 0;
+        let mut incident = Value::Null;
+        if let Some(i) = &mut self.incident {
+            if !i.valid() {
+                return Err(Failure::Unavailable);
             }
-            if let Some(Datum::Count(operation)) = record.facts.get_mut(&Key::BlockingOperation) {
-                let next = operations.len() as u64 + 1;
-                *operation = *operations.entry(*operation).or_insert(next);
-            }
+            incident = aliases.window(&mut i.events, &mut i.context, 0, &mut events)?;
+            offset = i.events.len();
+            incident["ageMs"] = json!(self.epoch.checked_sub(i.created_ms).filter(|v| *v >= 0));
+            incident["source"] = json!("retained_incident");
+            incident["reason"] = json!(i.reason);
+            incident["complete"] = json!(i.complete);
+            incident["clipped"] = json!(i.clipped);
+            incident["occurrences"] = json!(i.occurrences);
+            incident["connectionIndex"] = json!(i.connection_index);
+            incident["connections"] = json!(aliases.connections(&mut i.connections, i.captured_ms));
         }
+        let mut current = aliases.window(
+            &mut self.current,
+            &mut self.environment,
+            offset,
+            &mut events,
+        )?;
+        current["source"] = json!("preparation");
+        current["ageMs"] = json!(0);
+
+        current["connections"] = json!(aliases.connections(&mut self.connections, Some(self.now)));
+        let library = evidence::diagnostic_library(self.tunes, self.identity);
+        let omitted = ["current", "defaults"].iter().any(|key| {
+            self.preparation[key]["omitted"]
+                .as_u64()
+                .is_some_and(|n| n > 0)
+        });
+        let current_complete = library["status"] == "available" && !omitted;
+        let current_clipped = self.current_clipped
+            || omitted
+            || library["truncated"] == true
+            || current["truncatedContents"] == true;
+        current["clipped"] = json!(current_clipped);
+        current["complete"] = json!(current_complete);
+        self.prepared.preview.complete &= current_complete;
+        self.prepared.preview.clipped |= current_clipped || incident["truncatedContents"] == true;
+        self.preparation["tunes"] = library;
+        current["snapshot"] = self.preparation;
+        let count = offset + self.current.len();
+        let reason = incident["reason"].as_str().unwrap_or("current_context");
+        let age = incident["ageMs"]
+            .as_u64()
+            .map_or_else(|| "unknown".to_owned(), |ms| format!("{ms} ms"));
+        let retained = if incident.is_null() {
+            "none".to_owned()
+        } else {
+            format!("{offset} events, age {age}")
+        };
+        let occurrences = incident["occurrences"].as_u64().unwrap_or(0);
         let build = env!("FLOAT_VIEW_BUILD_REVISION");
         let version = option_env!("FLOAT_VIEW_DIAGNOSTIC_VERSION").unwrap_or("unknown");
         let channel = if version.contains("nightly") {
@@ -109,32 +229,28 @@ impl ReportWork {
         } else {
             "stable"
         };
-        let reason = serde_json::to_value(self.reason).map_err(|_| Failure::Internal)?;
+        let preview = &mut self.prepared.preview;
+        let context = if incident.is_null() {
+            &current["environment"]
+        } else {
+            &incident["environment"]
+        };
+        let context = serde_json::to_string_pretty(context).map_err(|_| Failure::Internal)?;
         let summary = format!(
-            "Float View diagnostic report {id}\nBuild: {build}\nVersion: {version}\nChannel: {channel}\nDevice model: unknown\nReason: {}\nEvents: {}\nOccurrences: {}\nComplete capture: {}\nContext clipped: {}\nDropped records: {}\nController/motor/battery: unknown unless recognized facts appear in events.\n\nIncludes structured connection, protocol, lifecycle and timing facts, configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, Bluetooth identifiers, credentials, raw errors, and unclassified or location-bearing raw packets.\n",
-            reason.as_str().unwrap_or("unknown"),
-            self.events.len(),
-            self.occurrences,
-            self.prepared.preview.complete,
-            self.prepared.preview.clipped,
-            self.prepared.preview.dropped_records
-        );
-        let context = serde_json::to_string_pretty(
-            &self
-                .context
-                .iter()
-                .map(|r| json!({"kind":r.kind,"facts":r.facts}))
-                .collect::<Vec<_>>(),
-        )
-        .map_err(|_| Failure::Internal)?;
-        let summary = format!(
-            "{summary}\nConnection correlation: generation identifies the transport connection; application_generation identifies the controller protocol generation. Both are report-local. Operation and configuration_operation use separate report-local namespaces; blocking_operation refers to operation.\nOccurrences count coalesced incident triggers, not failed writes.\nContent fragments: group by report-local content_id and category, order by byte offset, then hex-decode and concatenate. Configuration and telemetry contents are UTF-8 JSON; nonempty configuration text is redacted to exclude credentials, paths and identifiers. Packet contents are VESC payload bytes after transport framing. Discovery packets retain outgoing CAN forwarding headers. total_bytes is the original extent; truncated flags disclose the 32 KiB content cap. Event clipping can also omit fragments. Decoded telemetry is sampled at most once per second.\n\nAvailable environment/compatibility facts:\n{context}\n"
+            "Float View diagnostic report {id}\nBuild: {build}\nVersion: {version}\nChannel: {channel}\nReason: {reason}\nEvents: {count}\nOccurrences: {occurrences}\nComplete capture: {}\nContext clipped: {}\nDropped records: {}\n\nRetained incident: {retained}. Preparation: {} recent events, state {}. See manifest.json for both windows, connection identities, configuration values, schema differences and saved Tune checks. Null facts are unknown or unavailable. A null blocker means no known block. Event offsets are zero-based and times restart at each window. Windows may overlap.\n\nIncludes saved board and Tune names and IDs, configuration contents, schema identities, non-location telemetry and classified protocol payloads. VESC discovery packets can contain hardware identifiers and firmware text.\nExcludes routes traveled, Bluetooth identifiers, credentials, raw errors and unclassified or location-bearing packets.\n\nConnection correlation: generation identifies the transport connection and application_generation identifies the controller protocol generation. Run, generations, operation and configuration_operation are separate report-local namespaces. blocking_operation refers to operation.\nContent fragments: within each window group by content_id and category, order by byte offset, hex-decode and concatenate. Configuration and telemetry are UTF-8 JSON with nonempty configuration text redacted. Packets are VESC payload bytes after framing. Discovery retains outgoing CAN forwarding headers. total_bytes gives original size. truncated flags disclose the 32 KiB cap. Clipping can omit fragments.\n\nPrimary window environment:\n{context}\n",
+            preview.complete,
+            preview.clipped,
+            preview.dropped_records,
+            self.current.len(),
+            current["snapshot"]["state"].as_str().unwrap_or("unknown")
         );
         if summary.len() > 8192 {
             return Err(Failure::Unavailable);
         }
-        self.prepared.preview.summary = summary.clone();
-        let manifest = json!({"version":2,"reportId":id,"complete":self.prepared.preview.complete,"clipped":self.prepared.preview.clipped,"droppedRecords":self.prepared.preview.dropped_records,"eventCount":self.events.len(),"preWindowMs":30000,"postWindowMs":10000,"run":"run-1","omissions":["locations","identifiersOutsideDiscovery","credentials","firmwareTextOutsideDiscovery","rawErrors","unclassifiedPackets","locationBearingPackets"],"maxReportBytes":MAX_REPORT_BYTES});
+        preview.summary = summary.clone();
+        let manifest = json!({"version":2,"reportId":id,"complete":preview.complete,"clipped":preview.clipped,"droppedRecords":preview.dropped_records,
+            "eventCount":count,"preWindowMs":30000,"postWindowMs":10000,"incident":incident,"current":current,
+            "omissions":["locations","bluetoothIdentifiers","credentials","firmwareTextOutsideDiscovery","rawErrors","unclassifiedPackets","locationBearingPackets","savedTuneValues","tuneDescriptions"],"maxReportBytes":MAX_REPORT_BYTES});
         let path = self.prepared.file.path();
         let f = OpenOptions::new()
             .write(true)
@@ -145,15 +261,6 @@ impl ReportWork {
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Stored)
             .unix_permissions(0o600);
-        let mut events = Vec::new();
-        let first = self.events.first().map_or(0, |e| e.elapsed_ms);
-        // A report contains one run's incident. Generations are local ordinals,
-        // never controller identifiers; export re-bases them within this report.
-        for mut r in self.events {
-            r.elapsed_ms = r.elapsed_ms.saturating_sub(first);
-            serde_json::to_writer(&mut events, &r).map_err(|_| Failure::Internal)?;
-            events.push(b'\n');
-        }
         for (name, bytes) in [
             ("report.md", summary.into_bytes()),
             ("events.jsonl", events),
@@ -196,46 +303,47 @@ impl BackendService {
         owner: u64,
         incident: Option<&str>,
     ) -> Result<ReportWork, Failure> {
-        if incident.is_none() {
-            self.record_configuration_contents(None);
-        }
         let now = self.monotonic_ms();
         let epoch = self.epoch_ms();
         self.diagnostics.tick(now, epoch);
         let permit = self.files.permit().map_err(crate::store_failure)?;
-        let d = &mut self.diagnostics;
-        if d.reports.len() >= 2 {
+        if self.diagnostics.reports.len() >= 2 {
             return Err(Failure::Unavailable);
         }
-        let (events, reason, complete, clipped, occurrences, context) = if let Some(id) = incident {
-            let id = identifier(id)?;
-            let i = d
-                .incidents
-                .iter()
-                .find(|i| i.id == id)
-                .ok_or(Failure::NotFound)?;
-            (
-                i.events.clone(),
-                i.reason,
-                i.complete,
-                i.clipped,
-                i.occurrences,
-                i.context.clone(),
-            )
-        } else {
-            (
-                d.ring
+        let incident = incident
+            .map(|id| {
+                let id = identifier(id)?;
+                self.diagnostics
+                    .incidents
                     .iter()
-                    .filter(|(at, _)| now.saturating_sub(*at) <= 30_000)
-                    .filter_map(|(_, r)| serde_json::from_str(r).ok())
-                    .collect(),
-                Reason::Manual,
-                true,
-                d.ring.len() == MAX_EVENTS,
-                1,
-                d.context.values().cloned().collect(),
-            )
-        };
+                    .find(|i| i.id == id)
+                    .cloned()
+                    .ok_or(Failure::NotFound)
+            })
+            .transpose()?;
+        let app = self.runtime.snapshot().application;
+        self.observe_configuration(&app);
+        let mut preparation = self.preparation_snapshot(&app);
+        let d = &mut self.diagnostics;
+        let connections = d.connections.clone();
+        let current: Vec<Record> = d
+            .ring
+            .iter()
+            .filter(|(at, _)| now.saturating_sub(*at) <= 30_000)
+            .filter_map(|(_, r)| serde_json::from_str(r).ok())
+            .collect();
+        let current_clipped = current.len() == MAX_EVENTS || d.connections_clipped;
+        let complete = incident.as_ref().is_none_or(|i| i.complete);
+        let clipped = incident.as_ref().is_some_and(|i| i.clipped) || current_clipped;
+        let environment = d.context.values().filter(|r| {
+            r.kind != Kind::Metadata || (d.active_connection &&
+                matches!(r.facts.get(&Key::Generation),Some(Datum::Count(g)) if Some(*g)==self.policy.active.as_ref().map(|a|a.generation)))
+        }).cloned().collect();
+        preparation["connectionIndex"] = json!(if d.active_connection {
+            connections.len().checked_sub(1)
+        } else {
+            None
+        });
         let sink = d
             .sink
             .as_ref()
@@ -277,10 +385,20 @@ impl BackendService {
         };
         Ok(ReportWork {
             prepared,
-            events,
-            reason,
-            occurrences,
-            context,
+            incident,
+            current,
+            environment,
+            connections,
+            current_clipped,
+            preparation,
+            tunes: self.store.diagnostic_tunes(),
+            identity: if d.active_connection {
+                evidence::tune_identity(&app)
+            } else {
+                None
+            },
+            now,
+            epoch,
             _permit: permit,
         })
     }
@@ -345,6 +463,9 @@ impl BackendService {
         d.ring.clear();
         d.pending.clear();
         d.context.clear();
+        d.connections.clear();
+        d.active_connection = false;
+        d.connections_clipped = false;
         d.capture_until = None;
         d.last_capture = None;
         d.last_manual = None;

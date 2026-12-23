@@ -604,6 +604,7 @@ mod tests {
             kind: Kind::Link,
             facts: Default::default(),
             content: None,
+            selection: None,
         }
     }
     #[test]
@@ -629,12 +630,15 @@ mod tests {
             .incident(&Incident {
                 id: 1,
                 created_ms: 1000,
+                captured_ms: None,
                 reason: Reason::Connection,
                 complete: false,
                 clipped: false,
                 occurrences: 1,
                 events: vec![row()],
                 context: vec![],
+                connection_index: None,
+                connections: vec![],
             })
             .unwrap();
         drop(store);
@@ -680,12 +684,15 @@ mod tests {
         let i = Incident {
             id: 1,
             created_ms: 1000,
+            captured_ms: None,
             reason: Reason::Manual,
             complete: false,
             clipped: false,
             occurrences: 1,
             events: vec![row(); 769],
             context: vec![],
+            connection_index: None,
+            connections: vec![],
         };
         assert!(store.incident(&i).is_err());
     }
@@ -734,12 +741,15 @@ mod tests {
         Incident {
             id,
             created_ms: 1000,
+            captured_ms: None,
             reason: Reason::Manual,
             complete: true,
             clipped: false,
             occurrences: 1,
             events: vec![row()],
             context: vec![],
+            connection_index: None,
+            connections: vec![],
         }
     }
     #[test]

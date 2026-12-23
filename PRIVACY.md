@@ -80,9 +80,12 @@ reports can include app and firmware details, connection events, error categorie
 timing, configuration values, non-location telemetry and selected VESC packets.
 Discovery packets preserve controller and battery management system (BMS)
 UUIDs, firmware text and CAN IDs. The same hardware identifier can appear in
-multiple reports.
+multiple reports. Reports may also include persistent board and tune IDs, custom
+board names, saved tune names, compatibility checks and configuration field names.
+The saved tune library's values and descriptions are excluded. Review names
+before attaching a ZIP to a public issue.
 
-Logs exclude recorded routes, coordinates, Bluetooth identifiers, board nicknames,
+Logs exclude recorded routes, coordinates, Bluetooth identifiers and advertised names,
 credentials and raw exception messages or stacks. Float View retains up to ten
 incidents for up to seven days, with an 8 MiB limit for the journal and incidents
 combined. Older incidents may expire sooner to stay within storage limits.

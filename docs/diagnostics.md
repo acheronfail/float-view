@@ -1,8 +1,8 @@
 # Diagnostic logs and manual bug reports
 
 In Settings → Help with a problem, select **Export logs** and save the ZIP using the system
-file chooser or share sheet. This single action exports the most recent retained
-incident, or recent context when no incident exists. There is no incident picker,
+file chooser or share sheet. This single action exports current context together
+with the most recent retained incident, if available. There is no incident picker,
 preview or separate save step. Capture limitations are included in the ZIP.
 
 Nothing is uploaded automatically. First check the project's
@@ -19,7 +19,26 @@ The ZIP contains `report.md`, `events.jsonl` and `manifest.json`. See
 collects and excludes. The report includes build and firmware details, connection
 generations, failure categories, request outcomes, timing and queue counters.
 It can also include configuration values, schema identities, sampled non-location
-telemetry and selected VESC packet payloads.
+telemetry and selected VESC packet payloads. Check saved tune and board names
+and persistent IDs before sharing publicly. The ZIP excludes tune descriptions,
+saved tune values, advertised Bluetooth names and platform identifiers.
+
+In `manifest.json`, `incident` describes the retained trigger and `current`
+describes preparation. Each window indexes `events.jsonl` by zero-based
+`eventOffset` and `eventCount`. Times restart for each window and events may
+overlap. Match the run and both generations before associating a board with
+an event. `current.snapshot.connectionIndex` selects the active entry in
+`current.connections`. Earlier entries may describe disconnected boards.
+A missing index means there is no identified current Refloat context.
+Historical incidents may have no connection summaries.
+
+Compare `current.snapshot.tunes` with that connection's schema. An audited
+fingerprint alias can match even when the fingerprints differ. A matching
+identity can still have a separate apply blocker. A structural comparison
+explains unfamiliar layouts against the closest audited release in the same
+minor family when possible. It never grants write access. Counts refer to
+the included tunes. Check truncation, omissions and missing facts before
+drawing conclusions.
 
 Discovery records preserve the exact payload bytes, including controller and BMS
 UUIDs, firmware text and outgoing CAN forwarding headers. These bytes help diagnose
@@ -69,7 +88,8 @@ empty parameters. Preparing another preview can explicitly release the previous
 owned handle with `replaceReportId`; native presentation leases remain pinned.
 `diagnostics.uiError` accepts only closed category/feature
 codes and optional numeric source positions, with per-client/service rate limits.
-`diagnostics.report` continues accepting bounded UI timing aggregates. Responses
+`diagnostics.report` accepts bounded UI timing aggregates, closed tune review
+events and blocked selections with a tune ID for lookup. Responses
 use existing error envelopes; unknown fields/invalid input fail with
 `invalid_request`, missing/foreign/expired handles with `not_found`, and capacity
 or unavailable storage with `unavailable`. Diagnostic operations do not advance
@@ -79,8 +99,8 @@ product revisions or expose event streams in application state.
 
 Every failed authenticated backend control request records its allowlisted
 operation name and stable error code, including validation, state, permission,
-not-found and conflict errors. Unknown method text becomes `unknown`. No request
-parameters, tune names/values, response bodies or raw error messages are recorded.
+not-found and conflict errors. Unknown method text becomes `unknown`. These failure records
+exclude request parameters, response bodies and raw error messages.
 Session HTTP read/import/export failures use fixed route categories. Diagnostic
 requests are excluded to prevent recursion.
 

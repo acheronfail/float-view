@@ -24,6 +24,11 @@ macro_rules! vocabulary {
         }
     }
 }
+vocabulary!(SelectionBlock {
+    IdentityUnavailable => "identity_unavailable",
+    NotListed => "not_listed",
+    WriteBlocked => "write_blocked"
+});
 vocabulary!(TuneEvent {
     ConfirmStarted => "confirm_started",
     ConnectionChanged => "connection_changed",
@@ -98,7 +103,7 @@ vocabulary!(Key {
     PreviousElapsed => "previous_elapsed_ms", SampleElapsed => "sample_elapsed_ms",
     Foreground => "foreground", NewSession => "new_session", CachedSchema => "cached_schema",
     ConfigCount => "custom_configuration_count", Major => "firmware_major", Minor => "firmware_minor",
-    RidingPoll => "riding_poll_ms", IdlePoll => "idle_poll_ms", RidingPersist => "riding_persist_ms",
+    VersionMatches => "version_matches", Compatible => "compatible", TuneFound => "tune_found", Riding => "riding", RidingPoll => "riding_poll_ms", IdlePoll => "idle_poll_ms", RidingPersist => "riding_persist_ms",
     IdlePersist => "idle_persist_ms", Callbacks => "callbacks", QueueDelay => "max_queue_delay_ms",
     QueueDepth => "max_queue_depth", Overflows => "overflows", ExchangeFailures => "exchange_failures",
     Snapshots => "snapshots", SampleAge => "max_sample_age_ms", DeliveryGap => "max_delivery_gap_ms",
@@ -186,7 +191,7 @@ vocabulary!(Code {
     CalibrationUncertainty => "uncertainty", CalibrationOutliers => "outliers",
     CalibrationDrift => "drift", CalibrationDiameter => "diameter",
     IdentityPacket => "identity_packet", LocationPacket => "location_packet", UnclassifiedPacket => "unclassified_packet", MalformedPacket => "malformed_packet",
-    Beta2 => "beta2", Beta3 => "beta3", StableRelease => "stable",
+    UnverifiedFirmware => "unverified_firmware", Beta1 => "beta1", Custom => "custom", PatchArtifact => "patch_artifact", Beta2 => "beta2", Beta3 => "beta3", StableRelease => "stable",
     DetailCorruptStorage => "corrupt_storage",
     DetailDatabaseFailure => "database_failure",
     DetailIncompatibleStorage => "incompatible_storage",
@@ -368,10 +373,16 @@ pub struct Record {
     pub facts: BTreeMap<Key, Datum>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content: Option<Content>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<super::evidence::Selection>,
 }
 impl Record {
     pub fn valid(&self) -> bool {
         self.facts.len() <= 32
+            && self
+                .selection
+                .as_ref()
+                .is_none_or(|s| self.kind == Kind::TuneReview && s.valid())
             && self.content.as_ref().is_none_or(|content| {
                 let count = |key| match self.facts.get(&key) {
                     Some(Datum::Count(v)) => Some(*v),
@@ -413,6 +424,8 @@ impl Record {
 pub struct Incident {
     pub id: u64,
     pub created_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_ms: Option<u64>,
     pub reason: Reason,
     pub complete: bool,
     pub clipped: bool,
@@ -420,6 +433,10 @@ pub struct Incident {
     pub events: Vec<Record>,
     #[serde(default)]
     pub context: Vec<Record>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connections: Vec<super::evidence::Connection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub connection_index: Option<usize>,
 }
 impl Incident {
     pub fn valid(&self) -> bool {
@@ -428,6 +445,14 @@ impl Incident {
             && self.created_ms <= 253_402_300_799_999
             && self.occurrences > 0
             && self.occurrences <= 9_007_199_254_740_991
+            && self
+                .connection_index
+                .is_none_or(|i| i < self.connections.len())
+            && self.connections.len() <= super::evidence::MAX_CONNECTIONS
+            && self
+                .connections
+                .iter()
+                .all(super::evidence::Connection::valid)
             && self.context.len() <= 3
             && self.context.iter().all(Record::valid)
             && self.events.len() <= 768

@@ -104,7 +104,7 @@ Diagnostic journal and incident files SHALL occupy at most 8 MiB, retain at most
 
 ### Requirement: Privacy by construction
 
-Diagnostics SHALL use bounded fields and classified payloads. Classified discovery payloads SHALL preserve hardware UUIDs, firmware text and CAN forwarding headers as received or sent. Other records SHALL exclude those fields. Diagnostics SHALL exclude coordinates, traveled routes, Bluetooth identifiers, nicknames, credentials, paths and raw errors. Exports SHALL use report-local correlation and relative times. Sharing SHALL be manual.
+Diagnostics SHALL use bounded fields and classified payloads. Only classified discovery payloads SHALL retain raw hardware UUIDs, firmware text and CAN forwarding headers. Diagnostics SHALL exclude coordinates, traveled routes, Bluetooth identifiers, credentials, paths and raw errors. Board and Tune IDs, custom board names and saved Tune names are permitted. Exports SHALL use report-local correlation and relative times. Sharing SHALL be manual.
 
 #### Scenario: Adversarial private values
 
@@ -119,7 +119,7 @@ Diagnostics SHALL use bounded fields and classified payloads. Classified discove
 #### Scenario: Uncorrelated reports
 
 - **WHEN** reports are prepared separately for the same controller
-- **THEN** their correlation fields contain no stable device alias or digest. The same hardware UUID may appear in both discovery payloads
+- **THEN** their run and generation fields are report-local. Saved board and Tune identities may repeat. The same hardware UUID may appear in both discovery payloads
 
 #### Scenario: Authorized technical content
 
@@ -143,7 +143,7 @@ Diagnostics SHALL use bounded fields and classified payloads. Classified discove
 
 ### Requirement: Immutable report preparation and export
 
-The export flow SHALL automatically prepare an immutable report for the newest retained incident or current context when none exists, then export exactly that report as a ZIP of at most 5 MiB. The ZIP SHALL contain only `report.md`, `events.jsonl` and `manifest.json`, including diagnostic format version, report ID, capture bounds, omissions, loss counts and completeness. Full recording archives SHALL NOT be embedded.
+The export flow SHALL automatically prepare an immutable report for the current context together with the newest retained incident if available, then export exactly that report as a ZIP of at most 5 MiB. The ZIP SHALL contain only `report.md`, `events.jsonl` and `manifest.json`, including diagnostic format version, report ID, capture bounds, omissions, loss counts and completeness. Full recording archives SHALL NOT be embedded.
 
 #### Scenario: Context changes after preparation
 
@@ -172,7 +172,7 @@ The export flow SHALL automatically prepare an immutable report for the newest r
 
 ### Requirement: Single-button reporting
 
-Settings and error surfaces SHALL share one desktop and touch export control without a visible preview, incident picker or additional controls. Export text SHALL disclose discovery identifiers, firmware details, privacy exclusions, manual GitHub attachment and public visibility. Reports SHALL disclose capture limits. The backend SHALL support clearing diagnostic data while preserving product data, active native file presentation and external copies.
+Settings and error surfaces SHALL share one desktop and touch export control without a visible preview, incident picker or additional controls. Export text SHALL disclose saved board and Tune names and identifiers, discovery identifiers, firmware details, privacy exclusions, manual GitHub attachment and public visibility. Reports SHALL disclose capture limits. The backend SHALL support clearing diagnostic data while preserving product data, active native file presentation and external copies.
 
 #### Scenario: Primary pointer and keyboard activation
 
@@ -248,7 +248,7 @@ Configuration and control diagnostics SHALL retain admission, completion and rej
 
 ### Requirement: Trace Tune review decisions
 
-Diagnostics SHALL record bounded Tune confirmation starts, reasons for stopping or invalidation, submission and outcome, and recovery match results using only closed events. Tune reports SHALL exclude Tune names, values, device identifiers and free text.
+Diagnostics SHALL record bounded Tune confirmation starts, reasons for stopping or invalidation, submission and outcome, and recovery match results using only closed events. Unavailable selections SHALL identify failed checks even without submission. Reports SHALL exclude saved Tune values, descriptions and arbitrary input text.
 
 #### Scenario: Late recovery
 
@@ -259,3 +259,27 @@ Diagnostics SHALL record bounded Tune confirmation starts, reasons for stopping 
 
 - **WHEN** the UI cannot settle the confirming read
 - **THEN** the report identifies the timeout without claiming a write occurred
+
+### Requirement: Explain Refloat compatibility
+
+Reports SHALL retain connection-specific Refloat version, suffix classification, available Git hash, schema identity, field count, source, recognition, read and write eligibility and blockers independently of event clipping. Reports SHALL include bounded saved Tune identities, names, counts and authoritative compatibility reasons. Missing facts and truncation SHALL be explicit.
+
+#### Scenario: Same badge with different layouts
+
+- **WHEN** saved Tunes share a minor version but differ in wire signature or schema
+- **THEN** the report explains each comparison including audited aliases and preserves the selected board identity without changing eligibility
+
+#### Scenario: Custom schema
+
+- **WHEN** a schema is unfamiliar
+- **THEN** report a bounded structural comparison with validated field names, counts, reference identity and confidence or explicit unavailability without XML
+
+#### Scenario: Old clipped incident
+
+- **WHEN** a clipped incident is exported after reconnect, restart or disconnection
+- **THEN** its original facts remain separate from preparation-time facts, permitted configuration values and recent events by source, age, run and connection generations, including when historical evidence is missing
+
+#### Scenario: Riding state
+
+- **WHEN** sampled telemetry reports riding or stationary
+- **THEN** both boolean states survive export

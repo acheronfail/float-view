@@ -53,6 +53,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await link.getAttribute('href'), 'https://github.com/acheronfail/float-view/issues');
       assert.equal(requests.length, 0);
       assert.match(await section.innerText(), /add a new report/);
+      assert.match(await section.innerText(), /saved board and tune names and IDs/);
       assert.match(await section.innerText(), /include hardware identifiers and firmware details/);
       assert.match(await section.innerText(), /Anyone can see reports and attached files/);
       // Navigating away must not lose the connection-owned replacement handle.

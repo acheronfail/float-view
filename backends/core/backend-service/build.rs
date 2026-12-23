@@ -1,4 +1,5 @@
 fn main() {
+    schema_references();
     println!("cargo:rerun-if-env-changed=FLOAT_VIEW_VERSION");
     let version = std::env::var("FLOAT_VIEW_VERSION")
         .ok()
@@ -30,4 +31,47 @@ fn main() {
         .filter(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()))
         .unwrap_or_else(|| "unknown".into());
     println!("cargo:rustc-env=FLOAT_VIEW_BUILD_REVISION={revision}");
+}
+
+// Derive wire structure only. Keep compressed XML, descriptions and values out
+// of the app and avoid decompression on the connection thread.
+fn schema_references() {
+    use std::{fmt::Write, fs, path::PathBuf};
+    let dir = "../../fixtures/refloat-configuration/schemas";
+    println!("cargo:rerun-if-changed={dir}");
+    let mut paths: Vec<_> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    paths.sort();
+    let mut output = String::from("&[\n");
+    for path in paths {
+        if path.extension().is_none_or(|ext| ext != "qcompress") {
+            continue;
+        }
+        let schema =
+            float_view_refloat_configuration_codec::decode_qt_compressed(&fs::read(path).unwrap())
+                .unwrap();
+        writeln!(output, "({:?}, &[", schema.fingerprint).unwrap();
+        for field in schema.fields {
+            writeln!(
+                output,
+                "{:?},",
+                (
+                    field.name,
+                    field.field_type as u8,
+                    field.wire_type.map(|t| t as u8),
+                    field.scale.map(f64::to_bits)
+                )
+            )
+            .unwrap();
+        }
+        output.push_str("]),\n");
+    }
+    output.push(']');
+    fs::write(
+        PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("schema_references.rs"),
+        output,
+    )
+    .unwrap();
 }

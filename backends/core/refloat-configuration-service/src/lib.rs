@@ -214,12 +214,47 @@ pub enum ValueSource {
 pub struct ObservedSchema {
     pub fingerprint: String,
     pub wire_signature: u32,
+    pub from_cache: bool,
+    pub known_profile: bool,
+    pub field_count: usize,
+    /// Only unknown identities need a structural comparison. Share this
+    /// immutable projection across frequent snapshots, even after rejection.
+    pub layout: std::sync::Arc<[ObservedField]>,
 }
-impl From<&ConfigurationSchema> for ObservedSchema {
-    fn from(schema: &ConfigurationSchema) -> Self {
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ObservedField {
+    pub name: String,
+    pub kind: FieldType,
+    pub encoding: Option<float_view_refloat_configuration_codec::WireType>,
+    pub scale: Option<u64>,
+}
+
+impl ObservedSchema {
+    fn new(schema: &ConfigurationSchema, profile: &str, from_cache: bool) -> Self {
+        let known = AUDITED_SCHEMAS.iter().any(|e| {
+            e.fingerprint == schema.fingerprint && e.wire_signature == schema.wire_signature
+        });
         Self {
             fingerprint: schema.fingerprint.clone(),
             wire_signature: schema.wire_signature,
+            from_cache,
+            known_profile: compatibility::known_schema_profile(profile),
+            field_count: schema.fields.len(),
+            layout: if known {
+                Default::default()
+            } else {
+                schema
+                    .fields
+                    .iter()
+                    .map(|f| ObservedField {
+                        name: f.name.clone(),
+                        kind: f.field_type,
+                        encoding: f.wire_type,
+                        scale: f.scale.map(f64::to_bits),
+                    })
+                    .collect()
+            },
         }
     }
 }
@@ -229,6 +264,7 @@ impl From<&ConfigurationSchema> for ObservedSchema {
 pub struct Snapshot {
     pub availability: Availability,
     pub writable: bool,
+    pub current_mode_allowed: bool,
     pub tune_apply_supported: bool,
     pub identity: Option<SchemaIdentity>,
     pub observed_schema: Option<ObservedSchema>,
@@ -495,7 +531,7 @@ impl ConfigurationService {
             if let Ok((decoded, profile)) = decode_schema_profile(&bytes)
                 && let Some(schema_identity) = self.admit_schema(&decoded, &profile)
             {
-                self.observed_schema = Some(ObservedSchema::from(&decoded));
+                self.observed_schema = Some(ObservedSchema::new(&decoded, &profile, true));
                 self.schema = Some(decoded);
                 self.identity = Some(schema_identity);
                 self.availability = Availability::Ready;
@@ -643,6 +679,7 @@ impl ConfigurationService {
                 && self.can_write
                 && self.current_mode_allowed
                 && self.current_write_supported(),
+            current_mode_allowed: self.current_mode_allowed,
             tune_apply_supported: self.tune_apply_supported(),
             identity: self.identity.clone(),
             observed_schema: self.observed_schema.clone(),
@@ -925,7 +962,7 @@ impl ConfigurationService {
             }));
         }
         let (decoded, profile) = decode_schema_profile(&self.assembly)?;
-        self.observed_schema = Some(ObservedSchema::from(&decoded));
+        self.observed_schema = Some(ObservedSchema::new(&decoded, &profile, false));
         let Some(identity) = self.admit_schema(&decoded, &profile) else {
             self.fail_active();
             return Err(ServiceError::UnauditedSchema);

@@ -308,6 +308,26 @@ impl Backend {
                 return Ok(json!({"accepted":true}));
             }
             "diagnostics.report" => {
+                if let Some(reason) = p.0.get("tuneUnavailable") {
+                    p.only(&["tuneUnavailable", "tuneId"])?;
+                    let reason = reason
+                        .as_str()
+                        .and_then(float_view_backend_service::diagnostics::SelectionBlock::parse)
+                        .ok_or(Failure::InvalidRequest)?;
+                    let id = p.text("tuneId")?;
+                    if id.len() > 128
+                        || !id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+                    {
+                        return Err(Failure::InvalidRequest);
+                    }
+                    self.service
+                        .lock()
+                        .map_err(|_| Failure::Internal)?
+                        .report_unavailable_tune(&id, reason);
+                    return Ok(json!({"accepted":true}));
+                }
                 if let Some(event) = p.0.get("tuneEvent") {
                     p.only(&["tuneEvent"])?;
                     let event = event

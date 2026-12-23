@@ -155,6 +155,35 @@ pub(crate) fn operation_kind(command: &c::Command) -> Option<&'static str> {
     })
 }
 
+pub(super) fn phase_code(phase: c::Phase) -> &'static str {
+    match phase {
+        c::Phase::Disconnected => "disconnected",
+        c::Phase::Identifying => "identifying",
+        c::Phase::SelectingController => "selecting_controller",
+        c::Phase::AwaitingActivation => "awaiting_activation",
+        c::Phase::Ready => "ready",
+        c::Phase::Failed => "failed",
+    }
+}
+pub(super) fn block_code(reason: c::ConfigurationWriteBlockReason) -> &'static str {
+    match reason {
+        c::ConfigurationWriteBlockReason::Reconnecting => "reconnecting",
+        c::ConfigurationWriteBlockReason::Loading => "loading",
+        c::ConfigurationWriteBlockReason::Unavailable => "unavailable",
+        c::ConfigurationWriteBlockReason::ReadOnly => "read_only",
+        c::ConfigurationWriteBlockReason::UnverifiedFirmware => "unverified_firmware",
+        c::ConfigurationWriteBlockReason::Busy => "busy",
+        c::ConfigurationWriteBlockReason::Flywheel => "flywheel",
+        c::ConfigurationWriteBlockReason::ImuTimeoutActive => "imu_timeout_active",
+        c::ConfigurationWriteBlockReason::ImuTimeoutUnconfirmed => "imu_timeout_unconfirmed",
+        c::ConfigurationWriteBlockReason::Riding => "riding",
+        c::ConfigurationWriteBlockReason::StateUnknown => "state_unknown",
+        c::ConfigurationWriteBlockReason::PackageNotReady => "package_not_ready",
+        c::ConfigurationWriteBlockReason::ModeNotNormal => "mode_not_normal",
+        c::ConfigurationWriteBlockReason::CurrentRequired => "current_required",
+    }
+}
+
 impl BackendService {
     fn operation_state_context(
         &self,
@@ -163,35 +192,11 @@ impl BackendService {
         mutation: c::mutation::ConfigurationMutation,
     ) -> Value {
         let config = &state.configuration;
-        let phase = match state.phase {
-            c::Phase::Disconnected => "disconnected",
-            c::Phase::Identifying => "identifying",
-            c::Phase::SelectingController => "selecting_controller",
-            c::Phase::AwaitingActivation => "awaiting_activation",
-            c::Phase::Ready => "ready",
-            c::Phase::Failed => "failed",
-        };
+        let phase = phase_code(state.phase);
         let block = self
             .runtime
             .configuration_mutation_block_reason(mutation, self.policy.exchange.now)
-            .map(|reason| match reason {
-                c::ConfigurationWriteBlockReason::Reconnecting => "reconnecting",
-                c::ConfigurationWriteBlockReason::Loading => "loading",
-                c::ConfigurationWriteBlockReason::Unavailable => "unavailable",
-                c::ConfigurationWriteBlockReason::ReadOnly => "read_only",
-                c::ConfigurationWriteBlockReason::UnverifiedFirmware => "unverified_firmware",
-                c::ConfigurationWriteBlockReason::Busy => "busy",
-                c::ConfigurationWriteBlockReason::Flywheel => "flywheel",
-                c::ConfigurationWriteBlockReason::ImuTimeoutActive => "imu_timeout_active",
-                c::ConfigurationWriteBlockReason::ImuTimeoutUnconfirmed => {
-                    "imu_timeout_unconfirmed"
-                }
-                c::ConfigurationWriteBlockReason::Riding => "riding",
-                c::ConfigurationWriteBlockReason::StateUnknown => "state_unknown",
-                c::ConfigurationWriteBlockReason::PackageNotReady => "package_not_ready",
-                c::ConfigurationWriteBlockReason::ModeNotNormal => "mode_not_normal",
-                c::ConfigurationWriteBlockReason::CurrentRequired => "current_required",
-            });
+            .map(block_code);
         json!({
             "kind":kind,"application_generation":state.generation.0,"state":phase,
             "standalone_bms":state.standalone_bms,"writable":config.writable,

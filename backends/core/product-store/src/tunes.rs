@@ -113,6 +113,31 @@ fn tune_minor(version: &str) -> Option<&str> {
     (parsed.to_string() == patch).then_some(minor)
 }
 
+/// Identity checks shared by diagnostics and admission, including audited aliases.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TuneMatch {
+    pub package_matches: bool,
+    pub version_matches: bool,
+    pub fingerprint_matches: bool,
+    pub signature_matches: bool,
+}
+impl TuneMatch {
+    pub fn compatible(self) -> bool {
+        self.package_matches
+            && self.version_matches
+            && self.fingerprint_matches
+            && self.signature_matches
+    }
+}
+
+pub struct TuneMetadata {
+    pub id: String,
+    pub name: String,
+    pub identity: TuneIdentity,
+    pub value_count: usize,
+}
+
 impl TuneIdentity {
     #[must_use]
     fn canonical(&self) -> Self {
@@ -160,7 +185,18 @@ impl TuneIdentity {
     }
     #[must_use]
     pub fn compatible_with(&self, other: &Self) -> bool {
-        self.canonical() == other.canonical()
+        self.compare(other).compatible()
+    }
+    #[must_use]
+    pub fn compare(&self, other: &Self) -> TuneMatch {
+        let a = self.canonical();
+        let b = other.canonical();
+        TuneMatch {
+            package_matches: a.package_name == b.package_name,
+            version_matches: a.package_version == b.package_version,
+            fingerprint_matches: a.schema_fingerprint == b.schema_fingerprint,
+            signature_matches: a.wire_signature == b.wire_signature,
+        }
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -227,6 +263,63 @@ pub fn validate_tune_values(
     let converted: Vec<_> = converted.into_iter().collect();
     codec::encode_values(&converted, schema).map_err(|_| Error::InvalidInput)?;
     Ok(())
+}
+/// A read-only WAL snapshot pinned only for diagnostic preparation.
+pub struct DiagnosticTunes(rusqlite::Connection);
+impl ProductStore {
+    pub fn diagnostic_tunes(&self) -> Result<DiagnosticTunes> {
+        use rusqlite::OpenFlags;
+        let db = rusqlite::Connection::open_with_flags(
+            self.root.join("catalog.sqlite"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        // BEGIN is deferred. Establish the snapshot before releasing the owner.
+        db.execute_batch("PRAGMA trusted_schema=OFF; BEGIN; SELECT configuration_id FROM refloat_configuration LIMIT 1")?;
+        Ok(DiagnosticTunes(db))
+    }
+}
+impl DiagnosticTunes {
+    /// Read a bounded primary-key page without materializing descriptions or
+    /// values. The extra row discloses truncation without scanning the library.
+    pub fn read(self, selected: Option<&str>) -> Result<(Vec<TuneMetadata>, bool)> {
+        const LIMIT: usize = 64;
+        let filter = if selected.is_some() {
+            "WHERE configuration_id=?1"
+        } else {
+            ""
+        };
+        let mut query = self.0.prepare(&format!(
+            "SELECT configuration_id,name,package_name,package_version,schema_fingerprint,wire_signature,
+             (SELECT count(*) FROM json_each(values_json))
+             FROM refloat_configuration {filter} ORDER BY configuration_id LIMIT {}", LIMIT + 1))?;
+        let mut rows = query.query(rusqlite::params_from_iter(selected))?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            if items.len() == LIMIT {
+                return Ok((items, true));
+            }
+            let item = TuneMetadata {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                identity: TuneIdentity {
+                    package_name: row.get(2)?,
+                    package_version: row.get(3)?,
+                    schema_fingerprint: row.get(4)?,
+                    wire_signature: row.get(5)?,
+                },
+                value_count: row.get(6)?,
+            };
+            validate_id(&item.id)?;
+            validate_text(&item.name, None)?;
+            item.identity.validate()?;
+            if !(1..=codec::MAX_FIELDS).contains(&item.value_count) {
+                return Err(Error::InvalidInput);
+            }
+            items.push(item);
+        }
+        Ok((items, false))
+    }
 }
 impl ProductStore {
     pub fn tune(&self, id: &str) -> Result<Tune> {

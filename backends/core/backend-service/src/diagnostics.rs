@@ -1,12 +1,14 @@
-//! Payload-free diagnostics. Bounded capture; persistence never runs on telemetry's path.
+//! Structured diagnostics. Bounded capture; persistence never runs on telemetry's path.
 use crate::{BackendService, operations::Failure};
 mod content;
+mod evidence;
 mod model;
 pub(crate) mod operations;
 mod report;
+mod schema;
 mod store;
 use model::*;
-pub use model::{Feature, TuneEvent, UiCategory, UiError};
+pub use model::{Feature, SelectionBlock, TuneEvent, UiCategory, UiError};
 pub(crate) use report::ReportFile;
 pub use report::{Preview, ReportCompletion, ReportWork};
 use serde::{Deserialize, Serialize};
@@ -70,6 +72,9 @@ pub(crate) struct Diagnostics {
     ring: VecDeque<(u64, String)>,
     pending: Vec<Record>,
     context: BTreeMap<Kind, Record>,
+    connections: Vec<evidence::Connection>,
+    connections_clipped: bool,
+    active_connection: bool,
     pending_epoch: i64,
     metrics: BTreeMap<&'static str, Metric>,
     last_sample: Option<(u64, u64, u64, i64)>,
@@ -304,30 +309,14 @@ impl Diagnostics {
         }
         if kind == Kind::Metadata
             && let Some(version) = data.get("package").and_then(Value::as_str)
-            && let Some(version) =
-                float_view_application_runtime::coordinator::compatibility::parse_wire_version(
-                    version,
-                )
+            && let Some(version) = evidence::version(version)
         {
             facts.insert(Key::PackageMajor, Datum::Count(u64::from(version.major)));
             facts.insert(Key::PackageMinor, Datum::Count(u64::from(version.minor)));
             if let Some(patch) = version.patch {
                 facts.insert(Key::PackagePatch, Datum::Count(u64::from(patch)));
             }
-            let suffix = match (
-                version.major,
-                version.minor,
-                version.patch,
-                version.suffix.as_str(),
-            ) {
-                (1, 3, Some(1), "beta2") => Some(Code::Beta2),
-                (1, 3, Some(1), "beta3") => Some(Code::Beta3),
-                (_, _, _, "") => Some(Code::StableRelease),
-                _ => None,
-            };
-            if let Some(suffix) = suffix {
-                facts.insert(Key::PackageSuffix, Datum::Code(suffix));
-            }
+            facts.insert(Key::PackageSuffix, Datum::Code(version.suffix));
         }
         if kind == Kind::Native
             && let Some(version) = data.get("os_version").and_then(Value::as_str)
@@ -350,9 +339,23 @@ impl Diagnostics {
             kind,
             facts,
             content,
+            selection: None,
         };
+        self.retain_record(record, epoch, persist);
+    }
+    fn retain_record(&mut self, mut record: Record, epoch: i64, persist: bool) {
+        let now = record.elapsed_ms;
+        let kind = record.kind;
         if !record.valid() {
-            return;
+            // JSON quoting can expand long names. Keep the lookup ID and
+            // failed checks even when the display name would exceed 1 KiB.
+            let Some(selection) = &mut record.selection else {
+                return;
+            };
+            selection.tune_name = None;
+            if !record.valid() {
+                return;
+            }
         }
         while self.ring.len() >= MAX_EVENTS
             || self
@@ -413,13 +416,16 @@ impl Diagnostics {
                 *self.incident_sizes.entry(i.id).or_default() += encoded_len + 1;
                 i.events.push(record);
             } else {
-                if kind == Kind::CalibrationOutcome {
+                if kind == Kind::CalibrationOutcome || record.selection.is_some() {
                     // A completed attempt must remain diagnosable even when a
                     // recent incident already filled its bounded event window.
                     let at = i
                         .events
                         .iter()
-                        .rposition(|r| matches!(r.kind, Kind::Sample | Kind::Summary))
+                        .rposition(|r| {
+                            matches!(r.kind, Kind::Summary | Kind::Request) && r.content.is_none()
+                        })
+                        .or_else(|| i.events.iter().rposition(|r| r.kind == Kind::Sample))
                         .unwrap_or(0);
                     let previous =
                         serde_json::to_vec(&i.events[at]).map_or(0, |bytes| bytes.len() + 1);
@@ -496,12 +502,19 @@ impl Diagnostics {
         self.incidents.push_back(Incident {
             id,
             created_ms: epoch,
+            captured_ms: Some(now),
             reason,
             complete: false,
-            clipped: self.ring.len() == MAX_EVENTS,
+            clipped: self.ring.len() == MAX_EVENTS || self.connections_clipped,
             occurrences: 1,
             events,
             context: self.context.values().cloned().collect(),
+            connections: self.connections.clone(),
+            connection_index: if self.active_connection {
+                self.connections.len().checked_sub(1)
+            } else {
+                None
+            },
         });
         self.incident_sizes.insert(
             id,
@@ -549,6 +562,8 @@ impl Diagnostics {
     }
     pub fn tick(&mut self, now: u64, epoch: i64) {
         self.epoch = epoch;
+        self.connections
+            .retain(|c| now.saturating_sub(c.observed_ms) < RETENTION_MS as u64);
         self.flush();
         if now.saturating_sub(self.last_prune) >= 60_000 {
             self.last_prune = now;
@@ -617,7 +632,12 @@ impl Diagnostics {
         {
             s.incident(i.clone());
         }
+        self.link_lost();
+    }
+    pub(crate) fn link_lost(&mut self) {
         self.last_sample = None;
+        self.active_connection = false;
+        self.context.remove(&Kind::Metadata);
     }
 }
 impl BackendService {
@@ -652,14 +672,10 @@ impl BackendService {
     pub fn report_tune_event(&mut self, event: TuneEvent) {
         let now = self.monotonic_ms();
         let epoch = self.epoch_ms();
-        let d = &mut self.diagnostics;
-        if now.saturating_sub(d.tune_window.0) >= 60_000 {
-            d.tune_window = (now, 0);
-        }
-        if d.tune_window.1 >= 60 {
+        if !self.admit_tune_report(now) {
             return;
         }
-        d.tune_window.1 += 1;
+        let d = &mut self.diagnostics;
         d.event(now, epoch, "tune_review", json!({"stage": event}), true);
         if matches!(
             event,
@@ -667,6 +683,17 @@ impl BackendService {
         ) {
             d.capture(now, epoch, "configuration_failure", false);
         }
+    }
+    fn admit_tune_report(&mut self, now: u64) -> bool {
+        let d = &mut self.diagnostics;
+        if now.saturating_sub(d.tune_window.0) >= 60_000 {
+            d.tune_window = (now, 0);
+        }
+        if d.tune_window.1 >= 60 {
+            return false;
+        }
+        d.tune_window.1 += 1;
+        true
     }
 
     pub fn report_ui_diagnostics(&mut self, report: UiReport) -> Result<(), Failure> {
@@ -1604,7 +1631,7 @@ mod tests {
             assert_eq!(record["facts"]["package_suffix"], suffix);
             d.metadata(1, 1001, json!({"package":"1.3.1-PRIVATE"}));
             let record: Value = serde_json::from_str(&d.ring.back().unwrap().1).unwrap();
-            assert!(record["facts"].get("package_suffix").is_none());
+            assert_eq!(record["facts"]["package_suffix"], "custom");
             assert!(!serde_json::to_string(&d.ring).unwrap().contains("PRIVATE"));
         }
     }
@@ -1961,7 +1988,6 @@ mod tests {
     }
     #[test]
     fn current_context_export_includes_configuration_without_creating_an_incident() {
-        use std::io::Read;
         let t = Temp::new();
         let mut s = configuration_service(&t.0, 0);
         let revision = s.service_revision();
@@ -1971,20 +1997,202 @@ mod tests {
         let (transfer, _) = s.diagnostic_export(1, &preview.report_id).unwrap();
         let path = s.present_export(1, transfer, 0).unwrap();
         let mut zip = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
-        let mut jsonl = String::new();
-        zip.by_name("events.jsonl")
-            .unwrap()
-            .read_to_string(&mut jsonl)
-            .unwrap();
-        let records = jsonl
-            .lines()
-            .map(|line| serde_json::from_str::<Record>(line).unwrap())
-            .collect::<Vec<_>>();
-        let values: Value =
-            serde_json::from_slice(&content_bytes(&records, ContentKind::ConfigurationCurrent))
-                .unwrap();
+        let manifest: Value =
+            serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+        assert!(manifest["incident"].is_null());
+        let values = &manifest["current"]["snapshot"]["current"]["values"];
         assert!(!values.as_object().unwrap().is_empty());
         assert!(s.diagnostics.incidents.is_empty());
         assert_eq!(s.service_revision(), revision);
+    }
+
+    fn read_report(s: &mut BackendService, work: ReportWork) -> (Value, Vec<Value>) {
+        use std::io::Read;
+        let preview = s.complete_diagnostic_report(work.run().unwrap()).unwrap();
+        let (transfer, _) = s.diagnostic_export(1, &preview.report_id).unwrap();
+        let path = s.present_export(1, transfer, 0).unwrap();
+        let bytes = fs::read(path).unwrap();
+        assert!(bytes.len() <= MAX_REPORT_BYTES as usize);
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(zip.len(), 3);
+        let mut read = |name: &str| {
+            let mut text = String::new();
+            zip.by_name(name)
+                .unwrap()
+                .read_to_string(&mut text)
+                .unwrap();
+            assert!(!text.contains("PRIVATE"));
+            text
+        };
+        assert_eq!(read("report.md"), preview.summary);
+        let manifest: Value = serde_json::from_str(&read("manifest.json")).unwrap();
+        let records: Vec<Value> = read("events.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(manifest["eventCount"], records.len());
+        s.finish_presentation(transfer).unwrap();
+        (manifest, records)
+    }
+
+    #[test]
+    fn clipped_gap_keeps_identity_riding_selection_and_frozen_tune_checks() {
+        use float_view_application_runtime::coordinator::compatibility::AUDITED_SCHEMAS;
+        let t = Temp::new();
+        let mut s = configuration_service(&t.0, 0);
+        let db = rusqlite::Connection::open(t.0.join("catalog.sqlite")).unwrap();
+        let stock = AUDITED_SCHEMAS
+            .iter()
+            .find(|e| e.versions.contains(&"1.3.2"))
+            .unwrap();
+        // Synthetic metadata only. No private library or recording is needed.
+        let insert = |id: &str, name: &str, version: &str, fingerprint: &str, signature: u32| {
+            db.execute(r#"INSERT INTO refloat_configuration VALUES (?,1,?,'PRIVATE-description','refloat',?,?,?, '{"PRIVATE-value":1}',1,1)"#,
+                rusqlite::params![id,name,version,fingerprint,signature]).unwrap();
+        };
+        insert(
+            "a",
+            "Test red",
+            "1.3.2",
+            stock.fingerprint,
+            stock.wire_signature,
+        );
+        insert("b", "Red", "1.3.2", &"b".repeat(64), 1_515_515_682);
+        insert("c", "Shiny", "1.3.2", &"c".repeat(64), stock.wire_signature);
+        insert(
+            "d",
+            "Base - Felony",
+            "1.2.3",
+            stock.fingerprint,
+            stock.wire_signature,
+        );
+        s.record_configuration_contents(None);
+        for n in 0..260 {
+            s.diagnostics
+                .event(n, 1000 + n as i64, "request", json!({}), false);
+        }
+        s.diagnostics.sample(300, 1300, 1, 300, false);
+        s.diagnostics.sample(809, 1809, 2, 809, true);
+        for n in 810..1500 {
+            s.diagnostics
+                .event(n, 1000 + n as i64, "request", json!({}), false);
+        }
+        s.policy.exchange.now = 12_000;
+        s.policy.exchange.epoch = 13_000;
+        s.report_unavailable_tune("b", SelectionBlock::NotListed);
+        s.report_unavailable_tune("PRIVATE-lookup", SelectionBlock::NotListed);
+        let work = s.begin_diagnostic_report(1, Some("1")).unwrap();
+        db.execute("UPDATE refloat_configuration SET name='PRIVATE-later'", [])
+            .unwrap();
+        let (m, events) = read_report(&mut s, work);
+        let old = &m["incident"];
+        assert_eq!(old["reason"], "telemetry_gap");
+        assert_eq!(old["ageMs"], 11191);
+        assert_eq!(old["eventCount"], 768);
+        assert_eq!(old["clipped"], true);
+        assert_eq!(old["connections"][0]["schema"]["source"], "cache");
+        assert_eq!(old["connections"][0]["schema"]["wireSignature"], 421162011);
+        assert_eq!(m["current"]["eventOffset"], 768);
+        let incident = &events[..768];
+        assert!(
+            incident
+                .iter()
+                .all(|r| r["kind"] != "configuration_operation")
+        );
+        for riding in [false, true] {
+            assert!(
+                incident
+                    .iter()
+                    .any(|r| r["kind"] == "sample" && r["facts"]["riding"] == riding)
+            );
+        }
+        let selection = incident
+            .iter()
+            .find(|r| r["selection"]["tune_id"] == "b")
+            .unwrap();
+        assert_eq!(selection["facts"]["signature_matches"], false);
+        assert_eq!(selection["facts"]["schema_matches"], false);
+        let snapshot = &m["current"]["snapshot"];
+        assert!(snapshot["current"]["values"]["kp"].is_number());
+        let tunes = &snapshot["tunes"];
+        assert_eq!(tunes["compatibleCount"], 1);
+        assert_eq!(tunes["included"], 4);
+        let items = &tunes["items"];
+        assert_eq!(items[0]["name"], "Test red");
+        assert_eq!(items[0]["auditedFingerprintAlias"], true);
+        assert_eq!(
+            items[1]["reasons"],
+            json!(["fingerprint_mismatch", "wire_signature_mismatch"])
+        );
+        assert_eq!(items[2]["reasons"], json!(["fingerprint_mismatch"]));
+        assert_eq!(
+            items[3]["reasons"],
+            json!(["version_mismatch", "fingerprint_mismatch"])
+        );
+    }
+
+    #[test]
+    fn restarted_incident_cannot_borrow_current_generations_or_schema() {
+        let t = Temp::new();
+        let root = t.0.join("product");
+        let mut s = configuration_service(&root, 0);
+        let epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        s.policy.exchange.epoch = epoch;
+        s.diagnostic_capture().unwrap();
+        s.diagnostics.finish(200, epoch + 100);
+        drop(s);
+        let mut s = configuration_service(&root, 1);
+        s.policy.exchange.epoch = epoch + 60_000;
+        let work = s.begin_diagnostic_report(1, Some("1")).unwrap();
+        let (m, _) = read_report(&mut s, work);
+        let old = &m["incident"]["connections"][0];
+        let fresh = &m["current"]["connections"][0];
+        assert_eq!(old["reportedVersion"]["patch"], 0);
+        assert_eq!(fresh["reportedVersion"]["patch"], 1);
+        assert_ne!(old["run"], fresh["run"]);
+        assert_ne!(old["applicationGeneration"], fresh["applicationGeneration"]);
+        assert_ne!(old["schema"]["fingerprint"], fresh["schema"]["fingerprint"]);
+    }
+
+    #[test]
+    fn disconnected_library_reports_unknown_compatibility_clipping_and_storage_failure() {
+        let t = Temp::new();
+        let mut s = BackendService::open(&t.0).unwrap();
+        let db = rusqlite::Connection::open(t.0.join("catalog.sqlite")).unwrap();
+        db.execute(
+            r#"WITH RECURSIVE ids(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM ids WHERE x<65)
+          INSERT INTO refloat_configuration SELECT printf('tune-%03d',x),1,'Preset',NULL,'refloat',
+          '1.3.2-PRIVATE',?,421162011,'{"kp":1}',1,1 FROM ids"#,
+            ["a".repeat(64)],
+        )
+        .unwrap();
+        let work = s.begin_diagnostic_report(1, None).unwrap();
+        let (m, _) = read_report(&mut s, work);
+        let current = &m["current"]["snapshot"];
+        assert_eq!(current["state"], "disconnected");
+        assert!(current["connectionIndex"].is_null() && current["current"].is_null());
+        let library = &current["tunes"];
+        assert_eq!(library["included"], 64);
+        assert_eq!(library["truncated"], true);
+        assert_eq!(m["clipped"], true);
+        assert!(library["compatibleCount"].is_null());
+        assert!(library["items"][0]["compatible"].is_null());
+        assert_eq!(library["items"][0]["version"]["suffix"], "custom");
+        // A missing metadata reader must not take down independent diagnostics.
+        db.execute(
+            "ALTER TABLE refloat_configuration RENAME TO unavailable",
+            [],
+        )
+        .unwrap();
+        let work = s.begin_diagnostic_report(1, None).unwrap();
+        let (partial, _) = read_report(&mut s, work);
+        assert_eq!(
+            partial["current"]["snapshot"]["tunes"]["status"],
+            "unavailable"
+        );
+        assert_eq!(partial["complete"], false);
     }
 }

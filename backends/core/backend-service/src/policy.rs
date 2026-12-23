@@ -1162,6 +1162,7 @@ impl BackendService {
         }
         self.policy.ble.clear();
         self.policy.remote_tilt = crate::remote_tilt::State::default();
+        self.diagnostics.link_lost();
         a.state = LinkState::Disconnected;
         self.policy.exchange.clear_connection(a.generation);
         self.policy.timers.retain(|_, t| {
@@ -1566,6 +1567,7 @@ impl BackendService {
                             .map_err(crate::store_failure)?,
                     },
                     c::Effect::Failure(c::Failure::Discovery(issue)) => {
+                        self.observe_configuration(&self.runtime.snapshot().application);
                         if let Some(active) = self.policy.active.as_mut() {
                             active.reconnect_started = None;
                         }
@@ -2058,7 +2060,7 @@ impl BackendService {
             self.policy.ride = self.store.ride_checkpoint().map_err(crate::store_failure)?;
         }
         self.diagnostics.metadata(self.policy.exchange.now,self.policy.exchange.epoch,serde_json::json!({
-            "firmware_major":facts.selected.identity.major,"firmware_minor":facts.selected.identity.minor,"package":facts.refloat_version.to_string(),"hardware":facts.selected.identity.hardware_name,"route":if facts.selected.route.can_id().is_some(){"can"}else{"direct"},
+            "application_generation":facts.generation.0,"firmware_major":facts.selected.identity.major,"firmware_minor":facts.selected.identity.minor,"package":facts.refloat_version.to_string(),"hardware":facts.selected.identity.hardware_name,"route":if facts.selected.route.can_id().is_some(){"can"}else{"direct"},
             "riding_poll_ms":telemetry::RIDING_INTERVAL_MS,"idle_poll_ms":self.policy.settings.idle_probe_interval_ms
         }));
         self.diagnostics.event(

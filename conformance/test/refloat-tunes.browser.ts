@@ -518,12 +518,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       });
       if (name === 'chromium') await context.grantPermissions(['local-network-access'], { origin: endpoint.origin });
       await context.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+      const blocked: string[] = [];
       let applies = 0;
       await context.routeWebSocket('**/api/ws?*', (socket) => {
         const server = socket.connectToServer();
         server.onMessage((raw) => socket.send(raw));
         socket.onMessage((raw) => {
-          if (JSON.parse(String(raw)).method === 'refloat.tune.apply') applies++;
+          const { method, params } = JSON.parse(String(raw));
+          if (method === 'refloat.tune.apply') applies++;
+          if (method === 'diagnostics.report' && params.tuneUnavailable === 'not_listed') blocked.push(params.tuneId);
           server.send(raw);
         });
       });
@@ -569,6 +572,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press('Enter');
       await info.getByText('Requires Refloat 1.2.x. This board uses 1.3.0.', { exact: true }).waitFor();
       await capture('incompatible-dialog-mobile');
+      assert.deepEqual(blocked, ['alternate', 'older-trail']);
       assert.equal(applies, 0);
       await info.getByRole('button', { name: 'Done', exact: true }).tap();
       await info.waitFor({ state: 'hidden' });

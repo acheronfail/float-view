@@ -2586,7 +2586,17 @@ async function exerciseDiagnostics(client: ConformanceClient) {
   for (const tuneEvent of tuneReviewEvents) {
     assert.deepEqual(await client.request('diagnostics.report', { tuneEvent }), { accepted: true });
   }
+  for (const tuneUnavailable of ['not_listed', 'identity_unavailable', 'write_blocked'] as const) {
+    assert.deepEqual(await client.request('diagnostics.report', { tuneUnavailable, tuneId: 'absent' }), {
+      accepted: true,
+    });
+  }
   for (const params of [
+    { tuneUnavailable: 'not_listed' },
+    { tuneUnavailable: 'not_listed', tuneId: 'a'.repeat(129) },
+    { tuneUnavailable: 'not_listed', tuneId: '/path' },
+    { tuneUnavailable: 'not_listed', tuneId: 'a', name: 'private' },
+    { tuneUnavailable: 'other', tuneId: 'a' },
     { tuneEvent: 'unknown' },
     { tuneEvent: 'apply_submitted', name: 'private' },
     { tuneEvent: 'check_other', snapshots: 1 },

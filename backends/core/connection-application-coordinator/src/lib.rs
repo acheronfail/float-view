@@ -111,6 +111,7 @@ pub enum ConfigurationWriteBlockReason {
 
 #[derive(Clone, PartialEq)]
 pub struct Snapshot {
+    pub refloat_git_hash: Option<u32>,
     pub reported_refloat_version: Option<String>,
     pub possible_can_id_conflict: bool,
     pub generation: Generation,
@@ -480,6 +481,7 @@ pub struct ConnectionApplicationCoordinator {
     selection_started_ms: u64,
     can_rescan_at_ms: Option<u64>,
     unverified_controller: Option<discovery::RoutedIdentity>,
+    refloat_git_hash: Option<u32>,
     reported_refloat_version: Option<String>,
     refloat_version: Option<compatibility::WireVersion>,
     refloat_gnss: bool,
@@ -525,6 +527,7 @@ impl Default for ConnectionApplicationCoordinator {
             selection_started_ms: 0,
             can_rescan_at_ms: None,
             unverified_controller: None,
+            refloat_git_hash: None,
             reported_refloat_version: None,
             refloat_version: None,
             refloat_gnss: false,
@@ -688,6 +691,7 @@ impl ConnectionApplicationCoordinator {
             configuration.writable = false;
         }
         Snapshot {
+            refloat_git_hash: self.refloat_git_hash,
             reported_refloat_version: self.reported_refloat_version.clone(),
             possible_can_id_conflict: self.reply_health.warned,
             generation: self.generation,
@@ -1647,6 +1651,7 @@ impl ConnectionApplicationCoordinator {
         self.selection_started_ms = 0;
         self.can_rescan_at_ms = None;
         self.unverified_controller = None;
+        self.refloat_git_hash = None;
         self.reported_refloat_version = None;
         self.refloat_version = None;
         self.refloat_gnss = false;
@@ -2478,6 +2483,7 @@ impl ConnectionApplicationCoordinator {
                         );
                     }
                 };
+                self.refloat_git_hash = compatibility::info_git_hash(&payload);
                 self.reported_refloat_version = Some(identity.to_string());
                 let admitted = compatibility::decode_info(&payload)
                     .ok()
