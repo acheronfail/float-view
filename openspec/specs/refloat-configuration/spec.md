@@ -8,7 +8,7 @@ Define bounded, exact-version discovery, editing, persistence, and verification 
 
 ### Requirement: Bounded runtime custom-configuration schema
 
-The backend and simulator SHALL retrieve and validate bounded Qt-compressed schemas at custom-configuration index `0` through command 92. Verified and limited connections with concrete observed versions SHALL expose valid schemas without requiring a known profile. Current and default values SHALL require complete signature-checked decoding. Legacy INFO `1.0` SHALL require a full-fingerprint match to 1.0.0 or 1.0.1.
+The backend and simulator SHALL validate bounded Qt-compressed schemas at index `0` from cache, identified release bundles or command 92. Verified and limited connections with concrete observed versions SHALL expose valid schemas without requiring a known profile. Current and default values SHALL require complete signature-checked decoding. Legacy INFO `1.0` SHALL require a full-fingerprint match to 1.0.0 or 1.0.1.
 
 #### Scenario: Valid Refloat 1.3.0 schema
 
@@ -198,7 +198,7 @@ Configuration state SHALL remain generation-scoped and independent of WebView li
 #### Scenario: Corrupt cache
 
 - **WHEN** cached bytes fail decompression, XML validation, signature reconstruction or legacy identity resolution
-- **THEN** that entry is discarded and the backend attempts a bounded command-92 fetch without enabling writes from the cache
+- **THEN** that entry is discarded and the backend uses on-demand schema resolution without enabling writes from the cache
 
 #### Scenario: Refloat replacement
 
@@ -213,7 +213,7 @@ Configuration state SHALL remain generation-scoped and independent of WebView li
 #### Scenario: Missing or changed cache identity
 
 - **WHEN** the CRC is absent/zero or any cache identity component changes, is invalid or has no matching entry
-- **THEN** the backend performs a bounded schema fetch and grants no authority from the previous cached schema
+- **THEN** the backend uses on-demand schema resolution and grants no authority from the previous cached schema
 
 #### Scenario: Cosmetic schema change has a new full identity
 
@@ -659,7 +659,7 @@ For an unfamiliar supported schema on a verified or independently eligible limit
 
 ### Requirement: Read-only startup observations
 
-On a cache miss the backend SHALL support reading current values without first downloading XML for all 23 layouts in the audited release corpus. It SHALL require a known reported version and signature pair, exact decoding and normal current-read eligibility. These observations SHALL support existing voltage warnings, Remote Tilt checks and saved Tune history without establishing a schema fingerprint or granting mutation authority.
+On a cache miss the backend SHALL support reading current values without first downloading XML for all layouts in the audited release corpus. It SHALL require a known reported version and signature pair, exact decoding and normal current-read eligibility. These observations SHALL support existing voltage warnings, Remote Tilt checks and saved Tune history without establishing a schema fingerprint or granting mutation authority.
 
 #### Scenario: Recognized layout
 
@@ -669,7 +669,7 @@ On a cache miss the backend SHALL support reading current values without first d
 #### Scenario: Unknown or unusable layout
 
 - **WHEN** the version, signature or complete values cannot establish a safe observation
-- **THEN** the backend falls back to bounded schema acquisition without guessing values or extending permissions
+- **THEN** the backend defers schema acquisition until Tunes or settings opens and withholds unavailable observations and permissions
 
 #### Scenario: New generation or prohibited mode
 
@@ -680,3 +680,27 @@ On a cache miss the backend SHALL support reading current values without first d
 
 - **WHEN** a tagged release is added or changes
 - **THEN** the audit checks the decoder against source fields, scaling, Tune presentation and complete signed values and rejects incompatible reuse
+
+### Requirement: On-demand bundled Refloat schemas
+
+On an uncached open the backend SHALL use a bundled full schema only for a unique audited match on reported version, observed current signature, compressed and expanded lengths and XML checksum. It SHALL validate the local fingerprint, retain normal admission and fresh current-read rules and keep inferred matches out of the board download cache.
+
+#### Scenario: Known release
+
+- **WHEN** a complete startup observation identifies candidates
+- **THEN** two bounded schema reads check the header and trailer on that connection and route before using a matching bundle without full transfer
+
+#### Scenario: Unknown or changed release
+
+- **WHEN** candidates are missing or valid probe data fails unique matching
+- **THEN** opening Tunes or settings obtains the complete schema through normal bounded paging, without granting any new write eligibility
+
+#### Scenario: Invalid probe
+
+- **WHEN** a probe times out, has an invalid envelope or belongs to an old operation
+- **THEN** it cannot authorize a bundle or make stale values writable and an interrupted open remains retryable on the active connection
+
+#### Scenario: Release audit
+
+- **WHEN** the app test suite checks the pinned release inventory or maintainers refresh it from upstream
+- **THEN** missing versions, conflicting probe identities, damaged XML and incompatible shared Live layouts fail the checks

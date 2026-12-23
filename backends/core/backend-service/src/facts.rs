@@ -103,7 +103,13 @@ pub struct Controls {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remote_tilt: Option<String>,
 }
+record!(SchemaDownload {
+    received: usize,
+    total: usize
+});
 record!(ConfigurationSummary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    schema_download: Option<SchemaDownload>,
     availability: String, writable: bool, tune_apply_supported: bool, riding_tune_apply_supported: bool, write_block_reason: Option<String>, package_version: Option<String>, schema_fingerprint: Option<String>,
     wire_signature: Option<u32>, current_loaded: bool, default_loaded: bool, pending_operation: Option<String>,
 });

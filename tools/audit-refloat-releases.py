@@ -84,36 +84,40 @@ def layout_key(schema):
     ]
 
 
-def catalog(layouts, check):
+def catalog(schemas, check):
     directory = ROOT / "backends/core/refloat-configuration-service/src"
-    blob = directory / "live-layouts.bin"
-    index = directory / "live-layouts.tsv"
+    blob = directory / "schemas.bin"
+    index = directory / "schemas.tsv"
     packed = bytearray()
     rows = []
-    for signature, (_, record, versions) in sorted(layouts.items()):
+    keys = {}
+    stored = blob.read_bytes() if check else None
+    lines = index.read_text().splitlines() if check else []
+    if check and len(lines) != len(schemas):
+        raise ValueError("Bundled schema count differs from release corpus")
+    for i, (fingerprint, (signature, xml, versions)) in enumerate(sorted(schemas.items())):
         offset = len(packed)
-        packed.extend(struct.pack(">I", len(record)) + zlib.compress(record, 9))
-        rows.append(f"{signature:08x}\t{offset}\t{len(packed)}\t{','.join(sorted(versions))}\n")
+        if check:
+            # Host compressors may vary. Audit the actual shipping byte ranges.
+            data = stored[offset:int(lines[i].split("\t")[2])]
+            if (int.from_bytes(data[:4], "big") != len(xml) or zlib.decompress(data[4:]) != xml
+                    or data[-4:] != struct.pack(">I", zlib.adler32(xml))):
+                raise ValueError(f"Invalid bundled XML for {fingerprint}")
+        else:
+            data = struct.pack(">I", len(xml)) + zlib.compress(xml, 9)
+        for version in versions:
+            key = (version, signature, len(data), data[:4], data[-4:])
+            if key in keys:
+                raise ValueError(f"Ambiguous schema probes for {version}: {keys[key]} and {fingerprint}")
+            keys[key] = fingerprint
+        packed.extend(data)
+        rows.append(f"{signature:08x}\t{offset}\t{len(packed)}\t{fingerprint}\t{','.join(sorted(versions))}\n")
     if check:
-        # zlib output can vary by host. Compare the expanded records instead.
-        stored = blob.read_bytes()
-        lines = index.read_text().splitlines()
-        assert len(lines) == len(layouts)
-        end = 0
-        for line, signature in zip(lines, sorted(layouts)):
-            key, start, stop, versions = line.split("\t")
-            _, record, expected = layouts[signature]
-            assert int(key, 16) == signature and versions.split(",") == sorted(expected)
-            assert int(start) == end
-            end = int(stop)
-            chunk = stored[int(start):end]
-            assert int.from_bytes(chunk[:4], "big") == len(record)
-            assert zlib.decompress(chunk[4:]) == record
-        assert end == len(stored)
+        if index.read_text() != "".join(rows) or packed != stored:
+            raise ValueError("Bundled schema catalogue differs from release corpus")
     else:
         index.write_text("".join(rows))
         blob.write_bytes(packed)
-    print(f"Checked {len(layouts)} Live layouts.")
 
 
 def main():
@@ -151,6 +155,7 @@ def main():
     release = json.loads((FIXTURES / "configuration-release.json").read_text())
     rows = []
     layouts = {}
+    schemas = {}
     write_safety_source = 0
     for tag, (repo, commit) in sorted(sources.items()):
         version = git(repo, "show", f"{commit}:version").decode().strip()
@@ -195,11 +200,8 @@ def main():
                 assert git(repo, "show", f"{commit}:{path}") == git(stable_repo, "show", f"{stable_commit}:{path}")
         status = config_status(inspector, schema_file, wire, xml, schema, signature)
         key = layout_key(schema)
-        compact = re.sub(rb"<description>.*?</description>", b"<description>-</description>", xml, flags=re.S)
-        compact = re.sub(rb">\s+<", b"><", compact)
-        previous, record, versions = layouts.setdefault(signature, (key, compact, set()))
-        layout = directory / f"{signature:08x}.live"
-        layout.write_bytes(struct.pack(">I", len(record)) + zlib.compress(record, 9))
+        previous, layout = layouts.setdefault(signature, (key, schema_file))
+        _, _, versions = schemas.setdefault(schema_hash, (signature, xml, set()))
         subprocess.run([inspector, layout, wire, schema_file.with_suffix(".defaults.bin")],
                        stdout=subprocess.DEVNULL, check=True)
         if previous != key:
@@ -210,12 +212,13 @@ def main():
     header = ("tag", "source_version", "commit", "info_version", "selectable_command",
               "source_schema_sha256", "xml_bytes", "wire_crc32c", "lighting_command", "imu_timeout_source", "schema_validation")
     inventory = "\n".join("\t".join(row) for row in (header, *rows)) + "\n"
+    catalog(schemas, args.check)
     if args.check:
         if manifest.read_text() != inventory:
             raise SystemExit("Refloat release corpus differs from the checked-in inventory.")
     else:
         manifest.write_text(inventory)
-    catalog(layouts, args.check)
+    print(f"Checked {len(layouts)} Live layouts.")
     print(f"Checked {len(rows)} tags and {len({row[5] for row in rows})} distinct schemas.")
     print(f"Lighting command 20 in {sum(row[8] == '20' for row in rows)} tags, "
           f"command 202 in {sum(row[8] == '202' for row in rows)} tags.")

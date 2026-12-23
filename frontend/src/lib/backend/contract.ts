@@ -505,6 +505,8 @@ export interface RefloatConfigurationSummary {
   currentLoaded: boolean;
   defaultLoaded: boolean;
   pendingOperation: RefloatConfigurationOperation | null;
+  /** Sequential board download only. Probes and local reads have no byte progress. */
+  schemaDownload?: { received: number; total: number };
 }
 
 export interface RefloatConfigurationIdentity {

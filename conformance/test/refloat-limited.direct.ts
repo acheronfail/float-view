@@ -155,13 +155,16 @@ for (const topology of ['direct', 'express'] as const) {
           deviceId: scan.discoveredDevices[0]!.deviceId,
           trackingMode: 'saved',
         });
-        if (verified) {
-          const startup = await connected.waitForState(
-            (value) => !!value.activeConnection?.refloatConfiguration?.currentLoaded
+        if (scenario !== 'invalid-core') {
+          await connected.waitForState(
+            (value) =>
+              value.activeConnection?.state === 'ready' &&
+              value.activeConnection.refloatConfiguration?.availability === 'deferred'
           );
-          if (startup.activeConnection!.refloatConfiguration!.availability === 'deferred') {
-            await connected.request('refloat.configuration.open', {});
-          }
+          assert.ok(requests.every((frame) => (frame[0] === 34 ? frame[2] : frame[0]) !== 92));
+          const opened = connected.request('refloat.configuration.open', {});
+          if (scenario === 'unavailable-schema') await assert.rejects(opened, ConformanceError);
+          else await opened;
         }
         const state = await connected.waitForState((value) => {
           const active = value.activeConnection;
@@ -170,7 +173,7 @@ for (const topology of ['direct', 'express'] as const) {
             return (
               active?.state === 'ready' &&
               active.latestSample !== null &&
-              active.refloatConfiguration?.availability === 'unavailable'
+              active.refloatConfiguration?.availability === 'deferred'
             );
           return (
             active?.state === 'ready' &&
@@ -228,11 +231,7 @@ for (const topology of ['direct', 'express'] as const) {
         assert.equal(active.refloatConfiguration?.ridingTuneApplySupported, verified && !halfSwitch && !readOnly);
         assert.equal(
           active.refloatConfiguration?.writeBlockReason,
-          scenario === 'unavailable-schema'
-            ? 'unavailable'
-            : scenario === 'unknown-state'
-              ? 'stateUnknown'
-              : safetyBlock
+          scenario === 'unavailable-schema' ? 'loading' : scenario === 'unknown-state' ? 'stateUnknown' : safetyBlock
         );
         assert.equal(active.latestSample?.speedKph, 4);
         assert.equal(active.latestSample?.firmwareFault, null);

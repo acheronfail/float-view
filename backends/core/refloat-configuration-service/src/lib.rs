@@ -6,7 +6,7 @@
 
 #![forbid(unsafe_code)]
 
-mod live;
+mod catalog;
 
 use float_view_refloat_compatibility as compatibility;
 use float_view_refloat_configuration_codec::{
@@ -213,12 +213,19 @@ pub enum ValueSource {
     Default,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SchemaSource {
+    Board,
+    Cache,
+    Bundle,
+}
+
 /// Validated schema structure observed before audited write admission.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ObservedSchema {
     pub fingerprint: String,
     pub wire_signature: u32,
-    pub from_cache: bool,
+    pub source: SchemaSource,
     pub known_profile: bool,
     pub field_count: usize,
     /// Only unknown identities need a structural comparison. Share this
@@ -235,14 +242,14 @@ pub struct ObservedField {
 }
 
 impl ObservedSchema {
-    fn new(schema: &ConfigurationSchema, profile: &str, from_cache: bool) -> Self {
+    fn new(schema: &ConfigurationSchema, profile: &str, source: SchemaSource) -> Self {
         let known = AUDITED_SCHEMAS.iter().any(|e| {
             e.fingerprint == schema.fingerprint && e.wire_signature == schema.wire_signature
         });
         Self {
             fingerprint: schema.fingerprint.clone(),
             wire_signature: schema.wire_signature,
-            from_cache,
+            source,
             known_profile: compatibility::known_schema_profile(profile),
             field_count: schema.fields.len(),
             layout: if known {
@@ -277,6 +284,8 @@ pub struct Snapshot {
     pub current: Option<LoadedValues>,
     pub defaults: Option<LoadedValues>,
     pub pending: Option<PendingOperation>,
+    /// Bytes accepted and expected during a full Refloat download.
+    pub download_progress: Option<(usize, usize)>,
     pub bms_readback_differences: Option<Vec<String>>,
 }
 
@@ -433,6 +442,12 @@ struct Current {
     exact: bool,
 }
 
+#[derive(Clone, Copy, Debug)]
+enum Probe {
+    Header,
+    Trailer([u8; 4]),
+}
+
 /// Stateful, connection-scoped configuration decision owner.
 #[derive(Debug)]
 pub struct ConfigurationService {
@@ -448,6 +463,8 @@ pub struct ConfigurationService {
     next_operation: u64,
     operation: Option<Operation>,
     assembly: Vec<u8>,
+    probe: Option<Probe>,
+    deferred_open: bool,
     total_length: Option<usize>,
     requested_offset: usize,
     schema: Option<ConfigurationSchema>,
@@ -485,6 +502,8 @@ impl ConfigurationService {
             next_operation: 0,
             operation: None,
             assembly: Vec::new(),
+            probe: None,
+            deferred_open: false,
             total_length: None,
             requested_offset: 0,
             schema: None,
@@ -539,7 +558,8 @@ impl ConfigurationService {
             if let Ok((decoded, profile)) = decode_schema_profile(&bytes)
                 && let Some(schema_identity) = self.admit_schema(&decoded, &profile)
             {
-                self.observed_schema = Some(ObservedSchema::new(&decoded, &profile, true));
+                self.observed_schema =
+                    Some(ObservedSchema::new(&decoded, &profile, SchemaSource::Cache));
                 self.schema = Some(decoded);
                 self.identity = Some(schema_identity);
                 self.availability = Availability::Ready;
@@ -556,9 +576,10 @@ impl ConfigurationService {
             }
             cache = Some(CacheEffect::Remove { identity });
         }
-        let mut transition = if facts.defer_schema && live::supports(&facts.reported_version) {
+        let mut transition = if facts.defer_schema {
+            self.deferred_open = true;
             self.availability = Availability::Deferred;
-            if self.current_mode_allowed {
+            if self.current_mode_allowed && catalog::supports(&facts.reported_version) {
                 self.read_observation(facts.route)
             } else {
                 Transition::NONE
@@ -582,6 +603,7 @@ impl ConfigurationService {
     }
 
     fn start_schema(&mut self, route: Route) -> Transition {
+        self.probe = None;
         self.assembly.clear();
         self.total_length = None;
         self.requested_offset = 0;
@@ -600,7 +622,21 @@ impl ConfigurationService {
         if self.availability != Availability::Deferred || self.pending.is_some() {
             return Err(ServiceError::InvalidState);
         }
-        Ok(self.start_schema(self.route.ok_or(ServiceError::InvalidState)?))
+        let route = self.route.ok_or(ServiceError::InvalidState)?;
+        if self.live_schema.is_none() || self.current.is_none() {
+            return Ok(self.start_schema(route));
+        }
+        self.total_length = None;
+        self.requested_offset = 0;
+        self.probe = Some(Probe::Header);
+        self.availability = Availability::Loading;
+        self.pending = Some(PendingOperation::Schema);
+        Ok(Transition::request(RequestEffect::SchemaChunk {
+            route,
+            offset: 0,
+            length: 4,
+            operation: self.start_operation(),
+        }))
     }
 
     /// Only for recording observed settings. Does not establish editor identity.
@@ -741,6 +777,14 @@ impl ConfigurationService {
             },
             defaults: self.defaults.clone(),
             pending: self.pending,
+            download_progress: self
+                .total_length
+                .filter(|_| {
+                    self.bms.is_none()
+                        && self.probe.is_none()
+                        && self.pending == Some(PendingOperation::Schema)
+                })
+                .map(|total| (self.assembly.len(), total)),
             bms_readback_differences: self.bms_readback_differences.clone(),
         }
     }
@@ -786,7 +830,13 @@ impl ConfigurationService {
         let Some(route) = self.route else {
             return Transition::NONE;
         };
-        if !was_allowed && self.availability == Availability::Deferred {
+        if !was_allowed
+            && self.availability == Availability::Deferred
+            && self
+                .reported_version
+                .as_deref()
+                .is_some_and(catalog::supports)
+        {
             return self.read_observation(route);
         }
         if was_allowed || self.schema.is_none() || self.pending.is_some() {
@@ -972,7 +1022,8 @@ impl ConfigurationService {
     ) -> Option<Transition> {
         if generation == self.generation && Some(context.operation()) == self.operation {
             if self.pending == Some(PendingOperation::ReadCurrent) && self.schema.is_none() {
-                return Some(self.start_schema(self.route?));
+                self.fail_active();
+                return Some(Transition::NONE);
             }
             self.fail_active();
         }
@@ -1012,6 +1063,47 @@ impl ConfigurationService {
         {
             return Err(ServiceError::StaleResponse);
         }
+        if let Some(probe) = self.probe {
+            let part: [u8; 4] = bytes
+                .try_into()
+                .map_err(|_| ServiceError::MalformedResponse)?;
+            if total < 8 {
+                return Err(ServiceError::MalformedResponse);
+            }
+            match probe {
+                Probe::Header => {
+                    self.total_length = Some(total);
+                    self.requested_offset = total - 4;
+                    self.probe = Some(Probe::Trailer(part));
+                    return Ok(Transition::request(RequestEffect::SchemaChunk {
+                        route,
+                        length: 4,
+                        offset: self.requested_offset,
+                        operation,
+                    }));
+                }
+                Probe::Trailer(header) => {
+                    let version = self
+                        .reported_version
+                        .as_deref()
+                        .ok_or(ServiceError::InvalidState)?;
+                    let live = self
+                        .live_schema
+                        .as_ref()
+                        .ok_or(ServiceError::InvalidState)?;
+                    if let Some((data, fingerprint)) =
+                        catalog::identify(version, live.wire_signature, total, &header, &part)
+                        && let Ok((schema, profile)) = decode_schema_profile(data)
+                        && schema.fingerprint == fingerprint
+                        && schema.wire_signature == live.wire_signature
+                    {
+                        self.probe = None;
+                        return self.finish_schema(route, schema, profile, SchemaSource::Bundle);
+                    }
+                    return Ok(self.start_schema(route));
+                }
+            }
+        }
         self.total_length = Some(total);
         self.assembly.extend_from_slice(&bytes);
         if self.assembly.len() > total {
@@ -1027,7 +1119,17 @@ impl ConfigurationService {
             }));
         }
         let (decoded, profile) = decode_schema_profile(&self.assembly)?;
-        self.observed_schema = Some(ObservedSchema::new(&decoded, &profile, false));
+        self.finish_schema(route, decoded, profile, SchemaSource::Board)
+    }
+
+    fn finish_schema(
+        &mut self,
+        route: Route,
+        decoded: ConfigurationSchema,
+        profile: String,
+        source: SchemaSource,
+    ) -> Result<Transition, ServiceError> {
+        self.observed_schema = Some(ObservedSchema::new(&decoded, &profile, source));
         let Some(identity) = self.admit_schema(&decoded, &profile) else {
             self.fail_active();
             return Err(ServiceError::UnauditedSchema);
@@ -1042,6 +1144,7 @@ impl ConfigurationService {
         let cache = self
             .cache_identity
             .clone()
+            .filter(|_| source == SchemaSource::Board)
             .map(|identity| CacheEffect::Store {
                 identity,
                 bytes: self.assembly.clone(),
@@ -1100,8 +1203,9 @@ impl ConfigurationService {
                 .reported_version
                 .as_deref()
                 .ok_or(ServiceError::InvalidState)?;
-            let Some((schema, values)) = live::decode(version, &bytes) else {
-                return Ok(self.start_schema(route));
+            let Some((schema, values)) = catalog::observe(version, &bytes) else {
+                self.fail_active();
+                return Ok(Transition::NONE);
             };
             self.live_schema = Some(schema);
             self.availability = Availability::Deferred;
@@ -1203,7 +1307,10 @@ impl ConfigurationService {
         self.pending = None;
         self.operation = None;
         self.expected_readback = None;
-        if self.live_schema.is_some() {
+        self.probe = None;
+        self.total_length = None;
+        self.assembly.clear();
+        if self.deferred_open && self.schema.is_none() {
             self.availability = Availability::Deferred;
             return;
         }
@@ -1217,6 +1324,8 @@ impl ConfigurationService {
     }
 
     fn reset_connection(&mut self) {
+        self.probe = None;
+        self.deferred_open = false;
         self.bms = None;
         self.bms_readback_differences = None;
         self.route = None;

@@ -80,6 +80,9 @@ jobs:
           python3 -B .github/scripts/mac-upload.test.py
           python3 -B .github/scripts/ios-store.test.py
           python3 -B .github/scripts/ios-upload.test.py
+      - name: Validate bundled Refloat schemas against all pinned releases
+        working-directory: backends/core
+        run: cargo test --locked -p float-view-refloat-configuration-service --lib
       - name: Resolve version and publication channel
         id: version
         env:

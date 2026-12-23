@@ -1373,6 +1373,18 @@ export class MockBackend {
               ...active,
               refloatConfiguration: {
                 ...active.refloatConfiguration,
+                availability: 'loading',
+                pendingOperation: 'schema',
+                schemaDownload: { received: 400, total: 1600 },
+              },
+            },
+          });
+          this.change({
+            ...this.state,
+            activeConnection: {
+              ...active,
+              refloatConfiguration: {
+                ...active.refloatConfiguration,
                 availability: 'ready',
                 writable: active.firmware?.accessMode === 'readWrite',
                 packageVersion: refloatIdentity.packageVersion,

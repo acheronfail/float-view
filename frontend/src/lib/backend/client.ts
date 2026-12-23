@@ -11,6 +11,7 @@ import type {
   BackendMethod,
   BackendParams,
   BackendResult,
+  RefloatConfigurationSummary,
   Response,
 } from '$lib/backend/contract';
 import { MAX_MESSAGE_BYTES, REFLOAT_CONFIGURATION_WRITE_BLOCK_REASONS } from '$lib/backend/contract';
@@ -301,6 +302,20 @@ export function connectApiClient(
 
 function validateConfigurationSummary(summary: unknown): void {
   if (summary == null) return;
+  const { schemaDownload, pendingOperation, availability } = summary as RefloatConfigurationSummary;
+  if (
+    schemaDownload !== undefined &&
+    (!schemaDownload ||
+      availability !== 'loading' ||
+      pendingOperation !== 'schema' ||
+      !Number.isSafeInteger(schemaDownload.received) ||
+      !Number.isSafeInteger(schemaDownload.total) ||
+      schemaDownload.received <= 0 ||
+      schemaDownload.received >= schemaDownload.total ||
+      schemaDownload.total > 32 * 1024)
+  ) {
+    throw new ApiProtocolError('Invalid schema download progress');
+  }
   const { writeBlockReason: reason, tuneApplySupported, ridingTuneApplySupported } = summary as Record<string, unknown>;
   if (
     typeof tuneApplySupported !== 'boolean' ||

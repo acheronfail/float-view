@@ -240,3 +240,25 @@ it('rejects a riding Tune capability without Tune application support', async ()
   });
   await expect(pending).rejects.toThrow('invalid configuration write readiness');
 });
+
+it.each([
+  { received: 0, total: 400 },
+  { received: 100, total: 99 },
+  { received: 1, total: 32769 },
+  { received: 1.5, total: 400 },
+])('rejects invalid schema download progress %o', async (schemaDownload) => {
+  const { client, socket } = setup();
+  const pending = client.request('refloat.configuration.open', {});
+  socket.receive({
+    id: 1,
+    result: {
+      availability: 'loading',
+      pendingOperation: 'schema',
+      schemaDownload,
+      writeBlockReason: 'loading',
+      tuneApplySupported: false,
+      ridingTuneApplySupported: false,
+    },
+  });
+  await expect(pending).rejects.toThrow('invalid configuration write readiness');
+});

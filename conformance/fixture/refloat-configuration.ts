@@ -65,7 +65,7 @@ export class RefloatConfigurationModel {
     return new RefloatConfigurationModel(version as StableRefloatConfigurationVersion, uartTilt);
   }
 
-  constructor(version: ConfigurationFixtureVersion, uartTilt = false, variant?: 'halfSwitch') {
+  constructor(version: ConfigurationFixtureVersion, uartTilt = false, variant?: 'halfSwitch' | 'repacked') {
     const release =
       version === configurationRelease.version
         ? configurationRelease
@@ -77,6 +77,10 @@ export class RefloatConfigurationModel {
     this.schema = boundedFile(release.files.schema, MAX_SCHEMA_BYTES);
     this.defaults = boundedFile(release.files.default, MAX_VALUE_BYTES);
     this.initialCurrent = boundedFile(release.files.current, MAX_VALUE_BYTES);
+    if (variant === 'repacked') {
+      const xml = inflateSync(this.schema.subarray(4), { maxOutputLength: 416 * 1024 });
+      this.schema = Uint8Array.from([...encodeI32(xml.length), ...deflateSync(xml, { level: 6 })]);
+    }
     if (variant === 'halfSwitch') {
       // Refloat fae1e426 appends one uint16 to the stock 1.3.2 wire layout.
       if (version !== '1.3.2-beta1') throw new Error('Expected stock 1.3.2 schema');

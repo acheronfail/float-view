@@ -2449,6 +2449,7 @@ export function assertState(state: AppState) {
       'packageVersion',
       'pendingOperation',
       'ridingTuneApplySupported',
+      ...(configuration.schemaDownload ? ['schemaDownload'] : []),
       'schemaFingerprint',
       'tuneApplySupported',
       'wireSignature',

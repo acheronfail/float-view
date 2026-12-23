@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RefloatLoading from './RefloatLoading.svelte';
   import { createMotion } from '$lib/ui/motion';
   import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
   import { onMount, tick } from 'svelte';
@@ -279,9 +280,11 @@
       </div>
     {/if}
     {#if controller.loading && !controller.loaded}
-      <p class="text-muted">
-        {controller.kind === 'bms' ? 'Loading BMS configuration…' : 'Loading audited Refloat schema…'}
-      </p>
+      {#if controller.kind === 'bms'}
+        <p class="text-muted">Loading BMS configuration…</p>
+      {:else}
+        <RefloatLoading />
+      {/if}
     {:else if controller.error}
       <p role="alert" class="text-warning">{controller.error}</p>
       <button

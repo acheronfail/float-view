@@ -2280,7 +2280,7 @@ ActiveConnection SHALL include nullable bmsHighCell. For a ready board with a va
 
 ### Requirement: Deferred Refloat configuration availability
 
-A Refloat summary MAY report `deferred` for a read-only Live layout. It SHALL withhold schema identity and write capabilities. Opening configuration SHALL obtain the actual validated schema and request fresh current values when eligible before returning an editor-ready summary. The operation SHALL be bounded and connection-scoped.
+A Refloat summary MAY report `deferred` with or without a read-only Live layout. It SHALL withhold schema identity and write capabilities. Opening configuration SHALL obtain the validated schema and request fresh current values when eligible before returning an editor-ready summary. The operation SHALL be bounded and connection-scoped.
 
 #### Scenario: Deferred open
 
@@ -2291,3 +2291,8 @@ A Refloat summary MAY report `deferred` for a read-only Live layout. It SHALL wi
 
 - **WHEN** the original connection is lost during the transfer
 - **THEN** the operation cannot return another connection’s identity or settings
+
+#### Scenario: Sequential download progress
+
+- **WHEN** a Refloat schema download has a bounded total and accepted pages
+- **THEN** summaries report accepted and total bytes for this operation only, clearing progress on completion, failure or disconnection

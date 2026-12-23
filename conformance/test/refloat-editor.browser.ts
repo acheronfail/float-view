@@ -445,3 +445,68 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     }
   });
 }
+
+for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  for (const surface of ['Refloat config', 'Tunes…']) {
+    test(`${name}: ${surface} shows board download progress until admission`, { timeout: 20000 }, async () => {
+      const port = await startMockServer(11002, { safetyDisclaimerAccepted: true, deferRefloatSchema: true });
+      const endpoint = getMockBootstrap(port);
+      const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
+      const browser = await engine.launch();
+      try {
+        await client.request('bluetooth.requestPermission', {});
+        await client.request('bluetooth.scan', { timeoutMs: 100 });
+        const scan = await client.waitForState((s) => s.discoveredDevices.length > 0);
+        await client.request('device.connect', {
+          deviceId: scan.discoveredDevices[0]!.deviceId,
+          trackingMode: 'saved',
+        });
+        await client.waitForState(
+          (s) =>
+            s.activeConnection?.state === 'ready' &&
+            s.activeConnection.refloatConfiguration?.availability === 'deferred'
+        );
+        const context = await browser.newContext({ viewport: { width: 390, height: 600 }, hasTouch: true });
+        if (name === 'chromium') await context.grantPermissions(['local-network-access'], { origin: endpoint.origin });
+        await context.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+        // Hold later frames so the synchronous mock cannot outrun rendering.
+        let resume: (() => void) | undefined;
+        await context.routeWebSocket('**/api/ws?*', (socket) => {
+          const server = socket.connectToServer();
+          const held: (string | Buffer)[] = [];
+          server.onMessage((raw) => {
+            if (resume) {
+              held.push(raw);
+              return;
+            }
+            socket.send(raw);
+            if (JSON.parse(String(raw)).data?.activeConnection?.refloatConfiguration?.schemaDownload) {
+              resume = () => {
+                resume = undefined;
+                for (const frame of held) socket.send(frame);
+              };
+            }
+          });
+        });
+        const page = await context.newPage();
+        page.setDefaultTimeout(5000);
+        await page.goto(`${endpoint.origin}/`);
+        await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
+        await page.getByRole('button', { name: surface, exact: true }).tap();
+        const progress = page.getByRole('progressbar', { name: 'Downloading Refloat settings' });
+        await progress.waitFor();
+        assert.equal(await progress.getAttribute('value'), '400');
+        assert.equal(await progress.getAttribute('max'), '1600');
+        await page.getByText('25%', { exact: true }).waitFor();
+        resume!();
+        await progress.waitFor({ state: 'hidden' });
+        if (surface === 'Tunes…') await page.getByText('No saved tunes.', { exact: true }).waitFor();
+        else await page.getByRole('spinbutton', { name: 'Duty Tiltback', exact: true }).waitFor();
+      } finally {
+        client.close();
+        await browser.close();
+        await stopMockServer();
+      }
+    });
+  }
+}

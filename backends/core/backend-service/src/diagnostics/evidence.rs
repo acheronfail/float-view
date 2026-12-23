@@ -64,6 +64,8 @@ struct Schema {
     wire_signature: u32,
     field_count: usize,
     from_cache: bool,
+    #[serde(default)]
+    bundled: bool,
     recognized_identity: bool,
     known_profile: bool,
     comparison: Option<schema::Difference>,
@@ -109,7 +111,13 @@ impl Connection {
         out["writeEligible"] = json!(self.write_block.is_none());
         out["tuneApplyEligible"] = json!(self.tune_apply_block.is_none());
         if let Some(s) = &self.schema {
-            out["schema"]["source"] = json!(if s.from_cache { "cache" } else { "board" });
+            out["schema"]["source"] = json!(if s.bundled {
+                "bundle"
+            } else if s.from_cache {
+                "cache"
+            } else {
+                "board"
+            });
             out["schema"]["comparisonStatus"] = json!(if s.recognized_identity {
                 "recognized"
             } else if s.comparison.is_some() {
@@ -287,7 +295,9 @@ impl BackendService {
         };
         if let Some(s) = &cfg.observed_schema
             && schema.as_ref().is_none_or(|old| {
-                old.fingerprint != s.fingerprint || old.from_cache != s.from_cache
+                old.fingerprint != s.fingerprint
+                    || old.from_cache != (s.source == c::configuration::SchemaSource::Cache)
+                    || old.bundled != (s.source == c::configuration::SchemaSource::Bundle)
             })
         {
             let recognized = s.layout.is_empty();
@@ -295,7 +305,8 @@ impl BackendService {
                 fingerprint: s.fingerprint.clone(),
                 wire_signature: s.wire_signature,
                 field_count: s.field_count,
-                from_cache: s.from_cache,
+                from_cache: s.source == c::configuration::SchemaSource::Cache,
+                bundled: s.source == c::configuration::SchemaSource::Bundle,
                 recognized_identity: recognized,
                 known_profile: s.known_profile,
                 comparison: if recognized {

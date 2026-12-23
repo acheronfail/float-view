@@ -47,10 +47,15 @@ INFO version, command-33, lighting command and IMU timeout implementation.
 The runtime 1.3 wire result identifies the signature family. Live writes also
 require independently qualified alert semantics and current runtime evidence.
 
-The audit also checks the embedded read-only layouts under
-`backends/core/refloat-configuration-service/src/live-layouts.*`. Run
-`python3 tools/audit-refloat-releases.py` without `--check` to regenerate
-both the corpus and these layouts after reviewing new tags.
+The Rust configuration service embeds the full release XML in
+`backends/core/refloat-configuration-service/src/schemas.bin`, indexed by
+`schemas.tsv`. The service tests check every pinned release on pull requests and
+app builds. The [daily source audit](../../../.github/workflows/refloat-schemas.yml)
+also checks upstream tags and fails on missing releases or probe conflicts.
+After reviewing a new release run `python3 tools/audit-refloat-releases.py`
+to regenerate the inventory and catalogue, then run the checks below.
+Review changes to compressed lengths against VESC Tool output since another
+compressor can change the probes even for identical XML.
 
 Fetch the upstream tags into the submodule and recheck the inventory from the
 repository root:

@@ -5,6 +5,7 @@ import { ambiguousThor, composeBoard, composeInteractiveBoard, directThor } from
 import { ControllerShutdownModel } from '../fixture/controller-shutdown.ts';
 import { encodeFirmwarePayload, thor300 } from '../fixture/firmware.ts';
 import { FrameAssembler } from '../fixture/frame.ts';
+import { RefloatConfigurationModel } from '../fixture/refloat-configuration.ts';
 import { refloatCodecs } from '../fixture/refloat.ts';
 import { RefloatControlModel } from '../fixture/refloat-controls.ts';
 import { canonicalCanBms } from '../fixture/scenarios.ts';
@@ -263,7 +264,8 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
     assert.equal(pages, 0);
     const opened = await client.request('refloat.configuration.open', {});
     assert.equal(opened.availability, 'ready');
-    assert.ok(pages > 1);
+    assert.equal(pages, 2);
+    assert.equal(opened.schemaDownload, undefined);
     const current = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
     assert.equal(current.identity.packageVersion, '1.2.1');
   });
@@ -272,6 +274,8 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
 test('direct: a Tune that times out behind a CAN scan never reaches the board', async () => {
   const board = slowScanBoard();
   board.controllers[0]!.firmware.payload = encodeFirmwarePayload(thor300, 6, 5, Uint8Array.of(1, 2, 3, 4), 0, 1);
+  // A board download populates the cache. Inferred bundles never do.
+  board.controllers[0]!.refloatConfiguration = new RefloatConfigurationModel('1.2.1', false, 'repacked');
   let warm = false;
   let scanning = false;
   let writes = 0;
@@ -294,7 +298,13 @@ test('direct: a Tune that times out behind a CAN scan never reaches the board', 
     const deviceId = scan.discoveredDevices[0]!.deviceId;
     await client.request('device.connect', { deviceId, trackingMode: 'guest' });
     await client.waitForState((s) => s.activeConnection?.refloatConfiguration?.availability === 'deferred');
-    await client.request('refloat.configuration.open', {});
+    const opening = client.request('refloat.configuration.open', {});
+    const downloading = await client.waitForState((s) => !!s.activeConnection?.refloatConfiguration?.schemaDownload);
+    const summary = downloading.activeConnection!.refloatConfiguration!;
+    assert.equal(summary.writable, false);
+    assert.equal(summary.pendingOperation, 'schema');
+    assert.ok(summary.schemaDownload!.received > 0 && summary.schemaDownload!.received < summary.schemaDownload!.total);
+    assert.equal((await opening).schemaDownload, undefined);
     await client.request('device.disconnect', {});
     await client.waitForState((s) => !s.activeConnection);
     warm = true;

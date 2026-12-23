@@ -7,7 +7,7 @@ use float_view_refloat_configuration_codec::{
 use float_view_refloat_configuration_service::{
     AUDITED_SCHEMAS, Availability, BeginFacts, CacheEffect, ConfigurationService, FirmwareFacts,
     Generation, Operation, PendingOperation, RequestContext, RequestEffect, Response, Route,
-    ServiceError, Transition, ValueSource, ValuesCommand,
+    SchemaSource, ServiceError, Transition, ValueSource, ValuesCommand,
 };
 
 fn root() -> PathBuf {
@@ -766,11 +766,58 @@ fn live_reads_match_real_current_fixtures_without_admitting_an_editor() {
         assert!(service.request_values(false).is_err());
         assert_eq!(service.settled_current().unwrap().values, expected);
         assert_eq!(live.observation_version.unwrap().to_string(), reported);
+        let xml = bytes(&format!("schemas/{fixture}.qcompress"));
+        let mut transition = service.open().unwrap();
+        for expected_offset in [0, xml.len() - 4] {
+            let Some(RequestEffect::SchemaChunk {
+                route,
+                offset,
+                length,
+                operation,
+            }) = transition.request
+            else {
+                panic!("probe for {version}")
+            };
+            assert_eq!((offset, length), (expected_offset, 4));
+            assert!(service.snapshot().download_progress.is_none());
+            transition = service
+                .accept(
+                    Response::SchemaChunk {
+                        index: 0,
+                        total: xml.len(),
+                        offset,
+                        bytes: xml[offset..offset + length].to_vec(),
+                    },
+                    RequestContext::Schema {
+                        route,
+                        index: 0,
+                        offset,
+                        operation,
+                    },
+                    Generation(3),
+                )
+                .unwrap();
+            assert!(transition.cache.is_none());
+        }
+        let admitted = service.snapshot();
+        assert_eq!(
+            admitted.observed_schema.unwrap().source,
+            SchemaSource::Bundle
+        );
+        assert_eq!(admitted.identity.unwrap().fingerprint, schema.fingerprint);
+        assert!(admitted.current.is_none() && !admitted.writable);
+        assert!(matches!(
+            transition.request,
+            Some(RequestEffect::Values {
+                defaults: false,
+                ..
+            })
+        ));
     }
 }
 
 #[test]
-fn unrecognized_incomplete_or_failed_probe_falls_back_once() {
+fn unknown_version_or_missing_live_evidence_defers_download_until_open() {
     let mut service = ConfigurationService::new();
     let valid = bytes("values/1.2.3-current.bin");
     for payload in [
@@ -790,26 +837,31 @@ fn unrecognized_incomplete_or_failed_probe_falls_back_once() {
                 Generation(3),
             )
             .unwrap();
+        assert!(transition.request.is_none());
+        assert_eq!(service.snapshot().availability, Availability::Deferred);
         assert!(matches!(
-            transition.request,
+            service.open().unwrap().request,
             Some(RequestEffect::SchemaChunk { offset: 0, .. })
         ));
         assert!(service.settled_current().is_none());
     }
     let context = probe(&mut service, "1.2.3");
     assert!(service.request_failed(context, Generation(2)).is_none());
-    assert!(matches!(
+    assert!(
         service
             .request_failed(context, Generation(3))
             .unwrap()
-            .request,
-        Some(RequestEffect::SchemaChunk { offset: 0, .. })
-    ));
+            .request
+            .is_none()
+    );
+    assert_eq!(service.snapshot().availability, Availability::Deferred);
     assert!(service.request_failed(context, Generation(3)).is_none());
     let mut start = facts("1.4.0", Route(42), Generation(4), None);
     start.defer_schema = true;
+    assert!(service.begin(start).request.is_none());
+    assert_eq!(service.snapshot().availability, Availability::Deferred);
     assert!(matches!(
-        service.begin(start).request,
+        service.open().unwrap().request,
         Some(RequestEffect::SchemaChunk { offset: 0, .. })
     ));
 }
@@ -862,4 +914,93 @@ fn retry_open_keeps_live_observations_until_mode_or_generation_changes() {
     assert!(service.observation_schema().is_none());
     assert!(service.open().is_err());
     assert!(service.request_failed(page, Generation(3)).is_none());
+}
+
+#[test]
+fn probe_mismatches_use_sequential_pages_and_progress_is_operation_scoped() {
+    for mismatch in [0, 1] {
+        let mut service = ConfigurationService::new();
+        let ctx = probe(&mut service, "1.2.1");
+        service
+            .accept(
+                Response::Values {
+                    command: ValuesCommand::Current,
+                    index: 0,
+                    bytes: bytes("values/1.2.1-current.bin"),
+                },
+                ctx,
+                Generation(3),
+            )
+            .unwrap();
+        let xml = bytes("schemas/1.2.1.qcompress");
+        let mut next = service.open().unwrap();
+        for i in 0..=2 {
+            let Some(RequestEffect::SchemaChunk {
+                route,
+                offset,
+                length,
+                operation,
+            }) = next.request
+            else {
+                panic!("expected schema read")
+            };
+            let mut part = xml[offset..offset + length].to_vec();
+            if i == mismatch {
+                part[3] ^= 1;
+            }
+            let context = RequestContext::Schema {
+                route,
+                index: 0,
+                offset,
+                operation,
+            };
+            let reply = Response::SchemaChunk {
+                index: 0,
+                total: xml.len(),
+                offset,
+                bytes: part,
+            };
+            if i == 1 {
+                assert_eq!(
+                    service.accept(reply.clone(), context, Generation(4)),
+                    Err(ServiceError::StaleResponse)
+                );
+                assert_eq!(
+                    service.accept(
+                        Response::SchemaChunk {
+                            index: 0,
+                            total: xml.len() + 1,
+                            offset,
+                            bytes: vec![0; 4]
+                        },
+                        context,
+                        Generation(3)
+                    ),
+                    Err(ServiceError::StaleResponse)
+                );
+                assert!(!service.snapshot().writable);
+            }
+            if i == 2 {
+                assert_eq!((offset, length), (0, 400));
+            }
+            next = service.accept(reply, context, Generation(3)).unwrap();
+            assert_eq!(
+                service.snapshot().download_progress,
+                (i == 2).then_some((400, xml.len()))
+            );
+        }
+        service.abort_active_operation(Generation(3));
+        assert_eq!(service.snapshot().availability, Availability::Deferred);
+        assert_eq!(service.snapshot().download_progress, None);
+        assert!(matches!(
+            service.open().unwrap().request,
+            Some(RequestEffect::SchemaChunk {
+                offset: 0,
+                length: 4,
+                ..
+            })
+        ));
+        service.reset();
+        assert_eq!(service.snapshot().download_progress, None);
+    }
 }

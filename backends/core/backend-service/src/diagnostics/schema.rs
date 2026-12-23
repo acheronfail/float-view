@@ -206,7 +206,7 @@ mod tests {
             wire_signature: 0,
             fingerprint: "f".repeat(64),
             known_profile: false,
-            from_cache: false,
+            source: float_view_application_runtime::coordinator::configuration::SchemaSource::Board,
         };
         let result = compare(&observation, "1.3.2-PRIVATE").unwrap();
         assert!(result.valid());

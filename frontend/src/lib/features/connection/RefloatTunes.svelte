@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RefloatLoading from './RefloatLoading.svelte';
   import { onMount, tick } from 'svelte';
   import type {
     ActiveConnection,
@@ -685,6 +686,7 @@
     {status}
   </p>{/if}
 
+{#if loading}<RefloatLoading />{/if}
 <section class="grid content-start gap-3">
   <button
     type="button"
@@ -775,7 +777,7 @@
     {:else}
       {#if !loading && listLoaded}<p class="py-4 text-center text-sm text-muted">No saved tunes.</p>{/if}
     {/each}
-    {#if loading || listLoading}<p role="status" class="text-sm text-muted">Loading…</p>{/if}
+    {#if !loading && listLoading}<p role="status" class="text-sm text-muted">Loading…</p>{/if}
     {#if hasMore && tunes.length < 1000 && !backendState.error}<div
         bind:this={loadMoreTarget}
         class="h-1"

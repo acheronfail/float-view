@@ -36,6 +36,9 @@ pub(crate) fn configuration(runtime: &c::Snapshot) -> f::ConfigurationSummary {
     let s = &runtime.configuration;
     f::ConfigurationSummary {
         availability: camel(s.availability),
+        schema_download: s
+            .download_progress
+            .map(|(received, total)| f::SchemaDownload { received, total }),
         writable: s.writable,
         write_block_reason: if runtime.standalone_bms {
             if s.pending.is_some() {

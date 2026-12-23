@@ -785,6 +785,11 @@ fn cold_schema_download(duplicate_each_page: bool) {
                 response.extend_from_slice(
                     &compressed[offset..(offset + length).min(compressed.len())],
                 );
+                // Exercise the sequential fallback and its stale-page guards
+                // by simulating an unrecognized probe trailer.
+                if duplicate_each_page && length == 4 && offset > 0 && schema_requests == 1 {
+                    response[10] ^= 1;
+                }
                 schema_requests += 1;
                 response
             }
@@ -826,9 +831,13 @@ fn cold_schema_download(duplicate_each_page: bool) {
     assert!(stale_chunks > 0);
     assert!(telemetry_confirmed_during_download);
     assert!(controls_ready_during_download);
-    assert!(
-        schema_requests > 1,
-        "opening configuration must download the entire schema"
+    assert_eq!(
+        schema_requests,
+        if duplicate_each_page {
+            2 + compressed.len().div_ceil(400)
+        } else {
+            2
+        }
     );
     assert_eq!(config.availability, Availability::Ready);
     assert_eq!(config.identity.unwrap().package_version, "1.3.0");
