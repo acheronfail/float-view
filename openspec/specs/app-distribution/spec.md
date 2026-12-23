@@ -28,12 +28,12 @@ Stable builds SHALL use strict `vX.Y.Z` tags on master history as their version 
 
 ### Requirement: Nightlies follow the latest stable ancestor
 
-Master pushes and manual master runs SHALL resolve commit-identified rolling nightly prereleases without marking them latest. Nightlies SHALL use the next patch after the greatest stable ancestor and count commits since that tag. Unchanged successful commits SHALL skip ordinary nightly rebuilding. Master/nightly runs SHALL NOT select store jobs. Failed publication SHALL remain retryable.
+Master pushes and manual master runs SHALL resolve commit-identified rolling nightly prereleases without marking them latest. Nightlies SHALL use the exact version of the greatest stable ancestor and count commits since that tag. Unchanged successful commits SHALL skip ordinary nightly rebuilding. Master/nightly runs SHALL NOT select store jobs. Failed publication SHALL remain retryable.
 
 #### Scenario: Development after a minor release
 
 - **WHEN** three commits follow `v1.2.0`
-- **THEN** the build uses `v1.2.1-nightly.3.g<source-hash>` without creating a stable tag
+- **THEN** the build uses `v1.2.0-nightly.3.g<source-hash>` without creating a stable tag
 
 #### Scenario: Unchanged source or failed build
 
@@ -70,12 +70,12 @@ GitHub distribution SHALL publish only after all selected sideload packages succ
 
 ### Requirement: Nightly releases use sortable version tags
 
-The rolling Nightly prerelease SHALL reference its full SemVer display-version tag so it can sort above older stable releases. Updates SHALL retain one Nightly release identity and replace its asset set. Nightly tags SHALL identify immutable source commits, and pushing them SHALL NOT trigger a stable-release build.
+The rolling Nightly prerelease SHALL reference its full SemVer display-version tag, which sorts below its stable base under SemVer. Updates SHALL retain one Nightly release identity and replace its asset set. Nightly tags SHALL identify immutable source commits, and pushing them SHALL NOT trigger a stable-release build.
 
 #### Scenario: Development nightly follows a stable release
 
 - **WHEN** a nightly based on `v0.1.49` is published
-- **THEN** its release tag is `v0.1.50-nightly.<count>.g<hash>`, it remains a prerelease and `v0.1.49` retains the stable Latest designation
+- **THEN** its release tag is `v0.1.49-nightly.<count>.g<hash>`, it remains a prerelease and `v0.1.49` retains the stable Latest designation
 
 ### Requirement: Source commits can skip platform distribution
 

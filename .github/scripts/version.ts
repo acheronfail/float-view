@@ -136,8 +136,7 @@ export function resolveVersion(commit: string, tag: string | null, cwd = process
   const base = latestStable(commit, cwd);
   const count = git(['rev-list', '--count', `${base}..${commit}`], cwd);
   const sha = git(['rev-parse', '--short=12', commit], cwd);
-  const next = bumpVersion(base, 'patch');
-  const version = `${next}-nightly.${count}.g${sha}`;
+  const version = `${base}-nightly.${count}.g${sha}`;
   return {
     version,
     appVersion: parseVersion(version).appVersion,

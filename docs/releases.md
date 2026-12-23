@@ -58,14 +58,15 @@ tag a new commit whose message omits its marker.
 
 ## Build and publication behavior
 
-Master pushes and manual master builds produce prereleases named
-`vX.Y.Z-nightly.<count>.g<hash>`. The version is the next patch after the
-greatest stable ancestor. The count measures commits since that tag and the
-hash identifies the source commit. Nightlies update one rolling
-Nightly prerelease, attaching it to the full SemVer version tag so GitHub sorts it
-above older stable versions. After successful nightly publication, superseded nightly
-version tags are deleted; the current Nightly tag, release and asset set are retained.
-Stable and unrelated tags are preserved. Nightly never replaces the stable Latest release. Unchanged successful
+Master pushes and manual master builds use the greatest stable ancestor's
+version and append `-nightly.<count>.g<hash>`. For example, two commits after
+`v1.8.0`, commit `fae1b088630d` produces `v1.8.0-nightly.2.gfae1b088630d`.
+Under SemVer, this prerelease sorts below `v1.8.0`.
+
+CI updates one rolling Nightly prerelease and points it at the full version tag.
+After successful publication, CI removes superseded nightly tags and retains
+the current Nightly tag, release and assets. Stable and unrelated tags are
+preserved. Nightly never replaces the stable Latest release. Unchanged successful
 nightlies and reruns of older commits are skipped. Failed builds remain retryable.
 
 The retained Build apps workflow counter plus its fixed offset of 60 supplies an independent numeric native
