@@ -173,6 +173,13 @@ pub(crate) fn checked_device(id: &str, name: Option<&str>) -> Result<(), Failure
         Ok(())
     }
 }
+// CAN discovery probes up to 255 addresses and yields to higher-priority
+// polls while queued. Keep its timings, but use its own deadline for incidents.
+fn request_delay(request: &c::RequestTiming) -> bool {
+    request.outcome == "timeout"
+        || (request.kind != "can_scan" && (request.queue_ms > 500 || request.response_ms > 500))
+}
+
 impl BackendService {
     pub fn lifetime(&self) -> u64 {
         self.policy.exchange.lifetime
@@ -1321,6 +1328,9 @@ impl BackendService {
                 self.policy.exchange.epoch,
                 mode,
                 bytes.len(),
+                self.pending
+                    .values()
+                    .any(|p| p.diagnostic_kind == Some("tune_apply")),
             );
             self.arm_timer(Timer::BleWrite, crate::ble::DEADLINE_MS, None)?;
             self.policy.exchange.push(Effect::Write {
@@ -1697,8 +1707,7 @@ impl BackendService {
                 self.diagnostics
                     .metric("request_response_ms", request.response_ms);
             }
-            let anomaly =
-                request.outcome == "timeout" || request.queue_ms > 500 || request.response_ms > 500;
+            let anomaly = request_delay(&request);
             self.record_request_diagnostic(&request, anomaly || request.kind == "configuration");
             if anomaly {
                 self.diagnostics.capture(
@@ -2247,6 +2256,32 @@ mod tests {
         path::PathBuf,
         sync::atomic::{AtomicU64, Ordering},
     };
+
+    #[test]
+    fn normal_can_scan_latency_is_measured_without_an_incident() {
+        let mut request = c::RequestTiming {
+            generation: 1,
+            sequence: 1,
+            kind: "can_scan",
+            stage: None,
+            configuration_operation: None,
+            outcome: "sent",
+            packet: None,
+            queue_ms: 569,
+            response_ms: 0,
+        };
+        assert!(!request_delay(&request));
+        request.outcome = "response";
+        request.response_ms = 2577;
+        assert!(!request_delay(&request));
+        request.outcome = "timeout";
+        assert!(request_delay(&request));
+        request.kind = "configuration";
+        request.outcome = "response";
+        assert!(request_delay(&request));
+        request.response_ms = 0;
+        assert!(request_delay(&request));
+    }
 
     #[test]
     fn native_and_ui_diagnostics_are_bounded_and_do_not_publish_state() {

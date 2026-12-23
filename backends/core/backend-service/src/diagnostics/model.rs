@@ -289,7 +289,7 @@ vocabulary!(Code {
     ApiUnavailable => "unavailable",
     ApiInternal => "internal",
 
-    Fast => "fast", Slow => "slow", Fault => "fault", Telemetry => "telemetry", Lighting => "lighting", Bms => "bms", Limits => "limits", DiscoveryControl => "discovery_or_control",
+    Fast => "fast", Slow => "slow", Fault => "fault", Telemetry => "telemetry", Lighting => "lighting", Bms => "bms", Limits => "limits", DiscoveryControl => "discovery_or_control", CanScan => "can_scan",
     TimerLateness => "timer_lateness_ms", NotificationBytes => "notification_bytes", AppendUs => "append_us", CatalogUs => "catalog_us", RuntimeUs => "runtime_us", SnapshotUs => "snapshot_us", SampleInterval => "sample_interval_ms", Gap500 => "gaps_over_500_ms", Gap1000 => "gaps_over_1000_ms", RequestQueue => "request_queue_ms", RequestResponse => "request_response_ms", BleWriteMs => "ble_write_ms",
     InvalidState => "InvalidState", Unavailable => "Unavailable", Stale => "StaleResponse", Conflict => "Conflict", Codec => "Codec", StaleEvent => "StaleEvent", UnexpectedResponse => "UnexpectedResponse", Scheduler => "Scheduler", EnqueueRejected => "EnqueueRejected", ConfigurationStale => "ConfigurationStale", Mutation => "Mutation",
     TooManyCan => "too_many_can_devices", TooManyControllers => "too_many_controllers", PreferredUnavailable => "preferred_controller_unavailable", ControllerChanged => "controller_changed",

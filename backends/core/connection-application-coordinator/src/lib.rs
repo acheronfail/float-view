@@ -616,6 +616,7 @@ impl ConnectionApplicationCoordinator {
                     "telemetry"
                 }
             }
+            C::CanPing | C::AuxiliaryCanPing => "can_scan",
             C::RefloatLighting(_) => "lighting",
             C::BmsValues(_) => "bms",
             C::CurrentLimits(_) => "limits",

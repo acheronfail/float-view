@@ -825,6 +825,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           replaceSchema = false;
         let outcome: 'before' | 'after' | 'success' = 'before';
         let applies = 0;
+        let reads = 0;
+        let recovery: 'fail' | 'previous' | 'different' | 'disconnect' | 'target' | 'busy' = 'fail';
+        let busy = false;
         const events: string[] = [];
         let pendingReply = 0;
         await context.routeWebSocket('**/api/ws?*', (socket) => {
@@ -836,6 +839,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             const config = message.data.activeConnection.refloatConfiguration;
             if (reconnecting) message.data.activeConnection.state = 'reconnecting';
             if (holdRead) config.pendingOperation = 'readCurrent';
+            if (busy) config.pendingOperation = 'readDefault';
             if (lostCurrent) {
               config.currentLoaded = false;
               config.writable = false;
@@ -880,6 +884,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             if (request.method === 'diagnostics.report' && request.params.tuneEvent)
               events.push(request.params.tuneEvent);
             if (request.method === 'refloat.configuration.read') {
+              reads++;
+              assert.equal(request.params.refresh, true);
               holdRead = delayNextRead;
               delayNextRead = false;
               if (failRead) {
@@ -890,6 +896,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             }
             if (request.method === 'refloat.tune.apply') {
               applies++;
+              failRead = recovery === 'fail';
+              differentValues = recovery === 'different';
+              reconnecting = recovery === 'disconnect';
+              busy = recovery === 'busy';
               if (outcome === 'before') {
                 unavailable(request.id);
                 return;
@@ -929,16 +939,16 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.waitForTimeout(150);
         assert.equal(pendingReply, 2);
         assert.equal(applies, 0);
+        const beforeRecovery = reads;
         holdRead = false;
-        await dialog.getByText(/Could not confirm whether/).waitFor();
+        await dialog.getByText(/Could not check/).waitFor();
+        assert.equal(reads, beforeRecovery + 1);
         assert.equal(applies, 1);
         assert.equal(await button(/^Base.*Active/).count(), 0);
         await check.dispatchEvent('pointerdown', { isPrimary: false, pointerId: 2, button: 0 });
         await check.dispatchEvent('pointerup', { isPrimary: false, pointerId: 2, button: 0 });
         assert.equal(await check.isVisible(), true);
-        failRead = true;
-        await check.tap();
-        await dialog.getByText(/Could not check/).waitFor();
+        assert.equal(reads, beforeRecovery + 1, 'non-primary input ignored');
         failRead = false;
         await check.focus();
         await page.keyboard.press('Enter');
@@ -946,28 +956,34 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await button(/^Base.*Active/).waitFor();
         assert.equal(applies, 1);
 
-        // A third configuration matches neither candidate. Refresh the comparison only.
+        recovery = 'previous';
         await apply.tap();
-        await check.waitFor();
-        differentValues = true;
-        await check.tap();
+        await dialog.getByText(/still has the previous settings/).waitFor();
+        await button(/^Base.*Active/).waitFor();
+        assert.equal(applies, 2);
+
+        // A third configuration matches neither candidate. Refresh the comparison only.
+        recovery = 'different';
+        await apply.tap();
         await dialog.getByText('2 settings will change').waitFor();
         assert.equal(await button(/^(Base|Target).*Active/).count(), 0);
         differentValues = false;
         await apply.tap();
         await dialog.getByText('1 setting will change').waitFor();
-        assert.equal(applies, 2);
+        assert.equal(applies, 3);
 
         // The mock writes the Tune but the UI receives no confirmation.
         outcome = 'after';
+        recovery = 'fail';
         await apply.tap();
-        await check.waitFor();
+        await dialog.getByText(/Could not check/).waitFor();
+        failRead = false;
         await dialog.getByRole('button', { name: 'Cancel' }).tap();
         await dialog.waitFor({ state: 'hidden' });
         assert.equal(await button(/^(Base|Target).*Active/).count(), 0);
         await check.tap();
         await button(/^Target.*Active/).waitFor();
-        assert.equal(applies, 3);
+        assert.equal(applies, 4);
         for (const code of [
           'settle_timeout',
           'apply_submitted',
@@ -978,22 +994,44 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           'check_target',
         ])
           assert.ok(events.includes(code), code);
+        recovery = 'target';
         await button(/^Base/).tap();
         await apply.tap();
-        await check.tap();
         await dialog.waitFor({ state: 'hidden' });
         await button(/^Base.*Active/).waitFor();
-        assert.equal(applies, 4, 'checking in the modal must never issue another write');
+        await page.getByText('Base is active.').waitFor();
+        assert.equal(applies, 5, 'checking in the modal must never issue another write');
+
+        // An unrelated operation prevents automatic recovery, even after it clears.
+        outcome = 'before';
+        recovery = 'busy';
+        await button(/^Target/).tap();
+        await apply.waitFor();
+        const beforeBusy = reads;
+        await apply.tap();
+        await dialog.getByText(/Could not confirm whether/).waitFor();
+        assert.ok(await check.isDisabled());
+        assert.equal(await dialog.getByText(/setting will change/).count(), 0);
+        busy = false;
+        await page.waitForFunction(
+          () => !document.querySelector<HTMLButtonElement>('[role="alertdialog"] button:disabled')
+        );
+        assert.equal(reads, beforeBusy + 1);
+        await check.tap();
+        await dialog.getByText(/still has the previous settings/).waitFor();
+        await dialog.getByRole('button', { name: 'Cancel' }).tap();
+        assert.equal(applies, 6);
 
         // Disconnect after submission. A return to the same board allows only a fresh read.
         for (const dismiss of [false, true]) {
-          outcome = 'before';
+          recovery = 'disconnect';
           await button(/^Target/).tap();
+          await apply.waitFor();
+          const beforeDisconnect = reads;
           await apply.tap();
-          await check.waitFor();
-          const submissions: number = applies;
-          reconnecting = true;
           await dialog.getByText(/Reconnect to the same board/).waitFor();
+          assert.equal(reads, beforeDisconnect + 1, 'only the pre-write read was sent');
+          const submissions: number = applies;
           assert.equal(await check.count(), 0);
           assert.equal(await apply.count(), 0);
           if (dismiss) {
@@ -1027,7 +1065,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         replaceSchema = false;
         holdRead = false;
         assert.equal(await apply.isDisabled(), true);
-        assert.equal(applies, 6);
+        assert.equal(applies, 8);
       } finally {
         client.close();
         await browser.close();

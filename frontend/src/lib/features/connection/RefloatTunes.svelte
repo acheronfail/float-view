@@ -134,13 +134,13 @@
   );
   const interruptedApply = $derived(!!review?.invalidated && review.recovery === 'apply');
   const reconnecting = $derived(backendState.status !== 'connected' || connection.state !== 'ready');
-  const canRecheck = $derived(
-    interruptedApply &&
-      !!review &&
+  const canCheckBoard = $derived(
+    !!review &&
       !targetChanged(review.target) &&
       connection.refloatConfiguration?.availability === 'ready' &&
       !connection.refloatConfiguration.pendingOperation
   );
+  const canRecheck = $derived(interruptedApply && canCheckBoard);
   const interruptedMessage = $derived(
     canRecheck
       ? 'The connection dropped before we could confirm the tune. Check the board to see which settings are active.'
@@ -363,7 +363,7 @@
       pending.recovery ??= 'read';
       applyError =
         checking === 'apply'
-          ? 'Could not check the board. Try checking again.'
+          ? 'Could not check whether the tune is active. Check the board before trying again.'
           : (backendState.error ?? recoveryMessage);
       backendState.reportTuneEvent(checking ? 'check_failed' : 'read_failed');
       return null;
@@ -384,13 +384,17 @@
     }
     if (!connection.refloatConfiguration?.currentLoaded || pending.recovery !== checking) return null;
 
+    const unchanged =
+      checking === 'apply' && pending.current && !tuneChanges(pending.current.values, loaded.values).length;
     current = loaded;
     pending.current = loaded;
     pending.recovery = null;
     const matches = !tuneChanges(loaded.values, pending.tune.values).length;
     if (matches) selected = pending.tune;
     if (checking) {
-      backendState.reportTuneEvent(matches ? 'check_target' : selectedIsActive ? 'check_previous' : 'check_other');
+      backendState.reportTuneEvent(
+        matches ? 'check_target' : unchanged || selectedIsActive ? 'check_previous' : 'check_other'
+      );
       if (matches && checking === 'apply') {
         status = `${pending.tune.name} is active.`;
         review = null;
@@ -401,7 +405,9 @@
             ? `${selected!.name} is active.`
             : 'Board checked. Select a tune to review the differences.';
       } else if (!matches) {
-        applyError = 'Review the updated differences before applying this tune.';
+        applyError = unchanged
+          ? 'The board still has the previous settings. Review the differences before trying again.'
+          : 'Review the updated differences before applying this tune.';
       }
     }
     return loaded;
@@ -411,6 +417,7 @@
     const pending = review;
     if (!pending || pendingApplyReason || switchingTuneId || backendState.busy) return;
     if (pending.invalidated && !canRecheck) return;
+    if (pending.recovery === 'apply' && !canCheckBoard) return;
     switchingTuneId = pending.tune.tuneId;
     applyError = null;
     try {
@@ -447,9 +454,16 @@
       const result = await backendState.applyRefloatTune(tune.tuneId, tune.revision, loaded.revision);
       if (!result) {
         backendState.reportTuneEvent('apply_unconfirmed');
+        if (review !== pending) return;
         pending.recovery = 'apply';
         current = null;
         applyError = checkMessage;
+        // Let a disconnect or pending-operation snapshot invalidate the preview.
+        // Recovery is a single fresh read. Never defer it across a reconnect.
+        await tick();
+        if (review === pending && !pending.invalidated && !pending.dismissed && canCheckBoard && !backendState.busy) {
+          await refreshReview(pending);
+        }
       } else if ('rejected' in result) {
         backendState.reportTuneEvent('write_blocked');
         applyError = result.rejected;
@@ -633,7 +647,7 @@
     <button
       type="button"
       class="mb-3 touch-manipulation rounded-lg bg-elevated px-4 py-2 disabled:opacity-50"
-      disabled={!!switchingTuneId || backendState.busy}
+      disabled={!!switchingTuneId || backendState.busy || (review.recovery === 'apply' && !canCheckBoard)}
       onpointerdown={(event) => activateFromPointer(event, confirmApply)}
       onclick={(event) => activateFromKeyboardOrAssistiveClick(event, confirmApply)}
       >{switchingTuneId ? 'Checking…' : recoveryLabel}</button
@@ -786,7 +800,9 @@
     : pendingApply?.current && !pendingApply.recovery
       ? 'Applying…'
       : 'Reading…'}
-  confirmDisabled={!!pendingApplyReason || (!!pendingApply?.current && !pendingApply.recovery && !applyHasChanges)}
+  confirmDisabled={!!pendingApplyReason ||
+    (pendingApply?.recovery === 'apply' && !canCheckBoard) ||
+    (!!pendingApply?.current && !pendingApply.recovery && !applyHasChanges)}
   error={switchingTuneId
     ? null
     : interruptedApply
@@ -800,7 +816,7 @@
     applyError = null;
   }}
 >
-  {#if pendingApply?.current}
+  {#if pendingApply?.current && !pendingApply.recovery}
     <RefloatConfigurationDiff
       {fields}
       changes={applyChanges}

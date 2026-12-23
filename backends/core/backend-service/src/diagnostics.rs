@@ -79,7 +79,7 @@ pub(crate) struct Diagnostics {
     metrics: BTreeMap<&'static str, Metric>,
     last_sample: Option<(u64, u64, u64, i64)>,
     pub last_ui_report: Option<u64>,
-    writes: BTreeMap<u64, u64>,
+    writes: BTreeMap<u64, (u64, bool)>,
     sequence: u64,
     run: u64,
     pub(crate) generation: u64,
@@ -108,17 +108,18 @@ impl Diagnostics {
         epoch: i64,
         mode: crate::ble::WriteMode,
         bytes: usize,
+        during_tune: bool,
     ) {
         if self.writes.len() >= 128 {
             self.writes.clear();
         }
-        self.writes.insert(operation, now);
+        self.writes.insert(operation, (now, during_tune));
         self.event(
             now,
             epoch,
             "ble_write_start",
             json!({"operation":operation,"write_mode":mode,"bytes":bytes}),
-            false,
+            during_tune,
         );
     }
     pub fn write_progress(
@@ -128,10 +129,9 @@ impl Diagnostics {
         epoch: i64,
         progress: crate::ble::Progress,
     ) {
-        let duration = self
-            .writes
-            .get(&operation)
-            .map(|start| now.saturating_sub(*start));
+        // A final OS completion can arrive after the service waiter settles.
+        let write = self.writes.get(&operation).copied();
+        let duration = write.map(|(start, _)| now.saturating_sub(start));
         if let Some(value) = duration {
             self.metric("ble_write_ms", value);
         }
@@ -140,7 +140,7 @@ impl Diagnostics {
             epoch,
             "ble_write",
             json!({"operation":operation,"progress":progress,"since_start_ms":duration}),
-            false,
+            write.is_some_and(|(_, during_tune)| during_tune),
         );
         if progress != crate::ble::Progress::Submitted {
             self.writes.remove(&operation);
@@ -394,21 +394,25 @@ impl Diagnostics {
                         | ContentKind::ConfigurationWrite
                 )
             });
-        let coalesced_failure = (configuration_request
-            || configuration_content
+        // Only writes started during an admitted Tune operation opt into
+        // persistence. Ordinary poll traffic must not fill a closed incident.
+        let tune_chunk = persist && matches!(kind, Kind::BleWriteStart | Kind::BleWrite);
+        let important = configuration_request
+            || tune_chunk
             || matches!(
                 kind,
-                Kind::CalibrationOutcome
-                    | Kind::TuneReview
-                    | Kind::ApiRequestFailure
+                Kind::TuneReview
+                    | Kind::CalibrationOutcome
                     | Kind::ConfigurationOperation
-                    | Kind::RuntimeFailure
-                    | Kind::MutationFailure
                     | Kind::ConfigurationFailure
-            ))
-            && self
-                .last_capture
-                .is_some_and(|at| now.saturating_sub(at) < 60_000);
+                    | Kind::MutationFailure
+                    | Kind::RuntimeFailure
+            );
+        let coalesced_failure =
+            (important || configuration_content || kind == Kind::ApiRequestFailure)
+                && self
+                    .last_capture
+                    .is_some_and(|at| now.saturating_sub(at) < 60_000);
         if (self.capture_until.is_some_and(|until| now <= until) || coalesced_failure)
             && let Some(i) = self.incidents.back_mut()
         {
@@ -416,14 +420,20 @@ impl Diagnostics {
                 *self.incident_sizes.entry(i.id).or_default() += encoded_len + 1;
                 i.events.push(record);
             } else {
-                if kind == Kind::CalibrationOutcome || record.selection.is_some() {
+                if important {
                     // A completed attempt must remain diagnosable even when a
                     // recent incident already filled its bounded event window.
                     let at = i
                         .events
                         .iter()
                         .rposition(|r| {
-                            matches!(r.kind, Kind::Summary | Kind::Request) && r.content.is_none()
+                            r.kind == Kind::Summary
+                                || (r.kind == Kind::Request
+                                    && r.content.is_none()
+                                    && !matches!(
+                                        r.facts.get(&Key::RequestKind),
+                                        Some(Datum::Code(Code::Configuration))
+                                    ))
                         })
                         .or_else(|| i.events.iter().rposition(|r| r.kind == Kind::Sample))
                         .unwrap_or(0);
@@ -682,6 +692,22 @@ impl BackendService {
             TuneEvent::SettleTimeout | TuneEvent::ApplyUnconfirmed
         ) {
             d.capture(now, epoch, "configuration_failure", false);
+        } else if matches!(
+            event,
+            TuneEvent::CheckTarget
+                | TuneEvent::CheckPrevious
+                | TuneEvent::CheckOther
+                | TuneEvent::CheckFailed
+        ) && let Some(incident) = d.incidents.back()
+            && incident.complete
+            && incident
+                .events
+                .last()
+                .is_some_and(|last| last.run == d.run && last.sequence == d.sequence)
+            && let Some(sink) = &d.sink
+        {
+            // The normal periodic save ends with the follow-up window.
+            sink.incident(incident.clone());
         }
     }
     fn admit_tune_report(&mut self, now: u64) -> bool {
@@ -757,7 +783,7 @@ mod tests {
             (WriteMode::WithoutResponse, Progress::Available),
             (WriteMode::WithResponse, Progress::Failed),
         ] {
-            s.diagnostics.write_started(1, 0, 0, mode, 20);
+            s.diagnostics.write_started(1, 0, 0, mode, 20, false);
             assert_eq!(latest(&s, "ble_write_start")["write_mode"], json!(mode));
             for step in [Progress::Submitted, completion] {
                 s.diagnostics.write_progress(1, 10, 10, step);
@@ -788,6 +814,76 @@ mod tests {
             s.report_tune_event(TuneEvent::ConfirmStarted);
         }
         assert_eq!(s.diagnostics.tune_window.1, 60);
+    }
+
+    #[test]
+    fn late_tune_transmission_and_recovery_survive_a_full_incident() {
+        use crate::ble::{Progress, WriteMode};
+        let t = Temp::new();
+        let mut s = BackendService::open(&t.0).unwrap();
+        let d = &mut s.diagnostics;
+        d.capture(0, 1000, "request_delay", false);
+        for at in 0..768 {
+            d.event(at, 1000 + at as i64, "summary", json!({}), false);
+        }
+        d.tick(11_000, 12_000);
+        d.write_started(1, 12000, 13000, WriteMode::WithResponse, 6, false);
+        d.write_progress(1, 12010, 13010, Progress::Acknowledged);
+        for operation in 2..=16 {
+            let at = 13000 + operation * 60;
+            d.write_started(
+                operation,
+                at,
+                at as i64 + 1000,
+                WriteMode::WithResponse,
+                20,
+                true,
+            );
+            d.write_progress(operation, at, at as i64 + 1000, Progress::Submitted);
+            d.write_progress(operation, at + 57, at as i64 + 1057, Progress::Acknowledged);
+        }
+        for (stage, outcome) in [("write_ack", "response"), ("readback", "timeout")] {
+            d.event(
+                17000,
+                18000,
+                "request",
+                json!({"kind":"configuration","stage":stage,
+                "configuration_operation":5,"outcome":outcome}),
+                true,
+            );
+        }
+        s.policy.exchange.now = 17001;
+        s.policy.exchange.epoch = 18001;
+        s.report_tune_event(TuneEvent::ApplyUnconfirmed);
+        s.report_tune_event(TuneEvent::CheckTarget);
+        let i = s.diagnostics.incidents.back().unwrap();
+        assert!(i.complete && i.clipped && i.valid());
+        assert_eq!(i.events.len(), 768);
+        assert_eq!(
+            i.events
+                .iter()
+                .filter(|r| r.kind == Kind::BleWriteStart)
+                .count(),
+            15
+        );
+        assert_eq!(
+            i.events.iter().filter(|r| r.kind == Kind::BleWrite).count(),
+            30
+        );
+        assert!(
+            i.events
+                .windows(2)
+                .all(|pair| pair[0].sequence < pair[1].sequence)
+        );
+        let stages: Vec<_> = i
+            .events
+            .iter()
+            .filter_map(|r| r.facts.get(&Key::Stage))
+            .collect();
+        assert_eq!(
+            json!(stages),
+            json!(["write_ack", "readback", "apply_unconfirmed", "check_target"])
+        );
     }
 
     #[test]

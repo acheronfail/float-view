@@ -260,6 +260,17 @@ Diagnostics SHALL record bounded Tune confirmation starts, reasons for stopping 
 - **WHEN** the UI cannot settle the confirming read
 - **THEN** the report identifies the timeout without claiming a write occurred
 
+#### Scenario: Unconfirmed application during an earlier incident
+
+- **WHEN** a Tune write is unconfirmed during coalescing
+- **THEN** available BLE chunk submission and completion records, write acknowledgement, verification, timings and recovery outcomes remain exportable within existing bounds with explicit clipping
+
+#### Scenario: Expected CAN scan latency
+
+- **WHEN** a CAN scan completes within its deadline
+- **THEN** normal scan duration alone does not trigger a request delay incident and timings remain recorded
+- **AND** scan timeouts and unrelated slow requests remain reportable
+
 ### Requirement: Explain Refloat compatibility
 
 Reports SHALL retain connection-specific Refloat version, suffix classification, available Git hash, schema identity, field count, source, recognition, read and write eligibility and blockers independently of event clipping. Reports SHALL include bounded saved Tune identities, names, counts and authoritative compatibility reasons. Missing facts and truncation SHALL be explicit.
