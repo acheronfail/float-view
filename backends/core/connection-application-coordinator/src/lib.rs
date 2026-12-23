@@ -1015,11 +1015,14 @@ impl ConnectionApplicationCoordinator {
             return Err(CoordinatorError::InvalidObservationTime);
         }
         let expected = expected_response(&payload)?;
-        let in_flight = self.scheduler.snapshot().in_flight;
+        let outstanding = self.scheduler.snapshot().in_flight;
+        let in_flight = outstanding
+            .iter()
+            .find(|request| request.expected_response == expected);
         // Forwarded replies omit their source route. Require the controller's
         // own CAN ID before admitting a motor identity to discovery. A late ID
         // reply for another route must leave this request and deadline intact.
-        if let Some(request) = &in_flight
+        if let Some(request) = in_flight.or_else(|| outstanding.first())
             && diagnostic_packet::is_discovery_request(&request.context)
             && diagnostic_packet::is_discovery_reply(&payload)
         {
@@ -1038,7 +1041,7 @@ impl ConnectionApplicationCoordinator {
         // before the scheduler retires a request; delayed pages must not fail
         // an otherwise valid cold download or cancel its current deadline.
         if expected.command == custom_configuration::GET_SCHEMA_COMMAND
-            && let Some(request) = self.scheduler.snapshot().in_flight
+            && let Some(request) = in_flight
             && let scheduler::RequestContext::RefloatConfigurationSchema { index, offset, .. } =
                 request.context
             && let Ok(configuration::Response::SchemaChunk {
@@ -1055,8 +1058,7 @@ impl ConnectionApplicationCoordinator {
         if expected.command == CUSTOM_APP_DATA_COMMAND
             && expected.refloat_command == Some(dynamic::SELECTABLE_REALTIME_DATA_COMMAND)
             && let Some(header) = payload.get(3..12)
-            && let Some(request) = self.scheduler.snapshot().in_flight
-            && request.expected_response == expected
+            && let Some(request) = in_flight
             && let scheduler::RequestContext::RefloatTelemetry(route) = request.context
         {
             let offset = match route {
@@ -1067,8 +1069,7 @@ impl ConnectionApplicationCoordinator {
                 return self.unexpected_reply(&payload, now_ms, Diagnostic::UnexpectedResponse);
             }
         }
-        let warning_changed = in_flight.is_none_or(|request| request.expected_response != expected)
-            && self.reply_health.unexpected(&payload, now_ms);
+        let warning_changed = in_flight.is_none() && self.reply_health.unexpected(&payload, now_ms);
         let (_, scheduler_effects) = self.scheduler.receive(
             payload,
             expected,
@@ -3744,7 +3745,7 @@ mod tests {
                 coordinator
                     .deadline_fired(coordinator.generation, token, 910)
                     .unwrap();
-                assert!(coordinator.scheduler.snapshot().in_flight.is_none());
+                assert!(coordinator.scheduler.snapshot().in_flight.is_empty());
             }
         }
     }

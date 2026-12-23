@@ -34,7 +34,7 @@ fn ready(can: bool) -> ConnectionApplicationCoordinator {
     if c.snapshot()
         .scheduler
         .in_flight
-        .as_ref()
+        .first()
         .is_some_and(|r| r.expected_response.command == 62)
     {
         receive(&mut c, vec![62], 75);
@@ -54,7 +54,7 @@ fn pending_motor(c: &ConnectionApplicationCoordinator, stage: WheelDiameterStage
     c.snapshot()
         .scheduler
         .in_flight
-        .as_ref()
+        .first()
         .is_some_and(|r| matches!(r.context,RequestContext::WheelDiameter{stage:s,..} if s==stage))
 }
 #[test]

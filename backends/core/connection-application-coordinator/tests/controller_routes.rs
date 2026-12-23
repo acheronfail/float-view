@@ -270,7 +270,7 @@ fn rescan_cannot_outlive_the_startup_budget_or_cross_a_connection_reset() {
         c.snapshot().discovery.issue.unwrap().code,
         IssueCode::IdentificationTimeout
     );
-    assert!(c.snapshot().scheduler.in_flight.is_none());
+    assert!(c.snapshot().scheduler.in_flight.is_empty());
     assert!(expired.iter().all(|e| !matches!(e, Effect::Write(_))));
 
     c.apply(Command::Begin(begin_facts(11_000))).unwrap();
@@ -349,14 +349,14 @@ fn overall_timeout_cannot_restart_a_learned_or_configured_probe() {
         assert_eq!(snapshot.phase, Phase::Failed);
         assert_eq!(snapshot.discovery.issue.unwrap().code, expected);
         assert!(snapshot.discovery.active_probe_can_id.is_none());
-        assert!(snapshot.scheduler.in_flight.is_none());
+        assert!(snapshot.scheduler.in_flight.is_empty());
     }
 }
 
 #[test]
 fn fast_empty_scan_waits_once_and_accepts_a_late_motor() {
     let mut c = scanning(&[]);
-    assert!(c.snapshot().scheduler.in_flight.is_none());
+    assert!(c.snapshot().scheduler.in_flight.is_empty());
     assert!(fire(&mut c, TimerToken::GatewayRescan, 2_019).is_empty());
     let retry = fire(&mut c, TimerToken::GatewayRescan, 2_020);
     assert_eq!(write(&retry).payload, [62]);

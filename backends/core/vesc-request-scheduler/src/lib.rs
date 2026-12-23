@@ -217,7 +217,7 @@ pub enum Effect {
 pub struct Snapshot {
     pub generation: Generation,
     pub queued_count: usize,
-    pub in_flight: Option<ScheduledRequest>,
+    pub in_flight: Vec<ScheduledRequest>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -285,7 +285,7 @@ pub struct VescRequestScheduler {
     next_sequence: u64,
     next_deadline_nonce: u64,
     queue: Vec<Pending>,
-    in_flight: Option<(Pending, DeadlineToken)>,
+    in_flight: Vec<(Pending, DeadlineToken)>,
 }
 
 impl Default for VescRequestScheduler {
@@ -295,7 +295,7 @@ impl Default for VescRequestScheduler {
             next_sequence: 0,
             next_deadline_nonce: 0,
             queue: Vec::new(),
-            in_flight: None,
+            in_flight: Vec::with_capacity(2),
         }
     }
 }
@@ -304,8 +304,8 @@ impl VescRequestScheduler {
     /// Whether this context already has queued or in-flight work.
     pub fn has_pending(&self, context: &RequestContext) -> bool {
         self.in_flight
-            .as_ref()
-            .is_some_and(|(pending, _)| &pending.request.context == context)
+            .iter()
+            .any(|(pending, _)| &pending.request.context == context)
             || self
                 .queue
                 .iter()
@@ -316,24 +316,17 @@ impl VescRequestScheduler {
         Snapshot {
             generation: self.generation,
             queued_count: self.queue.len(),
-            in_flight: self.in_flight.as_ref().map(|value| value.0.request.clone()),
+            in_flight: self
+                .in_flight
+                .iter()
+                .map(|value| value.0.request.clone())
+                .collect(),
         }
     }
 
     pub fn begin_generation(&mut self, now_ms: u64) -> Result<Vec<Effect>, SchedulerError> {
         self.generation = Generation(self.generation.0.wrapping_add(1));
-        let mut effects = Vec::with_capacity(self.queue.len() + 2);
-        if let Some((_, token)) = &self.in_flight {
-            effects.push(Effect::CancelDeadline(*token));
-        }
-        for pending in self.queue.drain(..) {
-            effects.push(Self::completion(pending.request, Completion::Cancelled));
-        }
-        if let Some((pending, _)) = self.in_flight.take() {
-            effects.push(Self::completion(pending.request, Completion::Cancelled));
-        }
-        self.pump(now_ms, &mut effects)?;
-        Ok(effects)
+        self.cancel_where(|_| true, true, now_ms)
     }
 
     pub fn enqueue(
@@ -392,7 +385,7 @@ impl VescRequestScheduler {
         if payload.len() > MAX_PAYLOAD_BYTES {
             return Err(SchedulerError::PayloadTooLarge);
         }
-        let matches = self.in_flight.as_ref().is_some_and(|(pending, _)| {
+        let matched = self.in_flight.iter().position(|(pending, _)| {
             pending.request.generation == self.generation
                 && pending.request.expected_response == expected
                 && match context_match {
@@ -400,13 +393,13 @@ impl VescRequestScheduler {
                     ContextMatch::Exact(context) => pending.request.context == *context,
                 }
         });
-        if !matches {
+        let Some(index) = matched else {
             return Ok((
                 false,
                 vec![Effect::Diagnostic(Diagnostic::UnmatchedOrLateResponse)],
             ));
-        }
-        let (pending, token) = self.in_flight.take().expect("matched in-flight request");
+        };
+        let (pending, token) = self.in_flight.remove(index);
         let mut effects = vec![
             Effect::CancelDeadline(token),
             Self::completion(pending.request, Completion::Response(payload)),
@@ -422,16 +415,12 @@ impl VescRequestScheduler {
         token: DeadlineToken,
         now_ms: u64,
     ) -> Result<Vec<Effect>, SchedulerError> {
-        let Some((pending, current_token)) = self.in_flight.as_ref() else {
+        let Some(index) = self.in_flight.iter().position(|(pending, current)| {
+            *current == token && pending.request.generation == self.generation
+        }) else {
             return Ok(Vec::new());
         };
-        if *current_token != token || pending.request.generation != self.generation {
-            return Ok(Vec::new());
-        }
-        let (pending, _) = self
-            .in_flight
-            .take()
-            .expect("deadline matched in-flight request");
+        let (pending, _) = self.in_flight.remove(index);
         let mut effects = vec![Self::completion(pending.request, Completion::TimedOut)];
         self.pump(now_ms, &mut effects)?;
         Ok(effects)
@@ -443,32 +432,31 @@ impl VescRequestScheduler {
         resume: bool,
         now_ms: u64,
     ) -> Result<Vec<Effect>, SchedulerError> {
+        self.cancel_where(|request| selector.matches(&request.context), resume, now_ms)
+    }
+
+    pub fn cancel_generation(
+        &mut self,
+        generation: Generation,
+        now_ms: u64,
+    ) -> Result<Vec<Effect>, SchedulerError> {
+        self.cancel_where(|request| request.generation == generation, true, now_ms)
+    }
+
+    fn cancel_where(
+        &mut self,
+        matches: impl Fn(&ScheduledRequest) -> bool,
+        resume: bool,
+        now_ms: u64,
+    ) -> Result<Vec<Effect>, SchedulerError> {
+        let mut effects = Vec::new();
         let mut cancelled = Vec::new();
-        let mut retained = Vec::with_capacity(self.queue.len());
-        for pending in self.queue.drain(..) {
-            if selector.matches(&pending.request.context) {
-                cancelled.push(pending.request);
-            } else {
-                retained.push(pending);
-            }
-        }
-        self.queue = retained;
-        let mut deadline = None;
-        if self
-            .in_flight
-            .as_ref()
-            .is_some_and(|value| selector.matches(&value.0.request.context))
-        {
-            let (pending, token) = self
-                .in_flight
-                .take()
-                .expect("selector matched in-flight request");
-            deadline = Some(token);
+        for pending in self.queue.extract_if(.., |p| matches(&p.request)) {
             cancelled.push(pending.request);
         }
-        let mut effects = Vec::with_capacity(cancelled.len() + usize::from(deadline.is_some()));
-        if let Some(token) = deadline {
+        for (pending, token) in self.in_flight.extract_if(.., |(p, _)| matches(&p.request)) {
             effects.push(Effect::CancelDeadline(token));
+            cancelled.push(pending.request);
         }
         effects.extend(
             cancelled
@@ -481,59 +469,40 @@ impl VescRequestScheduler {
         Ok(effects)
     }
 
-    pub fn cancel_generation(
-        &mut self,
-        generation: Generation,
-        now_ms: u64,
-    ) -> Result<Vec<Effect>, SchedulerError> {
-        let mut cancelled = Vec::new();
-        let mut retained = Vec::with_capacity(self.queue.len());
-        for pending in self.queue.drain(..) {
-            if pending.request.generation == generation {
-                cancelled.push(pending.request);
-            } else {
-                retained.push(pending);
-            }
-        }
-        self.queue = retained;
-        let mut deadline = None;
-        if self
-            .in_flight
-            .as_ref()
-            .is_some_and(|value| value.0.request.generation == generation)
-        {
-            let (pending, token) = self
-                .in_flight
-                .take()
-                .expect("generation matched in-flight request");
-            deadline = Some(token);
-            cancelled.push(pending.request);
-        }
-        let mut effects = Vec::with_capacity(cancelled.len() + usize::from(deadline.is_some()));
-        if let Some(token) = deadline {
-            effects.push(Effect::CancelDeadline(token));
-        }
-        effects.extend(
-            cancelled
-                .into_iter()
-                .map(|request| Self::completion(request, Completion::Cancelled)),
-        );
-        self.pump(now_ms, &mut effects)?;
-        Ok(effects)
-    }
-
     pub fn resume(&mut self, now_ms: u64) -> Result<Vec<Effect>, SchedulerError> {
         let mut effects = Vec::new();
         self.pump(now_ms, &mut effects)?;
         Ok(effects)
     }
 
+    // The controller scans on a separate worker. Only direct observations have
+    // both a distinct reply and no dependency on the outstanding CAN inventory.
+    fn eligible(&self, next: &Pending) -> bool {
+        match self.in_flight.as_slice() {
+            [] => true,
+            [(scan, _)] => {
+                scan.request.context == RequestContext::AuxiliaryCanPing
+                    && scan.request.expected_response.command == 62
+                    && next.expects_response
+                    && matches!(
+                        next.request.context,
+                        RequestContext::RefloatTelemetry(Route::Direct)
+                            | RequestContext::RefloatLighting(Route::Direct)
+                    )
+                    && next.request.expected_response.command == 36
+                    && next.request.expected_response.refloat_command.is_some()
+            }
+            _ => false,
+        }
+    }
+
     fn pump(&mut self, now_ms: u64, effects: &mut Vec<Effect>) -> Result<(), SchedulerError> {
-        while self.in_flight.is_none() && !self.queue.is_empty() {
+        while self.in_flight.len() < 2 && !self.queue.is_empty() {
             let Some(index) = self
                 .queue
                 .iter()
                 .enumerate()
+                .filter(|(_, pending)| self.eligible(pending))
                 .max_by(|left, right| {
                     left.1
                         .request
@@ -570,8 +539,8 @@ impl VescRequestScheduler {
             });
             effects.push(Effect::Write(pending.request.clone()));
             if pending.expects_response {
-                self.in_flight = Some((pending, token));
-                break;
+                self.in_flight.push((pending, token));
+                continue;
             }
             effects.push(Effect::CancelDeadline(token));
             effects.push(Self::completion(pending.request, Completion::Sent));
@@ -643,6 +612,142 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    fn scan_pair() -> (RequestFacts, RequestFacts) {
+        let mut scan = facts(
+            62,
+            Priority::Auxiliary,
+            RequestContext::AuxiliaryCanPing,
+            Generation(0),
+        );
+        scan.expected_response.command = 62;
+        scan.timeout_ms = timeout::CAN_SCAN_MS;
+        let mut poll = facts(
+            36,
+            Priority::RidingTelemetry,
+            RequestContext::RefloatTelemetry(Route::Direct),
+            Generation(0),
+        );
+        poll.payload = vec![36, 101, 31];
+        poll.expected_response = ExpectedResponse {
+            command: 36,
+            refloat_command: Some(31),
+        };
+        (scan, poll)
+    }
+
+    #[test]
+    fn only_direct_observations_pass_a_scan_and_a_queued_tune() {
+        use RequestContext::*;
+        let (scan, poll) = scan_pair();
+        let mut s = VescRequestScheduler::default();
+        let scan_token = token(&s.enqueue(scan.clone(), 0).unwrap());
+        let write = facts(
+            95,
+            Priority::ControllerWork,
+            RefloatConfigurationWrite {
+                route: Route::Direct,
+                index: 0,
+                operation: 1,
+            },
+            Generation(0),
+        );
+        assert!(s.enqueue(write, 1).unwrap().is_empty());
+        for context in [
+            RefloatTelemetry(Route::Can(7)),
+            RefloatLighting(Route::Can(7)),
+            RefloatControl(Route::Direct),
+            AuxiliaryFirmware(Route::Can(7)),
+            CanPing,
+            AuxiliaryCanPing,
+        ] {
+            let mut blocked = poll.clone();
+            blocked.context = context;
+            blocked.priority = Priority::Auxiliary;
+            assert!(s.enqueue(blocked, 2).unwrap().is_empty());
+        }
+        let poll_token = token(&s.enqueue(poll.clone(), 3).unwrap());
+        let mut light = poll.clone();
+        light.context = RefloatLighting(Route::Direct);
+        light.payload = vec![36, 101, 202, 0, 0];
+        light.expected_response.refloat_command = Some(202);
+        assert!(s.enqueue(light.clone(), 4).unwrap().is_empty());
+        assert_eq!(s.snapshot().in_flight.len(), 2);
+        assert!(
+            !s.receive(
+                vec![],
+                light.expected_response,
+                &ContextMatch::Any,
+                false,
+                5
+            )
+            .unwrap()
+            .0
+        );
+        let (_, effects) = s
+            .receive(vec![], poll.expected_response, &ContextMatch::Any, false, 6)
+            .unwrap();
+        assert_eq!(effects[0], Effect::CancelDeadline(poll_token));
+        assert_eq!(writes(&effects), [36]);
+        let (_, effects) = s
+            .receive(vec![], scan.expected_response, &ContextMatch::Any, false, 7)
+            .unwrap();
+        assert_eq!(effects[0], Effect::CancelDeadline(scan_token));
+        assert!(writes(&effects).is_empty());
+        assert!(s.has_pending(&light.context));
+        let (_, effects) = s
+            .receive(
+                vec![],
+                light.expected_response,
+                &ContextMatch::Any,
+                false,
+                8,
+            )
+            .unwrap();
+        assert_eq!(writes(&effects), [95]);
+    }
+
+    #[test]
+    fn scan_and_poll_have_independent_deadlines_and_cancellation() {
+        for expire_scan in [true, false] {
+            let mut s = VescRequestScheduler::default();
+            let (scan, poll) = scan_pair();
+            let a = token(&s.enqueue(scan.clone(), 0).unwrap());
+            let b = token(&s.enqueue(poll.clone(), 1).unwrap());
+            let (expired, live, context) = if expire_scan {
+                (a, b, poll.context)
+            } else {
+                (b, a, scan.context)
+            };
+            assert_eq!(
+                outcomes(&s.expire_deadline(expired, 101).unwrap()),
+                [Completion::TimedOut]
+            );
+            assert!(s.has_pending(&context));
+            let cancelled = s
+                .cancel_matching(&CancellationSelector::Exact(context), true, 102)
+                .unwrap();
+            assert_eq!(cancelled[0], Effect::CancelDeadline(live));
+            assert_eq!(outcomes(&cancelled), [Completion::Cancelled]);
+            assert!(s.expire_deadline(live, 103).unwrap().is_empty());
+        }
+        let mut s = VescRequestScheduler::default();
+        let (scan, poll) = scan_pair();
+        let a = token(&s.enqueue(scan, 0).unwrap());
+        let b = token(&s.enqueue(poll, 1).unwrap());
+        let reset = s.begin_generation(2).unwrap();
+        assert_eq!(
+            reset[..2],
+            [Effect::CancelDeadline(a), Effect::CancelDeadline(b)]
+        );
+        assert_eq!(
+            outcomes(&reset),
+            [Completion::Cancelled, Completion::Cancelled]
+        );
+        assert!(s.snapshot().in_flight.is_empty());
+        assert!(s.expire_deadline(a, 3).unwrap().is_empty());
+        assert!(s.expire_deadline(b, 3).unwrap().is_empty());
     }
 
     #[test]
@@ -826,6 +931,7 @@ mod tests {
             scheduler
                 .snapshot()
                 .in_flight
+                .first()
                 .unwrap()
                 .deadline_monotonic_ms,
             3_450
@@ -1021,7 +1127,7 @@ mod tests {
         let effects = scheduler.enqueue(one_way, 0).unwrap();
         assert_eq!(writes(&effects), [12]);
         assert_eq!(outcomes(&effects), [Completion::Sent]);
-        assert!(scheduler.snapshot().in_flight.is_none());
+        assert!(scheduler.snapshot().in_flight.is_empty());
     }
 
     #[test]
@@ -1231,7 +1337,7 @@ mod tests {
             ),
             Err(SchedulerError::PayloadTooLarge)
         );
-        assert!(scheduler.snapshot().in_flight.is_some());
+        assert!(!scheduler.snapshot().in_flight.is_empty());
     }
 
     #[test]

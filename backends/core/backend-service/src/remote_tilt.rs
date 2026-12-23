@@ -120,7 +120,7 @@ impl BackendService {
         }
         if paused_update
             || self.policy.remote_tilt.neutral.is_some()
-            || runtime.scheduler.in_flight.is_some()
+            || !runtime.scheduler.in_flight.is_empty()
             || runtime.scheduler.queued_count != 0
             || gesture
                 .sent_at

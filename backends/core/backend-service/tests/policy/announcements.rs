@@ -621,7 +621,7 @@ fn battery_board() -> (Test, NormalizedSample) {
         if snapshot.configuration.current.is_some() {
             break;
         }
-        let request = snapshot.scheduler.in_flight.expect("configuration request");
+        let request = snapshot.scheduler.in_flight.first().expect("configuration request");
         let response = match request.expected_response.command {
             14 => limits.clone(),
             92 => {

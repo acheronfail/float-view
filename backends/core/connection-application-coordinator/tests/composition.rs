@@ -246,9 +246,7 @@ fn ready_configuration() -> (ConnectionApplicationCoordinator, TimerToken) {
     ready_configuration_with_test_version(0)
 }
 
-fn ready_configuration_with_test_version(
-    test_version: u8,
-) -> (ConnectionApplicationCoordinator, TimerToken) {
+fn scanning_with_configuration(test_version: u8) -> (ConnectionApplicationCoordinator, TimerToken) {
     let mut coordinator = ConnectionApplicationCoordinator::default();
     coordinator.apply(Command::Begin(begin_facts(10))).unwrap();
     let mut identity = motor_configuration_payload(42);
@@ -298,6 +296,60 @@ fn ready_configuration_with_test_version(
     receive(&mut coordinator, empty_alert_history(), 71);
     let bms_request = receive(&mut coordinator, dynamic_idle_payload(), 72);
     assert_eq!(write(&bms_request).payload, [62]);
+    (coordinator, lighting_timer)
+}
+
+#[test]
+fn a_tune_queued_during_discovery_waits_for_both_replies_and_verifies_once() {
+    let (mut c, _) = scanning_with_configuration(0);
+    let snapshot = c.snapshot();
+    let generation = snapshot.generation;
+    let identity = snapshot.configuration.identity.unwrap();
+    let values = decode_values(
+        configuration_write_values_1_2_3(),
+        c.configuration_schema().unwrap(),
+    )
+    .unwrap();
+    let queued = c
+        .apply(Command::WriteConfiguration {
+            generation,
+            mutation: ConfigurationMutation::TuneApply,
+            package_version: identity.package_version,
+            fingerprint: identity.fingerprint,
+            wire_signature: identity.wire_signature,
+            base_revision: snapshot.configuration.current.unwrap().revision,
+            values,
+            now_ms: 100,
+        })
+        .unwrap();
+    assert!(!queued.iter().any(|e| matches!(e, Effect::Write(_))));
+    let observation = c
+        .apply(Command::Refresh {
+            generation,
+            now_ms: 600,
+        })
+        .unwrap();
+    assert_eq!(write(&observation).payload, [36, 101, 31]);
+    let scan = receive(&mut c, vec![62], 620);
+    assert!(!scan.iter().any(|e| matches!(e, Effect::Write(_))));
+    let dispatch = receive(&mut c, dynamic_idle_payload(), 630);
+    assert_eq!(write(&dispatch).payload[..2], [95, 0]);
+    assert_eq!(write(&receive(&mut c, vec![95], 1500)).payload, [93, 0]);
+    let done = receive(&mut c, configuration_readback_response_1_2_3(), 1600);
+    assert!(done.iter().any(|e| matches!(e, Effect::Mutation(MutationEvent::Confirmed(token)) if token.kind == PendingKind::TuneApply)));
+    let timings = c.take_request_timings();
+    let writes: Vec<_> = timings
+        .iter()
+        .filter(|t| t.stage == Some("write_ack") && t.outcome == "sent")
+        .collect();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(writes[0].queue_ms, 530);
+}
+
+fn ready_configuration_with_test_version(
+    test_version: u8,
+) -> (ConnectionApplicationCoordinator, TimerToken) {
+    let (mut coordinator, lighting_timer) = scanning_with_configuration(test_version);
     receive(&mut coordinator, vec![62], 80);
 
     let lighting = coordinator

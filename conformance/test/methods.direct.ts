@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ambiguousThor, composeBoard, directThor } from '../fixture/boards.ts';
+import { ambiguousThor, composeBoard, composeInteractiveBoard, directThor } from '../fixture/boards.ts';
 import { ControllerShutdownModel } from '../fixture/controller-shutdown.ts';
 import { encodeFirmwarePayload, thor300 } from '../fixture/firmware.ts';
 import { FrameAssembler } from '../fixture/frame.ts';
 import { refloatCodecs } from '../fixture/refloat.ts';
 import { RefloatControlModel } from '../fixture/refloat-controls.ts';
+import { canonicalCanBms } from '../fixture/scenarios.ts';
 import { InteractiveTelemetrySource } from '../fixture/telemetry.ts';
 import { ConformanceClient, ConformanceError } from '../src/client.ts';
 import { assertMethodCoverage } from '../src/method-coverage.ts';
@@ -152,6 +153,46 @@ test('direct: writable Refloat settings and tune readback', { timeout: 150_000 }
     );
     await exerciseRefloatConfiguration(client, ready, true);
     assertMethodCoverage('refloatSettings', client);
+  });
+});
+
+test('direct: live samples continue during slow auxiliary CAN discovery', async () => {
+  const board = composeInteractiveBoard({
+    advertisedName: 'Slow scan',
+    topology: 'direct',
+    controllers: [{ alias: 'Motor', firmware: '6.05', refloat: '1.2.1', uuid: thor300.uuid, canId: 1 }],
+    telemetry: new InteractiveTelemetrySource(),
+    canPingIds: [canonicalCanBms.canId!],
+    bmsNodes: [canonicalCanBms],
+  });
+  const delay = 2600;
+  let scanStarted = 0;
+  let duringScan = 0;
+  const target = makeDirectTarget({
+    board,
+    onSpeech: noSpeech,
+    responseDelayMs(kind) {
+      if (kind === 'can-ping') {
+        scanStarted = performance.now();
+        return delay;
+      }
+      if (scanStarted && performance.now() - scanStarted < delay) {
+        assert.ok(kind === 'telemetry' || kind === 'refloat-control', kind);
+        if (kind === 'telemetry') duringScan++;
+      }
+      return 0;
+    },
+  });
+  await withClient(target, async (client) => {
+    await connect(client);
+    const first = await client.waitForState(() => scanStarted > 0);
+    const sequence = first.activeConnection!.latestSample?.sequence ?? 0;
+    await client.waitForState((s) => (s.activeConnection?.latestSample?.sequence ?? 0) >= sequence + 2);
+    assert.ok(performance.now() - scanStarted < delay, 'samples stalled until the CAN reply');
+    assert.ok(duringScan >= 2);
+    await client.waitForState((s) => s.activeConnection?.bms.status === 'attached');
+    const current = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
+    assert.equal(current.identity.packageVersion, '1.2.1');
   });
 });
 

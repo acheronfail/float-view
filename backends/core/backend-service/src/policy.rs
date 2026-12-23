@@ -2633,7 +2633,7 @@ mod tests {
                 if !snapshot.wheel_diameter.reading {
                     return;
                 }
-                let request = snapshot.scheduler.in_flight.unwrap();
+                let request = snapshot.scheduler.in_flight.first().unwrap();
                 let payload = match request.expected_response.command {
                     14 => {
                         let mut p = vec![14];
