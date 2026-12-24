@@ -23,11 +23,19 @@ internal fun buildRideNotification(
     stop: PendingIntent,
     dismiss: PendingIntent,
     allowPromotion: Boolean = true,
+    controlIntent: (token: String, cancel: Boolean) -> PendingIntent,
 ): Notification {
-    val title = context.getString(if (model.recording) R.string.logging_notification_title else R.string.ride_notification_title)
+    val control = model.control
+    val confirming = control?.confirmUntil != null
+    val title = context.getString(when {
+        confirming -> R.string.ride_disable_title
+        model.recording -> R.string.logging_notification_title
+        else -> R.string.ride_notification_title
+    })
     val loadTitle = context.getString(if (model.status == null) R.string.ride_notification_load else R.string.ride_notification_board)
     val live = model.generation != null && !model.stale
     val text = when {
+        confirming -> context.getString(R.string.ride_disable_warning)
         model.generation == null -> context.getString(R.string.ride_notification_waiting_connection)
         model.stale -> context.getString(R.string.ride_notification_waiting_telemetry)
         else -> context.getString(R.string.ride_notification_summary, loadTitle, model.load, model.temperature)
@@ -35,7 +43,7 @@ internal fun buildRideNotification(
     val dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     // Standard styled text keeps the system layout and promotion eligibility.
     val content = SpannableStringBuilder()
-    if (live) {
+    if (live && !confirming) {
         for ((index, pad) in listOf(model.footpadLeft, model.footpadRight).withIndex()) {
             val color = when (pad) {
                 "active" -> if (dark) "#6ee7b7" else "#047857"
@@ -103,7 +111,22 @@ internal fun buildRideNotification(
         .setShowWhen(false)
         .setVisibility(Notification.VISIBILITY_PUBLIC)
         .setCategory(Notification.CATEGORY_SERVICE)
-        .addAction(Notification.Action.Builder(null, context.getString(R.string.logging_notification_stop), stop).build())
+    if (control != null) {
+        fun addControl(label: Int, cancel: Boolean = false) {
+            val action = Notification.Action.Builder(null, context.getString(label), controlIntent(control.token, cancel))
+            // Authentication collapses the shade even when already unlocked.
+            // Keep the warning and cancellation in place until a write is requested.
+            if (Build.VERSION.SDK_INT >= 31 && control.submits && !cancel) action.setAuthenticationRequired(true)
+            builder.addAction(action.build())
+        }
+        if (confirming) {
+            addControl(R.string.ride_cancel, cancel = true)
+            addControl(R.string.ride_confirm)
+        } else {
+            addControl(if (control.action.enabled) R.string.ride_enable else R.string.ride_disable)
+        }
+    }
+    builder.addAction(Notification.Action.Builder(null, context.getString(R.string.logging_notification_stop), stop).build())
     // Match the gauge hue through the system notification accent; Android owns
     // the text/chip styling. Colorized/custom layouts are ineligible for promotion.
     val accent = when (model.source) {

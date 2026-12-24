@@ -20,6 +20,7 @@ data class RideNotification(
     val temperature: String,
     val temperatureColor: Int?,
     val temperatureSource: String?,
+    val control: RideControl? = null,
 ) {
     companion object {
         fun from(state: LiveActivityState?, recording: Boolean, now: Long): RideNotification {

@@ -18,5 +18,11 @@
     <string name="ride_notification_temperature_accessibility">Temperature, %1$s, %2$s</string>
     <string name="ride_notification_temperature_sensor">sensor</string>
     <string name="ride_notification_unavailable">unavailable</string>
-    <string name="logging_notification_stop">Stop and disconnect</string>
+    <string name="logging_notification_stop">Disconnect</string>
+    <string name="ride_enable">Enable</string>
+    <string name="ride_disable">Disable</string>
+    <string name="ride_disable_title">Disable Refloat?</string>
+    <string name="ride_disable_warning">Balancing will be disabled.\nKeep the board disengaged.</string>
+    <string name="ride_confirm">Confirm</string>
+    <string name="ride_cancel">Cancel</string>
 </resources>

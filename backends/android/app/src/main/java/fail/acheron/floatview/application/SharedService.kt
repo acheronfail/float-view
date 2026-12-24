@@ -74,6 +74,13 @@ class SharedService(
     }
     fun setForeground(value: Boolean) { if (value) speech.refresh(); synchronized(callbackLock) { foreground = value; lastCapabilities = 0 } }
     fun requestStop() { synchronized(callbackLock) { stopRequested = true } }
+    fun requestPackageAction(action: LiveActivityState.PackageAction) = enqueue {
+        if (liveActivity?.packageAction === action) {
+            fact(json("fact" to "live_activity_tap", "action" to json(
+                "generation" to action.generation, "enabled" to action.enabled,
+            )))
+        }
+    }
     fun refreshCapabilities() { synchronized(callbackLock) { lastCapabilities = 0 } }
     @Synchronized fun observeTheme(handler: (ThemePreference) -> Unit): AutoCloseable {
         check(themeHandlers.size < 8)
@@ -279,7 +286,7 @@ class SharedService(
                 } }
             }
             "live_activity" -> {
-                liveActivity = value.optJSONObject("state")?.let(LiveActivityState::decode)
+                liveActivity = value.optJSONObject("state")?.let { LiveActivityState.decode(it, liveActivity) }
             }
             "host_state" -> {
                 val preference = ThemePreference.fromWire(value.getString("theme_preference")) ?: ThemePreference.SYSTEM

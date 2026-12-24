@@ -1,6 +1,7 @@
 package fail.acheron.floatview.lifecycle
 
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -14,11 +15,13 @@ import android.os.IBinder
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import fail.acheron.floatview.R
 import fail.acheron.floatview.ui.MainActivity
 import java.util.concurrent.atomic.AtomicBoolean
 import fail.acheron.floatview.notifications.RideNotification
+import fail.acheron.floatview.notifications.RideInteraction
 import fail.acheron.floatview.notifications.RideNotificationDismissal
 import fail.acheron.floatview.notifications.buildRideNotification
 
@@ -30,24 +33,46 @@ import fail.acheron.floatview.notifications.buildRideNotification
 class LoggingForegroundService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val dismissal = RideNotificationDismissal()
+    private val interaction = RideInteraction()
     private var lastPresentation: RideNotification? = null
     private var lastAllowed = false
     private val updates = object : Runnable {
         override fun run() {
-            val model = presentation()
-            val allowed = canNotify()
-            if (!dismissal.suppressed(model.generation) && (model != lastPresentation || !lastAllowed) && allowed) {
-                getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(model))
-                lastPresentation = model
-            }
-            lastAllowed = allowed
+            refresh()
             handler.postDelayed(this, 1000)
         }
     }
 
-    private fun presentation(): RideNotification {
+    private fun refresh(tap: Intent? = null) {
+        val allowed = canNotify()
+        val model = presentation(allowed, tap)
+        if (allowed && !dismissal.suppressed(model.generation) && (model != lastPresentation || !lastAllowed)) {
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(model))
+            lastPresentation = model
+        }
+        lastAllowed = allowed
+    }
+
+    private fun presentation(allowed: Boolean, tap: Intent? = null): RideNotification {
         val service = (application as FloatViewApplication).runtime.service
-        return RideNotification.from(service.liveActivity, service.recording, System.currentTimeMillis())
+        val state = service.liveActivity
+        val model = RideNotification.from(state, service.recording, System.currentTimeMillis())
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        val offer = state?.packageAction?.takeIf {
+            allowed && !model.stale && !dismissal.suppressed(model.generation) &&
+                (Build.VERSION.SDK_INT >= 31 || !keyguard.isKeyguardLocked)
+        }
+        val now = SystemClock.elapsedRealtime()
+        val step = interaction.update(offer, now)
+        if (tap == null || step == null) return model.copy(control = step)
+        val cancel = tap.action == ACTION_CANCEL
+        if (!cancel && step.submits && keyguard.isDeviceLocked) return model.copy(control = step)
+        val submit = interaction.tap(tap.identifier, cancel, now)
+        if (submit != null) {
+            service.requestPackageAction(submit)
+            return model
+        }
+        return model.copy(control = interaction.update(offer, now))
     }
 
     private fun canNotify(): Boolean = Build.VERSION.SDK_INT < 33 ||
@@ -74,14 +99,17 @@ class LoggingForegroundService : Service() {
         if (intent?.action == ACTION_DISMISS) {
             if (intent.getLongExtra("generation", -1) == (lastPresentation?.generation ?: -1)) {
                 dismissal.dismiss(lastPresentation?.generation)
+                interaction.clear()
             }
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_STOP) {
+            interaction.clear()
             (application as FloatViewApplication).runtime.service.requestStop()
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_REFLOAT || intent?.action == ACTION_CANCEL) refresh(intent)
         if (intent?.action == ACTION_REFRESH_FOREGROUND_TYPE) enterForeground()
         return START_NOT_STICKY
     }
@@ -96,7 +124,7 @@ class LoggingForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun enterForeground() {
-        val model = presentation()
+        val model = presentation(canNotify())
         // Required foreground-type changes (for example newly granted location)
         // must still work after dismissal. Do not re-request promotion then.
         val notification = notification(model, !dismissal.suppressed(model.generation))
@@ -160,7 +188,14 @@ class LoggingForegroundService : Service() {
                 .putExtra("generation", model.generation ?: -1),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return buildRideNotification(this, CHANNEL_ID, model, openIntent, stopIntent, dismissIntent, allowPromotion)
+        return buildRideNotification(this, CHANNEL_ID, model, openIntent, stopIntent, dismissIntent, allowPromotion) { token, cancel ->
+            // The identifier participates in PendingIntent equality. Extras alone
+            // could silently redirect a retained button to a newer confirmation.
+            val intent = Intent(this, LoggingForegroundService::class.java)
+                .setAction(if (cancel) ACTION_CANCEL else ACTION_REFLOAT)
+                .setIdentifier(token)
+            PendingIntent.getService(this, 3, intent, PendingIntent.FLAG_IMMUTABLE)
+        }
     }
 
     companion object {
@@ -168,6 +203,8 @@ class LoggingForegroundService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val ACTION_DISMISS = "fail.acheron.floatview.DISMISS_RIDE"
         private const val ACTION_STOP = "fail.acheron.floatview.STOP_LOGGING"
+        private const val ACTION_REFLOAT = "fail.acheron.floatview.REFLOAT"
+        private const val ACTION_CANCEL = "fail.acheron.floatview.CANCEL_REFLOAT"
         private const val ACTION_REFRESH_FOREGROUND_TYPE =
             "fail.acheron.floatview.REFRESH_FOREGROUND_TYPE"
         internal val running = AtomicBoolean(false)

@@ -34,6 +34,7 @@ class RideNotificationBuilderInstrumentedTest {
     private fun build(
         state: LiveActivityState? = this.state, now: Long = 100001,
         allowPromotion: Boolean = true, dark: Boolean = false,
+        control: RideControl? = null,
     ): Notification {
         val config = Configuration(context.resources.configuration).apply {
             setLocale(Locale.US)
@@ -42,7 +43,11 @@ class RideNotificationBuilderInstrumentedTest {
         }
         val themed = context.createConfigurationContext(config)
         val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        return buildRideNotification(themed, "notification_test", RideNotification.from(state, false, now), open, open, open, allowPromotion)
+        val model = RideNotification.from(state, false, now).copy(control = control)
+        return buildRideNotification(themed, "notification_test", model, open, open, open, allowPromotion) { token, cancel ->
+            PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java)
+                .setIdentifier(token).setAction(cancel.toString()), PendingIntent.FLAG_IMMUTABLE)
+        }
     }
 
     @Test fun freshReadingsHaveSeparateLabelledRowsAndACompactSummary() {
@@ -97,12 +102,40 @@ class RideNotificationBuilderInstrumentedTest {
         assertEquals(Notification.BigTextStyle::class.java.name, notification.extras.getString(Notification.EXTRA_TEMPLATE))
         assertTrue(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertFalse(notification.extras.getBoolean("android.colorized"))
-        assertEquals("Stop and disconnect", notification.actions.single().title.toString())
+        assertEquals("Disconnect", notification.actions.single().title.toString())
         assertNotNull(notification.contentIntent)
         assertNotNull(notification.deleteIntent)
         if (Build.VERSION.SDK_INT >= 36) {
             assertTrue(notification.extras.getBoolean("android.requestPromotedOngoing"))
             assertFalse(build(allowPromotion = false).extras.getBoolean("android.requestPromotedOngoing"))
+        }
+    }
+
+    @Test fun authenticatedControlsUseStandardActionsAndKeepDisconnectIndependent() {
+        val disable = LiveActivityState.PackageAction(8, false)
+        val enable = LiveActivityState.PackageAction(8, true)
+        val stopped = state.copy(status = "Stopped")
+        val initial = build(stopped, control = RideControl(disable))
+        val warning = build(stopped, control = RideControl(disable, 10_000))
+        val disabled = build(state.copy(status = "Disabled"), control = RideControl(enable), allowPromotion = false)
+        fun labels(n: Notification) = n.actions.map { it.title.toString() }
+        assertEquals(listOf("Disable", "Disconnect"), labels(initial))
+        assertEquals(listOf("Cancel", "Confirm", "Disconnect"), labels(warning))
+        assertEquals(listOf("Enable", "Disconnect"), labels(disabled))
+        assertEquals("Disable Refloat?", warning.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("Balancing will be disabled.\nKeep the board disengaged.",
+            warning.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString())
+        assertNotEquals(initial.actions.first().actionIntent, warning.actions[1].actionIntent)
+        assertNotEquals(warning.actions.first().actionIntent, warning.actions[1].actionIntent)
+        for (n in listOf(initial, warning, disabled)) {
+            assertEquals(initial.actions.last().actionIntent, n.actions.last().actionIntent)
+            if (Build.VERSION.SDK_INT >= 31) assertTrue(n.actions.all { it.actionIntent.isImmutable })
+        }
+        if (Build.VERSION.SDK_INT >= 31) {
+            assertFalse(initial.actions.first().isAuthenticationRequired)
+            assertFalse(warning.actions.first().isAuthenticationRequired)
+            assertTrue(warning.actions[1].isAuthenticationRequired)
+            assertTrue(disabled.actions.first().isAuthenticationRequired)
         }
     }
 }
