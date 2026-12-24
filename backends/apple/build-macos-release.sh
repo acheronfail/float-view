@@ -21,7 +21,11 @@ bash "$apple_root/package-macos.sh" "$binary_root/FloatViewMac" "$app" \
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $build_number" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $app_version" "$app/Contents/Info.plist"
 # Both Swift and the linked Rust runtime must be available on both Mac families.
-xcrun lipo "$app/Contents/MacOS/FloatViewMac" -verify_arch arm64 x86_64
+architectures="$(xcrun lipo -archs "$app/Contents/MacOS/FloatViewMac")"
+if [[ " $architectures " != *" arm64 "* || " $architectures " != *" x86_64 "* ]]; then
+  printf 'Expected a universal Mac executable, found: %s\n' "$architectures" >&2
+  exit 1
+fi
 output="$repository_root/FloatView-$version-macos-universal.zip"
 if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
     printf 'app-path=%s\noutput-archive=%s\n' "$app" "$output" >> "$GITHUB_OUTPUT"
