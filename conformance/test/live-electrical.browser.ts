@@ -635,6 +635,24 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         chargingBms.status = 'attached';
         refreshBmsTime = true;
         await chargingLabel.waitFor();
+        const currentBoxes = await client.request('boardProfile.get', { savedDeviceId: profile.savedDeviceId });
+        await client.request('boardProfile.update', {
+          savedDeviceId: profile.savedDeviceId,
+          expectedRevision: currentBoxes.revision,
+          patch: { liveWidgetSlots: ['themeToggle', 'powerW', 'batteryCurrentA', 'bmsInputCurrentA', 'distanceM'] },
+        });
+        const numbers = page.locator('[aria-label="Live number widgets"]');
+        await numbers.getByText('VESC batt', { exact: true }).waitFor();
+        await numbers.getByText('BMS batt', { exact: true }).waitFor();
+        for (const width of [320, 390]) {
+          await page.setViewportSize({ width, height: 844 });
+          const currents = numbers.getByRole('group', { name: /battery current/i });
+          const titles = currents.locator('.live-widget-title');
+          const lines = await titles.evaluateAll((nodes) =>
+            nodes.map((node) => Math.round(node.clientHeight / parseFloat(getComputedStyle(node).lineHeight)))
+          );
+          assert.deepEqual(lines, [1, 1], `battery current titles at ${width}px`);
+        }
         const actions = page.getByRole('button', { name: 'Board actions', exact: true });
         await actions.tap();
         await page.getByRole('button', { name: 'Detailed View', exact: true }).tap();

@@ -145,7 +145,7 @@ export function liveValueColor(
     ].includes(field)
   )
     return 'text-motor';
-  if (field === 'batteryCurrentA')
+  if (field === 'batteryCurrentA' || field === 'bmsInputCurrentA')
     return value > 0 ? 'text-power-draw' : value < 0 ? 'text-success' : 'text-foreground';
   if (field === 'ampHoursNetAh' || field === 'wattHoursNetWh') {
     const rounded = Number(value.toFixed(liveValueCatalog[field].digits));

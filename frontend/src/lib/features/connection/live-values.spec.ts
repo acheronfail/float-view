@@ -94,9 +94,11 @@ describe('live value colours', () => {
     expect(liveValueColor('estimatedBatteryLevel', 20)).toBe('text-danger');
     expect(liveValueColor('batteryLevel', 35)).toBe('text-warning');
     expect(liveValueColor('batteryLevel', 50)).toBe('text-success');
-    expect(liveValueColor('batteryCurrentA', 10)).toBe('text-power-draw');
-    expect(liveValueColor('batteryCurrentA', -10)).toBe('text-success');
-    expect(liveValueColor('batteryCurrentA', 0)).toBe('text-foreground');
+    for (const field of ['batteryCurrentA', 'bmsInputCurrentA'] as const) {
+      expect(liveValueColor(field, 10)).toBe('text-power-draw');
+      expect(liveValueColor(field, -10)).toBe('text-success');
+      expect(liveValueColor(field, 0)).toBe('text-foreground');
+    }
     expect(liveValueColor('packVoltageV', 60)).toBe('text-foreground');
     expect(liveValueColor('dutyCycle', 40)).toBe('text-duty');
     expect(liveValueColor('wattHoursDrawnWh', 100)).toBe('text-power-draw');
@@ -182,11 +184,11 @@ describe('BMS boxes and highest temperature', () => {
     liveValue(field, { ...sample, controllerTempC: 38, motorTempC: 45 }, metricUnits, null, state, time);
 
   it('uses BMS fractions, signed current, cell extrema and explicit cell temperature', () => {
-    expect(reading('bmsStateOfCharge').value).toBe(75);
+    expect(reading('bmsStateOfCharge')).toMatchObject({ label: 'BMS SoC', value: 75, unit: '%' });
     expect(reading('bmsStateOfHealth').value).toBe(98);
     expect(reading('bmsTotalVoltageV').value).toBe(75);
-    expect(reading('bmsInputCurrentA').value).toBe(-2);
-    expect(reading('batteryCurrentA').label).toBe('VESC batt');
+    expect(reading('bmsInputCurrentA')).toMatchObject({ label: 'BMS batt', value: -2, unit: 'A', digits: 1 });
+    expect(reading('batteryCurrentA')).toMatchObject({ label: 'VESC batt', value: -4, unit: 'A', digits: 1 });
     expect(reading('packVoltageV').label).toBe('VESC pack');
     expect(reading('bmsChargeVoltageV').value).toBe(80);
     expect(reading('bmsMinCellVoltageV').value).toBe(4.05);
