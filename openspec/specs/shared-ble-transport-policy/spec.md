@@ -17,8 +17,8 @@ All selected native backends SHALL use one shared policy for advertisement eligi
 
 #### Scenario: Platform payload constraints
 
-- **WHEN** a host reports a 20-byte safe payload or a larger negotiated payload
-- **THEN** shared segmentation respects that ceiling and the 244-byte maximum without requiring an increased MTU or overriding a platform safety restriction
+- **WHEN** a host reports a smaller payload, a 20-byte payload or a larger negotiated payload
+- **THEN** shared segmentation respects that ceiling and a 20-byte maximum for every outgoing write in either mode without requiring an increased MTU or overriding a platform safety restriction
 
 ### Requirement: Atomic bounded write admission
 
@@ -78,7 +78,7 @@ Apple and Android SHALL select the shared policy through their existing binding 
 
 ### Requirement: Negotiated Android payload capacity
 
-Android SHALL request its maximum supported ATT MTU before publishing write capabilities, independently of the shared 244-byte outgoing segmentation maximum. Payload capacity SHALL derive from the confirmed MTU. Rejected or failed negotiation SHALL retain default-MTU operation. Setup SHALL remain connection-qualified and bounded by the existing overall deadline.
+Android SHALL request its maximum supported ATT MTU before publishing write capabilities, independently of the shared outgoing segmentation maximum. Payload capacity SHALL derive from the confirmed MTU. Rejected or failed negotiation SHALL retain default-MTU operation. Setup SHALL remain connection-qualified and bounded by the existing overall deadline.
 
 #### Scenario: Successful negotiation
 

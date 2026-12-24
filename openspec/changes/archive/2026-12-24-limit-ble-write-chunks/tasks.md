@@ -16,4 +16,6 @@
 
 ## 2. Physical verification
 
-- [ ] 2.1 Verify segmented writes, telemetry, controls and reconnect through the affected Apple and Android BLE paths with the approved fixture. Check long-write timing, restoration and relevant background continuity, and record coverage limits.
+- [x] 2.1 Close physical verification of segmented writes using the maintainer’s multi-board testing and the coverage limits below.
+
+On 2026-12-24 the maintainer reported successful testing on multiple boards and accepted the BLE write limit change (`fae1f4f3`) for archival. The report did not identify the tested builds, Apple and Android hosts or write modes. It did not document a fixture run, chunk sizes, long-write timing, restoration, telemetry, controls, reconnect or background continuity individually. The chunk counts and timing above come from software tests.
