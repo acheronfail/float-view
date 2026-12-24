@@ -289,7 +289,7 @@ The backends SHALL retain audited VESC and Refloat profiles and permit validated
 
 ### Requirement: Route-correct telemetry lifecycle
 
-The backend SHALL serialize discovery and telemetry requests on the VESC stream, start polling only after the selected route and compatibility family are complete, and repeat route validation and layout negotiation after reconnect before resuming samples. Saved mode SHALL feed the durable session pipeline. Guest mode SHALL provide bounded live samples without ride history. Diagnostic capture is independent of tracking mode.
+The backend SHALL serialize discovery and telemetry requests except for the auxiliary scan overlap in vesc-bms-telemetry, start polling only after the selected route and compatibility family are complete, and repeat route validation and layout negotiation after reconnect before resuming samples. Saved mode SHALL feed the durable session pipeline. Guest mode SHALL provide bounded live samples without ride history. Diagnostic capture is independent of tracking mode.
 
 #### Scenario: Direct saved telemetry
 

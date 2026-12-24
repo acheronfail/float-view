@@ -252,7 +252,7 @@ The canonical shared schemas SHALL durably store every stable numeric telemetry 
 
 ### Requirement: Process-owned detailed polling survives frontend disposal
 
-Detailed realtime polling, the one-second compact due time, normalization, and durable commits SHALL remain in the shared service when the WebView is absent or recreated. The shared connection owner SHALL retain one in-flight request and no separate telemetry work queue. Background and reconnect behavior SHALL follow the existing platform lifecycle rules and prevent stale responses or a replacement controller from contributing detailed samples or events to an active session.
+Detailed realtime polling, the one-second compact due time, normalization, and durable commits SHALL remain in the shared service when the WebView is absent or recreated. The shared owner SHALL follow vesc-bms-telemetry scheduling with no separate telemetry queue. Background and reconnect behavior SHALL follow the existing platform lifecycle rules and prevent stale responses or a replacement controller from contributing detailed samples or events to an active session.
 
 #### Scenario: WebView replacement
 

@@ -184,7 +184,7 @@ The backend SHALL request `COMM_BMS_GET_VALUES = 96` on the selected BMS route a
 
 ### Requirement: Serialized subordinate BMS polling
 
-All discovery and polling commands SHALL use one connection-wide bounded VESC request scheduler with at most one request in flight and explicit expected-response context. Controller identification and due Refloat telemetry SHALL have priority over auxiliary discovery and normally one-hertz BMS polling.
+All discovery and polling commands SHALL use one connection-wide bounded VESC request scheduler with explicit expected-response context. While awaiting an auxiliary CAN scan after activation, it SHALL admit one direct Refloat telemetry or lighting observation at a time. All other pairs SHALL remain serialized. Controller identification and due Refloat telemetry SHALL have priority over auxiliary discovery and normally one-hertz BMS polling.
 
 #### Scenario: Riding telemetry is due
 
@@ -211,6 +211,12 @@ All discovery and polling commands SHALL use one connection-wide bounded VESC re
 - **WHEN** a selected direct or CAN BMS reaches three consecutive failed reads
 - **THEN** the next delay is two seconds and doubles after each further failure, capped at 30 seconds, with a single pending retry
 - **AND** a valid response or a new generation resets the delay
+
+#### Scenario: A scan takes several poll intervals
+
+- **WHEN** an auxiliary scan is outstanding and direct telemetry becomes due behind a queued configuration request
+- **THEN** direct observations continue during discovery and the configuration request waits for both outstanding replies or their deadlines
+- **AND** forwarded reads, controls, configuration transactions, other discovery and duplicate observations cannot join the scan
 
 ### Requirement: Standalone direct BMS polling lifecycle
 

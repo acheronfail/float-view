@@ -501,7 +501,7 @@ Software conformance SHALL exercise complete detailed telemetry for every retain
 #### Scenario: Slow compact polling
 
 - **WHEN** a dynamic package is configured to expose slow compact values
-- **THEN** conformance verifies one route-correct detail-level-4 command 10 becomes due each second, never overlaps the one in-flight request, does not retry immediately after timeout, and merges into later realtime samples with its own `slowObservedAt`
+- **THEN** conformance verifies one route-correct detail-level-4 command 10 becomes due each second, overlaps only an eligible auxiliary scan, does not retry immediately after timeout, and merges into later realtime samples with its own `slowObservedAt`
 
 ### Requirement: Detailed persistence and contract coverage
 
