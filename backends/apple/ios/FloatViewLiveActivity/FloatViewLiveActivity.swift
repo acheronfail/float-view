@@ -100,7 +100,21 @@ private struct RideSummary: View {
 
   var body: some View {
     Group {
-      if typeSize >= .xxLarge {
+      if let control = state.control, !stale, control.confirming {
+        VStack(spacing: 8) {
+          Label("Disable Refloat?", systemImage: "exclamationmark.triangle.fill")
+            .font(.headline)
+          Text("Balancing will be disabled.\nKeep the board disengaged.")
+            .font(.subheadline)
+            .multilineTextAlignment(.center)
+          HStack(spacing: 12) {
+            actionButton("Cancel", token: control.token, color: .primary, cancel: true)
+            actionButton("Confirm", token: control.token, color: RideActivityPalette.warning(for: colorScheme))
+              .accessibilityLabel("Confirm disabling Refloat balancing")
+          }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.large)
+      } else if typeSize >= .xxLarge {
         grid
       } else {
         ViewThatFits(in: .horizontal) {
@@ -154,7 +168,45 @@ private struct RideSummary: View {
     FootpadIndicator(state: state, stale: stale).frame(width: 24, height: 14)
   }
 
+  private func actionButton(_ label: String, token: UUID, color: Color, cancel: Bool = false) -> some View {
+    Button(intent: RefloatActivityIntent(token: token, cancel: cancel)) {
+      Text(label)
+        .font(.subheadline.bold())
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        .foregroundStyle(color)
+        .padding(.horizontal, 12)
+        .frame(minHeight: 32)
+        .background(color.opacity(0.14), in: Capsule())
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+    }
+    .buttonStyle(.plain)
+  }
+
+  @ViewBuilder
   private func load(showFootpads: Bool = false) -> some View {
+    if let control = state.control, !stale {
+      VStack(alignment: .leading, spacing: 0) {
+        HStack(spacing: 6) {
+          title("Refloat")
+          if showFootpads {
+            footpads
+          }
+        }
+        actionButton(
+          control.enable ? "Enable" : "Disable", token: control.token,
+          color: control.enable ? RideActivityPalette.active(for: colorScheme) : RideActivityPalette
+            .warning(for: colorScheme)
+        )
+        .accessibilityLabel(control.enable ? "Enable Refloat balancing" : "Disable Refloat balancing")
+      }
+      .fixedSize(horizontal: true, vertical: false)
+    } else {
+      loadReading(showFootpads: showFootpads)
+    }
+  }
+
+  private func loadReading(showFootpads: Bool) -> some View {
     VStack(alignment: .leading, spacing: 2) {
       HStack(spacing: 6) {
         title(state.status == nil ? "Load" : "Board")
@@ -303,14 +355,16 @@ private struct FootpadIndicator: View {
     static let preview = RideActivityAttributes(generation: 1)
 
     static func previewState(status: String? = nil, imperial: Bool = false,
-                             distanceMeters: Double = 12340) -> ContentState
+                             distanceMeters: Double = 12340, confirming: Bool = false) -> ContentState
     {
       ContentState(
         source: "duty", percentage: 42, distanceMeters: distanceMeters,
         batteryPercent: 67, batteryVoltage: 75.6,
         highestTemperatureC: 54, temperatureSource: "Motor",
         status: status, footpadLeft: "active", footpadRight: "active",
-        imperialDistance: imperial, imperialTemperature: imperial, observedAt: .now
+        imperialDistance: imperial, imperialTemperature: imperial, observedAt: .now,
+        control: status == "Stopped" || status == "Disabled"
+          ? .init(token: UUID(), enable: status == "Disabled", confirming: confirming) : nil
       )
     }
   }
@@ -320,6 +374,8 @@ private struct FootpadIndicator: View {
   } contentStates: {
     RideActivityAttributes.previewState()
     RideActivityAttributes.previewState(status: "Stopped")
+    RideActivityAttributes.previewState(status: "Stopped", confirming: true)
+    RideActivityAttributes.previewState(status: "Disabled")
     RideActivityAttributes.previewState(imperial: true)
     RideActivityAttributes.ContentState(
       footpadLeft: "neutral", footpadRight: "neutral", imperial: false
@@ -330,6 +386,8 @@ private struct FootpadIndicator: View {
     FloatViewLiveActivity()
   } contentStates: {
     RideActivityAttributes.previewState()
+    RideActivityAttributes.previewState(status: "Stopped")
+    RideActivityAttributes.previewState(status: "Disabled")
   }
 
   #Preview("Light · riding, stopped, stale and large text") {

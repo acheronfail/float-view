@@ -21,9 +21,21 @@ struct RideActivityAttributes: ActivityAttributes {
     /// iOS 26 may report the wallpaper's appearance to widgets instead of the
     /// system setting. The native host supplies its resolved app appearance.
     var isDark: Bool? = nil
+    var control: Control? = nil
 
-    var usesImperialDistance: Bool { imperialDistance ?? imperial ?? false }
-    var usesImperialTemperature: Bool { imperialTemperature ?? imperial ?? false }
+    struct Control: Codable, Hashable {
+      let token: UUID
+      let enable: Bool
+      let confirming: Bool
+    }
+
+    var usesImperialDistance: Bool {
+      imperialDistance ?? imperial ?? false
+    }
+
+    var usesImperialTemperature: Bool {
+      imperialTemperature ?? imperial ?? false
+    }
 
     var isReconnecting: Bool {
       status == "Reconnecting"

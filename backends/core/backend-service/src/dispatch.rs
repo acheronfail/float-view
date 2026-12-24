@@ -1028,6 +1028,12 @@ impl BackendService {
         self.arm_timer(crate::policy::Timer::Request(id), timeout, None)?;
         Ok((id, Dispatch::Pending(receiver, timeout)))
     }
+    pub(crate) fn board_request_pending(&self) -> bool {
+        self.pending
+            .values()
+            .any(|p| p.kind.board_timeout_ms().is_some())
+    }
+
     fn kernel_request(
         &mut self,
         owner: u64,
@@ -1042,11 +1048,7 @@ impl BackendService {
         }
         let context = self.operation_context(&command);
         let timeout = kind.board_timeout_ms().ok_or(Failure::Internal)?;
-        if self
-            .pending
-            .values()
-            .any(|p| p.kind.board_timeout_ms().is_some())
-        {
+        if self.board_request_pending() {
             if let Some(mut context) = context {
                 if let Some((&id, pending)) = self
                     .pending

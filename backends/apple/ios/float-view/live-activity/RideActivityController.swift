@@ -9,6 +9,10 @@ final class RideActivityController: @unchecked Sendable {
   private static let logger = Logger(subsystem: "fail.acheron.floatview", category: "LiveActivity")
   private let lock = NSLock()
   private var latest: LiveActivityState?
+  private var interaction = LiveActivityInteraction()
+  @MainActor weak var service: SharedService?
+  @MainActor private var refreshing: CheckedContinuation<Void, Never>?
+  @MainActor private var handlingTap = false
   private var worker: Task<Void, Never>?
   private var timer: Task<Void, Never>?
   private var reconnectTimer: Task<Void, Never>?
@@ -64,6 +68,9 @@ final class RideActivityController: @unchecked Sendable {
     let (events, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
     wake = continuation
     Self.current = self
+    RefloatActivityIntent.handle = { [weak self] token, cancel in
+      await self?.handleTap(token, cancel: cancel)
+    }
     if Self.showRequested {
       explicitlyRequested = true
       Self.showRequested = false
@@ -80,7 +87,10 @@ final class RideActivityController: @unchecked Sendable {
       }
       for await _ in events {
         guard let self, !Task.isCancelled else { return }
+        let completion = refreshing
+        refreshing = nil
         await reconcile()
+        completion?.resume()
       }
     }
     // Fallback for freshness deadlines, bounded retries and system appearance.
@@ -96,8 +106,36 @@ final class RideActivityController: @unchecked Sendable {
   }
 
   @MainActor
+  private func handleTap(_ token: UUID, cancel: Bool) async {
+    guard !handlingTap, let service, let activity, activity.activityState == .active,
+          lastContent?.control?.token == token,
+          let deadline = activity.content.staleDate, Date() < deadline else { return }
+    handlingTap = true
+    defer { handlingTap = false }
+    let action = lock.withLock {
+      interaction.tap(token: token, cancel: cancel, uptime: ProcessInfo.processInfo.systemUptime)
+    }
+    if let action {
+      await service.liveActivityTap(action)
+    }
+    // Keep the intent alive through the next serialized ActivityKit submission.
+    await withCheckedContinuation { continuation in
+      refreshing = continuation
+      wake.yield(())
+    }
+  }
+
+  @MainActor
   private func reconcile() async {
-    let state = snapshot()
+    let (state, control) = lock.withLock {
+      interaction.expire(at: ProcessInfo.processInfo.systemUptime)
+      let control = interaction.action.map {
+        RideActivityAttributes.ContentState.Control(
+          token: interaction.token, enable: $0.enabled, confirming: interaction.confirming
+        )
+      }
+      return (latest, control)
+    }
     lifecycle.receive(generation: state?.generation)
     if let current = activity, current.attributes.generation != state?.generation {
       await endActivity(current, reason: "connection_finished")
@@ -110,12 +148,15 @@ final class RideActivityController: @unchecked Sendable {
       releaseReconnectTask()
       let dismissed = current.activityState == .dismissed
       lifecycle.activityFinished(dismissed ? .dismissed : .ended)
+      lock.withLock { interaction.reset() }
+      wake.yield(())
       activityObserver?.cancel()
       activityObserver = nil
       activity = nil
       policy = LiveActivityUpdatePolicy()
       lastContent = nil
       Self.logger.info("activity_finished dismissed=\(dismissed, privacy: .public)")
+      return
     }
     if explicitlyRequested {
       lifecycle.show()
@@ -165,7 +206,7 @@ final class RideActivityController: @unchecked Sendable {
         status: state.status, footpadLeft: state.footpadLeft, footpadRight: state.footpadRight,
         imperialDistance: state.imperialDistance, imperialTemperature: state.imperialTemperature,
         observedAt: state.observedAt.map { Date(timeIntervalSince1970: Double($0) / 1000) },
-        isDark: isDark
+        isDark: isDark, control: control
       )
       let payload = ActivityContent(
         state: content,
@@ -183,8 +224,8 @@ final class RideActivityController: @unchecked Sendable {
       let now = Date()
       let uptime = ProcessInfo.processInfo.systemUptime
       if let current = activity {
-        let appearanceChanged = content.isDark != lastContent?.isDark
-        let reason = appearanceChanged ? LiveActivityUpdatePolicy.Reason.transition : baseline
+        let presentationChanged = content.isDark != lastContent?.isDark || content.control != lastContent?.control
+        let reason = presentationChanged ? LiveActivityUpdatePolicy.Reason.transition : baseline
           ? (content != lastContent ? LiveActivityUpdatePolicy.Reason.baseline : nil)
           : policy.reason(for: presentation, observedAt: content.observedAt, now: now, uptime: uptime)
         if let reason {
@@ -264,6 +305,7 @@ final class RideActivityController: @unchecked Sendable {
   @MainActor
   private func endActivity(_ current: Activity<RideActivityAttributes>, reason: String) async {
     guard activity?.id == current.id else { return }
+    lock.withLock { interaction.reset() }
     // Detach before awaiting so expiry and the serial worker cannot end it twice.
     activity = nil
     activityObserver?.cancel()
@@ -293,7 +335,11 @@ final class RideActivityController: @unchecked Sendable {
   }
 
   func receive(_ state: LiveActivityState?) {
-    lock.withLock { latest = state }
+    lock.withLock {
+      latest = state
+      // Observe every eligibility transition, even if the renderer coalesces it.
+      interaction.receive(state?.packageAction)
+    }
     wake.yield(())
   }
 

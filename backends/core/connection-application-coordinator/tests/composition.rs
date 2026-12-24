@@ -1226,6 +1226,32 @@ fn beta_fresh_inactive_alert_authority_allows_guarded_submissions() {
 }
 
 #[test]
+fn queued_package_disable_cannot_follow_a_riding_sample() {
+    let mut coordinator = ready_beta();
+    let generation = coordinator.snapshot().generation;
+    coordinator
+        .apply(Command::Refresh {
+            generation,
+            now_ms: 1070,
+        })
+        .unwrap();
+    coordinator
+        .apply(Command::SetControl {
+            generation,
+            control: BooleanControl::Package,
+            enabled: false,
+            now_ms: 1071,
+        })
+        .unwrap();
+    assert!(coordinator.snapshot().mutations.pending.is_some());
+    let effects = receive(&mut coordinator, selectable_riding_payload(), 1072);
+    assert!(!effects.iter().any(|effect| matches!(effect,
+        Effect::Write(request) if matches!(request.context,
+            float_view_vesc_request_scheduler::RequestContext::RefloatControl(_)))));
+    assert_eq!(coordinator.snapshot().mutations.pending, None);
+}
+
+#[test]
 fn beta_queued_mutations_recheck_timeout_authority_at_dispatch() {
     for failure in ["active", "malformed", "timeout", "expired", "healthy"] {
         for operation in [

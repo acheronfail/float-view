@@ -78,6 +78,9 @@ pub enum Fact {
     },
     Clock {},
     StopRequested {},
+    LiveActivityTap {
+        action: crate::live_activity::PackageAction,
+    },
     Bluetooth {
         radio: Radio,
         scan: Permission,

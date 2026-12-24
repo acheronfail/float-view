@@ -111,6 +111,17 @@ public final class SharedService: @unchecked Sendable {
     }
   }
 
+  func liveActivityTap(_ action: LiveActivityState.PackageAction) async {
+    await withCheckedContinuation { completion in
+      enqueue(completion: completion) { service in
+        service.fact([
+          "fact": "live_activity_tap",
+          "action": ["generation": action.generation, "enabled": action.enabled] as [String: Any],
+        ])
+      }
+    }
+  }
+
   public func setForeground(_ foreground: Bool) {
     callbackLock.withLock { self.foreground = foreground }
   }
@@ -171,7 +182,9 @@ public final class SharedService: @unchecked Sendable {
     }
   }
 
-  private func enqueue(generation: BluetoothConnection? = nil, _ action: @escaping @Sendable (SharedService) -> Void) {
+  private func enqueue(generation: BluetoothConnection? = nil, completion: CheckedContinuation<Void, Never>? = nil,
+                       _ action: @escaping @Sendable (SharedService) -> Void)
+  {
     guard admission.wait(timeout: .now()) == .success else {
       callbackLock.withLock {
         diagnosticOverflows = min(1_000_000, diagnosticOverflows + 1)
@@ -179,6 +192,7 @@ public final class SharedService: @unchecked Sendable {
           overflow = generation
         }
       }
+      completion?.resume()
       return
     }
     let enqueuedAt = DispatchTime.now().uptimeNanoseconds
@@ -187,6 +201,7 @@ public final class SharedService: @unchecked Sendable {
       defer {
         callbackLock.withLock { queuedCallbacks -= 1 }
         admission.signal()
+        completion?.resume()
       }
       guard !stopped else { return }
       diagnosticCallbacks = min(1_000_000, diagnosticCallbacks + 1)
@@ -198,12 +213,11 @@ public final class SharedService: @unchecked Sendable {
 
   private func tick() {
     guard !stopped else { return }
-    if let generation = callbackLock.withLock({ let value = overflow; overflow = nil; return value }) {
-      if generation
-        .lifetime == lifetime
-      {
-        fact(["fact": "link", "generation": generation.generation, "state": "failed"])
-      }
+    if let generation = callbackLock.withLock({ let value = overflow; overflow = nil; return value }),
+       generation
+         .lifetime == lifetime
+    {
+      fact(["fact": "link", "generation": generation.generation, "state": "failed"])
     }
     let cleanup = callbackLock.withLock { () -> (Bool?, Set<UInt64>) in
       let result = (foreground, completedPresentations)
@@ -238,7 +252,8 @@ public final class SharedService: @unchecked Sendable {
       #endif
       let failures = diagnosticFailures
       diagnosticFailures = 0
-      fact(["fact": "native_diagnostics", "platform": platform,
+      fact(["fact": "native_diagnostics",
+            "platform": platform,
             "os_version": "\(ProcessInfo.processInfo.operatingSystemVersion.majorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.minorVersion).\(ProcessInfo.processInfo.operatingSystemVersion.patchVersion)",
             "callbacks": diagnosticCallbacks, "max_queue_delay_ms": min(86_400_000, diagnosticQueueDelay),
             "max_queue_depth": min(64, diagnosticQueueDepth), "overflows": overflows,

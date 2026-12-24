@@ -75,6 +75,7 @@ final class AppBackend: ObservableObject {
         Task { @MainActor [weak self] in self?.themePreference = preference }
       }
       self.service = service
+      rideActivity.service = service
       activateFrontend()
     } catch {
       preparedService?.shutdown()

@@ -1923,6 +1923,17 @@ impl ConnectionApplicationCoordinator {
                             .pending_control_requires_inactive_imu_timeout(),
                         _ => false,
                     };
+                    // A telemetry reply can confirm a queued action or report
+                    // riding between admission and the first chance to write.
+                    let invalid_control =
+                        matches!(
+                            request.context,
+                            scheduler::RequestContext::RefloatControl(_)
+                        ) && self.mutations.snapshot().pending.is_none_or(|token| {
+                            token.kind == mutation::PendingKind::Package
+                                && self.telemetry.snapshot().previous_ride_state
+                                    != telemetry::RideState::Idle
+                        });
                     let invalid_diameter = matches!(
                         request.context,
                         scheduler::RequestContext::WheelDiameter {
@@ -1967,7 +1978,8 @@ impl ConnectionApplicationCoordinator {
                     if stale_current_mode {
                         self.configuration.set_current_mode_allowed(false);
                     }
-                    if invalid_diameter
+                    if invalid_control
+                        || invalid_diameter
                         || unverified_mutation
                         || unverified_control
                         || unverified_configuration_write

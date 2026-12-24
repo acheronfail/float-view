@@ -456,6 +456,19 @@ impl BackendService {
                 self.apply_speech_fact(fact)
             }
             Fact::Clock {} => {}
+            Fact::LiveActivityTap { action } => {
+                if self.live_activity().and_then(|state| state.package_action) == Some(action) {
+                    // No WebView waiter. The service owns the deadline and publishes
+                    // pending and confirmed states through the usual activity effect.
+                    let _ = self.dispatch(
+                        0,
+                        crate::operations::Operation::SetControl {
+                            control: "package".into(),
+                            enabled: action.enabled,
+                        },
+                    );
+                }
+            }
             Fact::StopRequested {} => {
                 self.cancel_auto_connect();
                 self.disconnect("native_stop_requested")?;
@@ -2730,6 +2743,9 @@ mod tests {
             panic!("calibration read did not complete");
         }
         fn riding_sample(&mut self, now_ms: u64) {
+            self.legacy_sample(now_ms, None);
+        }
+        fn legacy_sample(&mut self, now_ms: u64, state: Option<u8>) {
             let generation = self.service.runtime.snapshot().application.generation;
             if self
                 .service
@@ -2787,19 +2803,30 @@ mod tests {
                 .unwrap()["frameHex"]
                 .as_str()
                 .unwrap();
-            let bytes = (0..hex.len())
+            let bytes: Vec<u8> = (0..hex.len())
                 .step_by(2)
                 .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
                 .collect();
             let generation = self.service.runtime.snapshot().application.generation;
-            self.service
-                .runtime_command(Command::ReceiveBytes {
+            let observed_at_epoch_ms = 1_700_000_000_000 + now_ms as i64;
+            let command = if let Some(state) = state {
+                let mut payload = bytes[2..2 + usize::from(bytes[1])].to_vec();
+                payload[10] = state;
+                Command::Application(c::Command::Receive {
+                    generation,
+                    payload,
+                    now_ms,
+                    observed_at_epoch_ms,
+                })
+            } else {
+                Command::ReceiveBytes {
                     generation,
                     bytes,
                     now_ms,
-                    observed_at_epoch_ms: 1_700_000_000_000 + now_ms as i64,
-                })
-                .unwrap();
+                    observed_at_epoch_ms,
+                }
+            };
+            self.service.runtime_command(command).unwrap();
             self.service.changed().unwrap();
         }
         fn identify(&mut self) {
@@ -3267,6 +3294,74 @@ mod tests {
     }
 
     #[test]
+    fn live_activity_taps_bind_direction_generation_and_fresh_telemetry() {
+        // Refloat 1.0 state codes for startup, riding, ready and disabled.
+        for state in [0, 1] {
+            let mut t = Test::new();
+            t.activate(false);
+            t.fact(Fact::Clock {}, 100).unwrap();
+            t.legacy_sample(100, Some(state));
+            assert!(t.service.live_activity().unwrap().package_action.is_none());
+        }
+        for (state, enabled) in [(14, false), (15, true)] {
+            let mut t = Test::new();
+            t.activate(false);
+            t.fact(Fact::Foreground { foreground: false }, 100).unwrap();
+            t.legacy_sample(100, Some(state));
+            let action = t.service.live_activity().unwrap().package_action.unwrap();
+            assert_eq!(action.enabled, enabled);
+            for wrong in [
+                crate::live_activity::PackageAction {
+                    enabled: !enabled,
+                    ..action
+                },
+                crate::live_activity::PackageAction {
+                    generation: action.generation + 1,
+                    ..action
+                },
+            ] {
+                t.fact(Fact::LiveActivityTap { action: wrong }, 101)
+                    .unwrap();
+                assert!(!t.service.board_request_pending());
+            }
+            t.fact(Fact::LiveActivityTap { action }, 102).unwrap();
+            assert!(t.service.board_request_pending());
+            let pending = t.service.live_activity().unwrap();
+            assert_eq!(pending.package_action, None);
+            assert_eq!(
+                pending.status.as_deref(),
+                Some(if enabled { "Disabled" } else { "Stopped" })
+            );
+            t.fact(Fact::LiveActivityTap { action }, 103).unwrap();
+            assert_eq!(t.service.pending.len(), 1);
+            let snapshot = t.service.runtime.snapshot().application;
+            if let Some(request) = snapshot.scheduler.in_flight.first() {
+                assert_eq!(request.expected_response.command, 62);
+                t.service
+                    .runtime_command(Command::Application(c::Command::Receive {
+                        generation: snapshot.generation,
+                        payload: vec![62],
+                        now_ms: 104,
+                        observed_at_epoch_ms: 1_700_000_000_104,
+                    }))
+                    .unwrap();
+            }
+            t.legacy_sample(1200, Some(if enabled { 14 } else { 15 }));
+            assert!(!t.service.board_request_pending());
+            let confirmed = t.service.live_activity().unwrap();
+            assert_eq!(confirmed.package_action.unwrap().enabled, !enabled);
+        }
+        let mut t = Test::new();
+        t.activate(false);
+        t.fact(Fact::Clock {}, 100).unwrap();
+        t.legacy_sample(100, Some(14));
+        let action = t.service.live_activity().unwrap().package_action.unwrap();
+        t.fact(Fact::LiveActivityTap { action }, 15_100).unwrap();
+        assert!(!t.service.board_request_pending());
+        assert!(t.service.live_activity().unwrap().package_action.is_none());
+    }
+
+    #[test]
     fn live_activity_tracks_ready_boards_coalesces_telemetry_and_ends_on_disconnect() {
         #[allow(dead_code)]
         mod samples {
@@ -3374,6 +3469,7 @@ mod tests {
             assert_eq!(reconnecting.generation, generation);
             assert_eq!(reconnecting.status.as_deref(), Some("Reconnecting"));
             assert_eq!(reconnecting.observed_at, None);
+            assert_eq!(reconnecting.package_action, None);
             assert_eq!(reconnecting.percentage, None);
             assert_eq!(reconnecting.battery_voltage, None);
             assert_eq!(

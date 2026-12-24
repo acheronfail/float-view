@@ -1,13 +1,24 @@
 //! Small native presentation projection. No transport or ActivityKit ownership.
 use crate::{BackendService, battery_estimator::UnavailableReason, os::LinkState};
-use float_view_application_runtime::coordinator::Phase;
-use float_view_application_runtime::telemetry::{FootpadState, PackageState};
+use float_view_application_runtime::coordinator::{Phase, Snapshot};
+use float_view_application_runtime::telemetry::{
+    FootpadState, NormalizedSample, PackageMode, PackageState, RideState,
+};
 use float_view_product_store::UnitPreference;
 use serde::{Deserialize, Serialize};
+
+/// The transport generation changes even if the same activity survives reconnect.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackageAction {
+    pub generation: u64,
+    pub enabled: bool,
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LiveActivity {
     pub generation: u64,
+    pub package_action: Option<PackageAction>,
     pub observed_at: Option<i64>,
     pub source: Option<String>,
     pub percentage: Option<f64>,
@@ -83,6 +94,46 @@ fn highest_temperature(values: [Option<f64>; 5]) -> (Option<&'static str>, Optio
 }
 
 impl BackendService {
+    fn package_action(
+        &self,
+        generation: u64,
+        runtime: &Snapshot,
+        sample: &NormalizedSample,
+    ) -> Option<PackageAction> {
+        let enabled = match sample.package_state? {
+            PackageState::Ready => false,
+            PackageState::Disabled => true,
+            _ => return None,
+        };
+        let controls = runtime.mutations.controls.as_ref()?;
+        // Allow one idle poll plus delivery time, bounded by the activity stale date.
+        let max_age = runtime
+            .telemetry
+            .polling_interval_ms?
+            .saturating_add(1_000)
+            .min(15_000);
+        let age = self
+            .policy
+            .exchange
+            .epoch
+            .checked_sub(sample.observed_at_epoch_ms)?;
+        (age >= 0
+            && (age as u64) < max_age
+            && sample.ride_state == RideState::Idle
+            && sample.package_mode == Some(PackageMode::Normal)
+            && controls.writable
+            && controls.package_enabled == Some(!enabled)
+            && controls.flywheel_enabled == Some(false)
+            && (!controls.imu_timeout_available || sample.imu_timeout_active == Some(false))
+            && runtime.mutations.last_telemetry_sequence == Some(sample.sequence)
+            && runtime.mutations.pending.is_none()
+            && !self.board_request_pending())
+        .then_some(PackageAction {
+            generation,
+            enabled,
+        })
+    }
+
     pub(crate) fn live_activity(&self) -> Option<LiveActivity> {
         let active = self.policy.active.as_ref()?;
         let units = self.policy.settings.unit_preferences;
@@ -98,6 +149,7 @@ impl BackendService {
             // Never present retained telemetry as current while reconnecting.
             return Some(LiveActivity {
                 generation,
+                package_action: None,
                 observed_at: None,
                 source: None,
                 percentage: None,
@@ -145,6 +197,8 @@ impl BackendService {
             sample.and_then(|s| s.speed_kph),
         );
         Some(LiveActivity {
+            package_action: sample
+                .and_then(|s| self.package_action(active.generation, &runtime, s)),
             status: status(sample.and_then(|s| s.package_state)),
             footpad_left,
             footpad_right,
