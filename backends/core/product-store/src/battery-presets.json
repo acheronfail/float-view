@@ -140,6 +140,16 @@
     "nominalCapacityAh": 2.8
   },
   {
+    "id": "indy-speed-control-32s1p-linkdata-65p",
+    "label": "32s1p (Linkdata 65P)",
+    "manufacturer": "Indy Speed Control",
+    "cellLabel": "Linkdata 65P",
+    "seriesCount": 32,
+    "parallelCount": 1,
+    "batteryCellProfileId": "linkdata-65p",
+    "nominalCapacityAh": 6.5
+  },
+  {
     "id": "indy-speed-control-32s1p-reliance-rs50",
     "label": "32s1p (Reliance RS50)",
     "manufacturer": "Indy Speed Control",
