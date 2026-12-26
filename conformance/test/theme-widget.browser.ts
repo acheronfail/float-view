@@ -118,6 +118,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.getByRole('toolbar', { name: 'Edit dashboard' }).waitFor();
       assert.equal(updates, 2);
       await page.getByRole('button', { name: /^Configure Light \/ dark mode/ }).click();
+      await page.getByLabel('Content', { exact: true }).selectOption('action:currentTune');
+      await page.getByLabel('Widget preview', { exact: true }).getByText('My Tune', { exact: true }).waitFor();
       await page.getByLabel('Content', { exact: true }).selectOption('action:themeToggle');
       assert.equal(updates, 2);
       await page.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -165,6 +167,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.waitForTimeout(700);
       await page.mouse.up();
       await custom.getByRole('button', { name: 'Add widget', exact: true }).click();
+      const tuneExample = page
+        .getByRole('button', { name: 'Current Tune', exact: true })
+        .getByText('My Tune', { exact: true });
+      await tuneExample.waitFor();
+      assert.ok(await tuneExample.evaluate((el) => el.scrollWidth <= el.clientWidth));
       await page.getByRole('searchbox', { name: 'Search widgets', exact: true }).fill('theme');
       await page
         .getByRole('dialog', { name: 'Add widget', exact: true })

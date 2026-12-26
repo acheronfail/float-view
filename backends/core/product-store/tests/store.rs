@@ -1216,13 +1216,13 @@ fn live_widget_slots_are_validated_and_persisted() {
 }
 
 #[test]
-fn net_consumption_selections_survive_reopen() {
+fn net_consumption_and_current_tune_slots_survive_reopen() {
     let root = Root::new();
     let mut store = root.open();
     let slots = serde_json::json!([
         "wattHoursNetWh",
         "ampHoursNetAh",
-        "empty",
+        "currentTune",
         "powerW",
         "distanceM"
     ]);

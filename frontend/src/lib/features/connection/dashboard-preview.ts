@@ -29,6 +29,7 @@ export type DashboardConnection = Pick<
 >;
 
 // Deliberately fixed: these examples never enter authoritative backend state.
+export const previewTuneLabel = 'My Tune';
 export const previewNowMs = Date.UTC(2026, 0, 1, 12);
 export const previewLocation: LiveLocation = {
   altitudeM: 128,

@@ -7,8 +7,9 @@ describe('dashboard composition', () => {
     expect(validCustomDashboard(dashboard)).toBe(true);
     expect(dashboard.widgets.filter((w) => w.kind === 'reading' && w.field === 'motorCurrentA')).toHaveLength(2);
     expect(new Set(dashboard.widgets.map((w) => w.id)).size).toBe(dashboard.widgets.length);
-    const themeDashboard = defaultDashboard(['themeToggle', 'empty', 'empty', 'empty', 'empty']);
+    const themeDashboard = defaultDashboard(['themeToggle', 'currentTune', 'empty', 'empty', 'empty']);
     expect(validCustomDashboard(themeDashboard)).toBe(true);
+    expect(themeDashboard.widgets[1]).toMatchObject({ kind: 'action', action: 'currentTune' });
     expect(themeDashboard.widgets[0]).toMatchObject({ kind: 'action', action: 'themeToggle' });
   });
   it('previews the same bounded cell footprints and gaps used by the dashboard', () => {

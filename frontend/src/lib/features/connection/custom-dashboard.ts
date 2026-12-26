@@ -45,8 +45,8 @@ export function defaultDashboard(slots: LiveWidgetSlots): CustomDashboard {
     field === 'empty'
       ? []
       : [
-          field === 'themeToggle'
-            ? { id: `slot-${i}`, size: 'compact', kind: 'action', action: 'themeToggle' }
+          field === 'themeToggle' || field === 'currentTune'
+            ? { id: `slot-${i}`, size: 'compact', kind: 'action', action: field }
             : isLighting(field)
               ? { id: `slot-${i}`, size: 'compact', kind: 'control', control: field }
               : { id: `slot-${i}`, size: 'compact', kind: 'reading', field, presentation: 'number' },

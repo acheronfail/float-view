@@ -38,6 +38,7 @@
     "empty": {"name": "Empty", "label": "Hold to set", "unit": "", "digits": 0},
     "headlights": {"control": true, "name": "Headlights", "label": "Headlights", "unit": "", "digits": 0},
     "leds": {"control": true, "name": "LEDs", "label": "LEDs", "unit": "", "digits": 0},
+    "currentTune": {"name": "Current Tune", "label": "Current Tune", "unit": "", "digits": 0},
     "themeToggle": {"name": "Light / dark mode", "label": "Appearance", "unit": "", "digits": 0}
   },
   "readings": {

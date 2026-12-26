@@ -6,6 +6,7 @@
   import { isLighting, lightingBox, exampleLightingBox } from './lighting';
   import ToggleIndicator from '$lib/ui/ToggleIndicator.svelte';
   import {
+    dashboardCatalog,
     liveWidgetFields,
     type BmsState,
     type LiveWidgetField,
@@ -163,6 +164,9 @@
             <span class="text-sm font-medium">{reading.name}</span>
             {#if field === 'empty'}
               <span class="text-sm text-muted">Hold to set</span>
+            {:else if field === 'currentTune'}
+              <span class="i-lucide-sliders-horizontal text-xl text-muted" aria-hidden="true"></span>
+              <span class="text-sm text-muted">{dashboardCatalog.actions.currentTune.description}</span>
             {:else if field === 'themeToggle'}
               <span class="i-lucide-sun-moon text-xl text-muted" aria-hidden="true"></span>
               <span class="text-sm text-muted">Toggle appearance</span>
@@ -184,7 +188,7 @@
             <span class="text-xs text-muted"
               >{selected === field
                 ? '✓ Selected'
-                : field === 'empty' || field === 'themeToggle' || lighting
+                : field === 'empty' || field === 'currentTune' || field === 'themeToggle' || lighting
                   ? '\u00a0'
                   : reading.value == null
                     ? 'Unavailable'

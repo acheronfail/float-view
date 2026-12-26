@@ -844,7 +844,7 @@ async function exerciseProductMethods(
           { id: 'net-ah', kind: 'reading', field: 'ampHoursNetAh', presentation: 'trend', size: 'compact' },
         ],
       },
-      liveWidgetSlots: ['themeToggle', 'bmsStateOfCharge', 'wattHoursNetWh', 'ampHoursNetAh', 'maxSpeedKph'],
+      liveWidgetSlots: ['themeToggle', 'bmsStateOfCharge', 'wattHoursNetWh', 'ampHoursNetAh', 'currentTune'],
     },
   });
   assert.deepEqual(

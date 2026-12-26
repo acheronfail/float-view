@@ -9,6 +9,8 @@
 
   let {
     centre,
+    tuneLabel,
+    onTunes,
     sessionId = null,
     sample,
 
@@ -17,6 +19,8 @@
     idPrefix = 'gauge',
   }: {
     centre?: Snippet;
+    tuneLabel?: string;
+    onTunes?: () => void;
     sessionId?: string | null;
     sample: LiveSample | null | undefined;
 
@@ -231,7 +235,7 @@
       </text>
     </svg>
     {#if liveBox}<div class="gauge-centre absolute top-[77.333333%] left-[32.8125%] w-[34.375%]">
-        {#if centre}{@render centre()}{:else}<LiveValueBox {sample} slot={4} />{/if}
+        {#if centre}{@render centre()}{:else}<LiveValueBox {sample} slot={4} {tuneLabel} {onTunes} />{/if}
       </div>{/if}
   </div>
   <MarkerCapture {sessionId} />

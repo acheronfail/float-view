@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit, type Locator } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
-import { liveWidgetFields, type DashboardWidget } from '../../frontend/src/lib/backend/contract.ts';
+import { dashboardReadings, type DashboardWidget } from '../../frontend/src/lib/backend/contract.ts';
 import { ConformanceClient } from '../src/client.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
@@ -178,9 +178,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             }
         }
       }
-      const fields = liveWidgetFields.filter(
-        (field) => field !== 'empty' && field !== 'headlights' && field !== 'leds' && field !== 'themeToggle'
-      );
+      const fields = dashboardReadings;
       await page.setViewportSize({ width: 390, height: 900 });
       for (let offset = 0; offset < fields.length; offset += 24) {
         await show(

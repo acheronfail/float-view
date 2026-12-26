@@ -5,6 +5,8 @@
   import type { Snippet } from 'svelte';
   import type { DashboardConnection } from './dashboard-preview';
   let {
+    tuneLabel,
+    onTunes,
     presentation,
     boxes,
     centre,
@@ -13,6 +15,8 @@
     nowMs,
     activity = null,
   }: {
+    tuneLabel?: string;
+    onTunes?: () => void;
     presentation?: DashboardConnection;
     boxes?: Snippet;
     centre?: Snippet;
@@ -52,7 +56,7 @@
         class:opacity-45={dimmed}
         class="live-numbers motion-feedback min-h-0 transition-opacity motion-reduce:transition-none"
       >
-        {#if boxes}{@render boxes()}{:else}<WidgetNumbers {sample} />{/if}
+        {#if boxes}{@render boxes()}{:else}<WidgetNumbers {sample} {tuneLabel} {onTunes} />{/if}
       </div>
 
       <div
@@ -64,6 +68,8 @@
           {sample}
           units={units.speed}
           {centre}
+          {tuneLabel}
+          {onTunes}
         />
       </div>
 

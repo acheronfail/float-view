@@ -20,7 +20,7 @@
   import { liveValue, liveValueColor, liveValueText } from './live-values';
   import { widgetTitle, readingBarGeometry } from './custom-dashboard';
   import type { LiveHistory } from './live-history';
-  import type { DashboardConnection, PreviewInteractions } from './dashboard-preview';
+  import { previewTuneLabel, type DashboardConnection, type PreviewInteractions } from './dashboard-preview';
 
   let {
     widget,
@@ -258,13 +258,18 @@
   {:else if widget.kind === 'action' && widget.action === 'themeToggle'}
     <WidgetThemeToggle preview={preview && !previewInteractions} />
   {:else if widget.kind === 'action' && widget.action === 'currentTune'}
+    {@const label = preview ? previewTuneLabel : tuneLabel}
     <PressButton
       disabled={preview || !onTunes}
       class="flex h-full min-h-11 w-full touch-pan-y flex-col items-center justify-center gap-0.5 rounded-lg px-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
       onactivate={() => onTunes?.()}
     >
       <span class="live-widget-title">Current Tune</span>
-      <span class="w-full truncate text-sm font-semibold text-accent" title={tuneLabel}>{tuneLabel}</span>
+      <span
+        class="w-full truncate text-sm font-semibold text-accent"
+        style:font-size={preview ? 'clamp(0.6875rem, 17cqw, 0.875rem)' : undefined}
+        title={label}>{label}</span
+      >
     </PressButton>
   {:else if widget.kind === 'action'}
     <WidgetRideMarker sessionId={connection.activeSession?.sessionId ?? null} {preview} />

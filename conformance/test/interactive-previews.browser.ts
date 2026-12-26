@@ -166,6 +166,16 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         0,
         'numeric short tap does not edit'
       );
+      await live.getByRole('button', { name: /^Choose value for box 5:/ }).press('Shift+Enter');
+      await distancePicker.getByRole('button', { name: 'Current Tune', exact: true }).tap();
+      await distancePicker.waitFor({ state: 'hidden' });
+      const tune = live.getByRole('button', { name: /^Current Tune:/ });
+      await tune.getByText('My Tune', { exact: true }).waitFor();
+      assert.equal(await tune.getAttribute('aria-disabled'), 'true');
+      await tune.evaluate((button) => (button as HTMLButtonElement).click());
+      assert.equal(await page.getByRole('dialog', { name: 'Tunes' }).count(), 0);
+      await hold(tune);
+      await distancePicker.getByRole('button', { name: 'Actual motor current', exact: true }).tap();
       await invalidPointers(headlights);
       assert.equal(await headlights.getAttribute('aria-checked'), 'false');
       await hold(headlights);

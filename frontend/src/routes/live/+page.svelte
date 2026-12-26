@@ -805,6 +805,12 @@
     appHeader.openMenu();
   }
 
+  function openTunesFromWidget() {
+    if (!tuneAvailable || refloatTunesOpen) return;
+    tunesFromWidget = true;
+    refloatTunesOpen = true;
+  }
+
   async function closeRefloatTunes() {
     unverifiedTune = !tuneLibrary?.hasVerifiedCurrent();
     refloatTunesOpen = false;
@@ -858,6 +864,8 @@
     {:else if view === 'normal'}
       <div use:motion.surface={'content'} class="h-full min-h-0 flex-1 overflow-hidden">
         <LiveView
+          tuneLabel={currentTune}
+          onTunes={tuneAvailable ? openTunesFromWidget : undefined}
           {activity}
           {nowMs}
           onconfigure={openBatteryConfigure}
@@ -874,12 +882,7 @@
           {activity}
           bind:this={customView}
           tuneLabel={currentTune}
-          onTunes={tuneAvailable
-            ? () => {
-                tunesFromWidget = true;
-                refloatTunesOpen = true;
-              }
-            : undefined}
+          onTunes={tuneAvailable ? openTunesFromWidget : undefined}
           {connection}
           {history}
           {nowMs}

@@ -1124,7 +1124,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
 }
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
-  test(`${name}: Current Tune opens the library and returns to Custom`, { timeout: 30000 }, async () => {
+  test(`${name}: Current Tune opens the library from normal and custom views`, { timeout: 30000 }, async () => {
     const initialRefloatTunes = ['Street', 'Trail', 'Cruise', 'Street copy'].map((name, index) => ({
       tuneId: 'preset-' + index,
       revision: 1,
@@ -1163,7 +1163,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         savedDeviceId,
         expectedRevision: profile.revision,
         patch: {
-          lastLiveView: 'custom',
+          lastLiveView: 'normal',
           customDashboard: {
             version: 1,
             widgets: [
@@ -1212,7 +1212,41 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
       await page.goto(`${endpoint.origin}/`);
-      const widget = page.getByRole('button', { name: /^Current Tune/i });
+      const normal = page.getByRole('region', { name: 'Live board widgets' });
+      const row = normal.locator('.live-value-button').first();
+      const centre = normal.locator('.gauge-centre .live-value-button');
+      const picker = page.getByRole('dialog', { name: 'Choose a value' });
+      for (const box of [row, centre]) {
+        await box.press('Shift+Enter');
+        await picker.getByRole('button', { name: 'Current Tune', exact: true }).tap();
+        await picker.waitFor({ state: 'hidden' });
+        await box.getByText('2 matches').waitFor();
+      }
+      await page.reload();
+      await row.getByText('2 matches').waitFor();
+      await centre.getByText('2 matches').waitFor();
+      await row.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 2 });
+      await row.dispatchEvent('pointerup', { button: 0, isPrimary: false, pointerId: 2 });
+      assert.equal(await page.getByRole('heading', { name: 'Tunes' }).count(), 0);
+      const bounds = (await row.boundingBox())!;
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.down();
+      await picker.waitFor();
+      await page.mouse.up();
+      await picker.getByRole('button', { name: 'Cancel' }).tap();
+      await row.tap();
+      const done = page.getByRole('button', { name: 'Done', exact: true });
+      await done.tap();
+      await row.getByText('2 matches').waitFor();
+      await centre.press('Enter');
+      await done.tap();
+      await centre.getByText('2 matches').waitFor();
+      assert.equal(requests.length, 0);
+      await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
+      await page.getByRole('button', { name: 'Custom View', exact: true }).tap();
+      const widget = page
+        .getByRole('region', { name: 'Custom dashboard' })
+        .getByRole('button', { name: /^Current Tune/i });
       await widget.getByText('2 matches').waitFor();
       await widget.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 2 });
       await widget.dispatchEvent('pointerup', { button: 0, isPrimary: false, pointerId: 2 });
