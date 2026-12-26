@@ -309,6 +309,11 @@ pub enum Completion {
         changed_fields: Option<Vec<String>>,
     },
     Tune(Tune),
+    TunePreview {
+        more: bool,
+        fields: Vec<ConfigurationField>,
+        values: BTreeMap<String, ConfigurationValue>,
+    },
     Tunes(TunePage),
     Sessions(SessionPage),
     Session(SessionSource),

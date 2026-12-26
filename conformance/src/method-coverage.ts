@@ -48,6 +48,8 @@ const scenarios = {
   'refloat.tune.list': 'productMethods',
   'refloat.tune.refresh': 'productMethods',
   'refloat.tune.get': 'productMethods',
+  'refloat.tune.preview': 'productMethods',
+  'refloat.tune.capture': 'productMethods',
   'refloat.tune.create': 'productMethods',
   'refloat.tune.update': 'productMethods',
   'refloat.tune.delete': 'productMethods',

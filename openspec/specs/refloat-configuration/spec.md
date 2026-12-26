@@ -422,7 +422,7 @@ Stable patches within each verified minor SHALL share Tunes across audited schem
 
 ### Requirement: Fresh saved-Tune capture
 
-Creating or updating a Tune from current board values SHALL require a fresh authoritative normal-mode current revision and reject stale or flywheel-temporary values. Complete typed portable values SHALL remain bounded and schema-validated. Family equivalence SHALL NOT relax revision, value or mode validation.
+Creating or updating a Tune from current board values SHALL require the latest authoritative normal-mode current revision, including eligible read-only startup settings, and reject stale or flywheel-temporary values. Complete typed portable values SHALL remain bounded and schema-validated. Family equivalence SHALL NOT relax revision, value or mode validation.
 
 #### Scenario: Stale source
 

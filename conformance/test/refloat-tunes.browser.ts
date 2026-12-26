@@ -37,18 +37,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         let creates = 0;
         let applies = 0;
         let updates = 0;
-        let changedBoardRead = false;
+        const configurationRequests: string[] = [];
         let changedHeadlightRead = false;
         let routeChanged = false;
         let manyDifferences = false;
-        const reads: Array<{ source: string; refresh?: boolean }> = [];
         await context.routeWebSocket('**/api/ws?*', (socket) => {
           const server = socket.connectToServer();
           server.onMessage((raw) => {
             const message = JSON.parse(String(raw));
-            if (changedBoardRead && message.result?.source === 'current' && message.result.values?.['leds.on']) {
-              message.result.values['leds.on'] = { type: 'boolean', value: true };
-            }
             if (changedHeadlightRead && message.result?.source === 'current') {
               message.result.values['leds.headlights_on'] = { type: 'boolean', value: false };
             }
@@ -95,10 +91,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           });
           socket.onMessage((raw) => {
             const request = JSON.parse(String(raw));
-            if (request.method === 'refloat.configuration.read') reads.push(request.params);
-            if (request.method === 'refloat.tune.create') creates++;
+            if (request.method.startsWith('refloat.configuration.') || request.method === 'refloat.tune.refresh')
+              configurationRequests.push(request.method);
+            if (request.method === 'refloat.tune.capture') {
+              if ('tuneId' in request.params) updates++;
+              else creates++;
+            }
             if (request.method === 'refloat.tune.apply') applies++;
-            if (request.method === 'refloat.tune.update') updates++;
             if (request.method === failMethod) {
               socket.send(
                 JSON.stringify({
@@ -132,28 +131,31 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await save.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 2 });
         await save.dispatchEvent('pointerup', { button: 0, isPrimary: false, pointerId: 2 });
         assert.equal(creates, 0);
-        for (const method of ['refloat.configuration.read', 'refloat.tune.create']) {
-          failMethod = method;
-          await save.tap();
-          await dialog.getByRole('alert').waitFor();
-          assert.equal(await dialog.getByRole('alert').textContent(), 'Preset test failure');
-          await page.waitForFunction(() =>
-            Array.from(document.querySelectorAll('[role="alertdialog"] button')).some(
-              (button) => button.textContent === 'Save tune' && !button.hasAttribute('disabled')
-            )
-          );
-          assert.equal(await dialog.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Base');
-        }
+        failMethod = 'refloat.tune.capture';
+        await save.tap();
+        await dialog.getByRole('alert').waitFor();
+        assert.equal(await dialog.getByRole('alert').textContent(), 'Preset test failure');
+        await page.waitForFunction(() =>
+          Array.from(document.querySelectorAll('[role="alertdialog"] button')).some(
+            (button) => button.textContent === 'Save tune' && !button.hasAttribute('disabled')
+          )
+        );
+        assert.equal(await dialog.getByRole('textbox', { name: 'Name', exact: true }).inputValue(), 'Base');
         failMethod = null;
         await save.focus();
         await page.keyboard.press('Enter');
         await dialog.waitFor({ state: 'hidden' });
         await page.getByRole('button', { name: /^Base.*Active/ }).waitFor();
         assert.equal(creates, 2, 'keyboard/touch activation duplicated a save');
-        assert.ok(reads.every((read) => read.source === 'current' && read.refresh === true));
+        assert.equal(configurationRequests.length, 0);
+        assert.equal(
+          (await client.request('state.get', {})).activeConnection?.refloatConfiguration?.availability,
+          'deferred'
+        );
         await page.reload();
         await page.getByRole('button', { name: /^Base.*Active/ }).waitFor();
 
+        await client.request('refloat.configuration.open', {});
         const current = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
         const listed = await client.request('refloat.tune.list', { identity: current.identity, limit: 50 });
         const base = await client.request('refloat.tune.get', { tuneId: listed.items[0]!.tuneId });
@@ -310,6 +312,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await applyDialog.waitFor({ state: 'hidden' });
         await page.getByRole('status').filter({ hasText: 'Cruise applied.' }).waitFor();
         assert.equal(applies, 4, 'an explicit retry must apply once');
+        configurationRequests.length = 0;
         await page.getByRole('button', { name: 'Options for Base', exact: true }).tap();
         await page.getByRole('button', { name: 'Overwrite', exact: true }).tap();
         const overwrite = page.getByRole('alertdialog', { name: 'Overwrite Base?', exact: true });
@@ -323,27 +326,26 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.getByRole('button', { name: 'Overwrite', exact: true }).tap();
         const confirmOverwrite = overwrite.getByRole('button', { name: 'Overwrite', exact: true });
         await overwrite.getByText('1 setting will change', { exact: true }).waitFor();
-        changedBoardRead = true;
+        await client.request('refloat.tune.refresh', {});
         await confirmOverwrite.tap();
-        await overwrite.getByRole('alert').filter({ hasText: 'Review the updated differences' }).waitFor();
-        await overwrite.getByText(/No differences\./).waitFor();
-        assert.equal(updates, 0, 'changed board values must be reviewed before saving');
+        await overwrite.getByRole('alert').filter({ hasText: 'refresh Tunes' }).waitFor();
+        assert.equal(updates, 1);
+        assert.deepEqual(await client.request('refloat.tune.get', { tuneId: base.tuneId }), base);
         await overwrite.getByRole('button', { name: 'Cancel', exact: true }).tap();
         await overwrite.waitFor({ state: 'hidden' });
-        changedBoardRead = false;
+        updates = 0;
+        await page.reload();
         await page.getByRole('button', { name: 'Options for Base', exact: true }).tap();
         await page.getByRole('button', { name: 'Overwrite', exact: true }).tap();
         await overwrite.getByText('1 setting will change', { exact: true }).waitFor();
         await confirmOverwrite.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 2 });
         await confirmOverwrite.dispatchEvent('pointerup', { button: 0, isPrimary: false, pointerId: 2 });
         assert.equal(updates, 0);
-        for (const method of ['refloat.configuration.read', 'refloat.tune.update']) {
-          failMethod = method;
-          await confirmOverwrite.tap();
-          await overwrite.getByRole('alert').waitFor();
-          assert.equal(await overwrite.getByRole('alert').textContent(), 'Preset test failure');
-          assert.deepEqual(await client.request('refloat.tune.get', { tuneId: base.tuneId }), base);
-        }
+        failMethod = 'refloat.tune.capture';
+        await confirmOverwrite.tap();
+        await overwrite.getByRole('alert').waitFor();
+        assert.equal(await overwrite.getByRole('alert').textContent(), 'Preset test failure');
+        assert.deepEqual(await client.request('refloat.tune.get', { tuneId: base.tuneId }), base);
         failMethod = null;
         await confirmOverwrite.focus();
         await page.keyboard.press('Enter');
@@ -356,6 +358,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.deepEqual(overwritten.identity, base.identity);
         assert.deepEqual(overwritten.values['leds.on'], { type: 'boolean', value: false });
         assert.equal(creates, 2, 'overwrite must not create a new tune');
+        assert.equal(configurationRequests.length, 0);
         assert.equal(updates, 2, 'one failed and one successful overwrite should be sent');
         assert.equal(applies, 4, 'overwriting a preset must not write to the board');
         const savedMessage = page.getByRole('status').filter({ hasText: 'Base saved.' });

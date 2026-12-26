@@ -4,6 +4,7 @@
   import { onMount, tick } from 'svelte';
   import type {
     ActiveConnection,
+    BackendResult,
     RefloatConfigurationField,
     RefloatConfigurationIdentity,
     RefloatConfigurationSchemaPage,
@@ -20,12 +21,7 @@
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
   import { sameRefloatIdentity, sameRefloatValue } from './refloat-configuration.svelte';
-  import {
-    tuneObservationTarget,
-    observedTunes,
-    captureCurrentRefloatTune,
-    overwriteCurrentRefloatTune,
-  } from './refloat-tunes';
+  import { tuneObservationTarget, observedTunes } from './refloat-tunes';
   import { refloatConfigurationWriteUnavailableReason } from './live';
   import RefloatConfigurationDiff from './RefloatConfigurationDiff.svelte';
 
@@ -179,9 +175,10 @@
   );
   function tuneChanges(
     before: Record<string, RefloatConfigurationValue>,
-    after: Record<string, RefloatConfigurationValue>
+    after: Record<string, RefloatConfigurationValue>,
+    comparisonFields = fields
   ) {
-    return fields.flatMap((field) => {
+    return comparisonFields.flatMap((field) => {
       const previous = before[field.name];
       const next = after[field.name];
       return previous && next && sameRefloatValue(previous, next)
@@ -196,10 +193,16 @@
   const applyMatchesCurrent = $derived(
     !!pendingApply?.current && !pendingApply.recovery && !applyHasChanges && !pendingApplyReason && !applyError
   );
+  let observationId = $state<string | null>(null);
+  let captureId = $state<string | null>(null);
+  const canCapture = $derived(
+    !!observationId && !!observationTarget && (preview || (!!current && !!board && !targetChanged(board)))
+  );
+  const captureValid = $derived(canCapture && captureId === observationId);
   let saveConfirmation = $state(false);
   let saving = $state(false);
   let overwriteConfirmation = $state(false);
-  let overwritePreview = $state<RefloatConfigurationValues | null>(null);
+  let overwritePreview = $state<BackendResult<'refloat.tune.preview'> | null>(null);
   let overwriting = $state(false);
   let overwriteError = $state<string | null>(null);
   let saveError = $state<string | null>(null);
@@ -225,12 +228,16 @@
 
   // A review or verified write can replace current values without changing the library.
   async function updateMatches(source: RefloatConfigurationValues) {
+    observationId = null;
     matches = new Set();
     const result = await observedTunes(
       (cursor) => backendState.observedTunePage(cursor),
       () => current !== source
     );
-    if (result && current === source) matches = result.matches;
+    if (current === source) {
+      observationId = result?.observationId ?? null;
+      if (result) matches = result.matches;
+    }
   }
 
   onMount(() => {
@@ -299,7 +306,8 @@
       }
       if (cursor || !pages.length) return;
       fields = pages.flatMap((page) => page.fields).filter((field) => field.tunable);
-      const loaded = await readCurrent(true);
+      const loaded = await backendState.readRefloatConfiguration('current', true);
+      current = loaded;
       if (!loaded) return;
       board = { deviceId, route, identity: loaded.identity };
       await refreshTunes(loaded);
@@ -308,15 +316,9 @@
     }
   }
 
-  async function readCurrent(refresh: boolean) {
-    const loaded = await backendState.readRefloatConfiguration('current', refresh);
-    current = loaded;
-    if (current && !loading) void updateMatches(current);
-    return loaded;
-  }
-
   async function refreshTunes(source = current) {
     const target = observationTarget;
+    observationId = null;
     nextCursor = null;
     libraryComplete = false;
     compatibleIdentity = null;
@@ -335,6 +337,7 @@
       current = null;
       return;
     }
+    observationId = result.observationId;
     compatible = result.items;
     matches = result.matches;
     tunes = compatible;
@@ -581,9 +584,9 @@
 
   async function manageTune(tune: RefloatTuneSummary, action: 'rename' | 'delete' | 'overwrite') {
     if (loading || listLoading || switchingTuneId || managing || backendState.busy) return;
-    if (action === 'overwrite' && preview) {
-      await initialize();
-      if (!current || !board || targetChanged(board) || incompatibility(tune)) return;
+    if (action === 'overwrite') {
+      if (!canCapture) return;
+      captureId = observationId;
     }
     managing = true;
     try {
@@ -591,22 +594,14 @@
       if (!managedTune) return;
       if (action === 'rename') openRename();
       else if (action === 'overwrite') {
-        if (incompatibility(managedTune)) return;
+        if (incompatibility(managedTune) || !captureValid || !captureId) return;
         overwriteError = null;
         overwritePreview = null;
         overwriteConfirmation = true;
-        try {
-          const loaded = await readCurrent(true);
-          if (!loaded) {
-            overwriteError = backendState.error ?? 'Could not read the current tune. Close this dialog and try again.';
-          } else if (incompatibility(managedTune)) {
-            overwriteError = incompatibility(managedTune);
-          } else {
-            overwritePreview = loaded;
-          }
-        } catch (error) {
-          overwriteError = error instanceof Error ? error.message : 'Could not read the current tune. Try again.';
-        }
+        overwritePreview = await backendState.previewRefloatTune(captureId);
+        if (!overwritePreview)
+          overwriteError =
+            backendState.error ?? 'Could not compare the current tune. Close this dialog and refresh Tunes.';
       } else {
         deleteError = null;
         deleteConfirmation = true;
@@ -616,9 +611,9 @@
     }
   }
 
-  async function openSave() {
-    if (preview) await initialize();
-    if (!board || !current || targetChanged(board)) return;
+  function openSave() {
+    if (!canCapture) return;
+    captureId = observationId;
     saveError = null;
     name = '';
     description = '';
@@ -626,24 +621,22 @@
   }
 
   async function saveCurrent() {
-    if (!name.trim() || saving) return;
+    if (!name.trim() || saving || !captureId || !captureValid) return;
     saving = true;
     saveError = null;
     try {
-      const captured = await captureCurrentRefloatTune(
-        backendState,
-        name.trim(),
-        description.trim() || null,
-        fields.map((field) => field.name)
-      );
+      const captured = await backendState.captureRefloatTune({
+        observationId: captureId,
+        name: name.trim(),
+        description: description.trim() || null,
+      });
       if (!captured) {
         saveError = backendState.error ?? 'Could not save tune. Try again.';
         return;
       }
-      current = captured.current;
       saveConfirmation = false;
-      status = `${captured.tune.name} saved.`;
-      await refreshTunes(captured.current);
+      status = `${captured.name} saved.`;
+      await refreshTunes();
     } catch (error) {
       saveError = error instanceof Error ? error.message : 'Could not save tune. Try again.';
     } finally {
@@ -652,44 +645,23 @@
   }
 
   async function overwrite() {
-    if (!managedTune || !overwritePreview || overwriting) return;
+    if (!managedTune || !overwritePreview || overwriting || !captureId || !captureValid) return;
     overwriting = true;
     overwriteError = null;
     try {
-      const captured = await overwriteCurrentRefloatTune(
-        {
-          updateRefloatTune: (...args) => backendState.updateRefloatTune(...args),
-          readRefloatConfiguration: async () => {
-            const reviewed = overwritePreview;
-            const loaded = await readCurrent(true);
-            if (loaded && reviewed && sameRefloatIdentity(loaded.identity, reviewed.identity)) {
-              overwritePreview = loaded;
-              if (
-                fields.some((field) => {
-                  const before = reviewed.values[field.name];
-                  const after = loaded.values[field.name];
-                  return !before || !after || !sameRefloatValue(before, after);
-                })
-              ) {
-                throw new Error('The board’s tune changed. Review the updated differences before overwriting.');
-              }
-            }
-            return loaded;
-          },
-        },
-        managedTune,
-        fields.map((field) => field.name),
-        overwritePreview.identity
-      );
+      const captured = await backendState.captureRefloatTune({
+        observationId: captureId,
+        tuneId: managedTune.tuneId,
+        expectedRevision: managedTune.revision,
+      });
       if (!captured) {
         overwriteError = backendState.error ?? 'Could not overwrite tune. Try again.';
         return;
       }
-      current = captured.current;
-      managedTune = captured.tune;
+      managedTune = captured;
       overwriteConfirmation = false;
-      status = `${captured.tune.name} saved.`;
-      await refreshTunes(captured.current);
+      status = `${captured.name} saved.`;
+      await refreshTunes();
     } catch (error) {
       overwriteError = error instanceof Error ? error.message : 'Could not overwrite tune. Try again.';
     } finally {
@@ -778,7 +750,7 @@
     <button
       type="button"
       class="flex-1 touch-manipulation rounded-md bg-accent-fill px-4 py-2 text-on-accent disabled:opacity-50"
-      disabled={listBusy}
+      disabled={listBusy || !canCapture}
       onpointerdown={(event) => activateFromPointer(event, openSave)}
       onclick={(event) => activateFromKeyboardOrAssistiveClick(event, openSave)}>Save tune</button
     >
@@ -835,7 +807,7 @@
             {#snippet children(closeMenu)}
               <MenuItem
                 label="Overwrite"
-                disabled={!!reason || overwriting}
+                disabled={!!reason || overwriting || !canCapture}
                 onactivate={() => {
                   closeMenu();
                   return manageTune(tune, 'overwrite');
@@ -946,8 +918,8 @@
   title="Save current tune"
   confirmLabel="Save tune"
   busy={saving || backendState.busy}
-  confirmDisabled={!name.trim()}
-  error={saveError}
+  confirmDisabled={!name.trim() || !captureValid}
+  error={captureValid ? saveError : 'Current settings changed. Close this dialog and refresh Tunes.'}
   onconfirm={saveCurrent}
   oncancel={() => {
     saveConfirmation = false;
@@ -1023,8 +995,8 @@
   description="Replace this saved tune with the board’s current tune."
   confirmLabel="Overwrite"
   busy={managing || overwriting || backendState.busy}
-  confirmDisabled={!overwritePreview}
-  error={overwriteError}
+  confirmDisabled={!overwritePreview || !captureValid}
+  error={captureValid ? overwriteError : 'Current settings changed. Close this dialog and refresh Tunes.'}
   onconfirm={overwrite}
   oncancel={() => {
     overwriteConfirmation = false;
@@ -1032,8 +1004,8 @@
 >
   {#if overwritePreview}
     <RefloatConfigurationDiff
-      {fields}
-      changes={tuneChanges(managedTune?.values ?? {}, overwritePreview.values)}
+      fields={overwritePreview.fields}
+      changes={tuneChanges(managedTune?.values ?? {}, overwritePreview.values, overwritePreview.fields)}
       label="Tune differences"
       emptyMessage="No differences. This saved tune already matches the board’s current tune."
       beforeLabel="Saved"

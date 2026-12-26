@@ -493,7 +493,25 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.goto(`${endpoint.origin}/`);
         await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
         await page.getByRole('button', { name: surface, exact: true }).tap();
-        if (surface === 'Tunes…') await page.getByRole('button', { name: 'Save tune', exact: true }).tap();
+        if (surface === 'Tunes…') {
+          await page.getByRole('button', { name: 'Save tune', exact: true }).tap();
+          const dialog = page.getByRole('alertdialog', { name: 'Save current tune' });
+          await dialog.getByRole('textbox', { name: 'Name', exact: true }).fill('Saved locally');
+          await dialog.getByRole('button', { name: 'Save tune', exact: true }).tap();
+          const saved = page.getByRole('button', { name: /^Saved locally.*Active/ });
+          await saved.waitFor();
+          await page.getByRole('button', { name: 'Options for Saved locally' }).tap();
+          await page.getByRole('button', { name: 'Overwrite', exact: true }).tap();
+          const overwrite = page.getByRole('alertdialog', { name: 'Overwrite Saved locally?' });
+          await overwrite.getByText(/No differences/).waitFor();
+          await overwrite.getByRole('button', { name: 'Overwrite', exact: true }).tap();
+          await overwrite.waitFor({ state: 'hidden' });
+          assert.equal(
+            (await client.request('state.get', {})).activeConnection?.refloatConfiguration?.availability,
+            'deferred'
+          );
+          await saved.tap();
+        }
         const progress = page.getByRole('progressbar', { name: 'Downloading Refloat settings' });
         await progress.waitFor();
         assert.equal(await progress.getAttribute('value'), '400');
@@ -501,7 +519,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.getByText('25%', { exact: true }).waitFor();
         resume!();
         await progress.waitFor({ state: 'hidden' });
-        if (surface === 'Tunes…') await page.getByRole('alertdialog', { name: 'Save current tune' }).waitFor();
+        if (surface === 'Tunes…')
+          await page.getByRole('alertdialog', { name: 'Saved locally is already active' }).waitFor();
         else await page.getByRole('spinbutton', { name: 'Duty Tiltback', exact: true }).waitFor();
       } finally {
         client.close();

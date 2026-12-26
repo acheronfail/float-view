@@ -1768,6 +1768,25 @@ export async function exerciseRefloatConfiguration(
   }
   assert.deepEqual(await client.request('refloat.tune.refresh', {}), { accepted: true });
   await expectError(client.request('refloat.tune.refresh', { unexpected: true } as never), 'invalid_request');
+  const startupPage = await client.request('refloat.tune.list', { identity: 'current', limit: 1 });
+  const observationId = required(startupPage.observation, 'missing observation').id;
+  const previewValues = {};
+  for (let page = 0; ; page++) {
+    assert.ok(page < 64);
+    const preview = await client.request('refloat.tune.preview', { observationId, page });
+    assert.ok(preview.fields.length && preview.fields.every((field) => field.tunable));
+    assert.deepEqual(Object.keys(preview.values).sort(), preview.fields.map((field) => field.name).sort());
+    Object.assign(previewValues, preview.values);
+    if (!preview.more) break;
+  }
+  const captured = await client.request('refloat.tune.capture', { observationId, name: 'Captured', description: null });
+  assert.deepEqual(captured.values, previewValues);
+  const target = { observationId, tuneId: captured.tuneId, expectedRevision: captured.revision };
+  const replaced = await client.request('refloat.tune.capture', target);
+  assert.equal(replaced.revision, captured.revision + 1);
+  await expectError(client.request('refloat.tune.capture', target), 'conflict');
+  await expectError(client.request('refloat.tune.capture', { ...target, values: {} } as never), 'invalid_request');
+  await client.request('refloat.tune.delete', { tuneId: captured.tuneId, expectedRevision: replaced.revision });
   if (ready.availability === 'deferred') ready = await client.request('refloat.configuration.open', {});
   assert.equal(ready.pendingOperation, null);
   assert.equal(typeof ready.packageVersion, 'string');

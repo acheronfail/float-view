@@ -86,22 +86,20 @@ for (const versions of [
               });
               assert.deepEqual(applied.identity, current.identity);
               assert.deepEqual(applied.values.kp, { type: 'double', value: 21 });
-              await client.request('refloat.configuration.write', {
+              const verified = await client.request('refloat.configuration.write', {
                 packageVersion: applied.identity.packageVersion,
                 schemaFingerprint: applied.identity.schemaFingerprint,
                 wireSignature: applied.identity.wireSignature,
                 baseRevision: applied.revision,
                 values: { ...applied.values, kp: { type: 'double', value: 22 } },
               });
-              // Overwrite from a fresh target read and retain the original source identity.
-              const fresh = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
-              const values = Object.fromEntries(Object.keys(tune.values).map((key) => [key, fresh.values[key]!]));
-              const overwritten = await client.request('refloat.tune.update', {
+              // Capture the verified write readback across compatible patches.
+              const { observation } = await client.request('refloat.tune.list', { identity: 'current', limit: 1 });
+              assert.ok(observation);
+              const overwritten = await client.request('refloat.tune.capture', {
+                observationId: observation.id,
                 tuneId: tune.tuneId,
                 expectedRevision: tune.revision,
-                name: tune.name,
-                description: tune.description,
-                values,
               });
               assert.deepEqual(overwritten.identity, tune.identity);
               assert.deepEqual(overwritten.values.kp, { type: 'double', value: 22 });
@@ -110,7 +108,7 @@ for (const versions of [
                 client.request('refloat.tune.apply', {
                   tuneId: tune.tuneId,
                   expectedRevision: tune.revision,
-                  baseRevision: fresh.revision,
+                  baseRevision: verified.revision,
                 }),
                 (error: unknown) => error instanceof ConformanceError && error.error.code === 'conflict'
               );

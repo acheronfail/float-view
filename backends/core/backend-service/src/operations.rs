@@ -100,6 +100,20 @@ pub enum Operation {
         values: BTreeMap<String, ConfigurationValue>,
     },
     RefreshTune,
+    PreviewTune {
+        page: u8,
+        observation_id: String,
+    },
+    SaveObservedTune {
+        observation_id: String,
+        name: String,
+        description: Option<String>,
+    },
+    OverwriteObservedTune {
+        observation_id: String,
+        id: String,
+        revision: u64,
+    },
     OpenConfiguration,
     ReadConfiguration {
         defaults: bool,

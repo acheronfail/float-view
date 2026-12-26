@@ -459,6 +459,14 @@ test('direct: guest startup recognizes saved Tunes without additional configurat
       (await client.request('state.get', {})).activeConnection?.refloatConfiguration?.schemaFingerprint,
       null
     );
+    const observationId = first.observation!.id;
+    const preview = await client.request('refloat.tune.preview', { observationId, page: 0 });
+    assert.ok(preview.more);
+    for (const [key, value] of Object.entries(preview.values)) assert.deepEqual(value, street.values[key]);
+    const capture = { observationId, name: 'Local', description: 'Guest' };
+    const local = await client.request('refloat.tune.capture', capture);
+    assert.deepEqual(local.values, street.values);
+    assert.deepEqual(commands, ['refloat-configuration-current']);
     change = 'trail';
     commands.length = 0;
     assert.deepEqual(await client.request('refloat.tune.refresh', {}), { accepted: true });
@@ -466,9 +474,26 @@ test('direct: guest startup recognizes saved Tunes without additional configurat
     assert.notEqual(refreshed.observation?.id, first.observation?.id);
     assert.deepEqual(refreshed.observation?.matchingIds, [trail.tuneId]);
     assert.deepEqual(commands, ['refloat-configuration-current']);
+    const overwrite = { observationId, tuneId: local.tuneId, expectedRevision: local.revision };
+    await assert.rejects(client.request('refloat.tune.capture', overwrite), invalidState);
+    await assert.rejects(client.request('refloat.tune.capture', capture), invalidState);
+    const updated = await client.request('refloat.tune.capture', {
+      ...overwrite,
+      observationId: refreshed.observation!.id,
+    });
+    assert.deepEqual(updated.values, trail.values);
+    assert.deepEqual(updated.identity, local.identity);
+    assert.equal(updated.description, local.description);
+    assert.equal(updated.name, local.name);
+    assert.deepEqual(commands, ['refloat-configuration-current']);
     change = 'invalid';
     await assert.rejects(client.request('refloat.tune.refresh', {}), ConformanceError);
     await assert.rejects(list(null), invalidState);
+    await assert.rejects(
+      client.request('refloat.tune.capture', { ...capture, observationId: refreshed.observation!.id }),
+      invalidState
+    );
+    assert.deepEqual(await client.request('refloat.tune.get', { tuneId: local.tuneId }), updated);
     change = 'street';
     await client.request('refloat.tune.refresh', {});
     assert.deepEqual(

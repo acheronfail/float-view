@@ -1202,7 +1202,7 @@ Live SHALL offer Tunes and Refloat settings when Refloat configuration is deferr
 #### Scenario: First open
 
 - **WHEN** the rider selects either entry with only read-only startup values
-- **THEN** Tunes lists and highlights presets without board traffic, while settings, review and capture can request configuration and permit retry
+- **THEN** Tunes lists and highlights presets without board traffic, while settings and application review can request configuration and permit retry
 
 #### Scenario: Unrecognized settings
 
@@ -1213,6 +1213,11 @@ Live SHALL offer Tunes and Refloat settings when Refloat configuration is deferr
 
 - **WHEN** the rider selects Refresh
 - **THEN** the library checks current settings without opening the editor or downloading configuration, updates matches on success and offers a read-only retry without stale indicators on failure
+
+#### Scenario: Save or overwrite from Tunes
+
+- **WHEN** a rider saves the current Tune or reviews and confirms an overwrite
+- **THEN** the library uses the latest eligible observation without opening configuration or sending board requests and updates matches after success
 
 ### Requirement: Recognize current Tune
 

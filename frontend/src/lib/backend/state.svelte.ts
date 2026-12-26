@@ -450,22 +450,22 @@ export class BackendState {
     return this.query((client) => client.request('refloat.tune.get', { tuneId }));
   }
 
-  createRefloatTune(
-    name: string,
-    description: string | null,
-    identity: RefloatConfigurationIdentity,
-    sourceRevision: number,
-    values: Record<string, RefloatConfigurationValue>
-  ): Promise<RefloatTune | null> {
-    return this.query((client) =>
-      client.request('refloat.tune.create', {
-        name,
-        description,
-        identity,
-        sourceRevision,
-        values,
-      })
-    );
+  previewRefloatTune(observationId: string) {
+    return this.query(async (client) => {
+      const result = await client.request('refloat.tune.preview', { observationId, page: 0 });
+      for (let page = 1; result.more; page++) {
+        if (page >= 64) throw new Error('The tune comparison is too large.');
+        const next = await client.request('refloat.tune.preview', { observationId, page });
+        result.fields.push(...next.fields);
+        Object.assign(result.values, next.values);
+        result.more = next.more;
+      }
+      return result;
+    });
+  }
+
+  captureRefloatTune(params: BackendParams<'refloat.tune.capture'>) {
+    return this.query((client) => client.request('refloat.tune.capture', params));
   }
 
   updateRefloatTune(

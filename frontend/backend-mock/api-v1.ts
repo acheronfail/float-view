@@ -1497,6 +1497,48 @@ export class MockBackend {
         });
         return success(id, { accepted: true });
       }
+      case 'refloat.tune.preview':
+      case 'refloat.tune.capture': {
+        const preview = request.method === 'refloat.tune.preview';
+        const overwrite = 'tuneId' in params;
+        const allowed = preview ? ['page'] : overwrite ? ['tuneId', 'expectedRevision'] : ['name', 'description'];
+        if (
+          !string(params.observationId) ||
+          Object.keys(params).some((key) => key !== 'observationId' && !allowed.includes(key))
+        )
+          return failure(id, 'invalid_request', 'Invalid Tune parameters');
+        if (!this.canObserveTune() || params.observationId !== this.tuneObservationId())
+          return failure(
+            id,
+            'invalid_state',
+            'Current settings are unavailable or changed. Close this dialog and refresh Tunes.'
+          );
+        const fields = this.configurationFields.filter((field) => field.tunable);
+        const values = Object.fromEntries(fields.map((field) => [field.name, this.refloatCurrentValues[field.name]]));
+        if (!validRefloatTuneValues(values)) return failure(id, 'invalid_state', 'Incomplete Tune');
+        if (preview)
+          return params.page === 0
+            ? success(id, { fields, values, more: false })
+            : failure(id, 'invalid_request', 'Invalid preview page');
+        const identity = this.configurationIdentity();
+        if (!overwrite)
+          return this.createRefloatTune(id, {
+            ...params,
+            identity,
+            sourceRevision: this.refloatCurrentRevision,
+            values,
+          });
+        const existing = this.tunes.get(String(params.tuneId));
+        if (!existing) return failure(id, 'not_found', 'Tune was not found');
+        if (!sameRefloatTuneIdentity(existing.identity, identity))
+          return failure(id, 'invalid_state', 'Incompatible Tune');
+        return this.updateRefloatTune(id, {
+          ...params,
+          name: existing.name,
+          description: existing.description,
+          values,
+        });
+      }
       case 'refloat.tune.list':
         return this.listRefloatTunes(id, params);
       case 'refloat.tune.get': {
@@ -2754,17 +2796,26 @@ export class MockBackend {
     });
   }
 
-  private listRefloatTunes(id: number, params: Record<string, unknown>): Response {
-    const observed = params.identity === 'current';
+  private tuneObservationId() {
+    return `${this.refloatGeneration}-${this.refloatCurrentRevision}`;
+  }
+
+  private canObserveTune() {
     const active = this.state.activeConnection;
     const config = active?.refloatConfiguration;
-    if (
-      observed &&
-      (active?.state !== 'ready' ||
-        !config?.currentLoaded ||
-        config.pendingOperation ||
-        !['ready', 'deferred'].includes(config.availability))
-    ) {
+    return (
+      active?.state === 'ready' &&
+      config?.currentLoaded &&
+      !config.pendingOperation &&
+      ['ready', 'deferred'].includes(config.availability) &&
+      !active.refloatControls?.flywheelEnabled &&
+      (active.refloatSupport?.mode !== 'limited' || active.latestSample?.packageMode === 'normal')
+    );
+  }
+
+  private listRefloatTunes(id: number, params: Record<string, unknown>): Response {
+    const observed = params.identity === 'current';
+    if (observed && !this.canObserveTune()) {
       return failure(id, 'invalid_state', 'No current Tune observation');
     }
     const identity = observed ? this.configurationIdentity() : validRefloatIdentity(params.identity);
@@ -2785,7 +2836,7 @@ export class MockBackend {
     const page = matching.slice(offset, offset + limit);
     const observation = observed
       ? {
-          id: `${this.refloatGeneration}-${this.refloatCurrentRevision}`,
+          id: this.tuneObservationId(),
           matchingIds: page
             .filter(
               (tune) =>

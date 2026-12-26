@@ -662,6 +662,34 @@ impl Backend {
                     values: p.values()?,
                 }
             }
+            "refloat.tune.preview" => {
+                p.only(&["observationId", "page"])?;
+                Operation::PreviewTune {
+                    page: p
+                        .number("page")?
+                        .try_into()
+                        .map_err(|_| Failure::InvalidRequest)?,
+                    observation_id: p.text("observationId")?,
+                }
+            }
+            "refloat.tune.capture" => {
+                let observation_id = p.text("observationId")?;
+                if p.0.contains_key("tuneId") {
+                    p.only(&["observationId", "tuneId", "expectedRevision"])?;
+                    Operation::OverwriteObservedTune {
+                        observation_id,
+                        id: p.text("tuneId")?,
+                        revision: p.revision()?,
+                    }
+                } else {
+                    p.only(&["observationId", "name", "description"])?;
+                    Operation::SaveObservedTune {
+                        observation_id,
+                        name: p.name()?,
+                        description: p.description()?,
+                    }
+                }
+            }
             "refloat.tune.refresh" => {
                 p.only(&[])?;
                 Operation::RefreshTune
@@ -921,6 +949,15 @@ impl Backend {
                 }
                 Ok(result)
             }
+            Completion::TunePreview {
+                fields,
+                values,
+                more,
+            } => Ok(json!({
+                "more": more,
+                "fields": fields.iter().map(|field| configuration_field(field, None)).collect::<Vec<_>>(),
+                "values": values
+            })),
             Completion::Tune(f) => projection::tune(&f, true),
             Completion::Tunes(f) => {
                 let mut page = json!({"items":f.items.iter().map(|t|projection::tune(t,false)).collect::<Result<Vec<_>,_>>()?,"nextCursor":f.next_cursor});
@@ -1083,15 +1120,20 @@ impl Backend {
             }
         }
         let (group, subgroup, fields) = pages.get(index).ok_or(Failure::InvalidRequest)?;
-        let fields:Vec<_>=fields.iter().map(|(f, heading)| {
-            let mut field = json!({"heading":heading,"name":f.name,"label":f.long_name,"type":match f.field_type{1=>"double",2=>"integer",3=>"string",4=>"enum",5=>"boolean",_=>"bitfield"},"defaultValue":f.default_value,"minimum":f.minimum,"maximum":f.maximum,"step":f.step,"precision":f.precision,"wireMinimum":f.wire_minimum,"wireMaximum":f.wire_maximum,"editorScale":f.editor_scale,"editAsPercentage":f.edit_as_percentage,"suffix":f.suffix,"choices":f.choices,"description":f.description,"tunable":f.tunable});
-            if let Some(max) = f.max_string_bytes {
-                field["maxStringBytes"] = json!(max);
-            }
-            field
-        }).collect();
+        let fields: Vec<_> = fields
+            .iter()
+            .map(|(field, heading)| configuration_field(field, *heading))
+            .collect();
         Ok(
             json!({"identity":identity,"group":group,"subgroup":subgroup,"fields":fields,"nextCursor":if index+1<pages.len(){Some(cursor(&json!({"fingerprint":schema.fingerprint,"page":index+1,"generation":generation}))?)}else{None}}),
         )
     }
+}
+
+fn configuration_field(f: &ConfigurationField, heading: Option<&str>) -> Value {
+    let mut field = json!({"heading":heading,"name":f.name,"label":f.long_name,"type":match f.field_type{1=>"double",2=>"integer",3=>"string",4=>"enum",5=>"boolean",_=>"bitfield"},"defaultValue":f.default_value,"minimum":f.minimum,"maximum":f.maximum,"step":f.step,"precision":f.precision,"wireMinimum":f.wire_minimum,"wireMaximum":f.wire_maximum,"editorScale":f.editor_scale,"editAsPercentage":f.edit_as_percentage,"suffix":f.suffix,"choices":f.choices,"description":f.description,"tunable":f.tunable});
+    if let Some(max) = f.max_string_bytes {
+        field["maxStringBytes"] = json!(max);
+    }
+    field
 }

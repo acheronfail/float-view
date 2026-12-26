@@ -537,6 +537,105 @@ impl BackendService {
                     },
                 );
             }
+            Operation::PreviewTune {
+                observation_id,
+                page,
+            } => {
+                let mut source = self.checked_observation(now, &observation_id)?;
+                let layout = self
+                    .runtime
+                    .observation_schema()
+                    .ok_or(Failure::InvalidState)?;
+                let mut all_fields = schema(layout)
+                    .fields
+                    .into_iter()
+                    .filter(|field| field.tunable)
+                    .peekable();
+                let fields: Vec<_> = all_fields
+                    .by_ref()
+                    .skip(usize::from(page) * 32)
+                    .take(32)
+                    .collect();
+                if fields.is_empty() {
+                    return Err(Failure::InvalidRequest);
+                }
+                let more = all_fields.peek().is_some();
+                let mut values = BTreeMap::new();
+                for field in &fields {
+                    let v = source
+                        .values
+                        .remove(&field.name)
+                        .ok_or(Failure::InvalidState)?;
+                    values.insert(
+                        field.name.clone(),
+                        match v {
+                            store::TuneValue::Double(v) => f::ConfigurationValue::Double(v),
+                            store::TuneValue::Integer(v) => f::ConfigurationValue::Integer(v),
+                            store::TuneValue::Boolean(v) => f::ConfigurationValue::Boolean(v),
+                            store::TuneValue::String(v) => f::ConfigurationValue::String(v),
+                        },
+                    );
+                }
+                f::Completion::TunePreview {
+                    fields,
+                    values,
+                    more,
+                }
+            }
+            Operation::SaveObservedTune {
+                observation_id,
+                name,
+                description,
+            } => {
+                let source = self.checked_observation(now, &observation_id)?;
+                let layout = self
+                    .runtime
+                    .observation_schema()
+                    .ok_or(Failure::InvalidState)?;
+                let saved = self
+                    .store
+                    .create_tune(
+                        &name,
+                        description.as_deref(),
+                        &source.identity,
+                        &source.values,
+                        layout,
+                        epoch,
+                    )
+                    .map_err(store_failure)?;
+                f::Completion::Tune(tune(&saved)?)
+            }
+            Operation::OverwriteObservedTune {
+                observation_id,
+                id,
+                revision,
+            } => {
+                let source = self.checked_observation(now, &observation_id)?;
+                let existing = self.store.tune(&id).map_err(store_failure)?;
+                if existing.revision != revision {
+                    return Err(Failure::Conflict);
+                }
+                if !existing.identity.compatible_with(&source.identity) {
+                    return Err(Failure::InvalidState);
+                }
+                let layout = self
+                    .runtime
+                    .observation_schema()
+                    .ok_or(Failure::InvalidState)?;
+                let saved = self
+                    .store
+                    .update_tune(
+                        &id,
+                        revision,
+                        &existing.name,
+                        existing.description.as_deref(),
+                        &source.values,
+                        layout,
+                        epoch,
+                    )
+                    .map_err(store_failure)?;
+                f::Completion::Tune(tune(&saved)?)
+            }
             Operation::ListTunes {
                 observed,
                 identity,
@@ -628,7 +727,7 @@ impl BackendService {
                 }
                 let schema = self
                     .runtime
-                    .configuration_schema()
+                    .observation_schema()
                     .ok_or(Failure::InvalidState)?;
                 f::Completion::Tune(tune(
                     &self
@@ -882,6 +981,14 @@ impl BackendService {
         self.changed()?;
         Ok(Dispatch::Complete(Box::new(result)))
     }
+    fn checked_observation(&self, now: u64, id: &str) -> Result<ObservedTune, Failure> {
+        let source = self.observed_tune(now)?;
+        if source.id != id {
+            return Err(Failure::InvalidState);
+        }
+        Ok(source)
+    }
+
     // Observation is local only. Never promote a bundled decoder to an editor identity.
     fn observed_tune(&self, now: u64) -> Result<ObservedTune, Failure> {
         let app = self.runtime.snapshot().application;

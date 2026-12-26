@@ -1472,6 +1472,17 @@ export interface BackendMethods {
     result: RefloatTuneListPage;
   };
   'refloat.tune.get': { params: { tuneId: string }; result: RefloatTune };
+  'refloat.tune.preview': {
+    params: { observationId: string; page: number };
+    result: { more: boolean; fields: RefloatConfigurationField[]; values: Record<string, RefloatConfigurationValue> };
+  };
+  'refloat.tune.capture': {
+    params: { observationId: string } & (
+      | { name: string; description: string | null }
+      | { tuneId: string; expectedRevision: number }
+    );
+    result: RefloatTune;
+  };
   'refloat.tune.create': {
     params: {
       name: string;
