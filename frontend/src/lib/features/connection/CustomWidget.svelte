@@ -2,6 +2,7 @@
   import { bmsReadings } from './battery';
   import type { ChargeActivity } from './charge-activity.svelte';
   import './widget-title.css';
+  import PressButton from '$lib/ui/PressButton.svelte';
   import WidgetThemeToggle from './WidgetThemeToggle.svelte';
   import WidgetRideMarker from './WidgetRideMarker.svelte';
   import type { DashboardWidget, UnitPreferences } from '$lib/backend/contract';
@@ -29,6 +30,8 @@
     nowMs,
     activity = null,
     preview = false,
+    tuneLabel = 'Unknown',
+    onTunes,
     previewInteractions,
   }: {
     widget: DashboardWidget;
@@ -38,6 +41,8 @@
     nowMs: number;
     activity?: ChargeActivity;
     preview?: boolean;
+    tuneLabel?: string;
+    onTunes?: () => void;
     previewInteractions?: PreviewInteractions;
   } = $props();
   const compactChart = $derived(
@@ -252,6 +257,15 @@
       </p>{/if}
   {:else if widget.kind === 'action' && widget.action === 'themeToggle'}
     <WidgetThemeToggle preview={preview && !previewInteractions} />
+  {:else if widget.kind === 'action' && widget.action === 'currentTune'}
+    <PressButton
+      disabled={preview || !onTunes}
+      class="flex h-full min-h-11 w-full touch-pan-y flex-col items-center justify-center gap-0.5 rounded-lg px-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      onactivate={() => onTunes?.()}
+    >
+      <span class="live-widget-title">Current Tune</span>
+      <span class="w-full truncate text-sm font-semibold text-accent" title={tuneLabel}>{tuneLabel}</span>
+    </PressButton>
   {:else if widget.kind === 'action'}
     <WidgetRideMarker sessionId={connection.activeSession?.sessionId ?? null} {preview} />
   {:else if widget.kind === 'control' && lighting}

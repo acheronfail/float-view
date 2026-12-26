@@ -149,7 +149,8 @@ record!(Tune {
     configuration_id: String, revision: u64, name: String, description: Option<String>,
     identity: ConfigurationIdentity, values_json: String, created_at: String, updated_at: String,
 });
-record!(TunePage { items: Vec<Tune>, next_cursor: Option<String> });
+record!(TuneObservation { id: String, matching_ids: Vec<String> });
+record!(TunePage { items: Vec<Tune>, next_cursor: Option<String>, observation: Option<TuneObservation> });
 record!(Device { device_id: String, name: Option<String>, rssi: Option<i32>, last_seen_at: String, saved_device_id: Option<String> });
 record!(Discovery { bluetooth_state: Bluetooth, active_scan_id: Option<String>, known_devices: Vec<Device> });
 record!(Firmware { major: u8, minor: u8, hardware_name: Option<String>, access_mode: String });

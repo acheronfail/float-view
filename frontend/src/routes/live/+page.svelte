@@ -16,6 +16,7 @@
   import FlywheelModeOverlay from '$lib/features/connection/FlywheelModeOverlay.svelte';
   import RefloatConfigurationEditor from '$lib/features/connection/RefloatConfigurationEditor.svelte';
   import SpeedCalibration from '$lib/features/connection/SpeedCalibration.svelte';
+  import { observedTunes, tuneLabel, tuneObservationTarget } from '$lib/features/connection/refloat-tunes';
   import RefloatTunes from '$lib/features/connection/RefloatTunes.svelte';
   import { RefloatConfigurationController } from '$lib/features/connection/refloat-configuration.svelte';
   import { chargeActivity } from '$lib/features/connection/charge-activity.svelte';
@@ -92,6 +93,48 @@
   const appHeader = getContext<AppHeaderContext>(APP_HEADER_CONTEXT);
   const headerOwner = '/live';
   const connection = $derived(backendState.snapshot?.activeConnection);
+  let tuneLibrary = $state<RefloatTunes>();
+  let tunesFromWidget = false;
+  let unverifiedTune = $state(false);
+  const tuneBoard = $derived(
+    backendState.status === 'connected' && connection?.state === 'ready'
+      ? JSON.stringify([connection.deviceId, connection.controllerConnection])
+      : null
+  );
+  $effect(() => {
+    void tuneBoard;
+    unverifiedTune = false;
+  });
+  let currentTune = $state('Unknown');
+  const tuneAvailable = $derived(
+    !!tuneBoard &&
+      !!connection &&
+      canOpenRefloat(connection.refloatConfiguration, true) &&
+      !flywheelOverlayVisible(connection)
+  );
+  const tuneTarget = $derived(
+    unverifiedTune || !tuneAvailable || refloatTunesOpen || refloatConfigurationOpen
+      ? null
+      : tuneObservationTarget(connection)
+  );
+  $effect(() => {
+    // Track the stable target, never the stream of telemetry snapshots.
+    const target = tuneTarget;
+    currentTune = 'Unknown';
+    if (!target) return;
+    let cancelled = false;
+    currentTune = 'Checking…';
+    void observedTunes(
+      (cursor) => backendState.observedTunePage(cursor),
+      () => cancelled
+    ).then((result) => {
+      if (!cancelled) currentTune = tuneLabel(result && result.items.filter((t) => result.matches.has(t.tuneId)));
+    });
+    return () => {
+      cancelled = true;
+    };
+  });
+
   const remoteTiltAvailability = $derived(
     backendState.status === 'connected' && connection?.state === 'ready'
       ? (connection.refloatControls?.remoteTilt ?? 'unavailable')
@@ -500,6 +543,7 @@
               {
                 label: 'Tunes…',
                 shortLabel: 'Tunes',
+                detail: currentTune,
                 icon: 'sliders-vertical' as const,
                 group: 'Refloat settings',
                 onactivate: (closeMenu: () => void) => {
@@ -762,7 +806,12 @@
   }
 
   async function closeRefloatTunes() {
+    unverifiedTune = !tuneLibrary?.hasVerifiedCurrent();
     refloatTunesOpen = false;
+    if (tunesFromWidget) {
+      tunesFromWidget = false;
+      return;
+    }
     await tick();
     appHeader.openMenu();
   }
@@ -824,6 +873,13 @@
       {#key connection.savedDeviceId}<CustomView
           {activity}
           bind:this={customView}
+          tuneLabel={currentTune}
+          onTunes={tuneAvailable
+            ? () => {
+                tunesFromWidget = true;
+                refloatTunesOpen = true;
+              }
+            : undefined}
           {connection}
           {history}
           {nowMs}
@@ -949,7 +1005,7 @@
 
 {#if refloatTunesOpen && connection?.refloatConfiguration}
   <FullScreenOverlay title="Tunes" titleId="refloat-tunes-title" closeLabel="Done" onclose={closeRefloatTunes}>
-    <RefloatTunes {connection} />
+    <RefloatTunes bind:this={tuneLibrary} {connection} />
   </FullScreenOverlay>
 {/if}
 

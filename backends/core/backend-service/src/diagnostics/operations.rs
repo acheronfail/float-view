@@ -143,7 +143,7 @@ pub(crate) fn operation_kind(command: &c::Command) -> Option<&'static str> {
         c::Command::ApplyWheelDiameter { .. } => "wheel_diameter",
         c::Command::OpenConfiguration { .. } => "configuration_open",
         c::Command::ReadConfiguration { defaults: true, .. } => "read_default",
-        c::Command::ReadConfiguration { .. } => "read_current",
+        c::Command::ReadConfiguration { .. } | c::Command::RefreshTune { .. } => "read_current",
         c::Command::SetControl { control, .. } => match control {
             c::mutation::BooleanControl::Package => "package_control",
             c::mutation::BooleanControl::Flywheel => "flywheel_control",

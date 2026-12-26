@@ -493,6 +493,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.goto(`${endpoint.origin}/`);
         await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
         await page.getByRole('button', { name: surface, exact: true }).tap();
+        if (surface === 'Tunes…') await page.getByRole('button', { name: 'Save tune', exact: true }).tap();
         const progress = page.getByRole('progressbar', { name: 'Downloading Refloat settings' });
         await progress.waitFor();
         assert.equal(await progress.getAttribute('value'), '400');
@@ -500,7 +501,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.getByText('25%', { exact: true }).waitFor();
         resume!();
         await progress.waitFor({ state: 'hidden' });
-        if (surface === 'Tunes…') await page.getByText('No saved tunes.', { exact: true }).waitFor();
+        if (surface === 'Tunes…') await page.getByRole('alertdialog', { name: 'Save current tune' }).waitFor();
         else await page.getByRole('spinbutton', { name: 'Duty Tiltback', exact: true }).waitFor();
       } finally {
         client.close();

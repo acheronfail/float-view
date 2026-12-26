@@ -1202,9 +1202,29 @@ Live SHALL offer Tunes and Refloat settings when Refloat configuration is deferr
 #### Scenario: First open
 
 - **WHEN** the rider selects either entry with only read-only startup values
-- **THEN** the app opens the selected surface, shows loading during retrieval and permits retry after a failed load
+- **THEN** Tunes lists and highlights presets without board traffic, while settings, review and capture can request configuration and permit retry
 
 #### Scenario: Unrecognized settings
 
 - **WHEN** Tunes or Refloat settings waits for a full download
 - **THEN** the view indicates loading and shows accessible progress using accepted bytes once the total is known
+
+#### Scenario: Refresh from Tunes
+
+- **WHEN** the rider selects Refresh
+- **THEN** the library checks current settings without opening the editor or downloading configuration, updates matches on success and offers a read-only retry without stale indicators on failure
+
+### Requirement: Recognize current Tune
+
+Live SHALL identify compatible saved Tunes matching all current portable settings without prior selection. The Tunes action SHALL show the matched name, Checking… during lookup, Custom after a complete comparison without matches or Unknown without reliable values. The library SHALL put matches first with an accent border and visible checkmark and Active label.
+
+#### Scenario: Matching presets
+
+- **WHEN** another app changed settings and the rider refreshes Tunes
+- **THEN** a fresh read identifies every matching preset, even across library pages, and duplicate matches show a count in Live
+
+#### Scenario: Connection or settings change
+
+- **WHEN** the board disconnects, changes route, loses current values or an apply is uncertain
+- **THEN** stale matches are withdrawn and late results cannot restore them
+- **AND** a new successful comparison reflects board reads and saved Tune changes

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PressButton from '$lib/ui/PressButton.svelte';
   import RefloatLoading from './RefloatLoading.svelte';
   import { onMount, tick } from 'svelte';
   import type {
@@ -19,15 +20,19 @@
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import { activateFromKeyboardOrAssistiveClick, activateFromPointer } from '$lib/ui/activation';
   import { sameRefloatIdentity, sameRefloatValue } from './refloat-configuration.svelte';
-  import { captureCurrentRefloatTune, overwriteCurrentRefloatTune } from './refloat-tunes';
+  import {
+    tuneObservationTarget,
+    observedTunes,
+    captureCurrentRefloatTune,
+    overwriteCurrentRefloatTune,
+  } from './refloat-tunes';
   import { refloatConfigurationWriteUnavailableReason } from './live';
   import RefloatConfigurationDiff from './RefloatConfigurationDiff.svelte';
 
   let { connection }: { connection: ActiveConnection } = $props();
   let tunes = $state<RefloatTuneSummary[]>([]);
   let current = $state<RefloatConfigurationValues | null>(null);
-  let matchingCursor = $state<string | null>(null);
-  let matchingComplete = $state(false);
+  let compatible = $state.raw<RefloatTuneSummary[]>([]);
   let libraryComplete = $state(false);
   let loadMoreTarget = $state<HTMLElement>();
   let managing = $state(false);
@@ -37,22 +42,26 @@
   let listLoading = $state(false);
   let nextCursor = $state<string | null>(null);
   let listLoaded = $state(false);
-  let compatibleTuneIds = $state<Set<string>>(new Set());
+  const compatibleTuneIds = $derived(new Set(compatible.map((tune) => tune.tuneId)));
+  const observationTarget = $derived(backendState.status === 'connected' ? tuneObservationTarget(connection) : null);
+  let previewTarget = $state<string | null>(null);
+  const preview = $derived(!!previewTarget && previewTarget === observationTarget);
   let compatibleIdentity = $state<RefloatConfigurationIdentity | null>(null);
   function incompatibility(tune: RefloatTuneSummary): string | null {
-    if (!current || !compatibleIdentity || !sameRefloatIdentity(current.identity, compatibleIdentity)) {
+    if (!preview && (!current || !compatibleIdentity || !sameRefloatIdentity(current.identity, compatibleIdentity))) {
       return 'Read the board tune before applying.';
     }
     if (!compatibleTuneIds.has(tune.tuneId)) {
       const required = tuneCompatibilityVersion(tune.identity.packageVersion);
-      const board = current.identity.packageVersion;
+      const board = current?.identity.packageVersion ?? connection.refloatConfiguration?.packageVersion;
+      if (!board) return 'This tune is unavailable for the connected board.';
       return required === tuneCompatibilityVersion(board)
         ? 'This tune uses a different configuration and cannot be applied to this board.'
         : `Requires Refloat ${required}. This board uses ${board}.`;
     }
     return null;
   }
-  const hasMore = $derived(!matchingComplete || !libraryComplete);
+  const hasMore = $derived(!libraryComplete && (!!compatibleIdentity || preview));
   $effect(() => {
     if (!loadMoreTarget || loading || listLoading || backendState.error || !hasMore || tunes.length >= 1000) return;
     const observer = new IntersectionObserver((entries) => {
@@ -61,9 +70,11 @@
     observer.observe(loadMoreTarget);
     return () => observer.disconnect();
   });
-  let selected = $state<RefloatTune | null>(null);
   let fields = $state<RefloatConfigurationField[]>([]);
   let loading = $state(false);
+  let refreshing = $state(false);
+  let retryRefresh = $state(false);
+  let disposed = false;
   let switchError = $state<{ tuneId: string; message: string } | null>(null);
   let switchingTuneId = $state<string | null>(null);
   type BoardTarget = {
@@ -84,7 +95,14 @@
   let review = $state<Review | null>(null);
   const pendingApply = $derived(review?.dismissed ? null : review);
   const listBusy = $derived(
-    !current || !!review?.recovery || loading || listLoading || !!switchingTuneId || managing || backendState.busy
+    (!current && !preview) ||
+      !!review?.recovery ||
+      refreshing ||
+      loading ||
+      listLoading ||
+      !!switchingTuneId ||
+      managing ||
+      backendState.busy
   );
   let applyError = $state<string | null>(null);
   const checkMessage = 'Could not confirm whether the tune was applied. Check the board before trying again.';
@@ -193,32 +211,76 @@
   let description = $state('');
   let status = $state<string | null>(null);
 
-  const selectedIsActive = $derived(
-    !review?.recovery &&
-      connection.state === 'ready' &&
-      !!connection.refloatConfiguration?.currentLoaded &&
-      !!selected &&
-      !!current &&
-      !incompatibility(selected) &&
-      fields.every((field) => {
-        const saved = selected!.values[field.name];
-        const actual = current!.values[field.name];
-        return !!saved && !!actual && sameRefloatValue(saved, actual);
-      })
+  const recognitionSource = $derived(review?.recovery ? null : current);
+  let matches = $state.raw<Set<string>>(new Set());
+  const orderedTunes = $derived(
+    [...tunes].sort((a, b) => Number(matches.has(b.tuneId)) - Number(matches.has(a.tuneId)))
   );
+  $effect(() => {
+    if (previewTarget && !preview) {
+      previewTarget = null;
+      matches = new Set();
+    }
+  });
+
+  // A review or verified write can replace current values without changing the library.
+  async function updateMatches(source: RefloatConfigurationValues) {
+    matches = new Set();
+    const result = await observedTunes(
+      (cursor) => backendState.observedTunePage(cursor),
+      () => current !== source
+    );
+    if (result && current === source) matches = result.matches;
+  }
 
   onMount(() => {
-    void initialize();
+    void refreshTunes();
     return () => {
+      disposed = true;
       if (review && !review.dismissed) backendState.reportTuneEvent('review_closed');
       review = null;
       settlement?.finish(false);
     };
   });
 
+  export function hasVerifiedCurrent() {
+    return preview || (!!recognitionSource && !!board && !targetChanged(board) && !switchingTuneId && !loading);
+  }
+
+  async function refreshObservation() {
+    if (refreshing || loading || listLoading || review || backendState.busy || reconnecting) return;
+    const device = connection.deviceId;
+    const route = JSON.stringify(connection.controllerConnection);
+    refreshing = true;
+    retryRefresh = true;
+    switchError = null;
+    status = null;
+    previewTarget = null;
+    compatibleIdentity = null;
+    matches = new Set();
+    board = null;
+    current = null;
+    try {
+      const refreshed = await backendState.refreshRefloatTune();
+      await tick();
+      if (!refreshed || disposed || reconnecting) return;
+      // The reply can precede the snapshot that clears the pending read.
+      if (!observationTarget && !(await waitForSettlement('observation'))) return;
+      if (disposed || connection.deviceId !== device || JSON.stringify(connection.controllerConnection) !== route)
+        return;
+      await refreshTunes();
+      retryRefresh = !preview;
+    } finally {
+      refreshing = false;
+    }
+  }
+
   async function initialize() {
     if (loading) return;
     review = null;
+    previewTarget = null;
+    matches = new Set();
+    current = null;
     loading = true;
     const deviceId = connection.deviceId;
     const route = JSON.stringify(connection.controllerConnection);
@@ -248,37 +310,44 @@
 
   async function readCurrent(refresh: boolean) {
     const loaded = await backendState.readRefloatConfiguration('current', refresh);
-    if (!loaded) return null;
     current = loaded;
+    if (current && !loading) void updateMatches(current);
     return loaded;
   }
 
   async function refreshTunes(source = current) {
-    if (!source) return;
-    matchingCursor = null;
+    const target = observationTarget;
     nextCursor = null;
-    matchingComplete = false;
     libraryComplete = false;
-    tunes = [];
-    compatibleTuneIds = new Set();
-    compatibleIdentity = source.identity;
-    await loadTunes(source);
+    compatibleIdentity = null;
+    previewTarget = null;
+    matches = new Set();
+    listLoading = true;
+    const result = target
+      ? await observedTunes(
+          (cursor) => backendState.observedTunePage(cursor),
+          () => target !== observationTarget
+        )
+      : null;
+    listLoading = false;
+    if (!result || target !== observationTarget) {
+      listLoaded = true;
+      current = null;
+      return;
+    }
+    compatible = result.items;
+    matches = result.matches;
+    tunes = compatible;
+    if (source) compatibleIdentity = source.identity;
+    else previewTarget = target;
+    await loadTunes();
   }
 
-  async function loadTunes(source = current) {
-    if (!source || listLoading) return;
+  async function loadTunes() {
+    if (listLoading || (!current && !preview)) return;
     listLoading = true;
     try {
-      if (!matchingComplete) {
-        const matching = await backendState.listRefloatTunes(source.identity, 50, matchingCursor);
-        if (!matching) return;
-        if (!current || !sameRefloatIdentity(source.identity, current.identity)) return;
-        tunes = [...tunes, ...matching.items].slice(0, 1000);
-        compatibleTuneIds = new Set([...compatibleTuneIds, ...matching.items.map(({ tuneId }) => tuneId)]);
-        matchingCursor = matching.nextCursor;
-        matchingComplete = !matchingCursor;
-      }
-      if (matchingComplete && !libraryComplete && tunes.length < 1000) {
+      if (!libraryComplete && tunes.length < 1000) {
         const page = await backendState.listRefloatTunes(null, 50, nextCursor);
         if (!page) return;
         const existing = new Set(tunes.map((tune) => tune.tuneId));
@@ -293,7 +362,16 @@
   }
 
   async function selectTune(summary: RefloatTuneSummary, trigger: HTMLElement) {
-    if (!board || !current || review || listBusy) return;
+    if (review || listBusy) return;
+    const unavailable = preview && incompatibility(summary);
+    if (unavailable) {
+      backendState.reportUnavailableTune(summary.tuneId, 'not_listed');
+      informationTrigger = trigger;
+      information = unavailable;
+      return;
+    }
+    if (preview) await initialize();
+    if (!board || !current || !compatibleIdentity || targetChanged(board)) return;
     const reason = incompatibility(summary) ?? applyUnavailableReason;
     if (reason) {
       backendState.reportUnavailableTune(
@@ -334,7 +412,7 @@
     }
   }
 
-  type WaitingFor = 'read' | 'write' | 'applyTune';
+  type WaitingFor = 'observation' | 'read' | 'write' | 'applyTune';
   let settlement = $state<{ operation: WaitingFor; finish: (settled: boolean) => void } | null>(null);
   const readPending = $derived(
     connection.refloatConfiguration?.pendingOperation === 'readCurrent' ||
@@ -343,7 +421,10 @@
   $effect(() => {
     if (!settlement) return;
     const { operation, finish } = settlement;
-    if (!review || review.invalidated) finish(false);
+    if (operation === 'observation') {
+      if (reconnecting) finish(false);
+      else if (observationTarget) finish(true);
+    } else if (!review || review.invalidated) finish(false);
     else if (operation === 'read') {
       if (!readPending) finish(true);
     } else if (review.dismissed || backendState.busy || targetChanged(review.target)) finish(false);
@@ -400,21 +481,19 @@
     current = loaded;
     pending.current = loaded;
     pending.recovery = null;
+    void updateMatches(current);
     const matches = !tuneChanges(loaded.values, pending.tune.values).length;
-    if (matches) selected = pending.tune;
+
     if (checking) {
-      backendState.reportTuneEvent(
-        matches ? 'check_target' : unchanged || selectedIsActive ? 'check_previous' : 'check_other'
-      );
+      backendState.reportTuneEvent(matches ? 'check_target' : unchanged ? 'check_previous' : 'check_other');
       if (matches && checking === 'apply') {
         status = `${pending.tune.name} is active.`;
         review = null;
       } else if (pending.dismissed) {
         review = null;
-        status =
-          matches || selectedIsActive
-            ? `${selected!.name} is active.`
-            : 'Board checked. Select a tune to review the differences.';
+        status = matches
+          ? `${pending.tune.name} is active.`
+          : 'Board checked. Select a tune to review the differences.';
       } else if (!matches) {
         applyError = unchanged
           ? 'The board still has the previous settings. Review the differences before trying again.'
@@ -491,7 +570,7 @@
         backendState.reportTuneEvent('apply_confirmed');
         if (review !== pending || pending.invalidated || targetChanged(pending.target)) return;
         current = result;
-        selected = tune;
+        void updateMatches(current);
         review = null;
         status = `${tune.name} applied.`;
       }
@@ -502,6 +581,10 @@
 
   async function manageTune(tune: RefloatTuneSummary, action: 'rename' | 'delete' | 'overwrite') {
     if (loading || listLoading || switchingTuneId || managing || backendState.busy) return;
+    if (action === 'overwrite' && preview) {
+      await initialize();
+      if (!current || !board || targetChanged(board) || incompatibility(tune)) return;
+    }
     managing = true;
     try {
       managedTune = await backendState.getRefloatTune(tune.tuneId);
@@ -533,7 +616,9 @@
     }
   }
 
-  function openSave() {
+  async function openSave() {
+    if (preview) await initialize();
+    if (!board || !current || targetChanged(board)) return;
     saveError = null;
     name = '';
     description = '';
@@ -556,7 +641,6 @@
         return;
       }
       current = captured.current;
-      selected = captured.tune;
       saveConfirmation = false;
       status = `${captured.tune.name} saved.`;
       await refreshTunes(captured.current);
@@ -602,7 +686,6 @@
         return;
       }
       current = captured.current;
-      selected = captured.tune;
       managedTune = captured.tune;
       overwriteConfirmation = false;
       status = `${captured.tune.name} saved.`;
@@ -636,7 +719,6 @@
       renameError = backendState.error ?? 'Could not rename tune. Try again.';
       return;
     }
-    if (selected?.tuneId === updated.tuneId) selected = updated;
     managedTune = updated;
     renameConfirmation = false;
     status = 'Changes saved.';
@@ -651,7 +733,6 @@
       return;
     }
     const deletedName = managedTune.name;
-    if (selected?.tuneId === managedTune.tuneId) selected = null;
     managedTune = null;
     deleteConfirmation = false;
     status = `${deletedName} deleted.`;
@@ -673,13 +754,12 @@
       >{switchingTuneId ? 'Checking…' : recoveryLabel}</button
     >
   {/if}
-{:else if (backendState.error || (!current && listLoaded && !loading)) && !switchError && !saveConfirmation && !renameConfirmation && !deleteConfirmation && !overwriteConfirmation && !pendingApply}
+{:else if !refreshing && (backendState.error || (!current && !preview && listLoaded && !loading && !listLoading)) && !switchError && !saveConfirmation && !renameConfirmation && !deleteConfirmation && !overwriteConfirmation && !pendingApply}
   <p role="alert" class="text-warning">{backendState.error ?? 'Read the board’s current settings again.'}</p>
-  <button
-    type="button"
+  <PressButton
     class="mb-3 touch-manipulation rounded-lg bg-elevated px-4 py-2"
-    onpointerdown={(event) => activateFromPointer(event, initialize)}
-    onclick={(event) => activateFromKeyboardOrAssistiveClick(event, initialize)}>Retry</button
+    disabled={loading || listLoading || backendState.busy || reconnecting}
+    onactivate={retryRefresh ? refreshObservation : initialize}>Retry</PressButton
   >
 {/if}
 {#if status}<p role="status" class="mb-3 rounded-lg border border-success/40 bg-success/10 p-3 text-sm text-success">
@@ -688,17 +768,25 @@
 
 {#if loading}<RefloatLoading />{/if}
 <section class="grid content-start gap-3">
-  <button
-    type="button"
-    class="touch-manipulation rounded-md bg-accent-fill px-4 py-2 text-on-accent disabled:opacity-50"
-    disabled={listBusy}
-    onpointerdown={(event) => activateFromPointer(event, openSave)}
-    onclick={(event) => activateFromKeyboardOrAssistiveClick(event, openSave)}>Save tune</button
-  >
+  <div class="flex gap-2">
+    <PressButton
+      class="touch-manipulation rounded-md border border-outline px-4 py-2 disabled:opacity-50"
+      disabled={listBusy}
+      aria-busy={refreshing}
+      onactivate={refreshObservation}>{refreshing ? 'Refreshing…' : 'Refresh'}</PressButton
+    >
+    <button
+      type="button"
+      class="flex-1 touch-manipulation rounded-md bg-accent-fill px-4 py-2 text-on-accent disabled:opacity-50"
+      disabled={listBusy}
+      onpointerdown={(event) => activateFromPointer(event, openSave)}
+      onclick={(event) => activateFromKeyboardOrAssistiveClick(event, openSave)}>Save tune</button
+    >
+  </div>
   <div class="grid gap-3" aria-label="Saved tunes">
-    {#each tunes as tune (tune.tuneId)}
+    {#each orderedTunes as tune (tune.tuneId)}
       {@const reason = incompatibility(tune)}
-      {@const active = selected?.tuneId === tune.tuneId && selectedIsActive}
+      {@const active = !reason && !review?.recovery && matches.has(tune.tuneId)}
       <div>
         <div
           class="flex rounded-xl border bg-elevated"
@@ -737,9 +825,10 @@
             </span>
             {#if tune.description}<span class="mt-1 block text-sm">{tune.description}</span>{/if}
             <span class="mt-2 block text-xs" id={`tune-${tune.tuneId}-compatibility`}>
-              {#if switchingTuneId === tune.tuneId}{pendingApply
-                  ? 'Working…'
-                  : 'Loading…'}{:else if active}Active{:else if reason}Unavailable{:else}Tap to review{/if}
+              {#if switchingTuneId === tune.tuneId}{pendingApply ? 'Working…' : 'Loading…'}{:else if active}<span
+                  class="inline-flex items-center gap-1 font-semibold text-accent"
+                  ><span class="i-lucide-check" aria-hidden="true"></span>Active</span
+                >{:else if reason}Unavailable{:else}Tap to review{/if}
             </span>
           </button>
           <Menu label={`Options for ${tune.name}`} variant="card" disabled={listBusy}>

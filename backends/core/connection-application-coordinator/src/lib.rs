@@ -343,6 +343,10 @@ pub enum Command {
         diameter_mm: f64,
         now_ms: u64,
     },
+    RefreshTune {
+        generation: Generation,
+        now_ms: u64,
+    },
     OpenConfiguration {
         generation: Generation,
         now_ms: u64,
@@ -824,6 +828,7 @@ impl ConnectionApplicationCoordinator {
             | Command::SetControl { now_ms, .. }
             | Command::ClearFatalError { now_ms, .. }
             | Command::ShutdownController { now_ms, .. }
+            | Command::RefreshTune { now_ms, .. }
             | Command::OpenConfiguration { now_ms, .. }
             | Command::ReadConfiguration { now_ms, .. }
             | Command::BmsConfiguration { now_ms, .. }
@@ -905,6 +910,16 @@ impl ConnectionApplicationCoordinator {
                 diameter_mm,
                 now_ms,
             } => self.begin_wheel_diameter(generation, expected_mm, diameter_mm, now_ms),
+            Command::RefreshTune { generation, now_ms } => {
+                self.ready_generation(generation, now_ms)?;
+                if !self.current_configuration_allowed(now_ms) {
+                    return Err(configuration::ServiceError::InvalidState.into());
+                }
+                let child = self.configuration.refresh_observation()?;
+                let mut effects = Vec::new();
+                self.process_configuration(child, now_ms, &mut effects)?;
+                Ok(effects)
+            }
             Command::OpenConfiguration { generation, now_ms } => {
                 self.ready_generation(generation, now_ms)?;
                 let child = self.configuration.open()?;

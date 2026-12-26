@@ -613,6 +613,8 @@ export interface RefloatTune extends RefloatTuneSummary {
 }
 
 export interface RefloatTuneListPage {
+  /** Only for the current filter. Reject mixed observation IDs across pages. */
+  observation?: { id: string; matchingIds: string[] };
   items: RefloatTuneSummary[];
   nextCursor: string | null;
 }
@@ -1462,9 +1464,11 @@ export interface BackendMethods {
     params: BackendMethods['refloat.configuration.write']['params'] & { connectionGeneration: number };
     result: BmsConfigurationWrite;
   };
+  /** Read current settings only. No schema admission or editor revision is returned. */
+  'refloat.tune.refresh': { params: EmptyParams; result: Accepted };
   'refloat.tune.list': {
-    /** null lists the entire library; cursors are bound to this filter. */
-    params: { identity: RefloatConfigurationIdentity | null; limit: number; cursor?: string | null };
+    /** null lists all Tunes. 'current' uses existing observations without board requests. */
+    params: { identity: RefloatConfigurationIdentity | 'current' | null; limit: number; cursor?: string | null };
     result: RefloatTuneListPage;
   };
   'refloat.tune.get': { params: { tuneId: string }; result: RefloatTune };

@@ -2296,3 +2296,31 @@ A Refloat summary MAY report `deferred` with or without a read-only Live layout.
 
 - **WHEN** a Refloat schema download has a bounded total and accepted pages
 - **THEN** summaries report accepted and total bytes for this operation only, clearing progress on completion, failure or disconnection
+
+### Requirement: Observed Tune filter
+
+The shared service SHALL support `identity: "current"` on `refloat.tune.list`. It SHALL page compatible summaries with matching IDs and a connection and read identifier from existing eligible startup or admitted values. Matching requires exact typed equality across all portable fields. This lookup SHALL NOT send board requests, disclose current values or grant editor or write authority.
+
+#### Scenario: Deferred startup
+
+- **WHEN** an audited read-only layout supplies complete current values
+- **THEN** the service compares saved Tunes using family compatibility without admitting a schema or requiring an active ride
+
+#### Scenario: Lost observation
+
+- **WHEN** no eligible observation exists or the connection or read changes between pages
+- **THEN** clients cannot report a match or Custom from incomplete or mixed observations
+
+### Requirement: Refresh Tune observation
+
+`refloat.tune.refresh` SHALL accept empty parameters and confirm success only after one eligible current-settings read on the active connection and route. It SHALL use the startup decoder when deferred or the admitted decoder when available, without schema requests, defaults, writes, implicit retries or new editor authority.
+
+#### Scenario: Refresh an observed Tune
+
+- **WHEN** a rider refreshes a deferred board with a supported layout
+- **THEN** a new read supplies the observed Tune filter while schema identity remains unavailable
+
+#### Scenario: Unsuccessful refresh
+
+- **WHEN** current settings are prohibited, unavailable, stale, undecodable or interrupted
+- **THEN** the request fails without treating previous or late values as a successful refresh or downloading the schema

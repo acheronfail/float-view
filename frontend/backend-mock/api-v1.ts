@@ -620,6 +620,7 @@ export class MockBackend {
     return this.limitedFixtureAccess !== 'read';
   }
   private shutdownOutcome: 'no-op' | 'disconnect' = 'no-op';
+  private refloatGeneration = 0;
   private refloatCurrentRevision = 1;
   private refloatCurrentValues: Record<string, RefloatConfigurationValue>;
   private nextTune = 1;
@@ -997,6 +998,7 @@ export class MockBackend {
           });
           this.sessionCatalog = [activeSession, ...this.sessionCatalog];
         }
+        this.refloatGeneration++;
         this.change(
           {
             ...this.state,
@@ -1475,6 +1477,26 @@ export class MockBackend {
       }
       case 'refloat.configuration.write':
         return this.writeRefloatConfiguration(id, params);
+      case 'refloat.tune.refresh': {
+        if (Object.keys(params).length) return failure(id, 'invalid_request', 'Tune refresh takes no parameters');
+        const active = this.state.activeConnection;
+        const summary = active?.refloatConfiguration;
+        if (
+          active?.state !== 'ready' ||
+          !summary ||
+          summary.pendingOperation ||
+          !['ready', 'deferred'].includes(summary.availability) ||
+          active.refloatControls?.flywheelEnabled ||
+          (active.refloatSupport?.mode === 'limited' && active.latestSample?.packageMode !== 'normal')
+        )
+          return failure(id, 'invalid_state', 'Current settings are unavailable.');
+        this.refloatCurrentRevision++;
+        this.change({
+          ...this.state,
+          activeConnection: { ...active, refloatConfiguration: { ...summary, currentLoaded: true } },
+        });
+        return success(id, { accepted: true });
+      }
       case 'refloat.tune.list':
         return this.listRefloatTunes(id, params);
       case 'refloat.tune.get': {
@@ -2733,7 +2755,19 @@ export class MockBackend {
   }
 
   private listRefloatTunes(id: number, params: Record<string, unknown>): Response {
-    const identity = validRefloatIdentity(params.identity);
+    const observed = params.identity === 'current';
+    const active = this.state.activeConnection;
+    const config = active?.refloatConfiguration;
+    if (
+      observed &&
+      (active?.state !== 'ready' ||
+        !config?.currentLoaded ||
+        config.pendingOperation ||
+        !['ready', 'deferred'].includes(config.availability))
+    ) {
+      return failure(id, 'invalid_state', 'No current Tune observation');
+    }
+    const identity = observed ? this.configurationIdentity() : validRefloatIdentity(params.identity);
     const limit = integer(params.limit);
     const offset = decodeTuneCursor(params.cursor, identity);
     if (
@@ -2748,7 +2782,23 @@ export class MockBackend {
     const matching = [...this.tunes.values()]
       .filter((tune) => !identity || sameRefloatTuneIdentity(tune.identity, identity))
       .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt) || left.tuneId.localeCompare(right.tuneId));
-    const items = matching.slice(offset, offset + limit).map((tune) => ({
+    const page = matching.slice(offset, offset + limit);
+    const observation = observed
+      ? {
+          id: `${this.refloatGeneration}-${this.refloatCurrentRevision}`,
+          matchingIds: page
+            .filter(
+              (tune) =>
+                validRefloatTuneValues(tune.values) &&
+                Object.entries(tune.values).every(([key, value]) => {
+                  const actual = this.refloatCurrentValues[key];
+                  return actual?.type === value.type && actual.value === value.value;
+                })
+            )
+            .map((tune) => tune.tuneId),
+        }
+      : undefined;
+    const items = page.map((tune) => ({
       tuneId: tune.tuneId,
       revision: tune.revision,
       name: tune.name,
@@ -2758,6 +2808,7 @@ export class MockBackend {
       updatedAt: tune.updatedAt,
     }));
     return success(id, {
+      observation,
       items,
       nextCursor: offset + limit < matching.length ? encodeTuneCursor(offset + limit, identity) : null,
     });

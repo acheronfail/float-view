@@ -424,6 +424,20 @@ export class BackendState {
     });
   }
 
+  refreshRefloatTune() {
+    return this.query((client) => client.request('refloat.tune.refresh', {}));
+  }
+
+  // Background recognition must not clear foreground errors or lock controls.
+  async observedTunePage(cursor: string | null): Promise<RefloatTuneListPage | null> {
+    if (!this.client?.isOpen) return null;
+    try {
+      return await this.client.request('refloat.tune.list', { identity: 'current', limit: 50, cursor });
+    } catch {
+      return null;
+    }
+  }
+
   listRefloatTunes(
     identity: RefloatConfigurationIdentity | null,
     limit = 50,

@@ -152,7 +152,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         assert.equal(creates, 2, 'keyboard/touch activation duplicated a save');
         assert.ok(reads.every((read) => read.source === 'current' && read.refresh === true));
         await page.reload();
-        await page.getByRole('button', { name: /^Base/ }).waitFor();
+        await page.getByRole('button', { name: /^Base.*Active/ }).waitFor();
 
         const current = await client.request('refloat.configuration.read', { source: 'current', refresh: true });
         const listed = await client.request('refloat.tune.list', { identity: current.identity, limit: 50 });
@@ -874,6 +874,11 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               unavailable(message.id);
               return;
             }
+            if (message.result?.observation && differentValues) {
+              message.result.observation.matchingIds = [];
+              socket.send(JSON.stringify(message));
+              return;
+            }
             if (message.result?.source === 'current' && differentValues) {
               const headlights = message.result.values['leds.headlights_on'];
               headlights.value = !headlights.value;
@@ -890,7 +895,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             const request = JSON.parse(String(raw));
             if (request.method === 'diagnostics.report' && request.params.tuneEvent)
               events.push(request.params.tuneEvent);
-            if (request.method === 'refloat.configuration.read') {
+            if (request.method === 'refloat.configuration.read' && request.params.refresh !== false) {
               reads++;
               assert.equal(request.params.refresh, true);
               holdRead = delayNextRead;
@@ -922,6 +927,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const button = (name: string | RegExp) => page.getByRole('button', { name, exact: typeof name === 'string' });
         await page.goto(endpoint.origin + '/');
         await button('Board actions').tap();
+        await button('Tunes…').getByText('Base', { exact: true }).waitFor();
         await button('Tunes…').tap();
         await button(/^Base/).tap();
         const dialog = page.getByRole('alertdialog');
@@ -1112,4 +1118,159 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       }
     }
   );
+}
+
+for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  test(`${name}: Current Tune opens the library and returns to Custom`, { timeout: 30000 }, async () => {
+    const initialRefloatTunes = ['Street', 'Trail', 'Cruise', 'Street copy'].map((name, index) => ({
+      tuneId: 'preset-' + index,
+      revision: 1,
+      name,
+      description: ['My everyday setup', 'Quick turns on dirt', 'Relaxed rides along the coast', null][index] ?? null,
+      identity: {
+        packageName: 'refloat' as const,
+        packageVersion: '1.3.0',
+        schemaFingerprint: '62681208dc609eb19420c89df65105f018499aa9f5741f295f00d62ea5a1bceb',
+        wireSignature: 421_162_011,
+      },
+      values: {
+        'leds.on': { type: 'boolean' as const, value: index !== 1 },
+        'leds.headlights_on': { type: 'boolean' as const, value: index !== 2 },
+      },
+      createdAt: '2026-11-10T00:00:00.000Z',
+      updatedAt: `2026-11-1${index}T00:00:00.000Z`,
+    }));
+    const port = await startMockServer(11002, {
+      safetyDisclaimerAccepted: true,
+      deferRefloatSchema: true,
+      initialRefloatTunes,
+    });
+    const endpoint = getMockBootstrap(port);
+    const client = await ConformanceClient.open(endpoint.webSocketUrl, endpoint.origin);
+    const browser = await engine.launch();
+    try {
+      await client.request('bluetooth.requestPermission', {});
+      await client.request('bluetooth.scan', { timeoutMs: 100 });
+      const scan = await client.waitForState((s) => s.discoveredDevices.length > 0);
+      await client.request('device.connect', { deviceId: scan.discoveredDevices[0]!.deviceId, trackingMode: 'saved' });
+      const ready = await client.waitForState((s) => s.activeConnection?.state === 'ready');
+      const savedDeviceId = ready.activeConnection!.savedDeviceId!;
+      const profile = await client.request('boardProfile.get', { savedDeviceId });
+      await client.request('boardProfile.update', {
+        savedDeviceId,
+        expectedRevision: profile.revision,
+        patch: {
+          lastLiveView: 'custom',
+          customDashboard: {
+            version: 1,
+            widgets: [
+              { id: 'speed', kind: 'visual', visual: 'speedGauge', size: { columns: 4, rows: 3 } },
+              { id: 'tune', kind: 'action', action: 'currentTune', size: { columns: 2, rows: 1 } },
+              {
+                id: 'distance',
+                kind: 'reading',
+                field: 'distanceM',
+                presentation: 'number',
+                size: { columns: 2, rows: 1 },
+              },
+              { id: 'battery', kind: 'visual', visual: 'battery', size: { columns: 2, rows: 2 } },
+              { id: 'temps', kind: 'visual', visual: 'temperatures', size: { columns: 2, rows: 2 } },
+              { id: 'footpads', kind: 'visual', visual: 'footpads', size: { columns: 4, rows: 1 } },
+            ],
+          },
+        },
+      });
+      const context = await browser.newContext({
+        viewport: { width: 390, height: 844 },
+        hasTouch: true,
+        reducedMotion: 'reduce',
+      });
+      if (name === 'chromium') await context.grantPermissions(['local-network-access'], { origin: endpoint.origin });
+      await context.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+      const requests: string[] = [];
+      let failRefresh = false;
+      await context.routeWebSocket('**/api/ws?*', (socket) => {
+        const server = socket.connectToServer();
+        socket.onMessage((raw) => {
+          const { method, id } = JSON.parse(String(raw));
+          if (
+            method.startsWith('refloat.configuration.') ||
+            method === 'refloat.tune.get' ||
+            method === 'refloat.tune.refresh'
+          )
+            requests.push(method);
+          if (method === 'refloat.tune.refresh' && failRefresh) {
+            socket.send(JSON.stringify({ id, error: { code: 'unavailable', message: 'Refresh failed' } }));
+            return;
+          }
+          server.send(raw);
+        });
+      });
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      await page.goto(`${endpoint.origin}/`);
+      const widget = page.getByRole('button', { name: /^Current Tune/i });
+      await widget.getByText('2 matches').waitFor();
+      await widget.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 2 });
+      await widget.dispatchEvent('pointerup', { button: 0, isPrimary: false, pointerId: 2 });
+      assert.equal(await page.getByRole('heading', { name: 'Tunes' }).count(), 0);
+      await widget.tap();
+      const cards = page.locator('[data-tune-id]');
+      await cards.nth(1).getByText('Active').waitFor();
+      await cards.first().getByText('Active').waitFor();
+      await cards.nth(3).getByText('Trail').waitFor();
+      await page.getByRole('button', { name: 'Done', exact: true }).tap();
+      await widget.getByText('2 matches').waitFor();
+      await widget.press('Enter');
+      await cards.first().getByText('Active').waitFor();
+      await page.getByRole('button', { name: 'Done', exact: true }).tap();
+      await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
+      const tunes = page.getByRole('button', { name: 'Tunes…', exact: true });
+      await tunes.getByText('2 matches').waitFor();
+      await client.request('refloat.tune.delete', { tuneId: 'preset-3', expectedRevision: 1 });
+      await tunes.tap();
+      await cards.first().getByText('Active').waitFor();
+      const dir = new URL('../generated/tune-library/', import.meta.url);
+      await mkdir(dir, { recursive: true });
+      const capture = async (view: string) =>
+        page.screenshot({ animations: 'disabled', path: fileURLToPath(new URL(`${name}-current-${view}.png`, dir)) });
+      await capture('library');
+      await page.getByRole('button', { name: 'Done', exact: true }).tap();
+      await tunes.getByText('Street').waitFor();
+      await tunes.scrollIntoViewIfNeeded();
+      await capture('actions');
+      await page.keyboard.press('Escape');
+      await widget.getByText('Street').waitFor();
+      await capture('widget');
+      assert.equal(requests.length, 0);
+      assert.equal(
+        (await client.request('state.get', {})).activeConnection!.refloatConfiguration?.availability,
+        'deferred'
+      );
+      await widget.tap();
+      const refresh = page.getByRole('button', { name: 'Refresh', exact: true });
+      await refresh.dispatchEvent('pointerdown', { button: 0, isPrimary: false, pointerId: 2 });
+      await refresh.dispatchEvent('pointerup', { button: 0, isPrimary: false, pointerId: 2 });
+      assert.equal(requests.length, 0);
+      failRefresh = true;
+      await refresh.tap();
+      await page.getByRole('dialog', { name: 'Tunes' }).getByText('Refresh failed').waitFor();
+      assert.equal(await cards.getByText('Active').count(), 0);
+      failRefresh = false;
+      await page.getByRole('button', { name: 'Retry', exact: true }).press('Enter');
+      await cards.first().getByText('Active').waitFor();
+      await refresh.press('Enter');
+      await refresh.waitFor();
+      await cards.first().getByText('Active').waitFor();
+      assert.deepEqual(requests, Array(3).fill('refloat.tune.refresh'));
+      assert.equal(
+        (await client.request('state.get', {})).activeConnection!.refloatConfiguration?.availability,
+        'deferred'
+      );
+    } finally {
+      await browser.close();
+      client.close();
+      await stopMockServer();
+    }
+  });
 }

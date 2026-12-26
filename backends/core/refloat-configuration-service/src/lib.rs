@@ -639,7 +639,7 @@ impl ConfigurationService {
         }))
     }
 
-    /// Only for recording observed settings. Does not establish editor identity.
+    /// Only for recording and comparing observed settings. Does not establish editor identity.
     pub fn observation_schema(&self) -> Option<&ConfigurationSchema> {
         self.schema.as_ref().or(self.live_schema.as_ref())
     }
@@ -853,6 +853,29 @@ impl ConfigurationService {
 
     pub fn invalidate_current(&mut self) {
         self.current = None;
+    }
+
+    /// Refresh the Tune observation without admitting an editor or probing for XML.
+    pub fn refresh_observation(&mut self) -> Result<Transition, ServiceError> {
+        let route = self.route.ok_or(ServiceError::InvalidState)?;
+        if self.bms.is_some() || !self.current_mode_allowed || self.pending.is_some() {
+            return Err(ServiceError::InvalidState);
+        }
+        let transition = match self.availability {
+            Availability::Deferred
+                if self
+                    .reported_version
+                    .as_deref()
+                    .is_some_and(catalog::supports) =>
+            {
+                self.read_observation(route)
+            }
+            Availability::Ready => self.request_values(false)?,
+            _ => return Err(ServiceError::InvalidState),
+        };
+        // A failed decoder or cancelled read must not settle against the previous observation.
+        self.invalidate_current();
+        Ok(transition)
     }
 
     pub fn request_values(&mut self, defaults: bool) -> Result<Transition, ServiceError> {

@@ -1004,3 +1004,56 @@ fn probe_mismatches_use_sequential_pages_and_progress_is_operation_scoped() {
         assert_eq!(service.snapshot().download_progress, None);
     }
 }
+
+#[test]
+fn refresh_observation_never_falls_back_to_xml_or_reuses_a_failed_read() {
+    let mut service = ConfigurationService::new();
+    let initial = probe(&mut service, "1.2.3");
+    let current = || Response::Values {
+        command: ValuesCommand::Current,
+        index: 0,
+        bytes: bytes("values/1.2.3-current.bin"),
+    };
+    service.accept(current(), initial, Generation(3)).unwrap();
+    let previous = service.settled_current().unwrap().revision;
+    for valid in [false, true] {
+        let Some(RequestEffect::Values {
+            route,
+            defaults: false,
+            operation,
+        }) = service.refresh_observation().unwrap().request
+        else {
+            panic!("expected current only")
+        };
+        assert_eq!(route, Route(42));
+        assert!(service.refresh_observation().is_err());
+        let context = RequestContext::Values {
+            route,
+            index: 0,
+            defaults: false,
+            operation,
+        };
+        assert!(service.accept(current(), initial, Generation(3)).is_err());
+        let response = if valid {
+            current()
+        } else {
+            Response::Values {
+                command: ValuesCommand::Current,
+                index: 0,
+                bytes: vec![],
+            }
+        };
+        let transition = service.accept(response, context, Generation(3)).unwrap();
+        assert!(transition.request.is_none());
+        assert_eq!(service.snapshot().availability, Availability::Deferred);
+        assert!(service.snapshot().identity.is_none());
+        assert_eq!(service.settled_current().is_some(), valid);
+    }
+    assert!(service.settled_current().unwrap().revision > previous);
+    service.set_flywheel(true);
+    assert!(service.refresh_observation().is_err());
+    let mut unknown = facts("1.4.0", Route(42), Generation(4), None);
+    unknown.defer_schema = true;
+    service.begin(unknown);
+    assert!(service.refresh_observation().is_err());
+}

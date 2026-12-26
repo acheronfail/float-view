@@ -30,12 +30,16 @@
     history,
     nowMs,
     activity = null,
+    tuneLabel,
+    onTunes,
     previewInteractions,
   }: {
     connection: DashboardConnection;
     history: LiveHistory;
     nowMs: number;
     activity?: ChargeActivity;
+    tuneLabel?: string;
+    onTunes?: () => void;
     previewInteractions?: PreviewInteractions;
   } = $props();
   const { appear: appearSurface, exit: exitSurface } = createMotion();
@@ -364,6 +368,8 @@
               {/if}
               <div class="h-full min-h-0" inert={!!draft}>
                 <CustomWidget
+                  {tuneLabel}
+                  {onTunes}
                   {activity}
                   {widget}
                   {connection}

@@ -224,6 +224,7 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
   let scanStarted = 0;
   let duringScan = 0;
   let pages = 0;
+  let configurationRequests = 0;
   const target = makeDirectTarget({
     board,
     onSpeech: noSpeech,
@@ -232,6 +233,7 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
         scanStarted = performance.now();
         return delay;
       }
+      if (kind.startsWith('refloat-configuration-')) configurationRequests++;
       if (kind === 'refloat-configuration-schema') pages++;
       if (scanStarted && performance.now() - scanStarted < delay) {
         assert.ok(kind === 'telemetry' || kind === 'refloat-control', kind);
@@ -261,6 +263,12 @@ test('direct: live samples continue during slow auxiliary CAN discovery', async 
       client.request('refloat.configuration.read', { source: 'current', refresh: false }),
       invalidState
     );
+    const before = configurationRequests;
+    const observed = await client.request('refloat.tune.list', { identity: 'current', limit: 50 });
+    assert.deepEqual(observed.observation?.matchingIds, []);
+    assert.ok(observed.observation?.id);
+    assert.equal(configurationRequests, before);
+    assert.deepEqual((await client.request('state.get', {})).activeConnection!.refloatConfiguration, summary);
     assert.equal(pages, 0);
     const opened = await client.request('refloat.configuration.open', {});
     assert.equal(opened.availability, 'ready');
@@ -375,4 +383,102 @@ test('direct: board export', async () => {
 
 test('direct: app transfer on a disposable store', async () => {
   await runBoardExportConformance(makeDirectTarget(), 'appTransfer');
+});
+
+test('direct: guest startup recognizes saved Tunes without additional configuration traffic', async () => {
+  const commands: string[] = [];
+  const board = composeBoard({ firmware: '6.05', refloat: '1.2.1', topology: 'direct' });
+  const model = board.refloatConfiguration!;
+  const respond = model.respond.bind(model);
+  let change: 'street' | 'trail' | 'invalid' = 'street';
+  model.respond = (payload, mode) => {
+    const reply = respond(payload, mode);
+    if (reply?.[0] === 93) {
+      if (change === 'invalid') return reply.slice(0, 5);
+      // The 1.2.1 fixture starts with a four-byte signature then kp in tenths.
+      if (change === 'trail') reply[7] = reply[7]! + 10;
+    }
+    return reply;
+  };
+  const target = makeDirectTarget({
+    board,
+    onSpeech: noSpeech,
+    responseDelayMs(kind) {
+      if (kind.startsWith('refloat-configuration-')) commands.push(kind);
+      return 0;
+    },
+  });
+  await withClient(target, async (client) => {
+    const deviceId = await connect(client);
+    await client.waitForState((s) => s.activeConnection?.refloatConfiguration?.availability === 'deferred');
+    await client.request('refloat.configuration.open', {});
+    const current = await client.request('refloat.configuration.read', { source: 'current', refresh: false });
+    const values: typeof current.values = {};
+    let cursor: string | null = null;
+    do {
+      const page: RefloatConfigurationSchemaPage = await client.request('refloat.configuration.schema', { cursor });
+      for (const field of page.fields) if (field.tunable) values[field.name] = current.values[field.name]!;
+      cursor = page.nextCursor;
+    } while (cursor);
+    const save = (name: string) =>
+      client.request('refloat.tune.create', {
+        name,
+        description: null,
+        identity: current.identity,
+        sourceRevision: current.revision,
+        values,
+      });
+    const street = await save('Street');
+    assert.ok(values.kp?.type === 'double');
+    values.kp = { type: 'double', value: values.kp.value + 1 };
+    const trail = await save('Trail');
+    commands.length = 0;
+    assert.deepEqual(await client.request('refloat.tune.refresh', {}), { accepted: true });
+    assert.deepEqual(commands, ['refloat-configuration-current']);
+    await client.request('device.disconnect', {});
+    await client.waitForState((s) => !s.activeConnection);
+    const list = (cursor: string | null) =>
+      client.request('refloat.tune.list', { identity: 'current', limit: 1, cursor });
+    await assert.rejects(list(null), invalidState);
+    commands.length = 0;
+    await client.request('device.connect', { deviceId, trackingMode: 'guest' });
+    const startup = await client.waitForState(
+      (s) =>
+        s.activeConnection?.state === 'ready' &&
+        s.activeConnection.refloatConfiguration?.availability === 'deferred' &&
+        s.activeConnection.refloatConfiguration.currentLoaded
+    );
+    assert.equal(startup.activeConnection!.activeSession, null);
+    const first = await list(null);
+    assert.ok(first.nextCursor);
+    const second = await list(first.nextCursor);
+    assert.equal(first.observation?.id, second.observation?.id);
+    assert.deepEqual([...first.observation!.matchingIds, ...second.observation!.matchingIds], [street.tuneId]);
+    assert.deepEqual(commands, ['refloat-configuration-current']);
+    assert.equal(
+      (await client.request('state.get', {})).activeConnection?.refloatConfiguration?.schemaFingerprint,
+      null
+    );
+    change = 'trail';
+    commands.length = 0;
+    assert.deepEqual(await client.request('refloat.tune.refresh', {}), { accepted: true });
+    const refreshed = await client.request('refloat.tune.list', { identity: 'current', limit: 50 });
+    assert.notEqual(refreshed.observation?.id, first.observation?.id);
+    assert.deepEqual(refreshed.observation?.matchingIds, [trail.tuneId]);
+    assert.deepEqual(commands, ['refloat-configuration-current']);
+    change = 'invalid';
+    await assert.rejects(client.request('refloat.tune.refresh', {}), ConformanceError);
+    await assert.rejects(list(null), invalidState);
+    change = 'street';
+    await client.request('refloat.tune.refresh', {});
+    assert.deepEqual(
+      (await client.request('refloat.tune.list', { identity: 'current', limit: 50 })).observation?.matchingIds,
+      [street.tuneId]
+    );
+    assert.deepEqual(commands, Array(3).fill('refloat-configuration-current'));
+    const config = (await client.request('state.get', {})).activeConnection!.refloatConfiguration!;
+    assert.equal(config.availability, 'deferred');
+    assert.equal(config.schemaFingerprint, null);
+    assert.equal(config.tuneApplySupported, false);
+  });
 });

@@ -428,3 +428,23 @@ The Custom View widget picker SHALL offer Elevation as a numeric reading or live
 
 - **WHEN** the rider adds and saves an Elevation widget
 - **THEN** the board layout restores the widget and it uses the current route fix for its next available reading
+
+### Requirement: Current Tune widget
+
+Custom dashboards SHALL offer an optional Current Tune action showing the same status as the Live Tunes action and opening the same library when available.
+
+#### Scenario: Widget navigation
+
+- **WHEN** a rider activates Current Tune outside editing
+- **THEN** Tunes opens without applying settings and closing returns directly to the dashboard
+
+#### Scenario: Unavailable board
+
+- **WHEN** Tunes cannot open
+- **THEN** the widget remains in the layout and cannot activate
+
+#### Scenario: Deferred settings
+
+- **WHEN** a saved Current Tune widget is visible on a board awaiting configuration
+- **THEN** the widget uses existing startup observations without requesting configuration
+- **AND** missing observations show Unknown until a successful read

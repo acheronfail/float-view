@@ -8,6 +8,7 @@ const boardOperations: Partial<Record<BackendMethod, number>> = {
   'refloat.control.set': board.singleRequest,
   'refloat.fatalError.clear': board.singleRequest,
   'refloat.configuration.read': board.singleRequest,
+  'refloat.tune.refresh': board.singleRequest,
   'bms.configuration.read': board.singleRequest,
   'refloat.configuration.write': board.verifiedWrite,
   'refloat.tune.apply': board.verifiedWrite,

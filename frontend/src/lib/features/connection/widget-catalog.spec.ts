@@ -37,7 +37,7 @@ describe('widget discovery', () => {
     expect(names('cell voltage spread')).toEqual(['Cell voltage spread']);
     expect(names('battery panel')).toEqual(['Battery panel']);
     expect(names('ride marker')).toEqual(['Save ride marker']);
-    expect(names('button')).toEqual(['Light / dark mode', 'Save ride marker']);
+    expect(names('button')).toEqual(['Light / dark mode', 'Current Tune', 'Save ride marker']);
     expect(names('theme')).toEqual(['Light / dark mode']);
     expect(names('nonexistent reading')).toEqual([]);
     expect(pickerGroups('', false).map((group) => group.name)).toEqual(['Values', 'Visual widgets', 'Controls']);

@@ -838,6 +838,7 @@ async function exerciseProductMethods(
           { id: 'battery', kind: 'visual', visual: 'battery', size: { columns: 4, rows: 1 } },
           { id: 'lights', kind: 'control', control: 'leds', size: { columns: 1, rows: 4 } },
           { id: 'marker', kind: 'action', action: 'rideMarker', size: { columns: 2, rows: 1 } },
+          { id: 'tune', kind: 'action', action: 'currentTune', size: { columns: 1, rows: 1 } },
           { id: 'theme', kind: 'action', action: 'themeToggle', size: { columns: 1, rows: 1 } },
           { id: 'net-wh', kind: 'reading', field: 'wattHoursNetWh', presentation: 'number', size: 'compact' },
           { id: 'net-ah', kind: 'reading', field: 'ampHoursNetAh', presentation: 'trend', size: 'compact' },
@@ -895,7 +896,7 @@ async function exerciseProductMethods(
     );
   }
   assert.deepEqual(await client.request('boardProfile.get', { savedDeviceId: profile.savedDeviceId }), layoutProfile);
-  assert.equal(layoutProfile.values.customDashboard?.widgets.length, 7);
+  assert.equal(layoutProfile.values.customDashboard?.widgets.length, 8);
   assert.deepEqual(layoutProfile.values.customDashboard?.widgets[1]?.size, { columns: 4, rows: 1 });
   for (const customDashboard of [
     ...[
@@ -1765,6 +1766,8 @@ export async function exerciseRefloatConfiguration(
     );
     ready = required(state.activeConnection?.refloatConfiguration, 'configuration summary disappeared');
   }
+  assert.deepEqual(await client.request('refloat.tune.refresh', {}), { accepted: true });
+  await expectError(client.request('refloat.tune.refresh', { unexpected: true } as never), 'invalid_request');
   if (ready.availability === 'deferred') ready = await client.request('refloat.configuration.open', {});
   assert.equal(ready.pendingOperation, null);
   assert.equal(typeof ready.packageVersion, 'string');
@@ -1908,6 +1911,10 @@ export async function exerciseRefloatConfiguration(
   assert.equal(tune.identity.packageVersion, tunePackageVersion(current.identity.packageVersion));
   const listed = await client.request('refloat.tune.list', { identity: current.identity, limit: 1, cursor: null });
   assert.ok(listed.items.some((item) => item.tuneId === tune.tuneId));
+  const observed = await client.request('refloat.tune.list', { identity: 'current', limit: 1 });
+  assert.deepEqual(observed.observation?.matchingIds, [tune.tuneId]);
+  assert.ok(observed.observation?.id);
+  assert.equal(listed.observation, undefined);
   const family = tuneCompatibilityVersion(current.identity.packageVersion);
   if (family.endsWith('.x')) {
     const patchIdentity = { ...current.identity, packageVersion: `${family.slice(0, -1)}255` };

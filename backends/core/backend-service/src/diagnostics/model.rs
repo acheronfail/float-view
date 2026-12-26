@@ -179,6 +179,7 @@ vocabulary!(ApiMethod {
     ApiHttpSessionData => "http.sessionData",
     ApiHttpSessionImport => "http.sessionImport",
     ApiHttpSessionExport => "http.sessionExport",
+    ApiRefloatTuneRefresh => "refloat.tune.refresh",
 });
 vocabulary!(Code {
     CalibrationInactive => "inactive", CalibrationWaitingGps => "waitingGps", CalibrationWaitingBoard => "waitingBoard",

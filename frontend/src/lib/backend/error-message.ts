@@ -26,6 +26,8 @@ export function backendErrorMessage(error: BackendError, method?: BackendMethod)
       return 'The configuration write could not be confirmed. Read current values before retrying. If the problem continues, export diagnostic logs for support.';
     return 'The configuration write could not be confirmed. Check that the board is connected, stopped and ready, then read current values before trying again.';
   }
+  if (method === 'refloat.tune.refresh')
+    return 'Could not refresh the tune. Check that the board is connected and in normal mode, then retry.';
   const action =
     method === 'refloat.configuration.read'
       ? 'read the configuration'

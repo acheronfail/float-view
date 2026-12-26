@@ -21,6 +21,7 @@
   },
   "actions": {
     "themeToggle": {"name": "Light / dark mode", "description": "Toggle appearance theme"},
+    "currentTune": {"name": "Current Tune", "description": "Show the current tune and open Tunes"},
     "rideMarker": {"name": "Save ride marker", "description": "Mark a moment in your ride"}
   },
   "domains": {

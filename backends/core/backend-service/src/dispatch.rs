@@ -24,6 +24,7 @@ pub(crate) enum PendingKind {
     Settings,
     Controls,
     Read(bool),
+    RefreshTune,
     Write,
     Open,
     BmsOpen,
@@ -51,7 +52,9 @@ static BOARD: std::sync::LazyLock<BoardTimeouts> = std::sync::LazyLock::new(|| {
 impl PendingKind {
     pub(crate) fn board_timeout_ms(self) -> Option<u64> {
         match self {
-            Self::Controls | Self::Read(_) | Self::BmsRead(_) => Some(BOARD.single_request),
+            Self::Controls | Self::Read(_) | Self::RefreshTune | Self::BmsRead(_) => {
+                Some(BOARD.single_request)
+            }
             Self::Write | Self::BmsWrite => Some(BOARD.verified_write),
             Self::CalibrationStart { .. } => Some(BOARD.calibration_start),
             Self::WheelDiameter => Some(BOARD.calibration_apply),
@@ -448,6 +451,16 @@ impl BackendService {
                         .ok_or(Failure::InvalidState)?,
                 ))
             }
+            Operation::RefreshTune => {
+                return self.kernel_request(
+                    owner,
+                    PendingKind::RefreshTune,
+                    c::Command::RefreshTune {
+                        generation,
+                        now_ms: now,
+                    },
+                );
+            }
             Operation::OpenConfiguration => {
                 let app = self.runtime.snapshot().application;
                 if app.standalone_bms {
@@ -525,19 +538,32 @@ impl BackendService {
                 );
             }
             Operation::ListTunes {
+                observed,
                 identity,
                 limit,
                 cursor,
             } => {
+                let source = observed.then(|| self.observed_tune(now)).transpose()?;
+                let filter = identity.map(identity_store);
                 let page = self
                     .store
                     .tunes_filtered(
-                        identity.map(identity_store).as_ref(),
+                        source.as_ref().map(|s| &s.identity).or(filter.as_ref()),
                         limit,
                         cursor.as_deref(),
                     )
                     .map_err(store_failure)?;
+                let observation = source.map(|source| f::TuneObservation {
+                    id: source.id,
+                    matching_ids: page
+                        .items
+                        .iter()
+                        .filter(|t| t.values == source.values)
+                        .map(|t| t.configuration_id.clone())
+                        .collect(),
+                });
                 f::Completion::Tunes(f::TunePage {
+                    observation,
                     items: page.items.iter().map(tune).collect::<Result<_, _>>()?,
                     next_cursor: page.next_cursor,
                 })
@@ -856,6 +882,73 @@ impl BackendService {
         self.changed()?;
         Ok(Dispatch::Complete(Box::new(result)))
     }
+    // Observation is local only. Never promote a bundled decoder to an editor identity.
+    fn observed_tune(&self, now: u64) -> Result<ObservedTune, Failure> {
+        let app = self.runtime.snapshot().application;
+        let config = &app.configuration;
+        if app.standalone_bms
+            || app.phase != c::Phase::Ready
+            || config.pending.is_some()
+            || !self.runtime.current_configuration_allowed(now)
+            || !self
+                .policy
+                .active
+                .as_ref()
+                .is_some_and(|a| a.state == os::LinkState::Ready)
+        {
+            return Err(Failure::InvalidState);
+        }
+        let schema = self
+            .runtime
+            .observation_schema()
+            .ok_or(Failure::InvalidState)?;
+        let current = config.current.as_ref().ok_or(Failure::InvalidState)?;
+        let package_version = if let Some(identity) = &config.identity {
+            identity.package_version.clone()
+        } else {
+            let version = config
+                .observation_version
+                .ok_or(Failure::InvalidState)?
+                .to_string();
+            // Early 1.0 firmware reports no patch. Resolve it only from the audited layout.
+            if version == "1.0" {
+                c::compatibility::audited_configuration_version(
+                    &version,
+                    "",
+                    &schema.fingerprint,
+                    schema.wire_signature,
+                )
+                .ok_or(Failure::InvalidState)?
+                .to_owned()
+            } else {
+                version
+            }
+        };
+        let current_values: BTreeMap<_, _> = current.values.iter().map(|(k, v)| (k, v)).collect();
+        let mut values = BTreeMap::new();
+        for field in &schema.fields {
+            if store::is_tune_field(&field.name, schema) {
+                let v = current_values
+                    .get(&field.name)
+                    .ok_or(Failure::InvalidState)?;
+                values.insert(field.name.clone(), value(v));
+            }
+        }
+        if values.is_empty() {
+            return Err(Failure::InvalidState);
+        }
+        Ok(ObservedTune {
+            id: format!("{}-{}", app.generation.0, current.revision),
+            identity: store::TuneIdentity {
+                package_name: "refloat".into(),
+                package_version,
+                schema_fingerprint: schema.fingerprint.clone(),
+                wire_signature: schema.wire_signature,
+            },
+            values: store_values(values),
+        })
+    }
+
     pub(crate) fn validate_configuration_source(
         &self,
         identity: &f::ConfigurationIdentity,
@@ -1238,6 +1331,12 @@ impl BackendService {
         }
         if let Some((id, result)) = self.pending.iter().find_map(|(&id, pending)| {
             let result = match pending.kind {
+                PendingKind::RefreshTune => app
+                    .configuration
+                    .current
+                    .as_ref()
+                    .map(|_| f::Completion::Unit)
+                    .ok_or(Failure::Unavailable),
                 PendingKind::Read(defaults) => self.configuration_result(defaults),
                 PendingKind::Open => app
                     .configuration
@@ -1304,6 +1403,12 @@ impl BackendService {
         self.disconnect_file_client(owner);
     }
 }
+struct ObservedTune {
+    id: String,
+    identity: store::TuneIdentity,
+    values: store::TuneValues,
+}
+
 fn identity_store(i: f::ConfigurationIdentity) -> store::TuneIdentity {
     store::TuneIdentity {
         package_name: i.package_name,

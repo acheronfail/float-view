@@ -46,6 +46,7 @@ const scenarios = {
   'bms.configuration.read': 'bmsConfiguration',
   'bms.configuration.write': 'bmsConfiguration',
   'refloat.tune.list': 'productMethods',
+  'refloat.tune.refresh': 'productMethods',
   'refloat.tune.get': 'productMethods',
   'refloat.tune.create': 'productMethods',
   'refloat.tune.update': 'productMethods',

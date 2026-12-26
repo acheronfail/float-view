@@ -99,6 +99,7 @@ pub enum Operation {
         revision: u64,
         values: BTreeMap<String, ConfigurationValue>,
     },
+    RefreshTune,
     OpenConfiguration,
     ReadConfiguration {
         defaults: bool,
@@ -112,6 +113,7 @@ pub enum Operation {
         values: BTreeMap<String, ConfigurationValue>,
     },
     ListTunes {
+        observed: bool,
         identity: Option<ConfigurationIdentity>,
         limit: usize,
         cursor: Option<String>,

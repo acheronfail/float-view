@@ -662,6 +662,10 @@ impl Backend {
                     values: p.values()?,
                 }
             }
+            "refloat.tune.refresh" => {
+                p.only(&[])?;
+                Operation::RefreshTune
+            }
             "refloat.tune.list" => {
                 p.only(&["identity", "limit", "cursor"])?;
                 let limit = p.number("limit")?;
@@ -669,8 +673,10 @@ impl Backend {
                 if !(1..=50).contains(&limit) || cursor.as_ref().is_some_and(|s| s.len() > 512) {
                     return Err(Failure::InvalidRequest);
                 }
+                let observed = p.0.get("identity").and_then(Value::as_str) == Some("current");
                 Operation::ListTunes {
-                    identity: if p.0.get("identity") == Some(&Value::Null) {
+                    observed,
+                    identity: if observed || p.0.get("identity") == Some(&Value::Null) {
                         None
                     } else {
                         Some(p.identity()?)
@@ -916,9 +922,13 @@ impl Backend {
                 Ok(result)
             }
             Completion::Tune(f) => projection::tune(&f, true),
-            Completion::Tunes(f) => Ok(
-                json!({"items":f.items.iter().map(|t|projection::tune(t,false)).collect::<Result<Vec<_>,_>>()?,"nextCursor":f.next_cursor}),
-            ),
+            Completion::Tunes(f) => {
+                let mut page = json!({"items":f.items.iter().map(|t|projection::tune(t,false)).collect::<Result<Vec<_>,_>>()?,"nextCursor":f.next_cursor});
+                if let Some(observation) = f.observation {
+                    page["observation"] = json!(observation);
+                }
+                Ok(page)
+            }
             Completion::Session(f) => {
                 let permit = self
                     .history
