@@ -30,6 +30,11 @@
 </div>
 
 <style>
+  /* Keep Headlights on one line even in the narrowest Live slot. */
+  .live-widget-title {
+    font-size: min(10px, 14.5cqi);
+  }
+
   @container custom-widget (min-width: 90px) and (min-height: 65px) {
     .expanded {
       gap: 8px;

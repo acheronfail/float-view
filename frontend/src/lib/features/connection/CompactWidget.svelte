@@ -109,7 +109,7 @@
   {#if field === 'empty'}
     <span class="flex items-center justify-center text-xs text-muted">Hold to set</span>
   {:else if isTune}
-    <span class="live-widget-title block">{name}</span>
+    <span class="live-widget-title block">{compact ? 'Tune' : name}</span>
     <span
       class="block w-full truncate text-sm font-semibold text-accent"
       style:font-size={preview && !live ? 'clamp(0.6875rem, 17cqw, 0.875rem)' : undefined}
@@ -173,7 +173,12 @@
         }
       }}
     >
-      <div class="w-full min-w-0" id={`live-number-${slot}`} role="group" aria-label={liveValueCatalog[field].name}>
+      <div
+        class="[container-type:inline-size] w-full min-w-0"
+        id={`live-number-${slot}`}
+        role="group"
+        aria-label={liveValueCatalog[field].name}
+      >
         {@render content()}
       </div>
     </button>
@@ -217,6 +222,13 @@
   @container live-gauge (max-height: 17rem) or (max-width: 18rem) {
     .live-value-button {
       height: 2.75rem;
+      padding-block: 0;
+    }
+    .live-value-button :global(.live-widget-title) {
+      line-height: 11px;
+    }
+    .live-value-button :global(.font-mono) {
+      line-height: 1.25;
     }
   }
 </style>

@@ -65,6 +65,29 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       for (const name of ['Empty', 'Current Tune', 'Light / dark mode', 'Headlights', 'LEDs']) {
         assert.equal(await picker.getByRole('button', { name, exact: true }).count(), 1);
       }
+      assert.doesNotMatch(await picker.innerText(), /1 × 1/);
+      const previews = picker.locator('button > [inert]');
+      await previews.first().waitFor();
+      const offCentre = await previews.evaluateAll((tiles) =>
+        tiles.flatMap((tile) => {
+          const bounds = tile.getBoundingClientRect();
+          const children = Array.from(tile.children, (child) => child.getBoundingClientRect());
+          const dx =
+            (Math.min(...children.map((c) => c.left)) +
+              Math.max(...children.map((c) => c.right)) -
+              bounds.left -
+              bounds.right) /
+            2;
+          const dy =
+            (Math.min(...children.map((c) => c.top)) +
+              Math.max(...children.map((c) => c.bottom)) -
+              bounds.top -
+              bounds.bottom) /
+            2;
+          return Math.abs(dx) > 1 || Math.abs(dy) > 1 ? [tile.textContent] : [];
+        })
+      );
+      assert.deepEqual(offCentre, []);
       const choiceCount = await picker.getByRole('button').count();
       await search.fill('  BaTtErY  ');
       assert.ok((await picker.getByRole('button').count()) < choiceCount);
@@ -134,7 +157,38 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       }
       assert.equal(saves, 5, 'each net selection saves once and survives reload');
       const savedDeviceId = (await client.request('state.get', {})).activeConnection!.savedDeviceId!;
-      const profile = await client.request('boardProfile.get', { savedDeviceId });
+      let profile = await client.request('boardProfile.get', { savedDeviceId });
+      await page.setViewportSize({ width: 320, height: 568 });
+      for (const [field, title] of [
+        ['currentTune', 'Current Tune'],
+        ['headlights', 'Headlights'],
+        ['motorTempC', 'Motor temperature'],
+        ['highestTempC', 'Highest temperature'],
+        ['bmsHighestCellTempC', 'Battery temperature'],
+        ['wattHoursChargedWh', 'Watt-hours charged'],
+      ] as const) {
+        profile = await client.request('boardProfile.update', {
+          savedDeviceId,
+          expectedRevision: profile.revision,
+          patch: { liveWidgetSlots: ['currentTune', 'powerW', 'themeToggle', 'headlights', field] },
+        });
+        const centre = page.locator('.gauge-centre').getByRole('group', { name: title, exact: true });
+        await centre.waitFor();
+        if (field === 'currentTune') assert.equal(await centre.locator('.live-widget-title').textContent(), 'Tune');
+        const overflow = await page.locator('.live-value-button').evaluateAll((buttons) =>
+          buttons
+            .filter((button) => {
+              const box = button.getBoundingClientRect();
+              const content = button.querySelector('[role="group"]')!.getBoundingClientRect();
+              return (
+                content.top < box.top || content.bottom > box.bottom || button.scrollWidth > button.clientWidth + 1
+              );
+            })
+            .map((button) => button.textContent)
+        );
+        assert.deepEqual(overflow, [], title);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
       await client.request('boardProfile.update', {
         savedDeviceId,
         expectedRevision: profile.revision,

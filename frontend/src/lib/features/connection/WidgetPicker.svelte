@@ -99,27 +99,35 @@
       <div class="grid gap-2 sm:grid-cols-2">
         {#each group.entries as entry (entry.widget.id)}
           {@const field = liveField(entry.widget)}
+          {@const selected = live?.selected === field}
+          {@const description = !live
+            ? entry.description
+            : entry.widget.kind === 'action'
+              ? dashboardCatalog.actions[entry.widget.action].description
+              : ''}
           <button
             type="button"
             class="flex min-h-24 w-full touch-pan-y items-center gap-3 rounded-xl border border-outline bg-surface p-3 text-left disabled:opacity-40"
             {disabled}
-            aria-pressed={live ? live.selected === field : undefined}
-            class:bg-accent-soft={live?.selected === field}
-            class:border-accent={live?.selected === field}
+            aria-pressed={live ? selected : undefined}
+            class:bg-accent-soft={selected}
+            class:border-accent={selected}
             aria-label={entry.name}
-            aria-describedby={`picker-${entry.widget.id}`}
+            aria-describedby={description || selected ? `picker-${entry.widget.id}` : undefined}
             onpointerdown={(e) => activateFromPointer(e, () => choose(entry.widget, false))}
             onclick={(e) => activateFromKeyboardOrAssistiveClick(e, () => choose(entry.widget, true))}
           >
-            <span class="min-w-0 flex-1"
-              ><span class="block font-semibold">{entry.name}</span><span
-                id={`picker-${entry.widget.id}`}
-                class="mt-1 block text-xs text-muted"
-                >{entry.description}{live?.selected === field ? ' · ✓ Selected' : ''}</span
-              ></span
-            >
+            <span class="min-w-0 flex-1">
+              <span class="block font-semibold">{entry.name}</span>
+              {#if description || selected}
+                <span id={`picker-${entry.widget.id}`} class="mt-1 block text-xs text-muted">
+                  {description}
+                  {#if selected}<span class="block font-semibold text-accent">✓ Selected</span>{/if}
+                </span>
+              {/if}
+            </span>
             <div
-              class="pointer-events-none size-18 shrink-0 overflow-hidden rounded-lg bg-canvas p-1"
+              class="[container-type:inline-size] pointer-events-none flex size-18 shrink-0 flex-col justify-center overflow-hidden rounded-lg bg-canvas p-1 text-center"
               inert
               aria-hidden="true"
             >
