@@ -8,7 +8,6 @@
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import CustomView from './CustomView.svelte';
   import LiveView from './LiveView.svelte';
-  import LiveValueBox from './LiveValueBox.svelte';
   import { dashboardPreview, previewHistory, previewNowMs, type PreviewInteractions } from './dashboard-preview';
 
   let { savedDeviceId }: { savedDeviceId: string } = $props();
@@ -135,32 +134,7 @@
         {previewInteractions}
       />
     {:else}
-      <LiveView presentation={preview} nowMs={previewNowMs}>
-        {#snippet boxes()}
-          <div class="grid grid-cols-4 gap-1.5" aria-label="Live number widgets">
-            {#each [0, 1, 2, 3] as slot (slot)}
-              <LiveValueBox
-                sample={preview.latestSample}
-                {slot}
-                previewSlots={slots}
-                {previewInteractions}
-                onselect={selectSlot}
-              />
-            {/each}
-          </div>
-        {/snippet}
-        {#snippet centre()}
-          <div>
-            <LiveValueBox
-              sample={preview.latestSample}
-              slot={4}
-              previewSlots={slots}
-              {previewInteractions}
-              onselect={selectSlot}
-            />
-          </div>
-        {/snippet}
-      </LiveView>
+      <LiveView presentation={preview} nowMs={previewNowMs} {previewInteractions} onselect={selectSlot} />
     {/if}
   {/if}
 </section>

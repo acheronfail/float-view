@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { dashboardReadings, dashboardCatalog } from '$lib/backend/contract';
+import { liveWidgetFields, dashboardReadings, dashboardCatalog } from '$lib/backend/contract';
 import { dashboardDomain, validCustomDashboard } from '$lib/backend/custom-dashboard';
-import { pickerGroups, readingCategories, widgetCatalog } from './widget-catalog';
+import { liveField, slotWidgets, pickerGroups, readingCategories, widgetCatalog } from './widget-catalog';
 describe('widget discovery', () => {
   it('makes every reading discoverable exactly once with a valid Number/1×1 default', () => {
     const expected = dashboardReadings;
@@ -20,6 +20,20 @@ describe('widget discovery', () => {
         expect(entry.widget.size).toEqual({ columns: 1, rows: 1 });
       }
     }
+  });
+  it('offers every non-empty normal slot once and maps it back to its custom default', () => {
+    for (const action of Object.values(dashboardCatalog.actions)) {
+      if ('customOnly' in action) expect(action.customOnly).toBe(true);
+    }
+    const entries = pickerGroups('', true, true).flatMap((group) => group.entries);
+    const keys = entries.map((entry) => liveField(entry.widget));
+    expect(keys.sort()).toEqual(liveWidgetFields.filter((key) => key !== 'empty').sort());
+    for (const { widget } of entries) expect(slotWidgets.get(liveField(widget)!)).toEqual(widget);
+    for (const query of ['ride marker', 'battery panel', 'speed and load'])
+      expect(pickerGroups(query, true, true)).toEqual([]);
+    expect(pickerGroups('appearance', true, true)[0]?.entries[0]?.name).toBe('Light / dark mode');
+    for (const presentation of ['gauge', 'bar', 'trend'] as const)
+      expect(liveField({ kind: 'reading', field: 'speedKph', id: 'test', size: 'compact', presentation })).toBeNull();
   });
   it('starts new combined gauges at 3×3', () => {
     expect(

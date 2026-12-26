@@ -1,12 +1,12 @@
-import { onMount } from 'svelte';
 import { browserThemeEnvironment, resolveTheme } from '$lib/app/theme';
 import { backendState } from '$lib/backend/state.svelte';
 
-export function createThemeToggle() {
+export function createThemeToggle(enabled: () => boolean) {
   let systemDark = $state(false);
   let pending = $state(false);
   let failed = $state(false);
-  onMount(() => {
+  $effect(() => {
+    if (!enabled()) return;
     const environment = browserThemeEnvironment();
     systemDark = environment.systemDark();
     return environment.subscribe((dark) => (systemDark = dark));

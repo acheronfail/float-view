@@ -18,6 +18,7 @@
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import WidgetConfiguration from './WidgetConfiguration.svelte';
   import CustomWidget from './CustomWidget.svelte';
+  import FullScreenOverlay from '$lib/ui/FullScreenOverlay.svelte';
   import WidgetPicker from './WidgetPicker.svelte';
   import { defaultDashboard, moveWidget, widgetTitle, type DashboardGridGeometry } from './custom-dashboard';
   import { dashboardGesture } from './dashboard-gesture';
@@ -478,15 +479,14 @@
 </section>
 
 {#if picker && draft}
-  <WidgetPicker
-    {connection}
-    {history}
-    {units}
-    {nowMs}
-    full={draft.widgets.length >= MAX_DASHBOARD_WIDGETS}
-    onchoose={add}
-    onclose={closeConfiguration}
-  />
+  <FullScreenOverlay title="Add widget" titleId="add-widget-title" closeLabel="Cancel" onclose={closeConfiguration}>
+    <WidgetPicker
+      {connection}
+      {units}
+      {nowMs}
+      mode={{ kind: 'custom', history, full: draft.widgets.length >= MAX_DASHBOARD_WIDGETS, onchoose: add }}
+    />
+  </FullScreenOverlay>
 {/if}
 {#if configured && draft}
   {#key configured.id}<WidgetConfiguration

@@ -22,6 +22,7 @@
     location,
     prominent = false,
     compact = false,
+    showUnavailable = false,
     inheritColor = false,
   }: {
     field: LiveWidgetField;
@@ -34,6 +35,7 @@
     location?: LocationElevation | null;
     prominent?: boolean;
     compact?: boolean;
+    showUnavailable?: boolean;
     inheritColor?: boolean;
   } = $props();
   const reading = $derived(
@@ -103,4 +105,7 @@
       >{reading.unit}</span
     >
   </div>
+  {#if showUnavailable && reading.value == null}<span class="block text-[10px] leading-tight text-muted"
+      >Unavailable</span
+    >{/if}
 </div>

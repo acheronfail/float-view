@@ -1,6 +1,5 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import LiveValueBox from './LiveValueBox.svelte';
   import MarkerCapture from './MarkerCapture.svelte';
   import { prefersReducedMotion, Tween } from 'svelte/motion';
   import type { LiveSample, UnitPreference } from '../../backend/contract';
@@ -9,23 +8,17 @@
 
   let {
     centre,
-    tuneLabel,
-    onTunes,
     sessionId = null,
     sample,
 
     units,
-    liveBox = true,
     idPrefix = 'gauge',
   }: {
     centre?: Snippet;
-    tuneLabel?: string;
-    onTunes?: () => void;
     sessionId?: string | null;
     sample: LiveSample | null | undefined;
 
     units: UnitPreference;
-    liveBox?: boolean;
     idPrefix?: string;
   } = $props();
 
@@ -234,8 +227,8 @@
         {load == null ? '—' : `${animatedLoad.current.toFixed(0)}%`}
       </text>
     </svg>
-    {#if liveBox}<div class="gauge-centre absolute top-[77.333333%] left-[32.8125%] w-[34.375%]">
-        {#if centre}{@render centre()}{:else}<LiveValueBox {sample} slot={4} {tuneLabel} {onTunes} />{/if}
+    {#if centre}<div class="gauge-centre absolute top-[77.333333%] left-[32.8125%] w-[34.375%]">
+        {@render centre()}
       </div>{/if}
   </div>
   <MarkerCapture {sessionId} />

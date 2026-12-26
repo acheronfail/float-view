@@ -1218,7 +1218,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const picker = page.getByRole('dialog', { name: 'Choose a value' });
       for (const box of [row, centre]) {
         await box.press('Shift+Enter');
-        await picker.getByRole('button', { name: 'Current Tune', exact: true }).tap();
+        const choice = picker.getByRole('button', { name: 'Current Tune', exact: true });
+        await choice.getByText('2 matches').waitFor();
+        await choice.tap();
         await picker.waitFor({ state: 'hidden' });
         await box.getByText('2 matches').waitFor();
       }

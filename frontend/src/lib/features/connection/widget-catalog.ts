@@ -1,5 +1,7 @@
 import {
   dashboardCatalog,
+  compactActions,
+  type LiveWidgetField,
   dashboardControls,
   type DashboardAction,
   type DashboardVisual,
@@ -77,11 +79,33 @@ export const widgetCatalog: WidgetCatalogEntry[] = [
     })
   ),
 ];
-export function pickerGroups(query: string, browseAll: boolean) {
+export function liveField(widget: DashboardWidget): LiveWidgetField | null {
+  switch (widget.kind) {
+    case 'reading':
+      return widget.presentation === 'number' ? widget.field : null;
+    case 'control':
+      return widget.control;
+    case 'action':
+      return compactActions.find((action) => action === widget.action) ?? null;
+    case 'visual':
+      return null;
+  }
+}
+
+// Seed Custom View with the same default widget offered by the picker.
+export const slotWidgets = new Map<LiveWidgetField, DashboardWidget>();
+for (const { widget } of widgetCatalog) {
+  const field = liveField(widget);
+  if (field) slotWidgets.set(field, widget);
+}
+
+export function pickerGroups(query: string, browseAll: boolean, live = false) {
   const words = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
   const all = words.length > 0 || browseAll;
   const entries = widgetCatalog.filter((entry) => {
-    const reading = entry.widget.kind === 'reading' ? liveValueCatalog[entry.widget.field] : null;
+    const field = liveField(entry.widget);
+    if (live && !field) return false;
+    const reading = field ? liveValueCatalog[field] : null;
     const text = [
       entry.name,
       entry.category,

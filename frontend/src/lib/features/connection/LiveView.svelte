@@ -2,14 +2,14 @@
   import { bmsReadings } from './battery';
   import type { ChargeActivity } from './charge-activity.svelte';
   import { defaultUnitPreferences } from '$lib/backend/contract';
-  import type { Snippet } from 'svelte';
-  import type { DashboardConnection } from './dashboard-preview';
+  import type { LiveWidgetField } from '$lib/backend/contract';
+  import type { DashboardConnection, PreviewInteractions } from './dashboard-preview';
   let {
     tuneLabel,
     onTunes,
     presentation,
-    boxes,
-    centre,
+    previewInteractions,
+    onselect,
     onconfigure,
     onbms,
     nowMs,
@@ -18,15 +18,15 @@
     tuneLabel?: string;
     onTunes?: () => void;
     presentation?: DashboardConnection;
-    boxes?: Snippet;
-    centre?: Snippet;
+    previewInteractions?: PreviewInteractions;
+    onselect?: (slot: number, field: LiveWidgetField) => Promise<void>;
     onconfigure?: (trigger: HTMLButtonElement) => void;
     onbms?: (trigger: HTMLButtonElement) => void;
     nowMs: number;
     activity?: ChargeActivity;
   } = $props();
   import { backendState } from '$lib/backend/state.svelte';
-  import WidgetNumbers from './WidgetNumbers.svelte';
+  import LiveValueBox from './LiveValueBox.svelte';
   import WidgetGauge from './WidgetGauge.svelte';
   import WidgetPower from './WidgetPower.svelte';
   import WidgetTemperatures from './WidgetTemperatures.svelte';
@@ -40,6 +40,19 @@
 </script>
 
 {#if connection}
+  {#snippet box(slot: number)}
+    <LiveValueBox
+      index={slot}
+      {connection}
+      {units}
+      {nowMs}
+      {tuneLabel}
+      {onTunes}
+      preview={!!presentation}
+      {previewInteractions}
+      {onselect}
+    />
+  {/snippet}
   <section
     aria-label="Live board widgets"
     class="nonselectable-surface flex h-full min-h-0 touch-pan-y flex-col gap-2 overflow-y-auto"
@@ -56,7 +69,9 @@
         class:opacity-45={dimmed}
         class="live-numbers motion-feedback min-h-0 transition-opacity motion-reduce:transition-none"
       >
-        {#if boxes}{@render boxes()}{:else}<WidgetNumbers {sample} {tuneLabel} {onTunes} />{/if}
+        <div class="grid grid-cols-4 gap-1.5" aria-label="Live number widgets">
+          {#each [0, 1, 2, 3] as slot (slot)}{@render box(slot)}{/each}
+        </div>
       </div>
 
       <div
@@ -67,10 +82,9 @@
           sessionId={connection.trackingMode === 'saved' ? (connection.activeSession?.sessionId ?? null) : null}
           {sample}
           units={units.speed}
-          {centre}
-          {tuneLabel}
-          {onTunes}
-        />
+        >
+          {#snippet centre()}{@render box(4)}{/snippet}
+        </WidgetGauge>
       </div>
 
       <div

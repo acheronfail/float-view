@@ -4,6 +4,8 @@ import { footpadPresentation } from './footpads';
 import { displayMeasurement, displayUnit } from '$lib/features/measurements/format';
 import {
   dashboardCatalog,
+  compactActions,
+  type CompactAction,
   defaultUnitPreferences,
   type BmsState,
   type LiveLocation,
@@ -15,7 +17,13 @@ import {
 export type LocationElevation = Pick<LiveLocation, 'altitudeM' | 'observedAt'>;
 const maxElevationAgeMs = 10_000;
 
-export const liveValueCatalog = { ...dashboardCatalog.slots, ...dashboardCatalog.readings };
+const actionLabels = Object.fromEntries(
+  compactActions.map((key) => {
+    const action = dashboardCatalog.actions[key];
+    return [key, { name: action.name, label: 'label' in action ? action.label : action.name, unit: '', digits: 0 }];
+  })
+) as Record<CompactAction, { name: string; label: string; unit: string; digits: number }>;
+export const liveValueCatalog = { ...dashboardCatalog.slots, ...actionLabels, ...dashboardCatalog.readings };
 
 export function liveValue(
   field: LiveWidgetField,
@@ -75,7 +83,7 @@ export function liveValue(
                     : sample.packVoltageV * sample.batteryCurrentA
                   : field === 'estimatedBatteryLevel'
                     ? estimatedLevel
-                    : Object.hasOwn(dashboardCatalog.slots, field)
+                    : !Object.hasOwn(dashboardCatalog.readings, field)
                       ? null
                       : (sample?.[field as keyof LiveSample] as number | null | undefined);
   const unit = displayUnit(definition.unit, units);

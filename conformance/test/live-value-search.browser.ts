@@ -59,6 +59,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const picker = page.getByRole('dialog', { name: 'Choose a value' });
       const search = picker.getByRole('searchbox', { name: 'Search values', exact: true });
       await search.waitFor();
+      for (const name of ['Save ride marker', 'Speed and load', 'Battery panel', 'Temperatures', 'Footpads']) {
+        assert.equal(await picker.getByRole('button', { name, exact: true }).count(), 0);
+      }
+      for (const name of ['Empty', 'Current Tune', 'Light / dark mode', 'Headlights', 'LEDs']) {
+        assert.equal(await picker.getByRole('button', { name, exact: true }).count(), 1);
+      }
       const choiceCount = await picker.getByRole('button').count();
       await search.fill('  BaTtErY  ');
       assert.ok((await picker.getByRole('button').count()) < choiceCount);

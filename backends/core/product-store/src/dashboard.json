@@ -20,9 +20,9 @@
     "footpads": {"name": "Footpads", "size": {"columns": 2, "rows": 1}}
   },
   "actions": {
-    "themeToggle": {"name": "Light / dark mode", "description": "Toggle appearance theme"},
+    "themeToggle": {"name": "Light / dark mode", "label": "Appearance", "description": "Toggle appearance theme"},
     "currentTune": {"name": "Current Tune", "description": "Show the current tune and open Tunes"},
-    "rideMarker": {"name": "Save ride marker", "description": "Mark a moment in your ride"}
+    "rideMarker": {"customOnly": true, "name": "Save ride marker", "description": "Mark a moment in your ride"}
   },
   "domains": {
     "temperature": {"bounds": [-100, 300], "initial": [0, 100]},
@@ -37,9 +37,7 @@
   "slots": {
     "empty": {"name": "Empty", "label": "Hold to set", "unit": "", "digits": 0},
     "headlights": {"control": true, "name": "Headlights", "label": "Headlights", "unit": "", "digits": 0},
-    "leds": {"control": true, "name": "LEDs", "label": "LEDs", "unit": "", "digits": 0},
-    "currentTune": {"name": "Current Tune", "label": "Current Tune", "unit": "", "digits": 0},
-    "themeToggle": {"name": "Light / dark mode", "label": "Appearance", "unit": "", "digits": 0}
+    "leds": {"control": true, "name": "LEDs", "label": "LEDs", "unit": "", "digits": 0}
   },
   "readings": {
     "fieldWeakeningCurrentA": {"name": "Field weakening", "label": "Field weak.", "unit": "A", "digits": 1, "category": "Electrical", "order": 207, "domain": "current"},

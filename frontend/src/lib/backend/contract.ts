@@ -1082,10 +1082,19 @@ export const defaultUnitPreferences: Readonly<UnitPreferences> = {
 };
 
 export type DashboardReading = keyof typeof dashboardCatalog.readings;
-export type LiveWidgetField = DashboardReading | keyof typeof dashboardCatalog.slots;
+export type DashboardAction = keyof typeof dashboardCatalog.actions;
+type Actions = typeof dashboardCatalog.actions;
+export type CompactAction = {
+  [K in DashboardAction]: Actions[K] extends { customOnly: boolean } ? never : K;
+}[DashboardAction];
+export const compactActions = (Object.keys(dashboardCatalog.actions) as DashboardAction[]).filter(
+  (key): key is CompactAction => !('customOnly' in dashboardCatalog.actions[key])
+);
+export type LiveWidgetField = DashboardReading | keyof typeof dashboardCatalog.slots | CompactAction;
 export const dashboardReadings = Object.keys(dashboardCatalog.readings) as DashboardReading[];
 export const liveWidgetFields: LiveWidgetField[] = [
   ...(Object.keys(dashboardCatalog.slots) as (keyof typeof dashboardCatalog.slots)[]),
+  ...compactActions,
   ...dashboardReadings,
 ];
 export interface DashboardDimensions {
@@ -1097,7 +1106,6 @@ export interface DashboardDimensions {
 export type DashboardSize = keyof typeof dashboardCatalog.sizes | DashboardDimensions;
 export type DashboardPresentation = keyof typeof dashboardCatalog.presentations;
 export type DashboardVisual = keyof typeof dashboardCatalog.visuals;
-export type DashboardAction = keyof typeof dashboardCatalog.actions;
 export type DashboardControl = Extract<RefloatControl, keyof typeof dashboardCatalog.slots>;
 export const dashboardControls = Object.entries(dashboardCatalog.slots)
   .filter(([, slot]) => 'control' in slot && slot.control)

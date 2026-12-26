@@ -24,6 +24,12 @@ struct Slot {
     #[serde(default)]
     control: bool,
 }
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Action {
+    #[serde(default)]
+    custom_only: bool,
+}
 type Choices = BTreeMap<String, serde::de::IgnoredAny>;
 
 #[derive(serde::Deserialize)]
@@ -33,7 +39,7 @@ struct Catalog {
     max_bytes: usize,
     sizes: Choices,
     visuals: Choices,
-    actions: Choices,
+    actions: BTreeMap<String, Action>,
     presentations: BTreeMap<String, Presentation>,
     default_slots: [String; 5],
     slots: BTreeMap<String, Slot>,
@@ -48,14 +54,19 @@ pub(crate) fn default_slots() -> [String; 5] {
     CATALOG.default_slots.clone()
 }
 pub(crate) fn valid_slot(field: &str) -> bool {
-    CATALOG.readings.contains_key(field) || CATALOG.slots.contains_key(field)
+    CATALOG.readings.contains_key(field)
+        || CATALOG.slots.contains_key(field)
+        || CATALOG
+            .actions
+            .get(field)
+            .is_some_and(|action| !action.custom_only)
 }
 
 fn keys(v: &Value, allowed: &[&str]) -> bool {
     v.as_object()
         .is_some_and(|o| o.keys().all(|k| allowed.contains(&k.as_str())))
 }
-fn one(v: &Value, allowed: &Choices) -> bool {
+fn one<T>(v: &Value, allowed: &BTreeMap<String, T>) -> bool {
     v.as_str().is_some_and(|s| allowed.contains_key(s))
 }
 fn valid_size(size: &Value) -> bool {
@@ -149,6 +160,11 @@ mod tests {
     use super::*;
     #[test]
     fn every_reading_and_domain_is_selectable() {
+        assert!(valid_slot("currentTune") && valid_slot("themeToggle"));
+        assert!(!valid_slot("rideMarker"));
+        for key in CATALOG.actions.keys() {
+            assert!(!CATALOG.slots.contains_key(key) && !CATALOG.readings.contains_key(key));
+        }
         assert!(default_slots().iter().all(|key| valid_slot(key)));
         for (field, reading) in &CATALOG.readings {
             assert!(!CATALOG.slots.contains_key(field));

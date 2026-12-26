@@ -2,25 +2,21 @@
   import { bmsReadings } from './battery';
   import type { ChargeActivity } from './charge-activity.svelte';
   import './widget-title.css';
-  import PressButton from '$lib/ui/PressButton.svelte';
-  import WidgetThemeToggle from './WidgetThemeToggle.svelte';
   import WidgetRideMarker from './WidgetRideMarker.svelte';
   import type { DashboardWidget, UnitPreferences } from '$lib/backend/contract';
   import { dashboardDomain, dashboardRangeValue, dashboardDimensions } from '$lib/backend/custom-dashboard';
-  import { backendState } from '$lib/backend/state.svelte';
-  import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import LiveNumber from './LiveNumber.svelte';
-  import LightingDisplay from './LightingDisplay.svelte';
   import WidgetGauge from './WidgetGauge.svelte';
   import WidgetPower from './WidgetPower.svelte';
   import WidgetTemperatures from './WidgetTemperatures.svelte';
   import WidgetFootpads from './WidgetFootpads.svelte';
   import LiveChartPlot from './LiveChartPlot.svelte';
-  import { lightingBox, exampleLightingBox } from './lighting';
   import { liveValue, liveValueColor, liveValueText } from './live-values';
   import { widgetTitle, readingBarGeometry } from './custom-dashboard';
   import type { LiveHistory } from './live-history';
-  import { previewTuneLabel, type DashboardConnection, type PreviewInteractions } from './dashboard-preview';
+  import CompactWidget from './CompactWidget.svelte';
+  import { liveField } from './widget-catalog';
+  import type { DashboardConnection, PreviewInteractions } from './dashboard-preview';
 
   let {
     widget,
@@ -51,13 +47,7 @@
   const compact = $derived(dashboardDimensions(widget.size).rows === 1);
   const sample = $derived(connection.latestSample);
   const location = $derived(connection.state === 'ready' ? connection.latestLocation : null);
-  const lighting = $derived(
-    widget.kind === 'control'
-      ? preview && previewInteractions
-        ? exampleLightingBox(previewInteractions.lighting[widget.control])
-        : lightingBox(connection, widget.control)
-      : null
-  );
+  const field = $derived(liveField(widget));
   const reading = $derived(
     widget.kind === 'reading'
       ? liveValue(widget.field, sample, units, connection.batteryEstimate.level, connection.bms, nowMs, location)
@@ -92,19 +82,6 @@
   const outsideRange = $derived(
     reading?.value != null && displayRange && (reading.value < displayRange.min || reading.value > displayRange.max)
   );
-  let toggling = $state(false);
-  let error = $state(false);
-  async function toggle() {
-    if (widget.kind !== 'control' || !lighting || lighting.disabled || toggling) return;
-    if (preview) {
-      previewInteractions?.toggleLighting(widget.control);
-      return;
-    }
-    if (backendState.busy) return;
-    toggling = true;
-    error = !(await backendState.setRefloatControl(widget.control, !lighting.checked));
-    toggling = false;
-  }
 </script>
 
 <div
@@ -114,7 +91,24 @@
     : 'min(4rem, 45cqh)'}
   class:opacity-45={connection.state !== 'ready' && !(widget.kind === 'action' && widget.action === 'themeToggle')}
 >
-  {#if widget.kind === 'reading'}
+  {#if field}
+    <CompactWidget
+      {field}
+      {connection}
+      {units}
+      {nowMs}
+      {preview}
+      {previewInteractions}
+      {compact}
+      {tuneLabel}
+      {onTunes}
+    />
+    {#if widget.kind === 'reading' && reading?.value == null}<p
+        class={compact ? 'sr-only' : 'mt-0.5 text-[9px] leading-[11px] [overflow-wrap:anywhere] text-muted'}
+      >
+        Unavailable
+      </p>{/if}
+  {:else if widget.kind === 'reading'}
     {#if widget.presentation === 'trend'}
       <div class="flex shrink-0 flex-col items-center text-xs leading-4">
         <h3 class="live-widget-title min-w-0" title={widgetTitle(widget)}>{reading?.label}</h3>
@@ -255,52 +249,10 @@
       >
         Unavailable
       </p>{/if}
-  {:else if widget.kind === 'action' && widget.action === 'themeToggle'}
-    <WidgetThemeToggle preview={preview && !previewInteractions} />
-  {:else if widget.kind === 'action' && widget.action === 'currentTune'}
-    {@const label = preview ? previewTuneLabel : tuneLabel}
-    <PressButton
-      disabled={preview || !onTunes}
-      class="flex h-full min-h-11 w-full touch-pan-y flex-col items-center justify-center gap-0.5 rounded-lg px-1 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
-      onactivate={() => onTunes?.()}
-    >
-      <span class="live-widget-title">Current Tune</span>
-      <span
-        class="w-full truncate text-sm font-semibold text-accent"
-        style:font-size={preview ? 'clamp(0.6875rem, 17cqw, 0.875rem)' : undefined}
-        title={label}>{label}</span
-      >
-    </PressButton>
-  {:else if widget.kind === 'action'}
+  {:else if widget.kind === 'action' && widget.action === 'rideMarker'}
     <WidgetRideMarker sessionId={connection.activeSession?.sessionId ?? null} {preview} />
-  {:else if widget.kind === 'control' && lighting}
-    {#if preview && !previewInteractions}<LightingDisplay
-        field={widget.control}
-        {lighting}
-        expanded={!compact}
-      />{:else}
-      <button
-        type="button"
-        role="switch"
-        aria-checked={lighting.checked ?? false}
-        aria-label={widgetTitle(widget)}
-        aria-disabled={lighting.disabled || toggling || (!preview && backendState.busy)}
-        aria-busy={lighting.pending || toggling}
-        class={`min-h-11 w-full touch-pan-y rounded-lg ${compact ? 'p-0' : 'p-2'}`}
-        onpointerdown={(e) => activateFromPointer(e, toggle)}
-        onclick={(e) => activateFromKeyboardOrAssistiveClick(e, toggle)}
-      >
-        <LightingDisplay field={widget.control} {lighting} {toggling} expanded={!compact} />
-      </button>
-    {/if}
-    {#if error}<p role="alert" class="text-xs text-warning">Could not change lights. Try again.</p>{/if}
   {:else if widget.kind === 'visual'}
-    {#if widget.visual === 'speedGauge'}<WidgetGauge
-        {sample}
-        units={units.speed}
-        liveBox={false}
-        idPrefix={`custom-${widget.id}`}
-      />
+    {#if widget.visual === 'speedGauge'}<WidgetGauge {sample} units={units.speed} idPrefix={`custom-${widget.id}`} />
     {:else if widget.visual === 'battery'}<WidgetPower
         bms={bmsReadings(connection, Math.max(nowMs, Date.now()))}
         dashboard

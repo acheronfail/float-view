@@ -6,7 +6,7 @@ import {
   type LiveWidgetSlots,
 } from '$lib/backend/contract';
 import { dashboardDimensions } from '$lib/backend/custom-dashboard';
-import { isLighting } from './lighting';
+import { slotWidgets } from './widget-catalog';
 import { liveValueCatalog } from './live-values';
 
 export type DashboardGridGeometry = { columns: number; cellSize: number; rowSize: number; gap: number };
@@ -41,17 +41,10 @@ export function widgetTitle(widget: DashboardWidget): string {
   return dashboardCatalog.visuals[widget.visual].name;
 }
 export function defaultDashboard(slots: LiveWidgetSlots): CustomDashboard {
-  const widgets: DashboardWidget[] = slots.flatMap((field, i): DashboardWidget[] =>
-    field === 'empty'
-      ? []
-      : [
-          field === 'themeToggle' || field === 'currentTune'
-            ? { id: `slot-${i}`, size: 'compact', kind: 'action', action: field }
-            : isLighting(field)
-              ? { id: `slot-${i}`, size: 'compact', kind: 'control', control: field }
-              : { id: `slot-${i}`, size: 'compact', kind: 'reading', field, presentation: 'number' },
-        ]
-  );
+  const widgets = slots.flatMap((field, i): DashboardWidget[] => {
+    const widget = slotWidgets.get(field);
+    return widget ? [{ ...widget, id: `slot-${i}`, size: 'compact' }] : [];
+  });
   widgets.push(
     { id: 'speed', size: 'large', kind: 'visual', visual: 'speedGauge' },
     { id: 'battery', size: 'medium', kind: 'visual', visual: 'battery' },

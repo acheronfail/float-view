@@ -871,6 +871,8 @@ async function exerciseProductMethods(
     null,
     [],
     ['empty', 'empty', 'empty', 'unknown', 'empty'],
+    ['empty', 'empty', 'empty', 'rideMarker', 'empty'],
+    ['empty', 'empty', 'empty', 'speedGauge', 'empty'],
     ['empty', 'empty', 'empty', 'empty', 4],
   ]) {
     await expectError(
