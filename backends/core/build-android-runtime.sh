@@ -154,7 +154,10 @@ build_android() {
   destination="$output_directory/$abi/lib$library_stem.so"
   install -m 0644 "$artifact" "$destination"
   audit_symbols "$destination" "$llvm_bin/llvm-nm"
-  file "$destination" | rg -Fq "$architecture" || {
+  # file reports 32-bit x86 as either "Intel 80386" or "Intel i386".
+  local description
+  description="$(file -b "$destination")"
+  [[ "$description" == *"$architecture"* || ( "$abi" == x86 && "$description" == *"Intel i386"* ) ]] || {
     echo "Android runtime artifact has the wrong architecture for $abi: $destination" >&2
     exit 1
   }
