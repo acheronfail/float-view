@@ -372,6 +372,7 @@
   class="app-shell bg-canvas text-foreground"
   class:min-h-screen={!liveRoute}
   class:h-screen={liveRoute}
+  class:touch-pan-y={page.route.id === '/live'}
   class:overflow-hidden={liveRoute}
   style={`--app-floating-controls-visibility: ${menuOpen ? 'hidden' : 'visible'}`}
 >

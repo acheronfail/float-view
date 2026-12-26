@@ -1247,12 +1247,20 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.reload();
         await custom.locator('[data-dashboard-widget="chart-23"]').waitFor();
         assert.equal(await custom.locator('svg').count(), 24);
+        // Live resolves the current tune once on startup, independent of the number of charts.
+        const startup = methods.slice(requestBoundary);
+        assert.ok(startup.filter((method) => method === 'refloat.tune.list').length <= 1);
         assert.ok(
-          methods
-            .slice(requestBoundary)
-            .every((method) =>
-              ['state.get', 'uiState.get', 'uiState.set', 'boardProfile.get', 'diagnostics.report'].includes(method)
-            ),
+          startup.every((method) =>
+            [
+              'state.get',
+              'uiState.get',
+              'uiState.set',
+              'boardProfile.get',
+              'diagnostics.report',
+              'refloat.tune.list',
+            ].includes(method)
+          ),
           'charts consume existing samples without new collection operations'
         );
         await enterEditing();

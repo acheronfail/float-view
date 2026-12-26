@@ -457,6 +457,27 @@ Retained session lists SHALL reconcile catalog changes through fresh bounded rea
 - **WHEN** loading fails, the user interacts, or another navigation begins during restoration
 - **THEN** restoration releases presentation and does not later move the new destination or override user scrolling
 
+### Requirement: Live dashboard menu swipe
+
+A deliberate horizontal touch swipe in either direction across Live, Detailed or Custom SHALL open the same menu as the header button on release. The gesture SHALL include inward swipes from either iOS edge and preserve Android system Back. A themed Menu indicator SHALL track progress without moving the dashboard, respect reduced motion and signal readiness with accent colour and available selection feedback.
+
+#### Scenario: Discover and commit
+
+- **WHEN** the user drags horizontally across an eligible dashboard
+- **THEN** the indicator appears from the corresponding side near the starting height before activation
+- **AND** release beyond the threshold opens the menu once without activating a widget
+
+#### Scenario: Preserve browsing and controls
+
+- **WHEN** the user scrolls vertically, starts diagonally, taps, holds or operates a drag control
+- **THEN** the original interaction remains available without opening the menu, even if scrolling later drifts sideways
+
+#### Scenario: Cancel or lose eligibility
+
+- **WHEN** the swipe falls short, reverses below threshold, gains another touch, is cancelled or loses its active dashboard
+- **THEN** the indicator withdraws without opening the menu
+- **AND** editing, previews, overlays and unavailable menus cannot start a menu swipe
+
 ### Requirement: Native iOS edge back gesture
 
 On iOS, a deliberate completed rightward swipe from the left screen edge SHALL invoke the shared Back action when a nested back destination is available. It SHALL preserve dismissal/save guards and retained browsing context. Primary destinations without a nested back control, short or reversed drags, vertical scrolling and cancelled gestures SHALL NOT navigate. The current page SHALL track eligible drags, settle back on cancellation, and slide away after accepted Back and parent restoration.

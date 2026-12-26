@@ -42,7 +42,7 @@
 {#if connection}
   <section
     aria-label="Live board widgets"
-    class="nonselectable-surface flex h-full min-h-0 flex-col gap-2 overflow-y-auto"
+    class="nonselectable-surface flex h-full min-h-0 touch-pan-y flex-col gap-2 overflow-y-auto"
   >
     <div class="live-widgets min-h-0 flex-1">
       <div

@@ -68,10 +68,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         }
         async function selected(label: string) {
           await page.getByRole('button', { name: 'Board actions', exact: true }).click();
-          assert.equal(
-            await page.getByRole('button', { name: label, exact: true }).getAttribute('aria-current'),
-            'page'
-          );
+          // The header can reopen while the previous selection is still being saved.
+          const option = page.getByRole('button', { name: label, exact: true, disabled: false });
+          assert.equal(await option.getAttribute('aria-current'), 'page');
           await page.keyboard.press('Escape');
         }
         async function coldReload() {

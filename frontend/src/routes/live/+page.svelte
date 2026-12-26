@@ -12,6 +12,7 @@
   import BoardEditor from '$lib/features/boards/BoardEditor.svelte';
   import RefloatCompatibilityDialog from '$lib/features/connection/RefloatCompatibilityDialog.svelte';
   import ControllerSelection from '$lib/features/connection/ControllerSelection.svelte';
+  import LiveMenuSwipe from '$lib/features/connection/LiveMenuSwipe.svelte';
   import DetailedView from '$lib/features/connection/DetailedView.svelte';
   import FlywheelModeOverlay from '$lib/features/connection/FlywheelModeOverlay.svelte';
   import RefloatConfigurationEditor from '$lib/features/connection/RefloatConfigurationEditor.svelte';
@@ -65,6 +66,7 @@
   let viewError = $state<string | null>(null);
   let viewGeneration = 0;
   let checkpointView: { identity: string; mode: View } | undefined;
+  let dashboard = $state<HTMLElement>();
   let customView = $state<CustomView>();
   const history = createLiveHistory();
   let speedCalibrationOpen = $state(false);
@@ -831,7 +833,16 @@
   />
 {/snippet}
 
-<section aria-labelledby="app-title" class="relative flex h-full min-h-0 flex-1 flex-col gap-2">
+<section
+  bind:this={dashboard}
+  aria-labelledby="app-title"
+  class="relative flex h-full min-h-0 flex-1 touch-pan-y flex-col gap-2"
+>
+  {#if dashboard && connection && viewReady && !viewPending && !flywheelOverlayVisible(connection) && !customView?.editing()}
+    {#key connection.deviceId + view}
+      <LiveMenuSwipe {dashboard} onopen={() => appHeader.openMenu()} />
+    {/key}
+  {/if}
   {#if connection && !flywheelOverlayVisible(connection)}
     <LiveWarnings
       {connection}
@@ -891,7 +902,7 @@
       <!-- Keep sticky section headers clear of overlay scrollbars. -->
       <div
         use:motion.surface={'content'}
-        class="min-h-0 flex-1 overflow-y-auto overscroll-y-auto pe-2"
+        class="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-y-auto pe-2"
         style="--section-header-top: 0px"
       >
         <DetailedView

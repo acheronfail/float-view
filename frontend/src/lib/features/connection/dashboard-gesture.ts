@@ -226,7 +226,8 @@ export function dashboardGesture(node: HTMLElement, initial: Options) {
       if (pointer.touch || !pointer.editing) pointer.mode = 'scrolling';
       else arm();
     }
-    if (pointer.mode === 'scrolling' && options.scroll) options.scroll.scrollTop += pointer.lastY - e.clientY;
+    if (pointer.mode === 'scrolling' && options.scroll && !e.defaultPrevented)
+      options.scroll.scrollTop += pointer.lastY - e.clientY;
     pointer.lastY = e.clientY;
     pointer.lastX = e.clientX;
     if (pointer.mode === 'dragging') {

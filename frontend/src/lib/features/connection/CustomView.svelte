@@ -154,6 +154,10 @@
     };
   });
 
+  export function editing() {
+    return !!draft;
+  }
+
   function edit() {
     if (!accepted || draft || loading || saving) return;
     draft = structuredClone($state.snapshot(accepted));
