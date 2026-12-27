@@ -132,6 +132,7 @@
   <div
     role="group"
     aria-label="Adjust time range"
+    data-swipe-ignore
     class="relative flex h-11 touch-pan-y items-center px-10 select-none"
     onpointerdown={begin}
     onpointermove={(event) => update(event, false)}

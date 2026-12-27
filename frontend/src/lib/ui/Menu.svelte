@@ -2,7 +2,7 @@
   import { backDismissal } from '$lib/ui/back-dismissal';
   import { createMotion } from './motion';
   import type { Snippet } from 'svelte';
-  import { isPrimaryPointerActivation } from './activation';
+  import { activateFromPointer, isPrimaryPointerActivation } from './activation';
   import Icon from './Icon.svelte';
   import PressButton from './PressButton.svelte';
 
@@ -44,7 +44,10 @@
 
   function dismissOnOutsidePointer(event: PointerEvent) {
     if (!menuOpen || !menuRoot || !isPrimaryPointerActivation(event)) return;
-    if (!(event.target instanceof Node) || !menuRoot.contains(event.target)) closeMenu();
+    if (event.target instanceof Node && menuRoot.contains(event.target)) return;
+    // An outside touch may be the start of an edge swipe or a scroll.
+    if (event.pointerType === 'touch') activateFromPointer(event, closeMenu);
+    else closeMenu();
   }
 </script>
 

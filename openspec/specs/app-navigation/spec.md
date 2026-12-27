@@ -478,9 +478,9 @@ A deliberate horizontal touch swipe in either direction across Live, Detailed or
 - **THEN** the indicator withdraws without opening the menu
 - **AND** editing, previews, overlays and unavailable menus cannot start a menu swipe
 
-### Requirement: Native iOS edge back gesture
+### Requirement: Shared edge Back gesture
 
-On iOS, a deliberate completed rightward swipe from the left screen edge SHALL invoke the shared Back action when a nested back destination is available. It SHALL preserve dismissal/save guards and retained browsing context. Primary destinations without a nested back control, short or reversed drags, vertical scrolling and cancelled gestures SHALL NOT navigate. The current page SHALL track eligible drags, settle back on cancellation, and slide away after accepted Back and parent restoration.
+An inward touch swipe from either screen edge SHALL request Back once on release for the top dismissible surface or a nested route. A themed Back indicator SHALL follow the drag from that edge without moving the page, matching the Live Menu indicator's threshold, accent colour, reduced motion and available selection feedback. Existing save, cancellation, focus and return behavior SHALL apply. Android system Back retains precedence.
 
 #### Scenario: Nested return
 
@@ -492,31 +492,37 @@ On iOS, a deliberate completed rightward swipe from the left screen edge SHALL i
 - **WHEN** an eligible edge swipe completes while a dismissible surface or guarded editor is above a nested page
 - **THEN** shared dismissal and save guards handle the request before any parent navigation
 
+#### Scenario: Dismiss Live Board actions
+
+- **WHEN** the user completes an edge swipe with Board actions open on Live
+- **THEN** the menu closes to the same dashboard and subsequent horizontal swipes can open it again
+- **AND** a stale Back gesture cannot leave the dashboard or activate a menu item
+
+#### Scenario: Return from a Live action
+
+- **WHEN** the user completes an edge swipe in a view opened from Live Board actions
+- **THEN** only the topmost view receives its ordinary Back request, including its usual focus and return destination
+- **AND** the editor waits for pending saves and stays open on failure. A confirmation receives Cancel
+
 #### Scenario: Ineligible gesture
 
-- **WHEN** the gesture is short, reversed, cancelled, primarily vertical or starts away from the left edge
-- **THEN** no Back action is dispatched
+- **WHEN** the drag starts away from either edge, moves outward, starts vertically or diagonally, falls short, reverses below threshold or operates a drag control
+- **THEN** no Back action occurs and ordinary interactions remain available
 
-#### Scenario: Primary destination or frontend reconstruction
+#### Scenario: Primary destinations and protected screens
 
-- **WHEN** no nested back destination is available, or a new frontend has not published its presentation readiness
-- **THEN** the native edge gesture remains disabled without using browser history or stale presentation state
-
-#### Scenario: Interactive feedback and guarded completion
-
-- **WHEN** an eligible edge drag begins and moves
-- **THEN** the current viewport follows the finger over a neutral back affordance without reflowing its charts or fixed controls
-- **AND** release completes the slide only after accepted parent navigation and restored presentation; cancellation, failed navigation or surface dismissal settles the moving layer back and removes it
+- **WHEN** there is no dismissible surface or nested destination, or a mandatory prompt blocks interaction
+- **THEN** edge Back stays inactive and eligible dashboard swipes can still open Board actions
 
 #### Scenario: Interrupted presentation
 
-- **WHEN** the app backgrounds, the document changes, or snapshot capture fails during a gesture
-- **THEN** temporary presentation is bounded and cleaned up, without stale callbacks moving a new document or replaying Back
+- **WHEN** another touch arrives, the pointer is cancelled, system Back takes over, the app loses focus or the target changes
+- **THEN** the indicator withdraws without a stale or duplicate action
 
 #### Scenario: Reduced motion
 
 - **WHEN** Reduce Motion is enabled
-- **THEN** direct finger tracking remains available and automatic settling uses reduced motion
+- **THEN** the indicator still responds directly to the drag without an animated readiness pulse or automatic slide
 
 ### Requirement: Focused permission presentation
 

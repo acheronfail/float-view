@@ -6,7 +6,7 @@ import { chromium, webkit, type Locator } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
 import { closedSideLayout } from './support/closed-side-layout.ts';
-import { dispatchEdgeBack } from './support/edge-back.ts';
+import { swipeBack } from './support/edge-back.ts';
 import type { HostLayout } from '../../frontend/src/lib/app/host-layout.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
@@ -138,11 +138,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             animations: 'disabled',
           });
         }
-        assert.deepEqual(
-          await dispatchEdgeBack(page),
-          { consumed: true, navigated: true },
-          `${slug} accepts native edge back`
-        );
+        assert.equal(await swipeBack(page, 'right'), true, `${slug} accepts edge Back`);
         await categories.waitFor();
         await category.tap();
         await back.tap();

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
+import { swipeBack } from './support/edge-back.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
@@ -116,9 +117,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.keyboard.press('Enter');
       await confirmation.waitFor();
       assert.equal(await confirmation.count(), 1);
-      await page.keyboard.press('Escape');
+      assert.equal(await swipeBack(page, 'right'), true);
       await confirmation.waitFor({ state: 'hidden' });
       assert.equal(await editor.isVisible(), true);
+      assert.equal(await write.isEnabled(), true, 'edge Back cancels the confirmation and leaves edits pending');
       await editor.getByRole('button', { name: 'Done', exact: true }).focus();
       await page.keyboard.press('Enter');
       await editor.waitFor({ state: 'hidden' });

@@ -16,10 +16,19 @@ export function backDismissal(node: HTMLElement, dismissal: Dismissal) {
   };
 }
 
-export function dismissTopSurface(): boolean {
-  const visible = [...surfaces].filter(
-    ([node, value]) => value.enabled !== false && node.isConnected && !node.inert && node.getClientRects().length > 0
+function isActive(node: HTMLElement) {
+  const dismissal = surfaces.get(node);
+  return (
+    !!dismissal &&
+    dismissal.enabled !== false &&
+    node.isConnected &&
+    !node.closest('[inert]') &&
+    node.getClientRects().length > 0
   );
+}
+
+function topSurface() {
+  const visible = [...surfaces].filter(([node]) => isActive(node));
   const layer = (node: HTMLElement) => {
     if (node.closest('dialog:modal')) return Number.MAX_SAFE_INTEGER;
     let z = 0;
@@ -31,45 +40,29 @@ export function dismissTopSurface(): boolean {
   visible.sort(
     ([a], [b]) => layer(a) - layer(b) || (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)
   );
-  const top = visible.at(-1);
+  return visible.at(-1);
+}
+
+export function dismissTopSurface(): boolean {
+  const top = topSurface();
   if (!top) return false;
   void top[1].close();
   return true;
 }
 
-/** Escape dismisses surfaces; native Back also follows the current route's return link. */
-export function installBackNavigation(
-  back: (source: 'edge' | 'system', interactive: boolean) => boolean | Promise<boolean>,
-  canEdgeBack: () => boolean = () => true
-) {
+/** Bind a swipe to one surface, even if it closes before the finger lifts. */
+export function activeBackSurface() {
+  return topSurface()?.[0];
+}
+
+export function installBackNavigation(back: () => boolean) {
   const escape = (event: KeyboardEvent) => {
     if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented || !dismissTopSurface()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   };
   const nativeBack = (event: Event) => {
-    const detail = (
-      event as CustomEvent<{ source?: string; interactive?: boolean; complete?: (navigated: boolean) => void }>
-    ).detail;
-    const complete = typeof detail?.complete === 'function' ? detail.complete : undefined;
-    if (detail?.source === 'edge' && !canEdgeBack()) {
-      complete?.(false);
-      return;
-    }
-    if (dismissTopSurface()) {
-      event.preventDefault();
-      complete?.(false);
-      return;
-    }
-    const result = back(
-      detail?.source === 'edge' ? 'edge' : 'system',
-      detail?.source === 'edge' && detail.interactive !== false
-    );
-    if (result !== false) event.preventDefault();
-    void Promise.resolve(result).then(
-      (navigated) => complete?.(navigated),
-      () => complete?.(false)
-    );
+    if (dismissTopSurface() || back()) event.preventDefault();
   };
   window.addEventListener('keydown', escape, true);
   window.addEventListener('floatview:back', nativeBack);

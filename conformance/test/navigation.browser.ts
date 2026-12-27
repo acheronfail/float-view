@@ -4,21 +4,14 @@ import { test } from 'node:test';
 import { chromium, webkit, type Page } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
-import { dispatchEdgeBack } from './support/edge-back.ts';
+import { swipeBack } from './support/edge-back.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
-async function nativeBack(page: Page, edge = false) {
-  if (edge) {
-    assert.deepEqual(
-      await dispatchEdgeBack(page),
-      { consumed: true, navigated: false },
-      'surface/save guards settle the page back'
-    );
-  } else
-    assert.equal(
-      await page.evaluate(() => window.dispatchEvent(new Event('floatview:back', { cancelable: true }))),
-      false
-    );
+async function nativeBack(page: Page) {
+  assert.equal(
+    await page.evaluate(() => window.dispatchEvent(new Event('floatview:back', { cancelable: true }))),
+    false
+  );
 }
 
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
@@ -156,6 +149,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await nativeBack(page);
       assert.equal(await menu.getAttribute('aria-expanded'), 'false');
       await menu.tap();
+      assert.equal(await swipeBack(page), true);
+      assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+      assert.equal(new URL(page.url()).hash, boardHref, 'a swipe outside an open menu closes only the menu');
+      await menu.tap();
       await page.getByRole('button', { name: 'Configure board', exact: true }).tap();
       const panel = page.getByRole('dialog', { name: 'Board configuration', exact: true });
       const displayName = panel.getByRole('textbox', { name: 'Display name', exact: true });
@@ -167,8 +164,8 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.equal(await displayName.inputValue(), 'Unsaved history edit');
       await page.keyboard.press('Escape');
       assert.equal(await panel.isVisible(), true, 'Escape uses the same save guard');
-      await nativeBack(page, true);
-      assert.equal(await panel.isVisible(), true, 'system Back uses the same save guard');
+      assert.equal(await swipeBack(page), true);
+      assert.equal(await panel.isVisible(), true, 'edge Back uses the same save guard');
       assert.equal(updateRequests, 1, 'dismissal does not double-submit failed edits');
       await panel.getByRole('button', { name: 'Close without saving failed changes' }).tap();
       await panel.waitFor({ state: 'hidden' });
@@ -177,7 +174,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await panel.getByRole('spinbutton', { name: 'Preferred BMS CAN ID (optional)' }).fill('11');
       await panel.getByRole('button', { name: 'Done', exact: true }).tap();
       await panel.getByRole('alert').filter({ hasText: 'Navigation test save failure' }).waitFor();
-      await nativeBack(page, true);
+      assert.equal(await swipeBack(page), true);
       assert.equal(await panel.isVisible(), true, 'history profile failures also prevent dismissal');
       await panel.getByRole('button', { name: 'Close without saving failed changes' }).tap();
       await panel.waitFor({ state: 'hidden' });
@@ -192,13 +189,31 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         .getByRole('button', { name: 'Board profile', exact: true })
         .tap();
       await displayName.fill('Unsaved live edit');
-      await panel.getByRole('button', { name: 'Done', exact: true }).tap();
+      const beforeSave = updateRequests;
+      assert.equal(await swipeBack(page), true);
       await panel.getByRole('alert').filter({ hasText: 'Navigation test save failure' }).waitFor();
+      assert.equal(await swipeBack(page), true);
+      await panel.getByRole('button', { name: 'Done', exact: true }).tap();
+      assert.equal(updateRequests, beforeSave + 1, 'edge Back preserves the failed edit without resubmitting');
+      assert.equal(await displayName.inputValue(), 'Unsaved live edit');
       await page.keyboard.press('Escape');
       assert.equal(await panel.isVisible(), true, 'Live uses the same guard for failed name saves');
       await panel.getByRole('button', { name: 'Close without saving failed changes' }).tap();
       await panel.waitFor({ state: 'hidden' });
       failUpdates = false;
+      await menu.tap();
+      await page.getByRole('button', { name: 'Board profile', exact: true }).tap();
+      await panel.getByRole('button', { name: 'Board appearance Tap to customise' }).tap();
+      const appearance = page.getByRole('dialog', { name: 'Board appearance', exact: true });
+      await appearance.waitFor();
+      assert.equal(await swipeBack(page, 'right'), true);
+      await appearance.waitFor({ state: 'hidden' });
+      assert.equal(await panel.isVisible(), true, 'one swipe closes only the nested editor');
+      await displayName.fill('Saved live edit');
+      assert.equal(await swipeBack(page, 'right'), true);
+      await panel.waitFor({ state: 'hidden' });
+      assert.equal(updateRequests, beforeSave + 2);
+      assert.match(page.url(), /#\/live$/);
       // Live refreshes can supersede a read after headers arrive. Wait for a completed series before reloading.
       await menu.tap();
       const [series] = await Promise.all([

@@ -1,8 +1,15 @@
+const EDGE = 20;
 const PREVIEW = 12;
 const ACTIVATE = 72;
 
+export function inwardDirection(x: number, width: number) {
+  if (x <= EDGE) return 1;
+  if (x >= width - EDGE) return -1;
+  return 0;
+}
+
 /** One touch stream. Once scrolling wins, later sideways drift cannot reclaim it. */
-export function menuSwipe(x: number, y: number) {
+export function horizontalSwipe(x: number, y: number, requiredDirection = 0) {
   let direction = 0;
   let cancelled = false;
   let ready = false;
@@ -12,7 +19,7 @@ export function menuSwipe(x: number, y: number) {
     if (cancelled) return null;
     if (!direction) {
       if (Math.hypot(dx, dy) <= 10) return null;
-      if (Math.abs(dx) < 1.5 * Math.abs(dy)) {
+      if (Math.abs(dx) < 1.5 * Math.abs(dy) || (requiredDirection && Math.sign(dx) !== requiredDirection)) {
         cancelled = true;
         return null;
       }

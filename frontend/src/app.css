@@ -183,6 +183,12 @@ body {
   background: var(--app-canvas);
 }
 
+/* Touch arbitration stops at the nearest scroller, including top-layer dialogs.
+ * Keep vertical scrolling and zoom available while tracking horizontal swipes. */
+:where(.app-shell, dialog, .overflow-y-auto:not(.overflow-x-auto)) {
+  touch-action: pan-y pinch-zoom;
+}
+
 /* macOS WebKit can lose system UI font descriptors when creating a native
  * select menu, falling back to Times. Use a named sans-serif family for both
  * the field and its menu instead of the inherited system font aliases.

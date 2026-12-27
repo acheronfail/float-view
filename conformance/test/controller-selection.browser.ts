@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
+import { swipeBack } from './support/edge-back.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
@@ -63,6 +64,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await page.goto(`${endpoint.origin}/#/live`);
         const panel = page.getByRole('dialog', { name: 'Choose controller', exact: true });
         await panel.waitFor();
+        assert.equal(await swipeBack(page), false);
         assert.deepEqual(await panel.boundingBox(), { x: 0, y: 0, ...viewport });
         assert.match(await panel.innerText(), /2 CAN addresses responded/);
         assert.doesNotMatch(

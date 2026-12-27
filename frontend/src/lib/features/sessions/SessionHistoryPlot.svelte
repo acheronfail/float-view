@@ -115,6 +115,7 @@
       use:chartTouchInspection={allowPinch}
       style:content-visibility="auto"
       class="relative h-full w-full touch-pan-y overflow-clip rounded bg-canvas focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      data-swipe-ignore
       role="img"
       tabindex={onkeydown ? 0 : undefined}
       aria-keyshortcuts={onkeydown ? 'ArrowLeft ArrowRight Plus - Home' : undefined}

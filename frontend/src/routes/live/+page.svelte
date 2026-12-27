@@ -12,7 +12,7 @@
   import BoardEditor from '$lib/features/boards/BoardEditor.svelte';
   import RefloatCompatibilityDialog from '$lib/features/connection/RefloatCompatibilityDialog.svelte';
   import ControllerSelection from '$lib/features/connection/ControllerSelection.svelte';
-  import LiveMenuSwipe from '$lib/features/connection/LiveMenuSwipe.svelte';
+  import SwipeAction from '$lib/app/SwipeAction.svelte';
   import DetailedView from '$lib/features/connection/DetailedView.svelte';
   import FlywheelModeOverlay from '$lib/features/connection/FlywheelModeOverlay.svelte';
   import RefloatConfigurationEditor from '$lib/features/connection/RefloatConfigurationEditor.svelte';
@@ -387,6 +387,12 @@
           : 'text-sm capitalize text-warning',
       menuLabel: 'Board actions',
       menuPresentation: 'overlay',
+      // Connection prompts can disconnect the board on dismissal.
+      blockEdgeBack:
+        connection.state === 'selecting_controller' ||
+        connectionIssueConfirmationOpen ||
+        firmwareUnsupportedConfirmationOpen ||
+        flywheelOverlayVisible(connection),
       menuWarning:
         connection.trackingMode === 'guest' ? 'Guest connection — live data will not be saved or tracked.' : undefined,
       menuNotice:
@@ -840,7 +846,7 @@
 >
   {#if dashboard && connection && viewReady && !viewPending && !flywheelOverlayVisible(connection) && !customView?.editing()}
     {#key connection.deviceId + view}
-      <LiveMenuSwipe {dashboard} onopen={() => appHeader.openMenu()} />
+      <SwipeAction {dashboard} onactivate={() => appHeader.openMenu()} />
     {/key}
   {/if}
   {#if connection && !flywheelOverlayVisible(connection)}

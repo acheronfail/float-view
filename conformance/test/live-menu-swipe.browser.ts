@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from '../src/client.ts';
+import { swipeBack } from './support/edge-back.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
@@ -153,10 +154,67 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await touch('touchEnd', 290);
       await menu.waitFor();
+      const back = page.locator('.back-swipe.visible');
+      const actions = page.getByRole('dialog', { name: 'Board actions' });
+      const stationary = await actions.boundingBox();
+      await touch('touchStart', 120);
+      await touch('touchMove', 225);
+      await touch('touchEnd', 225);
+      assert.equal(await back.count(), 0);
+      assert.equal(await menu.isVisible(), true);
       await touch('touchStart', 1);
       await touch('touchMove', 105);
+      await back.waitFor();
       assert.equal(await preview.count(), 0);
+      assert.equal(await back.innerText(), 'Back');
+      assert.ok(await back.evaluate((el) => el.matches(':popover-open')));
+      assert.deepEqual(await actions.boundingBox(), stationary);
       await touch('touchCancel', 105);
+      await back.waitFor({ state: 'hidden' });
+      assert.equal(await menu.isVisible(), true);
+      const ticks = Number(await page.locator('body').getAttribute('data-ticks'));
+      await touch('touchStart', 389);
+      await touch('touchMove', 348);
+      await back.waitFor();
+      assert.ok((await back.boundingBox())!.x > 300);
+      await touch('touchMove', 289);
+      await page.locator('.back-swipe.ready').waitFor();
+      assert.equal(await back.evaluate((el) => getComputedStyle(el).animationName), 'none');
+      assert.equal(Number(await page.locator('body').getAttribute('data-ticks')), ticks + 1);
+      await touch('touchEnd', 289);
+      await menu.waitFor({ state: 'hidden' });
+      assert.match(page.url(), /#\/live$/);
+
+      await page.getByRole('button', { name: 'Board actions', exact: true }).tap();
+      await touch('touchStart', 1);
+      await touch('touchMove', 110);
+      await back.waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event('floatview:back', { cancelable: true })));
+      await back.waitFor({ state: 'hidden' });
+      await touch('touchEnd', 110);
+      assert.equal(await menu.isVisible(), false);
+      assert.match(page.url(), /#\/live$/, 'system Back takes over without a second dismissal');
+
+      await touch('touchStart', 1);
+      await touch('touchMove', 110);
+      await touch('touchEnd', 110);
+      await page.getByRole('button', { name: 'Live charts…' }).tap();
+      await page.getByRole('dialog', { name: 'Live charts' }).waitFor();
+      await touch('touchStart', 1);
+      await touch('touchMove', 110);
+      await back.waitFor();
+      await touch('touchEnd', 110);
+      await page.getByRole('dialog', { name: 'Live charts' }).waitFor({ state: 'hidden' });
+      const trigger = page.getByRole('button', { name: 'Board actions', exact: true });
+      assert.equal(await trigger.evaluate((el) => el === document.activeElement), true);
+
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await trigger.tap();
+      await page.getByRole('button', { name: 'Refloat config', exact: true }).tap();
+      await page.getByRole('dialog', { name: 'Configure Refloat' }).waitFor();
+      assert.equal(await swipeBack(page, 'right'), true);
+      await menu.waitFor();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
       await menu.click();
       await page.locator('.detailed-telemetry').waitFor();
       if (cdp) {

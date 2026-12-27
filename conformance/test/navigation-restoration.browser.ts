@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit, type Page } from 'playwright';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
-import { dispatchEdgeBack } from './support/edge-back.ts';
+import { swipeBack } from './support/edge-back.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 async function settled(page: Page) {
@@ -33,20 +33,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         });
         page.setDefaultTimeout(7000);
         await page.addInitScript(() => {
-          const messages: boolean[] = [];
           const routeMotionStarts = { count: 0 };
           const animate = Element.prototype.animate;
           Element.prototype.animate = function (this: Element, ...args: Parameters<Element['animate']>) {
             if (this.hasAttribute('data-route-content')) routeMotionStarts.count++;
             return animate.apply(this, args);
           };
-          Object.assign(window, {
-            routeMotionStarts,
-            edgeBackMessages: messages,
-            webkit: {
-              messageHandlers: { floatViewBackNavigation: { postMessage: (value: boolean) => messages.push(value) } },
-            },
-          });
+          Object.assign(window, { routeMotionStarts });
         });
         if (name === 'chromium')
           await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
@@ -149,17 +142,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
           await route.fulfill({ response, json: result });
         });
         await page.goto(`${endpoint.origin}/#/sessions`);
-        await page.waitForFunction(
-          () => (window as Window & { edgeBackMessages?: boolean[] }).edgeBackMessages?.at(-1) === false
-        );
-        assert.equal(
-          await page.evaluate(() =>
-            window.dispatchEvent(new CustomEvent('floatview:back', { cancelable: true, detail: { source: 'edge' } }))
-          ),
-          true,
-          'edge Back does nothing on primary destinations'
-        );
         const boards = page.getByRole('region', { name: 'Saved boards', exact: true });
+        await boards.waitFor();
+        assert.equal(await swipeBack(page), false, 'primary destinations have no edge Back');
         const boardLink = boards.getByRole('link').nth(10);
         await boardLink.scrollIntoViewIfNeeded();
         const indexY = await page.evaluate(() => scrollY);
@@ -167,9 +152,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         await boardLink.tap();
         await settled(page);
         assert.equal(await page.evaluate(() => scrollY), 0, 'new board starts at top');
-        await page.waitForFunction(
-          () => (window as Window & { edgeBackMessages?: boolean[] }).edgeBackMessages?.at(-1) === true
-        );
         const sessions = page.getByRole('region', { name: 'Sessions', exact: true });
         for (const row of [99, 128]) {
           await sessions.getByLabel('Load more sessions').scrollIntoViewIfNeeded();
@@ -184,7 +166,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const headerBack = page.getByRole('link', { name: 'Board sessions', exact: true });
         const motionCount = () =>
           page.evaluate(() => (window as Window & { routeMotionStarts?: { count: number } }).routeMotionStarts!.count);
-        for (const back of ['header', 'browser', 'native', 'edge', 'edge-fallback', 'keyboard']) {
+        for (const back of ['header', 'browser', 'native', 'edge-left', 'edge-right', 'keyboard']) {
           if (back.startsWith('edge')) await page.emulateMedia({ reducedMotion: 'no-preference' });
           const beforeOpenMotion = await motionCount();
           if (back === 'keyboard') {
@@ -203,16 +185,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             await page.evaluate(() => window.dispatchEvent(new Event('floatview:back', { cancelable: true })));
           else if (back.startsWith('edge')) {
             const beforeBackMotion = await motionCount();
-            assert.deepEqual(
-              await dispatchEdgeBack(page, back === 'edge'),
-              { consumed: true, navigated: true },
-              'interactive Back acknowledges restored presentation'
-            );
-            assert.equal(
-              (await motionCount()) - beforeBackMotion,
-              back === 'edge' ? 0 : 1,
-              'native slide suppresses route fade; capture fallback keeps ordinary motion'
-            );
+            assert.equal(await swipeBack(page, back === 'edge-left' ? 'left' : 'right'), true);
+            await page.waitForURL((url) => url.hash === boardHref);
+            await settled(page);
+            assert.equal((await motionCount()) - beforeBackMotion, 1, 'edge Back uses ordinary route motion');
             await page.emulateMedia({ reducedMotion: 'reduce' });
           } else if (back === 'keyboard') await headerBack.press('Enter');
           else await headerBack.tap();
