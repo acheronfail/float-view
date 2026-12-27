@@ -1,6 +1,24 @@
 # App releases
 
-Release commands, previews and CI require a stable `vX.Y.Z` tag reachable from
+## Development builds on forks
+
+Enable Actions on the fork, then push to `master` or run **Build apps** manually
+on `master`. Use a commit without a stable or candidate tag. Download the
+selected packages from the workflow run's **Artifacts** section within 14 days.
+No distribution secrets are needed. Fork nightlies skip GitHub Releases and stores.
+
+- Sign the unsigned iOS IPA with your sideloading tool.
+- Android uses a runner-generated debug key. Different runs may require a fresh
+  install. Export your data before uninstalling.
+- The universal Mac app is ad hoc signed and lacks notarization.
+
+Without a reachable stable tag, fork nightlies use
+`v0.0.0-nightly.<reachable commit count>.g<hash>`. Otherwise the usual nightly
+version applies. Tagged builds still require release history and signing setup.
+
+## Release history
+
+Release commands, previews and upstream CI require a stable `vX.Y.Z` tag reachable from
 the selected commit. Tagged builds need a lower stable version in that history.
 If the base is missing, fetch the tags with `git fetch origin --tags` or use
 `git fetch origin --unshallow --tags` for a shallow checkout. If no stable
@@ -64,12 +82,12 @@ commit or a stable or numbered RC tag on the same commit skips nightly packaging
 If either arrives during packaging, the publication check preserves the previous
 Nightly. A queued release waits for the active run to finish.
 
-Master pushes and manual master builds use the greatest stable ancestor's
+Upstream master pushes and manual master builds use the greatest stable ancestor's
 version and append `-nightly.<count>.g<hash>`. For example, two commits after
 `v1.8.0`, commit `fae1b088630d` produces `v1.8.0-nightly.2.gfae1b088630d`.
 Under SemVer, this prerelease sorts below `v1.8.0`.
 
-CI updates one rolling Nightly prerelease and points it at the full version tag.
+Upstream CI updates one rolling Nightly prerelease and points it at the full version tag.
 After successful publication, CI removes superseded nightly tags and retains
 the current Nightly tag, release and assets. Stable and unrelated tags are
 preserved. Nightly never replaces the stable Latest release. Unchanged successful

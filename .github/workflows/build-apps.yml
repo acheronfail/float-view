@@ -50,6 +50,7 @@ jobs:
     outputs:
       frontend-artifact: ${{ steps.frontend.outputs.name }}
       frontend-sha256: ${{ steps.frontend.outputs.sha256 }}
+      fork-nightly: ${{ steps.version.outputs.forkNightly }}
       version: ${{ steps.version.outputs.version }}
       build-number: ${{ steps.version.outputs.buildNumber }}
       configuration: ${{ steps.version.outputs.configuration }}
@@ -97,6 +98,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          FLOAT_VIEW_FORK: ${{ github.event.repository.fork }}
           FLOAT_VIEW_BUILD_RECORD: ${{ runner.temp }}/build-record.json
           FLOAT_VIEW_BUILD_ANDROID_STORE: ${{ inputs.android-store }}
           FLOAT_VIEW_ANDROID_DELIVERY: ${{ inputs.android-delivery }}
@@ -248,8 +250,18 @@ jobs:
           cp frontend/build/index.html backends/apple/macos/Resources/index.html
           bash backends/apple/build-macos-release.sh
 
+      - name: Package ad hoc signed Mac app for forks
+        if: needs.prepare.outputs.macos-enabled == 'true' && needs.prepare.outputs.fork-nightly == 'true'
+        env:
+          APP: ${{ steps.macos.outputs.app-path }}
+          ARCHIVE: ${{ steps.macos.outputs.output-archive }}
+        run: |
+          codesign --force --sign - "$APP"
+          codesign --verify --strict "$APP"
+          ditto -c -k --keepParent "$APP" "$ARCHIVE"
+
       - name: Sign, notarize and package macOS app
-        if: needs.prepare.outputs.macos-enabled == 'true'
+        if: needs.prepare.outputs.macos-enabled == 'true' && needs.prepare.outputs.fork-nightly == 'false'
         uses: acheronfail/dist-tools/actions/apple-release@v1
         with:
           app-path: ${{ steps.macos.outputs.app-path }}
@@ -554,7 +566,14 @@ jobs:
         working-directory: backends/android
         run: ./gradlew --no-daemon --build-cache "assemble$FLOAT_VIEW_BUILD_CONFIGURATION"
 
+      - name: Retain Gradle debug signature for forks
+        if: needs.prepare.outputs.fork-nightly == 'true'
+        run: |
+          cp backends/android/app/build/outputs/apk/debug/app-debug.apk "FloatView-$FLOAT_VIEW_VERSION.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "FloatView-$FLOAT_VIEW_VERSION.apk"
+
       - name: Sign and verify versioned APK
+        if: needs.prepare.outputs.fork-nightly == 'false'
         env:
           ANDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.ANDROID_SIGNING_KEYSTORE_BASE64 }}
           ANDROID_SIGNING_PASSWORD: ${{ secrets.ANDROID_SIGNING_PASSWORD }}
@@ -761,6 +780,7 @@ jobs:
     needs: [prepare, apple-direct, apk]
     if: >-
       !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.skip == 'false'
+      && needs.prepare.outputs.fork-nightly == 'false'
       && ((needs.prepare.outputs.ios-enabled == 'false' && needs.prepare.outputs.macos-enabled == 'false')
           || needs.apple-direct.result == 'success')
       && (needs.prepare.outputs.android-enabled == 'false' || needs.apk.result == 'success')

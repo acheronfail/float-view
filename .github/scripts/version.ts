@@ -102,7 +102,7 @@ export function compareRelease(left: string, right: string): number {
   return Number(a[4]) - Number(b[4]);
 }
 
-function releaseBase(commit: string, cwd: string, before: string | undefined, includeCandidates: boolean): string {
+function findBase(commit: string, cwd: string, before: string | undefined, includeCandidates: boolean) {
   const tags = git(['tag', '--list', '--merged', commit], cwd)
     .split('\n')
     .filter(
@@ -110,13 +110,19 @@ function releaseBase(commit: string, cwd: string, before: string | undefined, in
         (stablePattern.test(tag) || (includeCandidates && isCandidateVersion(tag))) &&
         (!before || compareRelease(tag, before) < 0)
     );
-  if (!tags.some((tag) => stablePattern.test(tag))) {
+  if (!tags.some((tag) => stablePattern.test(tag))) return undefined;
+  return tags.sort(compareRelease).at(-1);
+}
+
+function releaseBase(commit: string, cwd: string, before: string | undefined, includeCandidates: boolean): string {
+  const base = findBase(commit, cwd, before, includeCandidates);
+  if (!base) {
     const limit = before ? ` before ${before}` : '';
     throw new Error(
       `No stable ancestor tag (vX.Y.Z) found${limit} for ${commit}. Fetch complete Git history and tags, then retry.`
     );
   }
-  return tags.sort(compareRelease).at(-1)!;
+  return base;
 }
 
 export function latestStable(commit: string, cwd = process.cwd(), before?: string): string {
@@ -127,7 +133,7 @@ export function latestRelease(commit: string, cwd = process.cwd(), before?: stri
   return releaseBase(commit, cwd, before, true);
 }
 
-export function resolveVersion(commit: string, tag: string | null, cwd = process.cwd()) {
+export function resolveVersion(commit: string, tag: string | null, cwd = process.cwd(), forkNightly = false) {
   if (tag !== null) {
     if (!stablePattern.test(tag) && !isCandidateVersion(tag))
       throw new Error('Release tags must match vX.Y.Z or vX.Y.Z-rc.N exactly');
@@ -144,10 +150,10 @@ export function resolveVersion(commit: string, tag: string | null, cwd = process
       configuration: 'Release',
     };
   }
-  const base = latestStable(commit, cwd);
-  const count = git(['rev-list', '--count', `${base}..${commit}`], cwd);
+  const base = forkNightly ? findBase(commit, cwd, undefined, false) : latestStable(commit, cwd);
+  const count = git(['rev-list', '--count', base ? `${base}..${commit}` : commit], cwd);
   const sha = git(['rev-parse', '--short=12', commit], cwd);
-  const version = `${base}-nightly.${count}.g${sha}`;
+  const version = `${base ?? 'v0.0.0'}-nightly.${count}.g${sha}`;
   return {
     version,
     appVersion: parseVersion(version).appVersion,

@@ -8,7 +8,8 @@ if (commit !== process.env.GITHUB_SHA) throw new Error('Checkout differs from wo
 const ref = process.env.GITHUB_REF ?? '';
 const isTag = ref.startsWith('refs/tags/');
 if (!isTag && ref !== 'refs/heads/master') throw new Error('Nightly builds require master');
-const metadata = resolveVersion(commit, isTag ? ref.slice('refs/tags/'.length) : null);
+const forkNightly = !isTag && process.env.FLOAT_VIEW_FORK === 'true';
+const metadata = resolveVersion(commit, isTag ? ref.slice('refs/tags/'.length) : null, process.cwd(), forkNightly);
 const selected = selectedPlatforms(commit);
 const iosEnabled = selected.includes('ios');
 const androidEnabled = selected.includes('android');
@@ -40,7 +41,7 @@ const identity = ciBuildIdentity();
 const appleRetry = event === 'workflow_dispatch' && (delivery !== 'none' || macDelivery !== 'none');
 const nightly = metadata.channel === 'nightly';
 const skipDirect = appleRetry || (nightly && skipNightly(commit));
-const existing = skipDirect ? null : nightly ? getNightlyRelease() : getRelease(metadata.tag);
+const existing = skipDirect || forkNightly ? null : nightly ? getNightlyRelease() : getRelease(metadata.tag);
 const publishedSource = existing?.body?.match(/<!-- float-view-source:([0-9a-f]{40}) -->/)?.[1];
 const newerNightly = publishedSource && publishedSource !== commit && isAncestor(commit, publishedSource);
 const publishedBuild = existing?.body?.match(/<!-- float-view-build-number:([1-9][0-9]*) -->/)?.[1];
@@ -57,7 +58,7 @@ const skip = skipDirect || Boolean(
   (!nightly || newerNightly || newerBuild || (completeAssets && existing.body?.includes(sourceMarker(commit))))
 );
 const output = {
-  ...metadata, iosEnabled, androidEnabled, macosEnabled,
+  ...metadata, forkNightly, iosEnabled, androidEnabled, macosEnabled,
   storeBuild: String(storeRequested), storeDelivery, macStoreBuild: String(macStoreRequested), macStoreDelivery,
   androidStoreBuild: String(androidStoreRequested), androidStoreDelivery,
   buildNumber: identity.buildNumber, runURL: identity.runURL,

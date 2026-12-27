@@ -22,13 +22,13 @@ Stable builds SHALL use strict `vX.Y.Z` tags on master history as their version 
 
 #### Scenario: Missing stable history
 
-- **WHEN** release preview, tag creation, build preparation or publication cannot find a reachable stable `vX.Y.Z` tag, strictly earlier in version for a tagged build
+- **WHEN** release preview, tag creation, distribution build preparation or publication cannot find a reachable stable `vX.Y.Z` tag, strictly earlier in version for a tagged build
 - **THEN** the operation stops before confirmation, tag creation, packaging or publication and instructs the operator to fetch complete history and tags
 - **AND** candidate, nightly and unrelated tags cannot substitute for a stable base
 
 ### Requirement: Nightlies follow the latest stable ancestor
 
-Build apps runs SHALL serialize. Master pushes and manual master runs SHALL skip superseded commits and commits carrying a stable or numbered candidate tag. Other nightlies SHALL use the exact greatest stable ancestor version and count commits since it, publish a commit-identified rolling prerelease without changing Latest, skip unchanged successful builds and remain retryable after failure. Master/nightly runs SHALL NOT select store jobs.
+Build apps runs SHALL serialize. Master pushes and manual master runs SHALL skip superseded commits and commits carrying a stable or numbered candidate tag. Other upstream nightlies SHALL use the exact greatest stable ancestor version and count commits since it, publish a commit-identified rolling prerelease without changing Latest, skip unchanged successful builds and remain retryable after failure. Master/nightly runs SHALL NOT select store jobs.
 
 #### Scenario: Development after a minor release
 
@@ -45,6 +45,20 @@ Build apps runs SHALL serialize. Master pushes and manual master runs SHALL skip
 - **WHEN** master has advanced or the commit has a stable or numbered candidate tag when preparation checks the current refs
 - **THEN** no nightly packaging starts
 - **AND** if the change is first visible at publication, the previous Nightly remains intact
+
+### Requirement: Fork nightlies produce development artifacts
+
+Eligible fork master runs SHALL retain selected packages as Actions artifacts without distribution credentials, release publication or store delivery. They SHALL use normal nightly versioning with a stable ancestor and otherwise use `v0.0.0-nightly.<reachable commit count>.g<hash>`. Tagged builds and upstream runs SHALL remain strict.
+
+#### Scenario: Fork with no tags
+
+- **WHEN** a fork builds its current untagged master without tags or secrets
+- **THEN** it can download an unsigned IPA, a debug-signed APK and an ad hoc signed universal Mac ZIP from the run
+
+#### Scenario: Fork with release history
+
+- **WHEN** a fork manually builds master one commit after its greatest stable ancestor `v1.2.3`
+- **THEN** its development packages use `v1.2.3-nightly.1.g<hash>` and remain unpublished
 
 ### Requirement: Native build identity is independent
 

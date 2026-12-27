@@ -131,6 +131,7 @@ function fixture(message = 'app: Show live telemetry') {
 test('nightly preparation, publish and unchanged skip preserve bounded assets', () => {
   const f = fixture();
   assert.equal(f.run('prepare').status, 0);
+  assert.match(f.output(), /forkNightly=false/);
   assert.match(f.output(), /skip=false/);
   const publicationStarted = Date.now();
   assert.equal(f.run('publish').status, 0);
@@ -576,13 +577,51 @@ test('Mac upload checks and retries remain independent and forbidden on master',
 });
 
 
+test('fork development packages bypass distribution signing and publication', () => {
+  const workflow = readFileSync(new URL('../workflows/build-apps.yml', import.meta.url), 'utf8');
+  assert.ok(workflow.includes('FLOAT_VIEW_FORK: ${{ github.event.repository.fork }}'));
+  const steps = workflow.split('      - name: ');
+  for (const [development, distribution] of [
+    ['codesign --force --sign -', 'secrets.MACOS_CODE_SIGN_P12_BASE64'],
+    ['cp backends/android/app/build/outputs/apk/debug', 'secrets.ANDROID_SIGNING_KEYSTORE_BASE64'],
+  ]) {
+    const step = steps.find(value => value.includes(development))!;
+    assert.match(step, /if: .*needs.prepare.outputs.fork-nightly == 'true'/);
+    assert.doesNotMatch(step, /secrets\./);
+    assert.match(steps.find(value => value.includes(distribution))!, /if: .*needs.prepare.outputs.fork-nightly == 'false'/);
+  }
+  const release = workflow.split('\n  release:\n')[1]!.split('runs-on:')[0]!;
+  assert.ok(release.includes("&& needs.prepare.outputs.fork-nightly == 'false'"));
+});
+
+test('fork master builds use local history without consulting releases or requesting stores', () => {
+  for (const tagged of [false, true]) {
+    const f = fixture();
+    if (!tagged) {
+      git(['tag', '-d', 'v0.1.49'], f.cwd);
+      git(['tag', 'v1.0.0-rc.1', 'HEAD~1'], f.cwd);
+    }
+    const result = f.run('prepare', {
+      FLOAT_VIEW_FORK: 'true', GITHUB_EVENT_NAME: tagged ? 'workflow_dispatch' : 'push',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const outputs = Object.fromEntries(f.output().trim().split('\n').map(line => line.split('=')));
+    assert.equal(outputs.forkNightly, 'true');
+    assert.equal(outputs.skip, 'false');
+    assert.equal(outputs.version, tagged ? f.metadata.version : `v0.0.0-nightly.2.g${f.sha.slice(0, 12)}`);
+    assert.equal(outputs.configuration, 'Debug');
+    for (const key of ['storeBuild', 'macStoreBuild', 'androidStoreBuild']) assert.equal(outputs[key], 'false');
+    assert.deepEqual(f.state(), { releases: [], actions: [] });
+  }
+});
+
 test('missing stable history stops preparation and publication before GitHub access', () => {
   const f = fixture();
   git(['tag', '-d', 'v0.1.49'], f.cwd);
   git(['tag', 'v1.0.0-rc.1'], f.cwd);
   for (const target of [null, 'v1.0.0-rc.2', 'v1.0.0']) {
     if (target) git(['tag', target], f.cwd);
-    const env = target ? { GITHUB_REF: `refs/tags/${target}`, FLOAT_VIEW_VERSION: target } : undefined;
+    const env = target ? { GITHUB_REF: `refs/tags/${target}`, FLOAT_VIEW_VERSION: target, FLOAT_VIEW_FORK: 'true' } : undefined;
     for (const script of ['prepare', 'publish']) {
       const result = f.run(script, env);
       assert.notEqual(result.status, 0);
