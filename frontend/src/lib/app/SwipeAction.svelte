@@ -84,8 +84,20 @@
   });
   // Native modal dialogs sit above every z-index. A manual popover can
   // present the hint in the top layer without changing focus or hit testing.
-  function showHint(node: HTMLElement) {
+  function showHint(node: HTMLElement, startY: number) {
     node.showPopover?.();
+    // Anchor to the start of the swipe so small vertical movements never flip the hint.
+    const style = getComputedStyle(node);
+    const halfHeight = node.offsetHeight / 2;
+    const offset = halfHeight + 52;
+    const min = parseFloat(style.getPropertyValue('--safe-top')) + halfHeight + 6;
+    const max = window.innerHeight - parseFloat(style.getPropertyValue('--safe-bottom')) - halfHeight - 6;
+    function place(y: number) {
+      const center = y - offset >= min ? y - offset : y + offset;
+      node.style.top = Math.max(min, Math.min(max, center)) + 'px';
+    }
+    place(startY);
+    return { update: place };
   }
 </script>
 
@@ -93,7 +105,7 @@
   <div
     aria-hidden="true"
     popover="manual"
-    use:showHint
+    use:showHint={preview.y}
     class:menu-swipe={!!dashboard}
     class:back-swipe={!dashboard}
     class="swipe pointer-events-none fixed z-[100] flex h-11 items-center gap-1 rounded-full border text-sm font-semibold shadow-lg {preview.ready
@@ -102,7 +114,6 @@
     class:left={preview.left}
     class:visible
     class:ready={preview.ready && visible}
-    style:top={'clamp(24px, ' + preview.y + 'px, 100dvh - 24px)'}
     style:--reveal={visible ? Math.min(110, 20 + preview.distance * 1.5) + 'px' : '0px'}
   >
     <Icon name={dashboard ? 'ellipsis-vertical' : 'arrow-left'} class="shrink-0 text-xl" />
@@ -112,6 +123,8 @@
 
 <style>
   .swipe {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
     inset: auto;
     margin: 0;
     overflow: visible;
