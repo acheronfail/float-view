@@ -146,7 +146,7 @@
     "cellLabel": "Linkdata 65P",
     "seriesCount": 32,
     "parallelCount": 1,
-    "batteryCellProfileId": "linkdata-65p",
+    "batteryCellProfileId": "generic-linear",
     "nominalCapacityAh": 6.5
   },
   {
