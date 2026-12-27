@@ -148,13 +148,18 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await preview.waitFor({ state: 'hidden' });
       assert.equal(await menu.count(), 0);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
+      // A curved thumb path starts slightly more vertical, then turns inward.
       await touch('touchStart', 389);
-      await touch('touchMove', 290);
+      await touch('touchMove', 380, 339);
+      assert.equal(await preview.count(), 0);
+      await touch('touchMove', 360, 325);
       await preview.waitFor();
+      await touch('touchMove', 329, 308);
+      await page.locator('.menu-swipe.ready').waitFor();
       assert.ok((await preview.boundingBox())!.x > 250);
       assert.notEqual(await preview.evaluate((el) => getComputedStyle(el).animationName), 'none');
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await touch('touchEnd', 290);
+      await touch('touchEnd', 329, 308);
       await menu.waitFor();
       const back = page.locator('.back-swipe.visible');
       const actions = page.getByRole('dialog', { name: 'Board actions' });
@@ -189,18 +194,18 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await notch.evaluate((el) => el.parentNode?.removeChild(el));
       const ticks = Number(await page.locator('body').getAttribute('data-ticks'));
       await touch('touchStart', 389);
-      // Let the thumb settle, then straighten out as it moves inward.
-      await touch('touchMove', 380, 340);
-      await touch('touchMove', 361, 330);
+      await touch('touchMove', 379, 361);
+      assert.equal(await back.count(), 0);
+      await touch('touchMove', 361, 374);
       await back.waitFor();
       const right = (await back.boundingBox())!;
       assert.ok(right.x > 300);
       assert.equal(right.y, above.y, 'both edges use the same height');
-      await touch('touchMove', 329, 326);
+      await touch('touchMove', 329, 396);
       await page.locator('.back-swipe.ready').waitFor();
       assert.equal(await back.evaluate((el) => getComputedStyle(el).animationName), 'none');
       assert.equal(Number(await page.locator('body').getAttribute('data-ticks')), ticks + 1);
-      await touch('touchEnd', 329, 326);
+      await touch('touchEnd', 329, 396);
       await menu.waitFor({ state: 'hidden' });
       assert.match(page.url(), /#\/live$/);
 
@@ -237,6 +242,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await menu.click();
       await page.locator('.detailed-telemetry').waitFor();
       if (cdp) {
+        // On the same scrollable content, an angled swipe keeps its pointer
+        // stream through vertical drift, while a vertical pan scrolls normally.
+        await touch('touchStart', 180, 450);
+        await touch('touchMove', 202, 432);
+        await touch('touchMove', 245, 365);
+        await page.locator('.menu-swipe.ready').waitFor();
+        await touch('touchCancel', 245, 365);
+        assert.equal(await page.locator('.detailed-telemetry').evaluate((el) => el.parentElement!.scrollTop), 0);
         await touch('touchStart', 180, 450);
         await touch('touchMove', 178, 380);
         await touch('touchMove', 275, 310);

@@ -469,7 +469,7 @@ A deliberate horizontal touch swipe in either direction across Live, Detailed or
 
 #### Scenario: Preserve browsing and controls
 
-- **WHEN** the user scrolls vertically, starts diagonally, taps, holds or operates a drag control
+- **WHEN** the user scrolls vertically, continues diagonally without horizontal motion taking the lead, taps, holds or operates a drag control
 - **THEN** the original interaction remains available without opening the menu, even if scrolling later drifts sideways
 
 #### Scenario: Cancel or lose eligibility
@@ -481,6 +481,12 @@ A deliberate horizontal touch swipe in either direction across Live, Detailed or
 ### Requirement: Shared edge Back gesture
 
 An inward touch swipe from either screen edge SHALL request Back once on release for the top dismissible surface or a nested route. A themed Back indicator SHALL follow the drag from that edge without moving the page, matching the Live Menu indicator's threshold, accent colour, reduced motion and available selection feedback. Existing save, cancellation, focus and return behavior SHALL apply. Android system Back retains precedence.
+
+#### Scenario: Curved Back and Menu swipes
+
+- **WHEN** a small vertical or diagonal movement turns into a predominantly horizontal swipe before scrolling takes over
+- **THEN** Back and Menu measure horizontal progress from the initial touch and tolerate vertical drift during the swipe
+- **AND** once scrolling takes over, later horizontal movement cannot trigger either action
 
 #### Scenario: Nested return
 
@@ -506,7 +512,7 @@ An inward touch swipe from either screen edge SHALL request Back once on release
 
 #### Scenario: Ineligible gesture
 
-- **WHEN** the drag starts away from either edge, moves outward, starts vertically or diagonally, falls short, reverses below threshold or operates a drag control
+- **WHEN** the drag starts away from either edge, moves outward, settles into vertical scrolling or stays diagonal, falls short, reverses below threshold or operates a drag control
 - **THEN** no Back action occurs and ordinary interactions remain available
 
 #### Scenario: Primary destinations and protected screens

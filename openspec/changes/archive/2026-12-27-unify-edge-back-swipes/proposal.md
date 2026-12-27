@@ -7,6 +7,7 @@ The native iOS Back slide moves the entire screen and only works from the left. 
 ## What Changes
 
 - Use an inward drag from either edge to go Back on nested pages and dismissible surfaces throughout the app.
+- Allow curved thumb movement for both Back and Menu while preserving vertical scrolling.
 - Keep the dashboard's anywhere-to-open gesture, Android system Back, normal controls and all save guards.
 - Remove the iOS snapshot transition and its dedicated bridge. No new routes or changes to destructive or mandatory prompts.
 

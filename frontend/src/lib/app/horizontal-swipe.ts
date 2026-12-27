@@ -1,8 +1,9 @@
 const EDGE = 20;
+const CLAIM = 6;
 const PREVIEW = 12;
-const VERTICAL_SLOP = 10;
+const SCROLL_LEAD = 12;
+const DIAGONAL_LIMIT = 24;
 const ACTIVATE = 60; // The indicator reaches its full extension here.
-const MIN_HORIZONTAL_RATIO = 1.25;
 
 export function inwardDirection(x: number, width: number) {
   if (x <= EDGE) return 1;
@@ -15,26 +16,34 @@ export function horizontalSwipe(x: number, y: number, requiredDirection = 0) {
   let direction = 0;
   let cancelled = false;
   let ready = false;
-  return (clientX: number, clientY: number) => {
+  function claim(clientX: number, clientY: number) {
+    if (cancelled) return false;
+    if (direction) return true;
     const dx = clientX - x;
-    const dy = clientY - y;
-    if (cancelled) return null;
-    if (!direction) {
-      // Small movements on both axes can add up before the thumb settles into a swipe.
-      if (Math.abs(dx) < PREVIEW && Math.abs(dy) <= VERTICAL_SLOP) return null;
-      if (
-        Math.abs(dx) < MIN_HORIZONTAL_RATIO * Math.abs(dy) ||
-        (requiredDirection && Math.sign(dx) !== requiredDirection)
-      ) {
-        cancelled = true;
-        return null;
-      }
-      direction = Math.sign(dx);
+    const horizontal = Math.abs(dx);
+    const vertical = Math.abs(clientY - y);
+    if (requiredDirection && dx * requiredDirection <= -CLAIM) {
+      cancelled = true;
+      return false;
     }
-    const distance = direction * dx;
+    // A thumb can arc before settling. Leave ambiguous moves to the scroller,
+    // but never reclaim a clear vertical or sustained diagonal drag.
+    if (vertical >= horizontal) {
+      cancelled = vertical - horizontal >= SCROLL_LEAD || vertical >= DIAGONAL_LIMIT;
+      return false;
+    }
+    if (horizontal < CLAIM) return false;
+    direction = Math.sign(dx);
+    return true;
+  }
+
+  function move(clientX: number, clientY: number) {
+    if (!claim(clientX, clientY)) return null;
+    const distance = direction * (clientX - x);
     if (distance <= 0) cancelled = true;
     const crossed = !ready && distance >= ACTIVATE;
     ready = distance >= ACTIVATE;
     return { left: direction > 0, y, distance: distance >= PREVIEW ? distance : 0, ready, crossed };
-  };
+  }
+  return { claim, move };
 }

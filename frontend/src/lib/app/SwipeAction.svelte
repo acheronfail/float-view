@@ -7,14 +7,14 @@
 
   let { dashboard, backHref, onactivate }: { dashboard?: HTMLElement; backHref?: string; onactivate: () => void } =
     $props();
-  type Move = ReturnType<typeof horizontalSwipe>;
-  let preview = $state<ReturnType<Move>>(null);
+  type Swipe = ReturnType<typeof horizontalSwipe>;
+  let preview = $state<ReturnType<Swipe['move']>>(null);
   let visible = $state(false);
 
   $effect(() => {
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };
-    let touch: { id: number; move: Move; target: HTMLElement | string } | undefined;
+    let touch: { id: number; swipe: Swipe; target: HTMLElement | string } | undefined;
     function cancel() {
       if (!touch) return;
       touch = undefined;
@@ -46,12 +46,19 @@
       const target = destination();
       if (!target) return;
       preview = null;
-      touch = { id: event.pointerId, target, move: horizontalSwipe(event.clientX, event.clientY, direction) };
+      touch = { id: event.pointerId, target, swipe: horizontalSwipe(event.clientX, event.clientY, direction) };
+    }
+    // WebKit needs a non-passive listener before touch-down or panning can cancel the pointer stream.
+    // Reserve only horizontal movement here. Pointer events own feedback and activation.
+    function preventScroll(event: TouchEvent) {
+      if (!touch || !event.cancelable || event.touches.length !== 1) return;
+      const point = event.touches[0]!;
+      if (touch.swipe.claim(point.clientX, point.clientY)) event.preventDefault();
     }
     function move(event: PointerEvent) {
       if (!touch || touch.id !== event.pointerId) return;
       if (touch.target !== destination()) return cancel();
-      const next = touch.move(event.clientX, event.clientY);
+      const next = touch.swipe.move(event.clientX, event.clientY);
       if (!next) return;
       // Custom cards implement manual vertical scrolling and still need the move to cancel holds.
       event.preventDefault();
@@ -66,10 +73,11 @@
         preview?.ready &&
         event.isPrimary &&
         touch.target === destination() &&
-        touch.move(event.clientX, event.clientY)?.ready;
+        touch.swipe.move(event.clientX, event.clientY)?.ready;
       cancel();
       if (activate) onactivate();
     }
+    window.addEventListener('touchmove', preventScroll, { ...options, passive: false });
     window.addEventListener('pointerdown', start, options);
     window.addEventListener('pointermove', move, options);
     window.addEventListener('pointerup', finish, options);

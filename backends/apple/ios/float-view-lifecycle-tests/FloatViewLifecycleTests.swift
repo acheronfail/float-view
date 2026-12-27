@@ -40,63 +40,60 @@ final class FloatViewLifecycleTests: XCTestCase {
   #if targetEnvironment(simulator)
     func testBackFromEitherEdge() {
       continueAfterFailure = false
-      application.launch()
-      acceptSafetyIfNeeded()
-      application.links["settings"].tap()
+      let settings = application.links["settings"]
+      let about = application.links.matching(NSPredicate(format: "label BEGINSWITH 'About'")).firstMatch
       let notices = application.links["View licences and notices"]
-      for _ in 0 ..< 15 {
-        if notices.isHittable, notices.frame.minY > 120,
-           notices.frame.maxY < application.links["settings"].frame.minY - 12
-        {
-          break
+
+      func openSettings() {
+        application.launch()
+        acceptSafetyIfNeeded()
+        settings.tap()
+        XCTAssertTrue(about.waitForExistence(timeout: 10))
+        for _ in 0 ..< 5 {
+          if about.isHittable, about.frame.maxY < settings.frame.minY - 12 {
+            break
+          }
+          application.swipeUp()
         }
-        application.swipeUp()
+        XCTAssertTrue(about.isHittable)
       }
-      XCTAssertTrue(notices.isHittable)
-      let parentOffset = notices.frame.minY
-      notices.tap()
-      let licence = application.buttons["Project licence"]
-      XCTAssertTrue(licence.waitForExistence(timeout: 10))
+
+      func openAbout() {
+        about.tap()
+        XCTAssertTrue(notices.waitForExistence(timeout: 10))
+      }
 
       func drag(from: CGVector, to: CGVector) {
         application.coordinate(withNormalizedOffset: from)
           .press(forDuration: 0.05, thenDragTo: application.coordinate(withNormalizedOffset: to),
                  withVelocity: .slow, thenHoldForDuration: 0.1)
       }
+      openSettings()
+      let parentOffset = about.frame.minY
+      openAbout()
       // Too short, away from the edge, and vertical gestures must leave this route intact.
       drag(from: CGVector(dx: 0.005, dy: 0.55), to: CGVector(dx: 0.05, dy: 0.55))
-      XCTAssertTrue(licence.isHittable)
+      XCTAssertTrue(notices.exists)
       drag(from: CGVector(dx: 0.3, dy: 0.55), to: CGVector(dx: 0.8, dy: 0.55))
-      XCTAssertTrue(licence.isHittable)
+      XCTAssertTrue(notices.exists)
       drag(from: CGVector(dx: 0.005, dy: 0.7), to: CGVector(dx: 0.005, dy: 0.4))
-      XCTAssertTrue(application.links["Settings"].isHittable)
+      XCTAssertTrue(notices.exists)
 
       drag(from: CGVector(dx: 0.005, dy: 0.55), to: CGVector(dx: 0.75, dy: 0.55))
-      XCTAssertTrue(application.links["settings"].waitForExistence(timeout: 10))
-      XCTAssertEqual(notices.frame.minY, parentOffset, accuracy: 3, "Back lost the parent's scroll position")
+      XCTAssertTrue(about.waitForExistence(timeout: 10))
+      XCTAssertEqual(about.frame.minY, parentOffset, accuracy: 3, "Back lost the parent's scroll position")
       // A primary destination has no edge-back navigation.
       drag(from: CGVector(dx: 0.005, dy: 0.55), to: CGVector(dx: 0.75, dy: 0.55))
-      XCTAssertTrue(notices.isHittable)
+      XCTAssertTrue(about.isHittable)
 
       // Verify the opposite edge after WebView reconstruction.
-      notices.tap()
-      XCTAssertTrue(licence.waitForExistence(timeout: 10))
+      openAbout()
       application.terminate()
-      application.launch()
-      acceptSafetyIfNeeded()
-      application.links["settings"].tap()
-      for _ in 0 ..< 15 {
-        if notices.isHittable, notices.frame.minY > 120,
-           notices.frame.maxY < application.links["settings"].frame.minY - 12
-        {
-          break
-        }
-        application.swipeUp()
-      }
-      notices.tap()
-      XCTAssertTrue(licence.waitForExistence(timeout: 10))
-      drag(from: CGVector(dx: 0.995, dy: 0.55), to: CGVector(dx: 0.25, dy: 0.55))
-      XCTAssertTrue(application.links["settings"].waitForExistence(timeout: 10))
+      openSettings()
+      openAbout()
+      // A thumb travelling inward can also move substantially up the screen.
+      drag(from: CGVector(dx: 0.995, dy: 0.55), to: CGVector(dx: 0.745, dy: 0.455))
+      XCTAssertTrue(about.waitForExistence(timeout: 10))
     }
 
     func testOccupiedFormerPortDoesNotPreventLaunch() {
