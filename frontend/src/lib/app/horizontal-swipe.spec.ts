@@ -11,7 +11,10 @@ describe('horizontal swipe', () => {
     const move = horizontalSwipe(x, 50, direction);
     expect(move(x - direction * 12, 50)).toBeNull();
     expect(move(x + direction * 80, 50)).toBeNull();
-    expect(horizontalSwipe(x, 50, direction)(x + direction * 72, 50)?.ready).toBe(true);
+    const inward = horizontalSwipe(x, 50, direction);
+    expect(inward(x + direction * 9, 60)).toBeNull();
+    expect(inward(x + direction * 14, 60)?.distance).toBe(14);
+    expect(inward(x + direction * 60, 65)?.ready).toBe(true);
   });
 
   it.each([-1, 1])('tracks direction %i and re-arms after reversing', (sign) => {
@@ -19,8 +22,8 @@ describe('horizontal swipe', () => {
     const drag = (distance: number) => move(150 + sign * distance, 43);
     expect(drag(5)).toBeNull();
     expect(drag(12)).toMatchObject({ left: sign > 0, y: 40, distance: 12, ready: false });
-    expect(drag(71)?.ready).toBe(false);
-    expect(drag(72)?.crossed).toBe(true);
+    expect(drag(59)?.ready).toBe(false);
+    expect(drag(60)?.crossed).toBe(true);
     expect(drag(110)?.crossed).toBe(false);
     expect(drag(52)?.ready).toBe(false);
     expect(drag(86)?.crossed).toBe(true);
@@ -30,7 +33,7 @@ describe('horizontal swipe', () => {
   it.each([
     [2, 11],
     [12, -12],
-    [-14, 10],
+    [-12, 10],
   ])('locks out scrolling at %i,%i', (x, y) => {
     const move = horizontalSwipe(0, 0);
     expect(move(x, y)).toBeNull();

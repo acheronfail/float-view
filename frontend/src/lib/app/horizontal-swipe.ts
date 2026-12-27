@@ -1,6 +1,8 @@
 const EDGE = 20;
 const PREVIEW = 12;
-const ACTIVATE = 72;
+const VERTICAL_SLOP = 10;
+const ACTIVATE = 60; // The indicator reaches its full extension here.
+const MIN_HORIZONTAL_RATIO = 1.25;
 
 export function inwardDirection(x: number, width: number) {
   if (x <= EDGE) return 1;
@@ -18,8 +20,12 @@ export function horizontalSwipe(x: number, y: number, requiredDirection = 0) {
     const dy = clientY - y;
     if (cancelled) return null;
     if (!direction) {
-      if (Math.hypot(dx, dy) <= 10) return null;
-      if (Math.abs(dx) < 1.5 * Math.abs(dy) || (requiredDirection && Math.sign(dx) !== requiredDirection)) {
+      // Small movements on both axes can add up before the thumb settles into a swipe.
+      if (Math.abs(dx) < PREVIEW && Math.abs(dy) <= VERTICAL_SLOP) return null;
+      if (
+        Math.abs(dx) < MIN_HORIZONTAL_RATIO * Math.abs(dy) ||
+        (requiredDirection && Math.sign(dx) !== requiredDirection)
+      ) {
         cancelled = true;
         return null;
       }

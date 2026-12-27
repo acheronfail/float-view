@@ -112,7 +112,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       const menuHint = (await preview.boundingBox())!;
       assert.ok(menuHint.x < 0);
       assert.ok(menuHint.y + menuHint.height <= 350 - 48, 'Menu clears the thumb');
-      await touch('touchMove', 100);
+      await touch('touchMove', 61);
       await page.locator('.menu-swipe.ready').waitFor();
       assert.equal(await preview.evaluate((el) => getComputedStyle(el).animationName), 'none');
       await touch('touchMove', 120);
@@ -189,16 +189,18 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await notch.evaluate((el) => el.parentNode?.removeChild(el));
       const ticks = Number(await page.locator('body').getAttribute('data-ticks'));
       await touch('touchStart', 389);
-      await touch('touchMove', 348);
+      // Let the thumb settle, then straighten out as it moves inward.
+      await touch('touchMove', 380, 340);
+      await touch('touchMove', 361, 330);
       await back.waitFor();
       const right = (await back.boundingBox())!;
       assert.ok(right.x > 300);
       assert.equal(right.y, above.y, 'both edges use the same height');
-      await touch('touchMove', 289);
+      await touch('touchMove', 329, 326);
       await page.locator('.back-swipe.ready').waitFor();
       assert.equal(await back.evaluate((el) => getComputedStyle(el).animationName), 'none');
       assert.equal(Number(await page.locator('body').getAttribute('data-ticks')), ticks + 1);
-      await touch('touchEnd', 289);
+      await touch('touchEnd', 329, 326);
       await menu.waitFor({ state: 'hidden' });
       assert.match(page.url(), /#\/live$/);
 
