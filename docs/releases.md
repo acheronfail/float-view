@@ -79,8 +79,10 @@ The retained Build apps workflow counter plus its fixed offset of 60 supplies an
 build identifier across both channels. The offset preserves the sequence from the former `ipa.yml` workflow.
 Linux preparation builds the versioned frontend once. All selected packages
 verify and consume the same HTML. The direct Apple job shares one runner for
-the unsigned IPA and notarized Mac ZIP. Store signing stays independent of
-GitHub publication. Build records retain source, run ID, attempt and CI URL.
+the unsigned IPA and notarized Mac ZIP. A second protected Mac signs and verifies
+the selected store packages in sequence. Independent Linux jobs deliver each
+verified package to Apple. Store failures do not block GitHub publication.
+Build records retain source, run ID, attempt and CI URL.
 GitHub release notes link the number to that run. Build `N` maps to workflow run number `N - 60`.
 The allocator rejects other workflow paths; keep `.github/workflows/build-apps.yml`
 and its counter/offset through version and tag cleanup. Changing its display name

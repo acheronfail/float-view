@@ -189,8 +189,11 @@ before external beta review, not necessarily before the owner's first upload.
 
 #### Retry a single Apple delivery
 
-Use **Re-run failed jobs** to keep the original build number. Both platforms
-share `apple-upload` and keep separate receipts. The job skips Apple requests
+Use **Re-run failed jobs** to keep the original build number. The shared
+`apple-store` job rechecks retained signed packages before reusing them.
+`ios-upload` and `mac-upload` run independently on Linux using Apple's
+[Build Upload API](https://developer.apple.com/documentation/appstoreconnectapi/build-uploads).
+Each checks the signing record and binary digest and skips Apple requests
 for a matching, processed binary and resumes polling an accepted upload when
 Apple confirms it. If Apple has no visible build, the job can send only when
 earlier attempts provably stopped before transport, such as an unassigned runner.

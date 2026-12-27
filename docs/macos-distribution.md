@@ -247,9 +247,9 @@ candidate tag then automatically selects Mac signing and upload. Ordinary
 master/nightly builds never select this job. Neither flag is required
 for the existing direct-download ZIP.
 
-Delivery verifies the PKG again, uploads once using Apple's package transport,
-and polls processing to `VALID`. It does not invite testers, submit review or
-release the app. The receipt records the package digest, exact source/build/run,
+The signing Mac verifies the final PKG and embedded app. Linux checks the
+record and package digests, uploads once and polls processing to `VALID`.
+It does not invite testers, submit review or release the app. The receipt records the package digest, exact source/build/run,
 transport outcome and Apple processing identity for 90 days. See
 [Retry a single Apple delivery](../backends/apple/README.md#retry-a-single-apple-delivery)
 for same-run recovery, uncertainty checks and fresh Mac-only retries.

@@ -276,17 +276,21 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  ios-store:
+  apple-store:
     needs: prepare
-    if: needs.prepare.outputs.store-build == 'true'
+    if: >-
+      needs.prepare.outputs.store-build == 'true' ||
+      (needs.prepare.outputs.mac-store-build == 'true' && vars.MACOS_STORE_SIGNING_ENABLED == 'true')
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 90
     environment: apple-store-signing
     outputs:
-      artifact-name: ${{ steps.artifact-name.outputs.name }}
+      ios-artifact: ${{ steps.reuse-ios.outputs.name || (steps.retain-ios.outcome == 'success' && steps.verify-ios.outputs.name || '') }}
+      mac-artifact: ${{ steps.reuse-mac.outputs.name || (steps.retain-mac.outcome == 'success' && steps.verify-mac.outputs.name || '') }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
-      FLOAT_VIEW_VERSION: v${{ needs.prepare.outputs.app-version }}
+      BUILD_IOS: ${{ needs.prepare.outputs.store-build }}
+      BUILD_MAC: ${{ needs.prepare.outputs.mac-store-build == 'true' && vars.MACOS_STORE_SIGNING_ENABLED == 'true' }}
       FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
     steps:
       - name: Check out exact source
@@ -294,10 +298,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Check signing environment readiness
-        env:
-          SIGNING_READY: ${{ vars.IOS_STORE_SIGNING_READY }}
-        run: test "$SIGNING_READY" = true
       - name: Download shared build record
         env:
           GH_TOKEN: ${{ github.token }}
@@ -312,14 +312,34 @@ jobs:
           brew install just ripgrep
           toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
           rustup toolchain install "$toolchain" --profile minimal
-          rustup target add aarch64-apple-ios
           xcodebuild -version
       - *restore-frontend
-      - name: Fetch locked Rust dependencies
-        working-directory: backends/core
-        run: cargo fetch --locked --target aarch64-apple-ios
-      - name: Build and verify App Store IPA without uploading
+      - name: Check shared inputs
+        id: shared
+        run: test -s "$RUNNER_TEMP/ci-record/build-record.json" && test -s frontend/build/index.html
+
+      # Explicit outcomes let each platform finish even when its peer fails.
+      - name: Check iOS signing readiness and reuse a verified package on retry
+        id: reuse-ios
+        if: "!cancelled() && steps.shared.outcome == 'success' && env.BUILD_IOS == 'true'"
         env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_READY: ${{ vars.IOS_STORE_SIGNING_READY }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          test "$SIGNING_READY" = true
+          python3 -B .github/scripts/apple-delivery.py reuse ios
+      - name: Prepare locked iOS dependencies
+        id: deps-ios
+        if: "!cancelled() && steps.reuse-ios.outcome == 'success' && steps.reuse-ios.outputs.name == ''"
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo fetch --manifest-path backends/core/Cargo.toml --locked --target aarch64-apple-ios
+      - name: Build and verify App Store IPA without uploading
+        id: build-ios
+        if: "!cancelled() && steps.deps-ios.outcome == 'success'"
+        env:
+          FLOAT_VIEW_VERSION: v${{ needs.prepare.outputs.app-version }}
           FLOAT_VIEW_BUILD_RECORD: ${{ runner.temp }}/ci-record/build-record.json
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           APPLE_SIGNING_CERTIFICATE_KIND: Apple Distribution
@@ -329,14 +349,19 @@ jobs:
           IOS_EXTENSION_PROFILE_BASE64: ${{ secrets.IOS_EXTENSION_PROFILE_BASE64 }}
         run: |
           bash backends/apple/with-apple-signing-identity.sh \
-            python3 backends/apple/ios-store.py ci-build "$RUNNER_TEMP/ios-store"
-      - name: Name verified store artifact
-        id: artifact-name
-        run: echo "name=FloatView-ios-store-$FLOAT_VIEW_BUILD_NUMBER-attempt-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+            python3 -B backends/apple/ios-store.py ci-build "$RUNNER_TEMP/ios-store"
+      - name: Verify final iOS package and bind its signing record
+        id: verify-ios
+        if: "!cancelled() && steps.build-ios.outcome == 'success'"
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: python3 -B .github/scripts/apple-delivery.py verify ios
       - name: Retain verified IPA and exact source/build record
+        id: retain-ios
+        if: "!cancelled() && steps.verify-ios.outcome == 'success'"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ steps.artifact-name.outputs.name }}
+          name: ${{ steps.verify-ios.outputs.name }}
           path: |
             ${{ runner.temp }}/ios-store/export/*.ipa
             ${{ runner.temp }}/ios-store/export/export.json
@@ -344,51 +369,28 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  mac-store:
-    needs: prepare
-    if: needs.prepare.outputs.mac-store-build == 'true' && vars.MACOS_STORE_SIGNING_ENABLED == 'true'
-    runs-on: macos-26
-    timeout-minutes: 45
-    environment: apple-store-signing
-    outputs:
-      artifact-name: ${{ steps.artifact-name.outputs.name }}
-    env:
-      FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
-      FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
-    steps:
-      - name: Check out exact source
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Check protected signing readiness
-        env:
-          SIGNING_READY: ${{ vars.MACOS_STORE_SIGNING_READY }}
-        run: test "$SIGNING_READY" = true
-      - name: Download shared build record
+      - name: Check Mac signing readiness and reuse a verified package on retry
+        id: reuse-mac
+        if: "!cancelled() && steps.shared.outcome == 'success' && env.BUILD_MAC == 'true'"
         env:
           GH_TOKEN: ${{ github.token }}
-          RECORD_ARTIFACT: ${{ needs.prepare.outputs.record-artifact }}
-        run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$RECORD_ARTIFACT" --dir "$RUNNER_TEMP/ci-record"
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
-      - name: Install build tools
+          SIGNING_READY: ${{ vars.MACOS_STORE_SIGNING_READY }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
         run: |
-          brew install just ripgrep
-          toolchain="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
-          rustup toolchain install "$toolchain" --profile minimal
+          test "$SIGNING_READY" = true
+          python3 -B .github/scripts/apple-delivery.py reuse mac
+      - name: Prepare locked Mac dependencies
+        id: deps-mac
+        if: "!cancelled() && steps.reuse-mac.outcome == 'success' && steps.reuse-mac.outputs.name == ''"
+        run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          xcodebuild -version
-      - *restore-frontend
-      - name: Fetch locked Rust dependencies
-        working-directory: backends/core
-        run: |
-          cargo fetch --locked --target aarch64-apple-darwin
-          cargo fetch --locked --target x86_64-apple-darwin
+          cargo fetch --manifest-path backends/core/Cargo.toml --locked --target aarch64-apple-darwin
+          cargo fetch --manifest-path backends/core/Cargo.toml --locked --target x86_64-apple-darwin
       - name: Build and verify Mac App Store package without uploading
+        id: build-mac
+        if: "!cancelled() && steps.deps-mac.outcome == 'success'"
         env:
+          FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
           FLOAT_VIEW_BUILD_RECORD: ${{ runner.temp }}/ci-record/build-record.json
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           APPLE_SIGNING_CERTIFICATE_KIND: Apple Distribution
@@ -400,13 +402,18 @@ jobs:
         run: |
           bash backends/apple/with-apple-signing-identity.sh \
             python3 -B backends/apple/mac-store.py ci-build "$RUNNER_TEMP/mac-store"
-      - name: Name verified Mac artifact
-        id: artifact-name
-        run: echo "name=FloatView-mac-store-$FLOAT_VIEW_BUILD_NUMBER-attempt-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Verify final Mac package and bind its signing record
+        id: verify-mac
+        if: "!cancelled() && steps.build-mac.outcome == 'success'"
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: python3 -B .github/scripts/apple-delivery.py verify mac
       - name: Retain verified installer and exact source/build record
+        id: retain-mac
+        if: "!cancelled() && steps.verify-mac.outcome == 'success'"
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ steps.artifact-name.outputs.name }}
+          name: ${{ steps.verify-mac.outputs.name }}
           path: |
             ${{ runner.temp }}/mac-store/*.pkg
             ${{ runner.temp }}/mac-store/package.json
@@ -414,64 +421,76 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-  apple-upload:
-    needs: [prepare, ios-store, mac-store]
+  ios-upload:
+    needs: [prepare, apple-store]
     if: >-
-      !cancelled() && needs.prepare.result == 'success' && (
-        (needs.ios-store.result == 'success' && needs.prepare.outputs.store-delivery != 'none')
-        || (needs.mac-store.result == 'success' && needs.prepare.outputs.mac-store-delivery != 'none'
-            && (vars.MACOS_STORE_UPLOAD_ENABLED == 'true' || needs.prepare.outputs.mac-store-delivery == 'check')))
-    runs-on: macos-26
+      !cancelled() && needs.prepare.result == 'success' && needs.apple-store.outputs.ios-artifact != '' &&
+      needs.prepare.outputs.store-delivery != 'none'
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: apple-store-upload
     env:
+      PLATFORM: ios
+      APP_ID_VARIABLE: ASC_IOS_APP_ID
       FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
-      IOS_DELIVERY: ${{ needs.ios-store.result == 'success' && needs.prepare.outputs.store-delivery || 'none' }}
-      MAC_DELIVERY: >-
-        ${{ needs.mac-store.result == 'success' &&
-            (vars.MACOS_STORE_UPLOAD_ENABLED == 'true' || needs.prepare.outputs.mac-store-delivery == 'check')
-            && needs.prepare.outputs.mac-store-delivery || 'none' }}
-    steps:
+      SIGNED_ARTIFACT: ${{ needs.apple-store.outputs.ios-artifact }}
+      DELIVERY: ${{ needs.prepare.outputs.store-delivery }}
+    steps: &apple-upload
       - name: Check out approved source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Download exact signed packages and previous delivery evidence
-        id: download
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+      - name: Download verified package and prior delivery evidence
         env:
           GH_TOKEN: ${{ github.token }}
-          IOS_ARTIFACT: ${{ needs.ios-store.outputs.artifact-name }}
-          MAC_ARTIFACT: ${{ needs.mac-store.outputs.artifact-name }}
-        run: python3 -B .github/scripts/apple-delivery.py download
-      - name: Verify and deliver selected Apple packages independently
-        # A download failure for one platform must not strand the other.
-        if: "!cancelled() && (steps.download.outcome == 'success' || steps.download.outcome == 'failure')"
+        run: python3 -B .github/scripts/apple-delivery.py download "$PLATFORM"
+      - name: Check exact binary and deliver through App Store Connect
         env:
           IOS_STORE_UPLOAD_READY: ${{ vars.IOS_STORE_UPLOAD_READY }}
           MACOS_STORE_UPLOAD_READY: ${{ vars.MACOS_STORE_UPLOAD_READY }}
           APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
           ASC_API_KEY_ID: ${{ vars.ASC_API_KEY_ID }}
           ASC_API_ISSUER_ID: ${{ vars.ASC_API_ISSUER_ID }}
-          ASC_IOS_APP_ID: ${{ vars.ASC_IOS_APP_ID }}
-          ASC_MAC_APP_ID: ${{ vars.ASC_MAC_APP_ID }}
+          ASC_APP_ID: ${{ vars[env.APP_ID_VARIABLE] }}
           ASC_API_PRIVATE_KEY_BASE64: ${{ secrets.ASC_API_PRIVATE_KEY_BASE64 }}
-        run: python3 -B .github/scripts/apple-delivery.py deliver
-      - name: Retain iOS upload attempt and processing receipt
-        if: always() && env.IOS_DELIVERY != 'none'
+        run: |
+          args=()
+          case "$DELIVERY" in
+            check) args+=(--check-only) ;;
+            upload) ;;
+            *) exit 1 ;;
+          esac
+          python3 -B "backends/apple/$PLATFORM-upload.py" "$RUNNER_TEMP/package" \
+            "$RUNNER_TEMP/receipt" --prior-receipts "$RUNNER_TEMP/prior" "${args[@]}"
+      - name: Retain Apple upload attempt and processing receipt
+        if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ios-store-upload-receipt-${{ env.FLOAT_VIEW_BUILD_NUMBER }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ios-upload-receipt/*.json
+          name: ${{ env.PLATFORM }}-store-upload-receipt-${{ env.FLOAT_VIEW_BUILD_NUMBER }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt/*.json
           if-no-files-found: warn
           retention-days: 90
-      - name: Retain Mac upload attempt and processing receipt
-        if: always() && env.MAC_DELIVERY != 'none'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: mac-store-upload-receipt-${{ env.FLOAT_VIEW_BUILD_NUMBER }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/mac-upload-receipt/*.json
-          if-no-files-found: warn
-          retention-days: 90
+
+  mac-upload:
+    needs: [prepare, apple-store]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.apple-store.outputs.mac-artifact != '' &&
+      needs.prepare.outputs.mac-store-delivery != 'none' &&
+      (vars.MACOS_STORE_UPLOAD_ENABLED == 'true' || needs.prepare.outputs.mac-store-delivery == 'check')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: apple-store-upload
+    env:
+      PLATFORM: mac
+      APP_ID_VARIABLE: ASC_MAC_APP_ID
+      FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
+      SIGNED_ARTIFACT: ${{ needs.apple-store.outputs.mac-artifact }}
+      DELIVERY: ${{ needs.prepare.outputs.mac-store-delivery }}
+    steps: *apple-upload
 
   apk:
     needs: prepare

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Protected App Store Connect upload; never invites testers or submits review."""
 import argparse
-import base64
-import contextlib
 import hashlib
 import importlib.util
 from itertools import islice
@@ -14,98 +12,11 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
+
+from apple_api import credentials, require
 
 sys.dont_write_bytecode = True
 APP_ID = "fail.acheron.floatview"
-
-
-def require(value, message):
-    if not value:
-        raise ValueError(message)
-
-
-def apple_tool(*arguments, env, timeout=60):
-    # Capture output: Apple's JWT command prints its bearer token on stderr.
-    result = subprocess.run(["xcrun", "altool", *arguments], env=env,
-                            capture_output=True, timeout=timeout)
-    require(result.returncode == 0, "Apple tool failed; inspect the app/build status before retrying")
-    require(len(result.stdout) + len(result.stderr) <= 4_194_304, "Apple tool output exceeded bounds")
-    # Some altool validation failures return exit zero with structured errors.
-    for stream in [result.stdout, result.stderr]:
-        try:
-            report = json.loads(stream)
-        except (ValueError, UnicodeDecodeError):
-            continue
-        require(not (isinstance(report, dict) and report.get("product-errors")),
-                "Apple reported product errors; inspect the app/build status before retrying")
-    return (result.stdout + result.stderr).decode(errors="replace")
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, message, headers, new_url):
-        return None
-
-
-class AppleAPI:
-    def __init__(self, key, issuer, path):
-        self.key, self.issuer, self.path = key, issuer, path
-        self.env = dict(os.environ, API_PRIVATE_KEYS_DIR=str(path.parent))
-        self.auth = ["--api-key", key, "--api-issuer", issuer, "--p8-file-path", str(path)]
-        self.token = None
-        self.expiry = 0
-
-    def bearer(self):
-        if self.expiry < time.time() + 60:
-            output = apple_tool("--generate-jwt", *self.auth, env=self.env)
-            tokens = set(re.findall(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+", output))
-            require(len(tokens) == 1, "Apple tool did not return exactly one JWT")
-            token = tokens.pop()
-            claims = json.loads(base64.urlsafe_b64decode(token.split(".")[1] + "=="))
-            require(claims.get("iss") == self.issuer and claims.get("aud") == "appstoreconnect-v1"
-                    and time.time() + 60 < claims.get("exp", 0) <= time.time() + 1_300,
-                    "Unexpected Apple JWT claims/lifetime")
-            self.token, self.expiry = token, claims["exp"]
-        return self.token
-
-    def get(self, path, query=None):
-        require(re.fullmatch(r"/v1/(?:apps/[0-9]+|builds)", path), "Unexpected API endpoint")
-        url = "https://api.appstoreconnect.apple.com" + path
-        if query:
-            url += "?" + urllib.parse.urlencode(query)
-        request = urllib.request.Request(url, headers={"Authorization": "Bearer " + self.bearer()})
-        try:
-            with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
-                data = response.read(1_048_577)
-                require(len(data) <= 1_048_576, "Apple API response exceeded bounds")
-                return json.loads(data)
-        except urllib.error.HTTPError as error:
-            raise ValueError(f"Apple API returned HTTP {error.code}; no upload retry was attempted") from None
-
-    def upload(self, ipa):
-        apple_tool("--upload-app", "--file", str(ipa), "--type", "ios",
-                   *self.auth, "--output-format", "json", env=self.env, timeout=1_200)
-
-
-@contextlib.contextmanager
-def credentials():
-    key = os.environ.get("ASC_API_KEY_ID", "")
-    issuer = os.environ.get("ASC_API_ISSUER_ID", "")
-    encoded = os.environ.pop("ASC_API_PRIVATE_KEY_BASE64", "")
-    require(re.fullmatch(r"[A-Z0-9]{10}", key), "Missing/invalid ASC_API_KEY_ID")
-    require(re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", issuer),
-            "Missing/invalid ASC_API_ISSUER_ID")
-    require(encoded and len(encoded) <= 8_192, "Missing/oversized API private key secret")
-    with tempfile.TemporaryDirectory(prefix="float-view-asc-") as directory:
-        path = Path(directory) / ("AuthKey_" + key + ".p8")
-        value = base64.b64decode("".join(encoded.split()), validate=True)
-        require(value.startswith(b"-----BEGIN PRIVATE KEY-----") and len(value) <= 4_096,
-                "Expected a PKCS8 App Store Connect private key")
-        path.write_bytes(value)
-        path.chmod(0o600)
-        yield AppleAPI(key, issuer, path)
 
 
 def candidate(directory):
@@ -118,7 +29,7 @@ def candidate(directory):
     require(ci.get("commit") == record.get("commit") == os.environ.get("GITHUB_SHA")
             and ci.get("runId") == os.environ.get("GITHUB_RUN_ID")
             and ci.get("workflowPath") == ".github/workflows/build-apps.yml"
-            and ci.get("buildJob") == "ios-store"
+            and ci.get("buildJob") == "apple-store"
             and ci.get("appVersion") == record.get("version")
             and ci.get("buildNumber") == record.get("buildNumber") == os.environ.get("FLOAT_VIEW_BUILD_NUMBER")
             and ci.get("repository") == os.environ.get("GITHUB_REPOSITORY")
@@ -172,7 +83,7 @@ def write_receipt(path, receipt):
     temporary.replace(path)
 
 
-def never_submitted(prior, signing_job, attempt, receipts):
+def never_submitted(prior, upload_job, attempt, receipts):
     """Prove every earlier attempt stopped before transport for this platform."""
     if attempt == 1:
         return not receipts
@@ -185,11 +96,7 @@ def never_submitted(prior, signing_job, attempt, receipts):
             return False
     for number in range(1, attempt):
         previous = [j for j in jobs if j["run_attempt"] == number]
-        signing = [j for j in previous if j["name"] == signing_job]
-        uploads = [j for j in previous if j["name"] == "apple-upload"]
-        # A failed signing job excludes this platform even if its sibling uploaded.
-        if len(signing) == 1 and signing[0]["conclusion"] in ("failure", "cancelled", "skipped", "timed_out"):
-            continue
+        uploads = [j for j in previous if j["name"] == upload_job]
         if len(uploads) != 1:
             return False
         job = uploads[0]
@@ -242,11 +149,15 @@ def transfer(api, record, ipa, output, prior, *, sleep=time.sleep, polls=20, che
         receipt["transportAccepted"] = True
     else:
         safe = len(matching) == len(previous) and never_submitted(
-            prior, record["ci"]["buildJob"], int(receipt["attempt"]), matching)
+            prior, "ios-upload" if platform == "IOS" else "mac-upload", int(receipt["attempt"]), matching)
         require(safe, "An earlier attempt may have submitted this number. Inspect Apple before using a fresh run.")
         receipt["status"] = "uploadStarted"
         write_receipt(path, receipt)
-        api.upload(ipa)  # Exactly one transport attempt. Never retry a failed/uncertain submission.
+        def save(**fields):
+            receipt.update(fields)
+            write_receipt(path, receipt)
+
+        api.upload(ipa, record, platform, app, save)
         receipt.update(status="transportAccepted", transportAccepted=True)
         write_receipt(path, receipt)
     for _ in range(polls):
@@ -274,14 +185,13 @@ def main():
     args = parser.parse_args()
     try:
         require(os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-                and os.environ.get("RUNNER_OS") == "macOS"
+                and os.environ.get("RUNNER_OS") == "Linux"
                 and re.fullmatch(r"refs/tags/v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-rc\.[1-9]\d*)?", os.environ.get("GITHUB_REF", ""))
                 and os.environ.get("GITHUB_EVENT_NAME") in ["push", "workflow_dispatch"],
                 "Apple delivery requires an approved hosted stable release tag or numbered candidate; never master or nightly")
         require(args.check_only or os.environ.get("IOS_STORE_UPLOAD_READY") == "true", "Upload readiness is not enabled")
         record, ipa = candidate(args.export)
         with credentials() as api:
-            verify_export(ipa, record)
             transfer(api, record, ipa, args.output, args.prior_receipts, check_only=args.check_only)
         print("Read-only Apple app/build checks passed; no upload" if args.check_only else
               "Apple processed the recorded version/build; no testers invited or review submitted")

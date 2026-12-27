@@ -8,11 +8,13 @@ import io
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backends/apple"))
 spec = importlib.util.spec_from_file_location('mac_upload', ROOT/'backends/apple/mac-upload.py')
 upload = importlib.util.module_from_spec(spec); spec.loader.exec_module(upload)
 spec = importlib.util.spec_from_file_location('ios_upload_tests', ROOT/'.github/scripts/ios-upload.test.py')
@@ -40,7 +42,7 @@ class MacUploadTests(unittest.TestCase):
                        'bundleIdentifier':upload.APP_ID,'commit':'a'*40,'version':'1.0.0','sourceVersion':'v1.0.0-rc.1',
                        'buildNumber':'75','package':self.pkg.name,'packageSHA256':hashlib.sha256(self.pkg.read_bytes()).hexdigest(),
                        'ci':{'commit':'a'*40,'appVersion':'1.0.0','buildNumber':'75','runId':'123','repository':'owner/repo',
-                             'buildJob':'mac-store','workflowPath':'.github/workflows/build-apps.yml','channel':'candidate','tag':'v1.0.0-rc.1'}}
+                             'buildJob':'apple-store','workflowPath':'.github/workflows/build-apps.yml','channel':'candidate','tag':'v1.0.0-rc.1'}}
         self.env = patch.dict(os.environ,{'ASC_APP_ID':'123456','GITHUB_RUN_ATTEMPT':'1','GITHUB_SHA':'a'*40,
                              'GITHUB_RUN_ID':'123','GITHUB_REPOSITORY':'owner/repo','FLOAT_VIEW_BUILD_NUMBER':'75',
                              'APPLE_TEAM_ID':'TESTTEAM01','GITHUB_REF':'refs/tags/v1.0.0-rc.1'},clear=True)
@@ -90,8 +92,7 @@ class MacUploadTests(unittest.TestCase):
 
     def test_mac_only_resume_after_failed_signing_then_skip_processed_delivery(self):
         os.environ['GITHUB_RUN_ATTEMPT']='2'
-        jobs=[{'run_attempt':1,'name':'mac-store','conclusion':'failure'},
-              {'run_attempt':1,'name':'apple-upload','conclusion':'success'}]
+        jobs=[{'run_attempt':1,'name':'mac-upload','conclusion':'skipped'}]
         (self.prior/'jobs.json').write_text(json.dumps(jobs))
         api=FakeApple([None,'VALID'])
         receipt=self.transfer(api)
@@ -120,7 +121,7 @@ class MacUploadTests(unittest.TestCase):
 
     def test_host_and_readiness_fail_before_credential_use(self):
         args=['mac-upload.py',str(self.root),str(self.output),'--prior-receipts',str(self.prior)]
-        hosted={'GITHUB_ACTIONS':'true','RUNNER_ENVIRONMENT':'github-hosted','RUNNER_OS':'macOS','GITHUB_EVENT_NAME':'push'}
+        hosted={'GITHUB_ACTIONS':'true','RUNNER_ENVIRONMENT':'github-hosted','RUNNER_OS':'Linux','GITHUB_EVENT_NAME':'push'}
         for overrides in [{},hosted,{**hosted,'MACOS_STORE_UPLOAD_READY':'true','GITHUB_REF':'refs/heads/master'}]:
             with patch.dict(os.environ,overrides),patch('sys.argv',args),patch.object(upload.shared,'credentials') as credentials:
                 with contextlib.redirect_stderr(io.StringIO()),self.assertRaises(SystemExit): upload.main()
@@ -129,7 +130,7 @@ class MacUploadTests(unittest.TestCase):
     def test_hosted_read_only_check_works_with_upload_readiness_off(self):
         (self.root/'package.json').write_text(json.dumps(self.record))
         args=['mac-upload.py',str(self.root),str(self.output),'--prior-receipts',str(self.prior),'--check-only']
-        hosted={'GITHUB_ACTIONS':'true','RUNNER_ENVIRONMENT':'github-hosted','RUNNER_OS':'macOS',
+        hosted={'GITHUB_ACTIONS':'true','RUNNER_ENVIRONMENT':'github-hosted','RUNNER_OS':'Linux',
                 'GITHUB_EVENT_NAME':'workflow_dispatch','MACOS_STORE_UPLOAD_READY':'false'}
         api=FakeApple([None])
         @contextlib.contextmanager
@@ -138,22 +139,8 @@ class MacUploadTests(unittest.TestCase):
         with patch.dict(os.environ,hosted),patch('sys.argv',args),patch.object(upload.shared,'credentials',credentials), \
              patch.object(upload,'verify_package') as verify,contextlib.redirect_stdout(io.StringIO()):
             upload.main()
-        verify.assert_called_once_with(self.pkg,self.record)
+        verify.assert_not_called()
         self.assertEqual(api.uploads,[])
         self.assertEqual(self.receipt()['status'],'checkedOnly')
-
-    def test_altool_transport_uses_documented_mac_package_metadata(self):
-        class API:
-            auth=['--api-key','TESTKEY123']; env={}
-        api=upload.MacAppleAPI(API(),self.record)
-        with patch.object(upload.shared,'apple_tool') as tool:
-            api.upload(self.pkg)
-            args=tool.call_args.args
-            self.assertEqual(args[:2],('--upload-package',str(self.pkg)))
-            self.assertEqual(args[args.index('--platform')+1],'macos')
-            self.assertEqual(args[args.index('--apple-id')+1],'123456')
-            self.assertEqual(args[args.index('--bundle-version')+1],'75')
-            self.assertEqual(args[args.index('--bundle-id')+1],upload.APP_ID)
-
 
 if __name__=='__main__': unittest.main()

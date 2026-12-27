@@ -1,72 +1,106 @@
-"""Run independent Apple deliveries on one host. Only the download phase has GitHub access."""
-from concurrent.futures import ThreadPoolExecutor
+"""Pin each native verification to one immutable Actions artifact and recover it on retry."""
+import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
+
+APPLE = Path(__file__).resolve().parents[2] / "backends/apple"
+sys.path.insert(0, str(APPLE))
+from apple_api import require
 
 
 def github(*args):
     return subprocess.check_output(["gh", *args], text=True, timeout=120)
 
 
-def download(platform, root):
-    run = os.environ["GITHUB_RUN_ID"]
-    repo = os.environ["GITHUB_REPOSITORY"]
-    artifact = os.environ[platform.upper() + "_ARTIFACT"]
-    if not artifact:
-        raise ValueError("Missing signing job artifact name")
-    root.mkdir()
-    command = ["run", "download", run, "--repo", repo]
-    github(*command, "--name", artifact, "--dir", str(root / "package"))
-    prior = root / "prior"
-    prior.mkdir()
-    if int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1:
-        base = f"repos/{repo}/actions/runs/{run}"
-        prefix = f"{platform}-store-upload-receipt-{os.environ['FLOAT_VIEW_BUILD_NUMBER']}-attempt-"
-        names = github("api", "--paginate", base + "/artifacts?per_page=100", "--jq", ".artifacts[].name")
-        if any(name.startswith(prefix) for name in names.splitlines()):
-            github(*command, "--pattern", prefix + "*", "--dir", str(prior))
-        # Missing receipts alone cannot distinguish a lost runner from a lost upload response.
-        jobs = github("api", "--paginate", base + "/jobs?filter=all&per_page=100", "--jq",
-                      '.jobs[] | select(.name == "apple-upload" or .name == "' + platform + '-store")'
-                      ' | {name,run_attempt,conclusion,runner_id,steps:(.steps | length)} | @json')
-        (prior / "jobs.json").write_text(json.dumps([json.loads(line) for line in jobs.splitlines()]))
-    (root / "ready").touch()
+def prefix(platform):
+    return f"FloatView-{platform}-store-{os.environ['FLOAT_VIEW_BUILD_NUMBER']}-attempt-"
 
 
-def deliver(platform, root):
-    if not (root / "ready").is_file():
-        raise ValueError("Package or retry evidence download failed")
-    env = dict(os.environ)
-    env["ASC_APP_ID"] = env["ASC_" + platform.upper() + "_APP_ID"]
-    del env["ASC_IOS_APP_ID"], env["ASC_MAC_APP_ID"]
-    command = [sys.executable, "-B", f"backends/apple/{platform}-upload.py", root / "package",
-               root.parent / f"{platform}-upload-receipt", "--prior-receipts", root / "prior"]
-    if env[platform.upper() + "_DELIVERY"] == "check":
-        command.append("--check-only")
-    subprocess.run(command, env=env, check=True)
+def identity(platform, directory):
+    path = directory / ("export.json" if platform == "ios" else "package.json")
+    data = path.read_bytes()
+    record = json.loads(data)
+    attempt = record["ci"]["buildAttempt"]
+    require(re.fullmatch(r"[1-9][0-9]*", attempt) and int(attempt) <= int(os.environ["GITHUB_RUN_ATTEMPT"]),
+            "Invalid signing attempt")
+    return prefix(platform) + attempt + "-" + hashlib.sha256(data).hexdigest()
 
 
-def main(operation):
-    actions = {p: os.environ[p.upper() + "_DELIVERY"] for p in ("ios", "mac")}
-    selected = [p for p, action in actions.items() if action != "none"]
-    if not selected or any(actions[p] not in ("check", "upload") for p in selected):
-        raise ValueError("Invalid Apple delivery selection")
-    failed = False
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        temp = Path(os.environ["RUNNER_TEMP"])
-        tasks = {p: pool.submit(operation, p, temp / f"{p}-delivery") for p in selected}
-        for platform, task in tasks.items():
-            try:
-                task.result()
-                print(f"{platform} {operation.__name__} succeeded")
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
-                print(f"::error::{platform} {operation.__name__} failed: {error}", file=sys.stderr)
-                failed = True
-    return int(failed)
+def verify(platform, directory):
+    # Runs only on the protected Mac. Recheck even retained artifacts before reuse.
+    spec = importlib.util.spec_from_file_location("upload", APPLE / f"{platform}-upload.py")
+    upload = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(upload)
+    record, package = upload.candidate(directory)
+    if platform == "ios":
+        upload.verify_export(package, record)
+    else:
+        upload.verify_package(package, record)
+    return identity(platform, directory)
+
+
+def download(platform, name, directory):
+    require(re.fullmatch(re.escape(prefix(platform)) + r"[1-9][0-9]*-[0-9a-f]{64}", name),
+            "Invalid signing artifact name")
+    github("run", "download", os.environ["GITHUB_RUN_ID"], "--repo", os.environ["GITHUB_REPOSITORY"],
+           "--name", name, "--dir", str(directory))
+    require(identity(platform, directory) == name, "Signing record changed since native verification")
+
+
+def retained(platform, directory, names):
+    matches = [name for name in names if name.startswith(prefix(platform))]
+    if not matches:
+        return ""
+    require(len(matches) == 1, "Ambiguous prior signing artifacts")
+    download(platform, matches[0], directory)
+    require(int(matches[0][len(prefix(platform)):].split("-")[0]) < int(os.environ["GITHUB_RUN_ATTEMPT"]),
+            "Expected a prior signing attempt")
+    return verify(platform, directory)
+
+
+def history(platform, directory, names, base):
+    receipt = f"{platform}-store-upload-receipt-{os.environ['FLOAT_VIEW_BUILD_NUMBER']}-attempt-"
+    if any(name.startswith(receipt) for name in names):
+        github("run", "download", os.environ["GITHUB_RUN_ID"], "--repo", os.environ["GITHUB_REPOSITORY"],
+               "--pattern", receipt + "*", "--dir", str(directory))
+    jobs = github("api", "--paginate", base + "/jobs?filter=all&per_page=100", "--jq",
+                  '.jobs[] | select(.name == "' + platform + '-upload")'
+                  ' | {name,run_attempt,conclusion,runner_id,steps:(.steps | length)} | @json')
+    (directory / "jobs.json").write_text(json.dumps([json.loads(line) for line in jobs.splitlines()]))
+
+
+def main(operation, platform):
+    require(platform in ("ios", "mac"), "Unexpected platform")
+    root = Path(os.environ["RUNNER_TEMP"])
+    base = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    retry = int(os.environ["GITHUB_RUN_ATTEMPT"]) > 1
+    names = []
+    if retry and operation != "verify":
+        names = github("api", "--paginate", base + "/artifacts?per_page=100", "--jq",
+                       ".artifacts[].name").splitlines()
+    if operation == "download":
+        download(platform, os.environ["SIGNED_ARTIFACT"], root / "package")
+        prior = root / "prior"
+        prior.mkdir()
+        if retry:
+            history(platform, prior, names, base)
+        return
+
+    if operation == "reuse":
+        name = retained(platform, root / f"prior-{platform}", names)
+    elif operation == "verify":
+        directory = root / ("ios-store/export" if platform == "ios" else "mac-store")
+        name = verify(platform, directory)
+    else:
+        raise ValueError("Invalid operation")
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print("name=" + name, file=output)
 
 
 if __name__ == "__main__":
-    sys.exit(main({"download": download, "deliver": deliver}[sys.argv[1]]))
+    main(*sys.argv[1:])

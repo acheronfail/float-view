@@ -40,7 +40,7 @@ def candidate(directory):
     require(ci.get('commit') == record.get('commit') == os.environ.get('GITHUB_SHA')
             and ci.get('runId') == os.environ.get('GITHUB_RUN_ID')
             and ci.get('workflowPath') == '.github/workflows/build-apps.yml'
-            and ci.get('buildJob') == 'mac-store'
+            and ci.get('buildJob') == 'apple-store'
             and ci.get('appVersion') == version
             and ci.get('buildNumber') == record.get('buildNumber') == os.environ.get('FLOAT_VIEW_BUILD_NUMBER')
             and ci.get('repository') == os.environ.get('GITHUB_REPOSITORY')
@@ -83,22 +83,6 @@ def verify_package(pkg, record):
                   ' and certificate leaf[subject.OU] = "' + team + '"', app)
 
 
-class MacAppleAPI:
-    def __init__(self, api, record):
-        self.api, self.record = api, record
-
-    def get(self, path, query=None):
-        return self.api.get(path, query)
-
-    def upload(self, pkg):
-        shared.apple_tool('--upload-package', str(pkg), '--platform', 'macos',
-                          '--apple-id', os.environ['ASC_APP_ID'],
-                          '--bundle-version', self.record['buildNumber'],
-                          '--bundle-short-version-string', self.record['version'],
-                          '--bundle-id', APP_ID, *self.api.auth, '--output-format', 'json',
-                          env=self.api.env, timeout=1200)
-
-
 def transfer(api, record, pkg, output, prior, **options):
     return shared.transfer(api, record, pkg, output, prior, bundle_id=APP_ID,
                            platform='MAC_OS', hash_field='packageSHA256', **options)
@@ -113,15 +97,14 @@ def main():
     args = parser.parse_args()
     try:
         require(os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted'
-                and os.environ.get('RUNNER_OS') == 'macOS'
+                and os.environ.get('RUNNER_OS') == 'Linux'
                 and re.fullmatch(r'refs/tags/v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-rc\.[1-9]\d*)?', os.environ.get('GITHUB_REF', ''))
                 and os.environ.get('GITHUB_EVENT_NAME') in ['push', 'workflow_dispatch'],
                 'Mac delivery requires an approved hosted stable/candidate tag; never master or nightly')
         require(args.check_only or os.environ.get('MACOS_STORE_UPLOAD_READY') == 'true', 'Mac upload readiness is not enabled')
         record, pkg = candidate(args.package)
         with shared.credentials() as api:
-            verify_package(pkg, record)
-            transfer(MacAppleAPI(api, record), record, pkg, args.output, args.prior_receipts, check_only=args.check_only)
+            transfer(api, record, pkg, args.output, args.prior_receipts, check_only=args.check_only)
         print('Read-only Mac Apple app/build checks passed; no upload' if args.check_only else
               'Apple processed the Mac build; no testers invited or review submitted')
     except ValueError as error:

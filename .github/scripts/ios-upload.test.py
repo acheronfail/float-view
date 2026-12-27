@@ -1,5 +1,4 @@
 """Upload/receipt boundaries with fake Apple responses; no credentials or network."""
-import base64
 import contextlib
 import hashlib
 import importlib.util
@@ -7,11 +6,12 @@ import json
 import io
 import os
 from pathlib import Path
+import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backends/apple"))
 spec = importlib.util.spec_from_file_location("upload", Path(__file__).resolve().parents[2] / "backends/apple/ios-upload.py")
 upload = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(upload)
@@ -34,7 +34,7 @@ class FakeApple:
                 "included": [{"id": "prerelease", "type": "preReleaseVersions",
                               "attributes": {"version": self.version, "platform": "IOS"}}]}
 
-    def upload(self, ipa):
+    def upload(self, ipa, record, platform, app, save):
         self.uploads.append(ipa)
         if self.fail:
             raise ValueError("Transport uncertain")
@@ -51,7 +51,7 @@ class UploadTests(unittest.TestCase):
                        "commit": "a" * 40, "team": "TESTTEAM01", "version": "1.0.0", "buildNumber": "75", "ipa": self.ipa.name,
                        "ipaSHA256": hashlib.sha256(self.ipa.read_bytes()).hexdigest(),
                        "ci": {"commit": "a" * 40, "appVersion": "1.0.0", "buildNumber": "75",
-                              "runId": "123", "repository": "owner/repo", "buildJob": "ios-store",
+                              "runId": "123", "repository": "owner/repo", "buildJob": "apple-store",
                               "workflowPath": ".github/workflows/build-apps.yml", "channel": "stable", "tag": "v1.0.0"}}
         self.output = self.root / "output"
         self.prior = self.root / "prior"
@@ -128,9 +128,8 @@ class UploadTests(unittest.TestCase):
 
     def test_no_runner_or_failed_signing_permits_first_transport_only_after_apple_check(self):
         os.environ["GITHUB_RUN_ATTEMPT"] = "3"
-        jobs = [{"run_attempt": 1, "name": "ios-store", "conclusion": "cancelled"},
-                {"run_attempt": 1, "name": "apple-upload", "conclusion": "success"},
-                {"run_attempt": 2, "name": "apple-upload", "conclusion": "cancelled",
+        jobs = [{"run_attempt": 1, "name": "ios-upload", "conclusion": "skipped"},
+                {"run_attempt": 2, "name": "ios-upload", "conclusion": "cancelled",
                  "runner_id": 0, "steps": 0}]
         (self.prior / "jobs.json").write_text(json.dumps(jobs))
         api = FakeApple([None, "VALID"])
@@ -142,7 +141,7 @@ class UploadTests(unittest.TestCase):
 
     def test_partial_history_other_platform_failure_or_lost_runner_after_start_cannot_authorize_upload(self):
         os.environ["GITHUB_RUN_ATTEMPT"] = "2"
-        job = {"run_attempt": 1, "name": "apple-upload", "conclusion": "cancelled",
+        job = {"run_attempt": 1, "name": "ios-upload", "conclusion": "cancelled",
                "runner_id": 0, "steps": 0}
         for jobs in [[], [{**job, "runner_id": 1}], [{**job, "steps": 1}],
                      [{**job, "conclusion": "failure"}, {**job, "name": "mac-store"}]]:
@@ -169,7 +168,7 @@ class UploadTests(unittest.TestCase):
 
     def test_retry_can_recover_from_failed_preflight_but_never_from_uncertain_transport(self):
         os.environ["GITHUB_RUN_ATTEMPT"] = "2"
-        jobs = [{"run_attempt": 1, "name": "apple-upload", "conclusion": "failure"}]
+        jobs = [{"run_attempt": 1, "name": "ios-upload", "conclusion": "failure"}]
         (self.prior / "jobs.json").write_text(json.dumps(jobs))
         old = {k: self.record[k] for k in ["commit", "version", "buildNumber", "ipaSHA256"]}
         old.update(appId="123456", runId="123", attempt="1")
@@ -236,7 +235,7 @@ class UploadTests(unittest.TestCase):
     def test_candidate_main_preserves_upload_gate_and_uses_same_receipts(self):
         self.record["ci"].update(channel="candidate", tag="v1.0.0-rc.1")
         (self.root / "export.json").write_text(json.dumps(self.record))
-        hosted = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "macOS",
+        hosted = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux",
                   "GITHUB_REF": "refs/tags/v1.0.0-rc.1", "GITHUB_EVENT_NAME": "push"}
         args = ["ios-upload.py", str(self.root), str(self.output), "--prior-receipts", str(self.prior)]
         with patch.dict(os.environ, hosted), patch("sys.argv", args), patch.object(upload, "credentials") as key:
@@ -250,43 +249,9 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(self.receipt()["status"], "processed")
         self.assertEqual(self.receipt()["version"], "1.0.0")
 
-    def test_private_key_is_cleared_from_child_environment_and_removed_after_failure(self):
-        os.environ.update(ASC_API_KEY_ID="TESTKEY123", ASC_API_ISSUER_ID="00000000-0000-4000-8000-000000000001",
-                          ASC_API_PRIVATE_KEY_BASE64=base64.b64encode(b"-----BEGIN PRIVATE KEY-----\nfixture").decode())
-        with self.assertRaisesRegex(ValueError, "stop"):
-            with upload.credentials() as api:
-                path = api.path
-                self.assertTrue(path.is_file())
-                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-                self.assertNotIn("ASC_API_PRIVATE_KEY_BASE64", api.env)
-                raise ValueError("stop")
-        self.assertFalse(path.exists())
-
-    def test_token_from_apple_stderr_is_used_without_printing_or_regenerating(self):
-        issuer = "00000000-0000-4000-8000-000000000001"
-        claims = base64.urlsafe_b64encode(json.dumps({"iss": issuer, "aud": "appstoreconnect-v1",
-                                                    "exp": int(time.time()) + 600}).encode()).decode().rstrip("=")
-        token = "eyJhbGciOiJFUzI1NiJ9." + claims + ".synthetic"
-        api = upload.AppleAPI("TESTKEY123", issuer, self.root / "key.p8")
-        with patch.object(upload, "apple_tool", return_value="JWT: " + token) as tool:
-            self.assertEqual(api.bearer(), token)
-            self.assertEqual(api.bearer(), token)
-            self.assertEqual(tool.call_count, 1)
-
-    def test_apple_structured_product_errors_fail_even_with_exit_zero(self):
-        from types import SimpleNamespace
-        for report in [{'product-errors':[{'message':'Validation failed'}]}, {'product-errors':[]}]:
-            result=SimpleNamespace(returncode=0,stdout=json.dumps(report).encode(),stderr=b'')
-            with patch.object(upload.subprocess,'run',return_value=result):
-                if report['product-errors']:
-                    with self.assertRaisesRegex(ValueError,'product errors'):
-                        upload.apple_tool('--validate-app','fixture.pkg',env={})
-                else:
-                    self.assertIn('product-errors',upload.apple_tool('--validate-app','fixture.pkg',env={}))
-
     def test_upload_readiness_and_host_guards_run_before_key_use(self):
         args = ["ios-upload.py", str(self.root), str(self.output), "--prior-receipts", str(self.prior)]
-        hosted = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "macOS",
+        hosted = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux",
                   "GITHUB_REF": "refs/tags/v1.0.0", "GITHUB_EVENT_NAME": "push"}
         for overrides in [{}, {**hosted}, *[
                 {**hosted, "IOS_STORE_UPLOAD_READY": "true", "GITHUB_REF": ref}
@@ -300,14 +265,14 @@ class UploadTests(unittest.TestCase):
     def test_explicit_check_only_main_checks_auth_without_upload_readiness(self):
         (self.root / "export.json").write_text(json.dumps(self.record))
         api = FakeApple([None])
-        hosted = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "macOS",
+        hosted = {"GITHUB_ACTIONS": "true", "RUNNER_ENVIRONMENT": "github-hosted", "RUNNER_OS": "Linux",
                   "GITHUB_REF": "refs/tags/v1.0.0", "GITHUB_EVENT_NAME": "push"}
         args = ["ios-upload.py", str(self.root), str(self.output), "--prior-receipts", str(self.prior), "--check-only"]
         with patch.dict(os.environ, hosted), patch("sys.argv", args), patch.object(upload, "verify_export") as verify:
             with patch.object(upload, "credentials", return_value=contextlib.nullcontext(api)):
                 with contextlib.redirect_stdout(io.StringIO()):
                     upload.main()
-            verify.assert_called_once()
+            verify.assert_not_called()
         self.assertEqual(api.uploads, [])
         self.assertEqual(self.receipt()["status"], "checkedOnly")
 

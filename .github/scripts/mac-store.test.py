@@ -135,19 +135,16 @@ class MacStoreTests(unittest.TestCase):
 
     def test_workflow_keeps_mac_signing_protected_and_publication_independent(self):
         text = (store.ROOT/'.github/workflows/build-apps.yml').read_text()
-        job = text.split('\n  mac-store:\n', 1)[1].split('\n  apple-upload:', 1)[0]
+        job = text.split('\n  apple-store:\n', 1)[1].split('\n  ios-upload:', 1)[0]
         self.assertIn("needs.prepare.outputs.mac-store-build == 'true'", job)
         self.assertIn("vars.MACOS_STORE_SIGNING_ENABLED == 'true'", job)
         self.assertIn('environment: apple-store-signing', job)
         self.assertIn('needs.prepare.outputs.build-number', job)
         self.assertNotIn('--upload-app', job)
-        ios = text.split('\n  ios-store:\n', 1)[1].split('\n  mac-store:', 1)[0]
-        for signing_job in [ios, job]:
-            self.assertIn('environment: apple-store-signing', signing_job)
-            self.assertIn('secrets.APPLE_DISTRIBUTION_P12_BASE64', signing_job)
-            self.assertIn('secrets.APPLE_DISTRIBUTION_P12_PASSWORD', signing_job)
-            self.assertNotIn('secrets.IOS_CODE_SIGN_P12', signing_job)
-            self.assertNotIn('secrets.MAC_APP_SIGN_P12', signing_job)
+        self.assertEqual(job.count('secrets.APPLE_DISTRIBUTION_P12_BASE64'), 2)
+        self.assertEqual(job.count('secrets.APPLE_DISTRIBUTION_P12_PASSWORD'), 2)
+        self.assertNotIn('secrets.IOS_CODE_SIGN_P12', job)
+        self.assertNotIn('secrets.MAC_APP_SIGN_P12', job)
 
         release = text.split('\n  release:\n', 1)[1]
         self.assertIn('needs: [prepare, apple-direct, apk]', release)
