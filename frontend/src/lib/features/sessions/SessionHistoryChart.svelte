@@ -163,6 +163,13 @@
   const chartGroups = $derived(sessionChartGroups(fields));
   const visibleViewport = $derived(previewViewport ?? viewport);
   const axis = $derived(recordingTimeline(visibleViewport, metadata.recordingBreaks, chartIntervals));
+  const breakTotals = $derived.by(() => {
+    const totals = new SvelteMap<string, number>();
+    for (const { label, start, end } of axis.recordingSeparators) {
+      totals.set(label, (totals.get(label) ?? 0) + (end - start));
+    }
+    return totals;
+  });
   // The overview filling an exposed edge must follow the same zoom cutoff
   // as the detail layer, even before the padded read completes.
   const smoothVisible = $derived(smoothCharts && trendWindowMs(axis.duration, width) > 0);
@@ -1130,8 +1137,14 @@
 </script>
 
 <div bind:this={plot} class="mt-3">
-  {#if metadata.recordingBreaks.some(([, , reason]) => reason === 'pause')}
-    <p class="text-xs text-muted">Dashed bars mark deliberate pauses.</p>
+  {#if breakTotals.size}
+    <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+      {#each breakTotals as [label, elapsed] (label)}
+        <span class="border-l-2 border-dashed pl-1.5" class:border-accent={label === 'Disconnected'}>
+          {label} · {formatChartElapsedTime(elapsed)}
+        </span>
+      {/each}
+    </div>
   {/if}
   {#if filterByMap}
     <p class="text-xs text-muted">
@@ -1166,7 +1179,7 @@
     >{/if}
 
   {#snippet traces(chartGroup: SessionChartGroup, model: ChartModel)}
-    <!-- Separate runs can have identical SVG geometry after pause compression or rounding. -->
+    <!-- Separate runs can have identical SVG geometry after break compression or rounding. -->
     {#each chartGroup.fields as field (field.name)}
       {#if isFieldVisible(field.name)}
         {#each model.bands.get(field.name) ?? [] as band, index (index)}

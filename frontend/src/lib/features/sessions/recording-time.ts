@@ -2,21 +2,26 @@ import type { SessionRecordingBreak } from '$lib/backend/contract';
 import type { Viewport } from './viewport';
 import { timeline } from './map-filter';
 
+function collapses([start, end]: SessionRecordingBreak): boolean {
+  return end - start > 60_000;
+}
+
 /** Display time only. Persisted times, requests and callbacks stay in ride time. */
 export function compactElapsed(elapsed: number, breaks: readonly SessionRecordingBreak[]): number {
-  return (
-    elapsed -
-    breaks.reduce(
-      (sum, [start, end, reason]) => sum + (reason === 'pause' ? Math.max(0, Math.min(elapsed, end) - start) : 0),
-      0
-    )
-  );
+  let removed = 0;
+  for (const gap of breaks) {
+    const [start, end] = gap;
+    if (elapsed <= start) break;
+    if (collapses(gap)) removed += Math.min(elapsed, end) - start;
+  }
+  return elapsed - removed;
 }
 
 export function originalElapsed(elapsed: number, breaks: readonly SessionRecordingBreak[]): number {
   let removed = 0;
-  for (const [start, end, reason] of breaks) {
-    if (reason !== 'pause') continue;
+  for (const gap of breaks) {
+    if (!collapses(gap)) continue;
+    const [start, end] = gap;
     if (elapsed < start - removed) break;
     removed += end - start;
   }
@@ -42,7 +47,7 @@ export function recordingTimeline(
   breaks: readonly SessionRecordingBreak[] = [],
   intervals?: readonly Viewport[]
 ) {
-  breaks = breaks.filter(([, , reason]) => reason === 'pause');
+  breaks = breaks.filter(collapses);
   // Build the index once per viewport, rather than scanning every break for
   // every retained point in every lazily loaded chart.
   // Copy primitive bounds out of reactive metadata once. The projection
@@ -116,10 +121,11 @@ export function recordingTimeline(
           .separators.map((_, i) => ratioAt(intervals[i + 1]!.startElapsedMs))
           .filter((r): r is number => r !== null)
       : [],
-    recordingSeparators: breaks.flatMap(([start, end]) => {
+    recordingSeparators: breaks.flatMap(([start, end, reason]) => {
       if (!ranges.some((r) => start >= r.startElapsedMs && end <= r.endElapsedMs)) return [];
       const ratio = ratioAt(start);
-      return ratio === null ? [] : [{ start, end, ratio }];
+      const label = reason === 'pause' ? 'Paused' : 'Disconnected';
+      return ratio === null ? [] : [{ start, end, ratio, label }];
     }),
   };
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { chromium, webkit } from 'playwright';
+import { MockBackend } from '../../frontend/backend-mock/api-v1.ts';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
@@ -11,9 +12,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       test(
         `${name}: ${reason} recording breaks support ${input} inspection, zoom and pan`,
         { timeout: 60_000 },
-        async () => {
-          const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
+        async (t) => {
+          // This fixture extends the mock's one-minute session to include an 80s break.
+          t.mock.method(MockBackend.prototype, 'rideTimeIntervals', () => [
+            [0, 10_000],
+            [12_000, 20_000],
+            [100_000, 120_000],
+          ]);
           const browser = await engine.launch();
+          const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
           const page = await browser.newPage({
             viewport: { width: input === 'touch' ? 390 : 1100, height: input === 'touch' ? 844 : 760 },
             hasTouch: input === 'touch',
@@ -30,8 +37,15 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               const server = socket.connectToServer();
               server.onMessage((raw) => {
                 const message = JSON.parse(String(raw));
-                if (message.result?.summary && message.result?.fields)
-                  message.result.recordingBreaks = [[20000, 40000, reason]];
+                if (message.result?.summary && message.result?.fields) {
+                  message.result.summary.totalElapsedMs = 120_000;
+                  message.result.summary.ridingElapsedMs = 38_000;
+                  message.result.summary.endedAt = '2026-01-01T00:02:00Z';
+                  message.result.snapshot.committedElapsedMs = 120_000;
+                  message.result.recordingBreaks = [[20_000, 100_000, reason]];
+                  // Exercise both a short recorded break and a plain timing delay.
+                  if (input === 'touch') message.result.recordingBreaks.unshift([10_000, 12_000, reason]);
+                }
                 socket.send(JSON.stringify(message));
               });
             });
@@ -39,14 +53,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               const response = await route.fetch();
               const value = await response.json();
               if (value.kind === 'series') {
-                // The small 10–12s timing interruption has no confirmed boundary.
                 const source = [
                   [0, 0],
                   [10000, 0],
                   [12000, 1],
                   [20000, 1],
-                  [40000, 2],
-                  [60000, 2],
+                  [100_000, 2],
+                  [120_000, 2],
                 ].filter(([time]) => time! >= value.range.startElapsedMs && time! <= value.range.endElapsedMs);
                 for (const column of Object.values(value.columns))
                   Object.assign(column as object, {
@@ -58,7 +71,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
                 // Isolated, equal readings on either side of a pause draw identical dots.
                 if (reason === 'pause' && value.columns.estimatedBatteryLevel)
                   value.columns.estimatedBatteryLevel.values = source.map(([time]) =>
-                    time === 20000 || time === 40000 ? 0.5 : null
+                    time === 20000 || time === 100_000 ? 0.5 : null
                   );
               }
               await route.fulfill({ response, json: value });
@@ -80,45 +93,29 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             await chart.evaluate((node) => node.scrollIntoView({ block: 'center' }));
             await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
             const separator = chart.locator('[data-recording-break]');
-            if (reason !== 'pause') {
-              assert.equal(await separator.count(), 0, 'only deliberate pauses have markers');
-              const paths = chart.locator('.telemetry-chart-trace');
-              assert.equal(await paths.count(), 3, 'interruption traces stay disconnected');
-              assert.match((await paths.nth(1).getAttribute('d')) ?? '', /^M 64\.00 /);
-              assert.match(
-                (await paths.nth(2).getAttribute('d')) ?? '',
-                /^M 213\.33 /,
-                'non-pause gaps retain their original width'
-              );
-              assert.deepEqual(errors, []);
-              return;
-            }
+            const label = reason === 'pause' ? 'Paused' : 'Disconnected';
+            await page.getByText(label + ' · 1m 20s', { exact: true }).waitFor();
+            assert.equal(await page.getByRole('button', { name: 'Reset zoom', exact: true }).count(), 0);
             assert.equal(await separator.count(), 1);
-            assert.match(
-              await chart.evaluate(
-                (node) => document.getElementById(node.getAttribute('aria-describedby')!)!.textContent!
-              ),
-              /0:20 missing.*0:20–0:40/
+            const description = await chart.evaluate(
+              (node) => document.getElementById(node.getAttribute('aria-describedby')!)!.textContent!
             );
+            assert.ok(description.includes(label + ' · 1:20 missing · 0:20–1:40'));
             assert.equal(await separator.locator('title').count(), 0);
             const plotBox = (await chart.boundingBox())!;
             assert.ok(Math.abs((await separator.boundingBox())!.x - plotBox.x - plotBox.width / 2) < 1);
             const paths = chart.locator('.telemetry-chart-trace');
-            assert.equal(await paths.count(), 3, 'ordinary timing gap remains a disconnected segment');
-            assert.match(
-              (await paths.nth(1).getAttribute('d')) ?? '',
-              /^M 96\.00 /,
-              'unconfirmed 2s delay retains width'
-            );
+            assert.equal(await paths.count(), 3, 'short gap remains a disconnected segment');
+            assert.match((await paths.nth(1).getAttribute('d')) ?? '', /^M 96\.00 /, '2s gap retains width');
 
             let bounds = (await chart.boundingBox())!;
             // WebKit reports pointer coordinates at whole CSS pixels.
-            const reading = page.getByText(/^(?:49\.9|50(?:\.1)?)s session time$/).first();
-            const checkPauseReading = async () => {
+            const reading = page.getByText(/^1m (?:49\.9|50(?:\.1)?)s session time$/).first();
+            const checkBreakReading = async () => {
               const tooltip = chart.locator('..').getByRole('status');
-              // Either side of the collapsed pause is a real reading.
-              await tooltip.filter({ hasText: /(?:19\.9|20|40|40\.1)s session time/ }).waitFor();
-              assert.doesNotMatch(await tooltip.innerText(), /recording break|missing/i);
+              // Either side of the collapsed break is a real reading.
+              await tooltip.filter({ hasText: /(?:19\.9|20|1m 40(?:\.1)?)s session time/ }).waitFor();
+              assert.doesNotMatch(await tooltip.innerText(), /paused|disconnected|missing/i);
               assert.match(await tooltip.innerText(), /Speed/);
             };
             if (input === 'touch') {
@@ -180,7 +177,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
               await touch('pointermove', 0.75);
               await reading.waitFor();
               await touch('pointermove', 0.5);
-              await checkPauseReading();
+              await checkBreakReading();
               await touch('pointerup', 0.5);
               assert.deepEqual(errors, []);
               return;
@@ -190,7 +187,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             await move(0.75);
             await reading.waitFor();
             await move(0.5);
-            await checkPauseReading();
+            await checkBreakReading();
             const zoomed = page.waitForRequest(
               (request) =>
                 request.url().endsWith('/api/session-data') &&
@@ -203,12 +200,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             await page.mouse.up();
             const zoom = (await zoomed).postDataJSON().range;
             assert.ok(Math.abs(zoom.startElapsedMs - 10000) < 200);
-            assert.ok(Math.abs(zoom.endElapsedMs - 50000) < 200);
+            assert.ok(Math.abs(zoom.endElapsedMs - 110_000) < 200);
             await chart.locator('.telemetry-chart-trace').first().waitFor({ state: 'attached' });
             // The ruler uses the same compressed axis as the plot. Halfway is the resume time.
             const ruler = page.getByRole('group', { name: 'Ride timeline' });
-            await ruler.getByText('0:40', { exact: true }).waitFor();
-            await ruler.getByText('1:00', { exact: true }).waitFor();
+            await ruler.getByText('1:40', { exact: true }).waitFor();
+            await ruler.getByText('2:00', { exact: true }).waitFor();
             bounds = (await chart.boundingBox())!;
             const panned = page.waitForRequest(
               (request) =>
@@ -222,7 +219,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             await page.mouse.up({ button: 'right' });
             const pan = (await panned).postDataJSON().range;
             assert.ok(Math.abs(pan.startElapsedMs - 5000) < 200);
-            assert.ok(Math.abs(pan.endElapsedMs - 45000) < 200);
+            assert.ok(Math.abs(pan.endElapsedMs - 105_000) < 200);
             await page.getByRole('button', { name: 'Reset zoom', exact: true }).click();
             await separator.waitFor({ state: 'attached' });
             await page.getByRole('button', { name: 'Show/hide the map', exact: true }).click();

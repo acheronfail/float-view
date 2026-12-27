@@ -55,35 +55,36 @@ Live SHALL place End ride after Disconnect. Every End ride action SHALL require 
 
 ### Requirement: Compact confirmed recording breaks
 
-Ride charts SHALL collapse only recording-break intervals whose persisted reason is `pause` into narrow vertical separators, with original elapsed endpoints and missing duration available in accessible text. Traces SHALL remain disconnected. All field charts, markers, fault markers, inspection, selections, zoom and pan SHALL use the same time mapping while preserving original elapsed timestamps in labels, requests and map synchronization. Map filtering SHALL compose with deliberate pauses.
+Ride charts SHALL collapse only recorded breaks longer than 60 seconds into narrow dashed separators with visible labels and accessible original elapsed endpoints and missing durations. Traces SHALL remain disconnected. Field charts, markers, fault markers, inspection, selections, zoom and pan SHALL share the same time mapping, preserving original elapsed timestamps in labels, requests and map synchronization.
 
 #### Scenario: Pause evidence
 
-- **WHEN** a recording interval lacks a persisted `pause` reason
-- **THEN** automatic connection losses, unknown interruptions, ordinary delays, missing values and stationary time keep their original width without pause markers
-- **AND** duration and telemetry never establish intent
+- **WHEN** a recorded break lasts 60 seconds or less, including a deliberate pause
+- **THEN** its original width and disconnected traces remain without a separator
+- **AND** duration and telemetry never establish intent or change the saved reason
 
 #### Scenario: Rest within a ride
 
-- **WHEN** a ride includes a persisted deliberate pause
-- **THEN** charts replace its empty width with a vertical break marker
+- **WHEN** a ride includes a persisted deliberate pause longer than 60 seconds
+- **THEN** charts replace its empty width with a Paused separator
 - **AND** inspection on either side reports original ride times without connecting the traces
 
 #### Scenario: Automatic or unknown interruption
 
-- **WHEN** telemetry resumes after connection loss or a boundary without a recorded reason
-- **THEN** its original missing-time width and disconnected traces remain without a pause marker
+- **WHEN** a recording boundary spans more than 60 seconds after connection loss or with an unknown or absent reason
+- **THEN** charts replace its empty width with a Disconnected separator
+- **AND** a session with a brief battery check before the interruption opens at full range with both recorded segments and no automatic zoom
 
 #### Scenario: Short unconfirmed delay
 
-- **WHEN** telemetry samples have a timing delay without a recording-boundary event
-- **THEN** the existing missing-time width and trace break remain
+- **WHEN** samples have a timing delay, missing values or stationary time without a recording boundary
+- **THEN** their original width and existing trace breaks remain without a separator regardless of duration
 
 #### Scenario: Interactions and filters
 
-- **WHEN** the user inspects, selects, zooms, pans or filters a ride containing deliberate pauses and other interruptions
+- **WHEN** the user inspects, selects, zooms, pans or filters a ride containing pauses and disconnects
 - **THEN** charts and map selection remain synchronized to original ride times
-- **AND** pauses outside the visible range do not produce separators
+- **AND** breaks outside the visible range do not produce separators
 - **AND** a range containing only missing time shows no fabricated readings
 
 ### Requirement: Durable interruption provenance

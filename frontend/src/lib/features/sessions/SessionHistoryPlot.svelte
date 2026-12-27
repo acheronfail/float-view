@@ -86,8 +86,8 @@
     return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   }
 
-  function recordingBreakLabel({ start, end }: RecordingBreak): string {
-    return `Recording break · ${elapsedLabel(end - start)} missing · ${elapsedLabel(start)}–${elapsedLabel(end)}`;
+  function recordingBreakLabel({ start, end, label }: RecordingBreak): string {
+    return `${label} · ${elapsedLabel(end - start)} missing · ${elapsedLabel(start)}–${elapsedLabel(end)}`;
   }
 </script>
 
@@ -217,7 +217,10 @@
         >
           <span class="absolute inset-y-0 left-0 w-[5px] -translate-x-1/2 bg-canvas">
             <span
-              class="mx-auto block h-full w-[1.5px] bg-[repeating-linear-gradient(to_bottom,var(--app-muted)_0_4px,transparent_4px_7px)]"
+              class="mx-auto block h-full w-[1.5px] bg-[repeating-linear-gradient(to_bottom,currentColor_0_4px,transparent_4px_7px)] {gap.label ===
+              'Disconnected'
+                ? 'text-accent'
+                : 'text-muted'}"
             ></span>
           </span>
         </span>
