@@ -26,6 +26,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         const server = socket.connectToServer();
         socket.onMessage((raw) => {
           const request = JSON.parse(String(raw));
+          requests.push(request.method);
           if (request.method === 'permissions.recover') {
             recovery.push(request.params);
             socket.send(JSON.stringify({ id: request.id, result: rows }));
@@ -40,13 +41,6 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       });
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      page.on('websocket', (socket) =>
-        socket.on('framesent', (frame) => {
-          try {
-            requests.push(JSON.parse(String(frame.payload)).method);
-          } catch {}
-        })
-      );
       await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
       await page.goto(`${endpoint.origin}/#/settings/announcements`);
       const speed = page
@@ -65,6 +59,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await client.waitForState((s) => s.settings.announcements.loadEnabled);
       await page.getByLabel('Repeat every (seconds)', { exact: true }).fill('1');
       await page.getByRole('slider', { name: 'Announcement volume', exact: true }).focus();
+      await client.waitForState((s) => s.settings.announcements.repeatIntervalSeconds === 1);
       await page.keyboard.press('Home');
       await page.getByRole('slider', { name: 'Announcement volume', exact: true }).blur();
       await client.waitForState(

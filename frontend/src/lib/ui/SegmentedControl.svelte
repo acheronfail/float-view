@@ -12,7 +12,7 @@
     onchange,
   }: {
     label: string;
-    options: { value: T; label: string; disabled?: boolean; group?: string }[];
+    options: { value: T; label: string; ariaLabel?: string; disabled?: boolean; group?: string }[];
     value: T;
     disabled?: boolean;
     variant?: 'default' | 'compact';
@@ -34,15 +34,16 @@
     role="group"
     aria-label={label}
     aria-describedby={describedby}
-    class="flex w-full flex-wrap gap-1 rounded-xl border border-outline bg-surface p-1"
+    class="@container flex w-full flex-wrap gap-1 rounded-xl border border-outline bg-surface p-1"
   >
     {#each choices as option (option.value)}
       <button
         type="button"
         disabled={disabled || option.disabled}
+        aria-label={option.ariaLabel}
         aria-pressed={value === option.value}
         class={[
-          'motion-feedback min-h-11 min-w-11 flex-[1_1_5rem] touch-manipulation rounded-lg px-2 py-2 text-sm font-medium [overflow-wrap:anywhere] transition-colors select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 motion-reduce:transition-none',
+          'motion-feedback min-h-11 min-w-11 flex-[1_1_5rem] touch-manipulation rounded-lg px-2 py-2 text-sm font-medium [overflow-wrap:anywhere] transition-colors select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 motion-reduce:transition-none @max-[11rem]:px-1',
           value === option.value ? 'bg-accent-fill text-on-accent shadow-sm' : 'text-muted',
         ]}
         onpointerdown={(event) => activateFromPointer(event, () => select(option.value))}

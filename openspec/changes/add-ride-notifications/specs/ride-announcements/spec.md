@@ -2,7 +2,7 @@
 
 ### Requirement: Optional ride notifications
 
-Ride alerts SHALL offer a persistent notificationsEnabled switch, defaulting off including for older stored settings. Complete writes SHALL require a boolean. Enabling SHALL request local notification access where needed. Denial SHALL leave speech and recording available. Only automatic announcement attempts SHALL produce notifications, subject to OS delivery and independent of audio volume or voice availability.
+Ride alerts SHALL offer a persistent notificationsEnabled switch, defaulting off including for older stored settings. Settings SHALL identify system notifications without promising silence. Complete writes SHALL require a boolean. Enabling SHALL request local notification access where needed. Denial SHALL leave speech and recording available. Only automatic announcement attempts SHALL produce notifications, subject to OS delivery and independent of audio volume or voice availability.
 
 #### Scenario: Ordinary announcements
 
@@ -16,7 +16,7 @@ Ride alerts SHALL offer a persistent notificationsEnabled switch, defaulting off
 
 ### Requirement: Independent warning notifications
 
-Battery voltage and temperature SHALL each have one replaceable notification distinct from ordinary events and logging. Only confirmed running battery warnings and eligible riding temperatures SHALL appear. Repeated announcements SHALL update only their own notification in place. Settings SHALL describe this behavior without promising silence.
+Battery voltage and temperature SHALL each have one replaceable notification distinct from ordinary events and logging. Only confirmed running battery warnings and eligible riding temperatures SHALL appear. Repeated announcements SHALL update only their own notification in place.
 
 #### Scenario: Both warnings active
 

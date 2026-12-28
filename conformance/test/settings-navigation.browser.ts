@@ -68,6 +68,22 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       assert.doesNotMatch(await page.locator('header').innerText(), /tracked across|Loading/);
       await screenshot('settings-home');
       const settingsBack = page.getByRole('link', { name: 'Settings', exact: true });
+      const choices: Record<string, string[]> = {
+        Units: ['Speed', 'Distance', 'Elevation', 'Temperature'],
+        'Ride recording': ['Record ride location'],
+        'Ride alerts': [
+          'Spoken alerts',
+          'Notifications',
+          'Speed',
+          'Load',
+          'Footpad',
+          'Temperature',
+          'Battery voltage',
+          'Lower other audio while speaking',
+        ],
+        'Data & backups': ['Include GPS columns in CSV exports'],
+      };
+      let alignment: { x: number; width: number } | undefined;
       for (const title of [
         'Units',
         'Ride recording',
@@ -79,6 +95,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       ]) {
         await categories.getByRole('link').filter({ hasText: title }).tap();
         await page.getByRole('heading', { name: title, exact: true }).waitFor();
+        for (const label of choices[title] ?? []) {
+          const group = page.getByRole('group', { name: label, exact: true });
+          await group.waitFor();
+          const box = (await group.boundingBox())!;
+          alignment ??= { x: box.x, width: box.width };
+          assert.deepEqual({ x: box.x, width: box.width }, alignment, label);
+          assert.ok(box.x > 100 && box.height >= 44, label);
+        }
         if (title === 'Units') {
           const { radius, padding } = await settingsBack.evaluate((link) => {
             const style = getComputedStyle(link);

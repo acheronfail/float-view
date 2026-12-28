@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingRow from '$lib/ui/SettingRow.svelte';
   import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
   import { tick, untrack } from 'svelte';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
@@ -117,15 +118,17 @@
 </script>
 
 <div data-battery-mode class="sm:col-span-2">
-  <SegmentedControl
-    label="Battery setup mode"
-    value={mode}
-    options={[
-      { value: 'basic', label: 'Basic' },
-      { value: 'advanced', label: 'Advanced' },
-    ]}
-    onchange={switchMode}
-  />
+  <SettingRow label="Battery setup">
+    <SegmentedControl
+      label="Battery setup mode"
+      value={mode}
+      options={[
+        { value: 'basic', label: 'Basic' },
+        { value: 'advanced', label: 'Advanced' },
+      ]}
+      onchange={switchMode}
+    />
+  </SettingRow>
 </div>
 {#if mode === 'basic'}
   <BatteryPresetPicker {presets} {selected} onselect={selectPreset} />

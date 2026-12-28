@@ -198,7 +198,6 @@
       <SectionTitle title="Delivery" />
       <div>
         <OnOffSetting
-          inline
           label="Spoken alerts"
           checked={draft.speechEnabled}
           onchange={(speechEnabled) => change({ speechEnabled })}
@@ -211,14 +210,11 @@
       </div>
       <div>
         <OnOffSetting
-          inline
           label="Notifications"
           checked={draft.notificationsEnabled}
           onchange={(notificationsEnabled) => change({ notificationsEnabled })}
         />
-        <p class="mt-1 text-xs leading-5 text-muted">
-          Show ride alerts on your device. Battery and temperature warnings each update in place.
-        </p>
+        <p class="mt-1 text-xs leading-5 text-muted">Show ride alerts as system notifications.</p>
         {#if draft.notificationsEnabled && notification && ((notification.status !== 'granted' && notification.status !== 'limited') || notification.alertChannelEnabled === false)}
           <div class="mt-2 space-y-2 rounded-xl border border-outline bg-elevated p-3 text-sm">
             <p role="status">
@@ -269,7 +265,7 @@
       {#each alertTypes as { field, label, description } (field)}
         <div class="space-y-3 pb-4 last:pb-0">
           <div>
-            <OnOffSetting inline {label} checked={draft[field]} onchange={(value) => change({ [field]: value })} />
+            <OnOffSetting {label} checked={draft[field]} onchange={(value) => change({ [field]: value })} />
             <p class="mt-2 text-xs leading-5 text-muted">{description}</p>
           </div>
           {#if draft[field] || (field === 'speedEnabled' && dirty && validated.speedThresholdKph) || (field === 'loadEnabled' && dirty && validated.loadThresholdPercent)}

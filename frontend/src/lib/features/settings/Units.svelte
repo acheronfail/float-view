@@ -1,6 +1,7 @@
 <script lang="ts">
   import { measurementKinds, type UnitPreference, type UnitPreferences } from '$lib/backend/contract';
   import { backendState } from '$lib/backend/state.svelte';
+  import SettingRow from '$lib/ui/SettingRow.svelte';
   import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
 
   const measurements = {
@@ -25,22 +26,21 @@
 </script>
 
 {#if preferences}
-  <section aria-label="Measurement units" class="space-y-5 sm:grid sm:grid-cols-2 sm:space-y-0 sm:gap-x-6 sm:gap-y-5">
+  <section aria-label="Measurement units" class="space-y-4">
     {#each measurementKinds as kind (kind)}
       {@const measurement = measurements[kind]}
-      <div class="space-y-2">
-        <p class="text-sm font-medium">{measurement.label}</p>
+      <SettingRow label={measurement.label}>
         <SegmentedControl
           label={measurement.label}
           options={[
-            { value: 'metric', label: `Metric · ${measurement.metric}` },
-            { value: 'imperial', label: `Imperial · ${measurement.imperial}` },
+            { value: 'metric', label: measurement.metric, ariaLabel: `Metric · ${measurement.metric}` },
+            { value: 'imperial', label: measurement.imperial, ariaLabel: `Imperial · ${measurement.imperial}` },
           ]}
           value={preferences[kind]}
           disabled={pending}
           onchange={(value) => select(kind, value)}
         />
-      </div>
+      </SettingRow>
     {/each}
   </section>
 {/if}
