@@ -17,6 +17,7 @@ type Effect = {
   capture_id?: number;
   high_accuracy?: boolean;
   speech?: SpeechEffect;
+  body?: string | null;
   id?: number;
   delay_ms?: number;
   connection?: boolean;
@@ -51,6 +52,9 @@ export function makeDirectTarget(options?: {
   responseDelayMs?(kind: VescRequestKind): number;
   onWrite?(bytes: Uint8Array): void;
   storageRoot?: string;
+  onAnnouncement?(body: string): void;
+  onBatteryWarning?(body: string | null): void;
+  onTemperatureWarning?(body: string | null): void;
   onSpeech(speech: SpeechEffect): void;
 }): Target {
   let child: ChildProcessWithoutNullStreams | undefined;
@@ -171,6 +175,15 @@ export function makeDirectTarget(options?: {
   }
   async function effect(e: Effect) {
     switch (e.effect) {
+      case 'ride_announcement':
+        if (typeof e.body === 'string') options?.onAnnouncement?.(e.body);
+        break;
+      case 'battery_warning':
+        if (e.body !== undefined) options?.onBatteryWarning?.(e.body);
+        break;
+      case 'temperature_warning':
+        if (e.body !== undefined) options?.onTemperatureWarning?.(e.body);
+        break;
       case 'speak':
         if (options && e.speech) {
           options.onSpeech(e.speech);

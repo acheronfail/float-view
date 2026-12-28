@@ -163,6 +163,16 @@ pub struct Envelope {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "effect", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Effect {
+    RequestAnnouncementAccess,
+    RideAnnouncement {
+        body: String,
+    },
+    BatteryWarning {
+        body: Option<String>,
+    },
+    TemperatureWarning {
+        body: Option<String>,
+    },
     Speak {
         speech: crate::announcements::Speech,
     },
@@ -252,6 +262,9 @@ pub(crate) struct Exchange {
     pub disconnect: Option<u64>,
     pub status: Option<Effect>,
     pub live_activity: Option<Effect>,
+    pub battery_warning: Option<Effect>,
+    pub temperature_warning: Option<Effect>,
+    pub ride_event: Option<Effect>,
     speech_cancel: Option<u64>,
 }
 impl Default for Exchange {
@@ -269,6 +282,9 @@ impl Default for Exchange {
             disconnect: None,
             status: None,
             live_activity: None,
+            battery_warning: None,
+            temperature_warning: None,
+            ride_event: None,
             speech_cancel: None,
         }
     }
@@ -351,6 +367,19 @@ impl Exchange {
         }
         if let Some(id) = self.speech_cancel.take() {
             effects.push(Effect::CancelSpeech { id });
+        }
+        // Leave any deferred update in its own slot for the next drain.
+        for pending in [
+            &mut self.battery_warning,
+            &mut self.temperature_warning,
+            &mut self.ride_event,
+        ] {
+            if effects.len() == MAX_EFFECTS_PER_DRAIN {
+                break;
+            }
+            if let Some(effect) = pending.take() {
+                effects.push(effect);
+            }
         }
         let mut bytes = 4096usize;
         while effects.len() < MAX_EFFECTS_PER_DRAIN {

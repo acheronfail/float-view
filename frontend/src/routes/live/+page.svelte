@@ -23,6 +23,9 @@
   import { chargeActivity } from '$lib/features/connection/charge-activity.svelte';
   import { hasFaultHistory, liveStatus } from '$lib/features/connection/live-status';
   import { lightingMenuActions } from '$lib/features/connection/lighting';
+  import { createAlertLog } from '$lib/features/connection/alert-log.svelte';
+  import { alertPreview } from '$lib/features/connection/alert-log';
+  import AnnouncementHistory from '$lib/features/connection/AnnouncementHistory.svelte';
   import FaultHistory from '$lib/features/connection/FaultHistory.svelte';
   import LiveCharts from '$lib/features/connection/LiveCharts.svelte';
   import CustomView from '$lib/features/connection/CustomView.svelte';
@@ -75,6 +78,7 @@
   });
   let configuration = $state<{ savedDeviceId: string; batteryOnly: boolean; trigger?: HTMLButtonElement } | null>(null);
   let liveChartsOpen = $state(false);
+  let announcementHistoryOpen = $state(false);
   let faultHistoryOpen = $state(false);
   let bmsTrigger: HTMLButtonElement | undefined;
   let bmsOpen = $state(false);
@@ -93,6 +97,7 @@
   let refloatConfirmation = $state<RefloatControlConfirmation | null>(null);
   let editor = $state<BoardEditor>();
   const appHeader = getContext<AppHeaderContext>(APP_HEADER_CONTEXT);
+  const alertLog = createAlertLog(() => appHeader.menuOpen || announcementHistoryOpen);
   const headerOwner = '/live';
   const connection = $derived(backendState.snapshot?.activeConnection);
   let tuneLibrary = $state<RefloatTunes>();
@@ -222,6 +227,9 @@
         connection?.firmware?.supported === false;
       if (surface && !blocked) {
         switch (surface.kind) {
+          case 'announcementHistory':
+            announcementHistoryOpen = true;
+            break;
           case 'faultHistory':
             faultHistoryOpen = true;
             break;
@@ -257,17 +265,19 @@
           savedDeviceId: configuration.savedDeviceId,
           batteryOnly: configuration.batteryOnly,
         }
-      : faultHistoryOpen
-        ? { kind: 'faultHistory' }
-        : liveChartsOpen
-          ? { kind: 'liveCharts' }
-          : bmsOpen
-            ? { kind: 'bmsDetails' }
-            : refloatConfigurationOpen
-              ? { kind: 'refloatConfiguration' }
-              : refloatTunesOpen
-                ? { kind: 'refloatTunes' }
-                : null;
+      : announcementHistoryOpen
+        ? { kind: 'announcementHistory' }
+        : faultHistoryOpen
+          ? { kind: 'faultHistory' }
+          : liveChartsOpen
+            ? { kind: 'liveCharts' }
+            : bmsOpen
+              ? { kind: 'bmsDetails' }
+              : refloatConfigurationOpen
+                ? { kind: 'refloatConfiguration' }
+                : refloatTunesOpen
+                  ? { kind: 'refloatTunes' }
+                  : null;
     if (flywheelOverlayVisible(connection)) surface = null;
     restoration.present(
       '#/live',
@@ -335,6 +345,7 @@
   });
 
   let nowMs = $state(Date.now());
+  const preview = $derived(alertPreview(alertLog.entries, alertLog.failed, nowMs));
   onMount(() => {
     const timer = setInterval(() => (nowMs = Date.now()), 1_000);
     return () => clearInterval(timer);
@@ -454,6 +465,17 @@
               },
             ]
           : []),
+        {
+          label: 'Alert log…',
+          shortLabel: 'Alert log',
+          icon: 'bell',
+          group: 'Ride history',
+          ...preview,
+          onactivate: (closeMenu: () => void) => {
+            closeMenu();
+            announcementHistoryOpen = true;
+          },
+        },
         ...(activeFault || hasFaultHistory(sample)
           ? [
               {
@@ -778,6 +800,12 @@
     await tick();
     if (closingConfiguration?.trigger?.isConnected) closingConfiguration.trigger.focus();
     else appHeader.focusMenu();
+  }
+
+  async function closeAnnouncementHistory() {
+    announcementHistoryOpen = false;
+    await tick();
+    appHeader.focusMenu();
   }
 
   async function closeFaultHistory() {
@@ -1125,6 +1153,12 @@
 
 {#if liveChartsOpen && !flywheelOverlayVisible(connection)}
   <LiveCharts {history} onclose={closeLiveCharts} />
+{/if}
+
+{#if announcementHistoryOpen && connection && !flywheelOverlayVisible(connection)}
+  {#key connection.activeSession?.sessionId ?? connection.deviceId}
+    <AnnouncementHistory log={alertLog} onclose={closeAnnouncementHistory} />
+  {/key}
 {/if}
 
 {#if faultHistoryOpen && !flywheelOverlayVisible(connection)}

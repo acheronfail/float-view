@@ -58,6 +58,7 @@ enum Mode {
 enum Surface {
     LiveActions,
     LiveCharts,
+    AnnouncementHistory,
     FaultHistory,
     BmsDetails,
     RefloatConfiguration,

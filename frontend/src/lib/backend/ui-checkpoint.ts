@@ -61,8 +61,14 @@ export function validUiCheckpoint(value: unknown): value is UiCheckpoint {
   return (
     route.kind === 'live' &&
     live !== null &&
-    ['liveActions', 'liveCharts', 'faultHistory', 'bmsDetails', 'refloatConfiguration', 'refloatTunes'].includes(
-      String(surface.kind)
-    )
+    [
+      'liveActions',
+      'liveCharts',
+      'announcementHistory',
+      'faultHistory',
+      'bmsDetails',
+      'refloatConfiguration',
+      'refloatTunes',
+    ].includes(String(surface.kind))
   );
 }

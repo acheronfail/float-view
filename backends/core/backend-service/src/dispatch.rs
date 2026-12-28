@@ -205,6 +205,12 @@ impl BackendService {
                 self.end_ride(&session_id)?;
                 f::Completion::Unit
             }
+            Operation::AnnouncementHistory => {
+                let entries = self.policy.announcement_history().cloned().collect();
+                return Ok(Dispatch::Complete(Box::new(
+                    f::Completion::AnnouncementHistory(entries),
+                )));
+            }
             Operation::OpenVoiceSettings => return self.open_voice_settings(owner),
             Operation::TestAnnouncement { kind } => return self.test_announcement(owner, kind),
             Operation::AddRideMarker {
@@ -855,6 +861,13 @@ impl BackendService {
                     self.cancel_auto_connect();
                 }
                 let mut current = self.policy.settings.announcements.clone();
+                if current.notifications_enabled && !previous.notifications_enabled {
+                    let _ = self
+                        .policy
+                        .exchange
+                        .push(crate::os::Effect::RequestAnnouncementAccess);
+                }
+                current.notifications_enabled = previous.notifications_enabled;
                 current.volume_percent = previous.volume_percent;
                 current.lower_other_audio = previous.lower_other_audio;
                 if current.footpad_enabled != previous.footpad_enabled
@@ -1145,7 +1158,10 @@ impl BackendService {
             .into_iter()
             .find(|r| r.permission == permission)
             .ok_or(Failure::InvalidState)?;
-        if row.action != Some(action) {
+        let denied_notification_settings = permission == crate::permissions::Id::Notifications
+            && row.status == crate::permissions::Status::Denied
+            && action == crate::permissions::Action::OpenSettings;
+        if row.action != Some(action) && !denied_notification_settings {
             return Err(Failure::InvalidState);
         }
         if !self.policy.foreground {

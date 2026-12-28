@@ -1478,6 +1478,8 @@ fn announcement_preferences_validate_atomically_and_reopen() {
     a.load_enabled = true;
     a.footpad_enabled = true;
     a.footpad_delay_seconds = 3;
+    a.speech_enabled = false;
+    a.notifications_enabled = true;
     a.battery_charge_enabled = false;
     a.volume_percent = 42;
     let updated = store
@@ -1492,6 +1494,8 @@ fn announcement_preferences_validate_atomically_and_reopen() {
         serde_json::json!({"footpadDelaySeconds":1.5}),
         serde_json::json!({"footpadDelaySeconds":null}),
         serde_json::json!({"footpadEnabled":"true"}),
+        serde_json::json!({"notificationsEnabled":null}),
+        serde_json::json!({"speechEnabled":null}),
         serde_json::json!({"batteryChargeEnabled":"true"}),
         serde_json::json!({"batteryChargeEnabled":null}),
         serde_json::json!({"volumePercent":101}),
@@ -1849,6 +1853,8 @@ fn old_announcement_settings_default_only_absent_fields_and_preserve_preferences
     expected.announcements.repeat_interval_seconds = 9;
     let mut old = serde_json::to_value(&expected).unwrap();
     let a = old["announcements"].as_object_mut().unwrap();
+    a.remove("notificationsEnabled");
+    a.remove("speechEnabled");
     a.remove("batteryChargeEnabled");
     a.remove("temperatureEnabled");
     a.remove("batteryTemperatureThresholdC");

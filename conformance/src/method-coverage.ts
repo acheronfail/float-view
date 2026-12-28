@@ -57,6 +57,7 @@ const scenarios = {
   'savedDevice.update': 'productMethods',
   'savedDevice.delete': 'controllerSelection',
   'announcements.openVoiceSettings': 'settingsPresentation',
+  'announcements.history': 'initialConnection',
   'announcements.test': 'initialConnection',
   'settings.update': 'initialConnection',
   'boardProfile.get': 'productMethods',

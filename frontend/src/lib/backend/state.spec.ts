@@ -58,6 +58,7 @@ const initial: AppState = {
     backgroundCapture: 'unavailable',
     reason: null,
   },
+  latestAnnouncementId: null,
   announcementAudio: { status: 'ready', reason: null, loweringControl: 'adjustable', voiceSettingsAvailable: false },
   settings: {
     announcements: { ...defaultAnnouncements },

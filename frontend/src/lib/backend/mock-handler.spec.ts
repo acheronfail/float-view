@@ -1461,6 +1461,8 @@ describe('announcement mock contract', () => {
     const backend = new MockBackend();
     const state = () => (backend.handle({ id: 1, method: 'state.get', params: {} }) as { result: AppState }).result;
     expect(state().settings.announcements).toMatchObject({
+      speechEnabled: true,
+      notificationsEnabled: false,
       batteryChargeEnabled: true,
       footpadEnabled: false,
       footpadDelaySeconds: 1,

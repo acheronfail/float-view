@@ -81,6 +81,8 @@ pub struct Observation {
     pub location: Grant,
     pub background_location: Grant,
     pub notifications: Option<Grant>,
+    pub alert_channel_enabled: Option<bool>,
+    pub logging_channel_enabled: Option<bool>,
     pub live_updates: Option<Grant>,
     pub accuracy: Accuracy,
     pub scope: Scope,
@@ -104,6 +106,8 @@ pub struct Row {
     pub accuracy: Accuracy,
     pub scope: Scope,
     pub option_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alert_channel_enabled: Option<bool>,
 }
 fn granted(p: Permission) -> bool {
     matches!(p, Permission::Granted | Permission::NotRequired)
@@ -141,6 +145,8 @@ impl Observation {
             location: unknown.clone(),
             background_location: unknown,
             notifications: None,
+            alert_channel_enabled: None,
+            logging_channel_enabled: None,
             live_updates: None,
             accuracy: Accuracy::Unknown,
             scope: Scope::Unknown,
@@ -204,12 +210,12 @@ impl Observation {
         }
         if android {
             ids.push(Id::BackgroundLocation);
-            if self.notifications.is_some() {
-                ids.push(Id::Notifications);
-            }
-            if self.live_updates.is_some() {
-                ids.push(Id::LiveUpdates);
-            }
+        }
+        if self.notifications.is_some() {
+            ids.push(Id::Notifications);
+        }
+        if android && self.live_updates.is_some() {
+            ids.push(Id::LiveUpdates);
         }
         ids.into_iter()
             .map(|id| {
@@ -272,8 +278,20 @@ impl Observation {
                         self.scope
                     },
                     option_label: None,
+                    alert_channel_enabled: if id == Id::Notifications {
+                        self.alert_channel_enabled
+                    } else {
+                        None
+                    },
                 };
                 if notification {
+                    if id == Id::Notifications
+                        && granted(grant.access)
+                        && (self.alert_channel_enabled == Some(false)
+                            || self.logging_channel_enabled == Some(false))
+                    {
+                        row.status = Status::Limited;
+                    }
                     if !matches!(grant.access, Permission::Unknown | Permission::Restricted) {
                         row.action = Some(
                             if id == Id::Notifications
@@ -300,10 +318,11 @@ impl Observation {
                         _ => Guidance::LiveUpdateSettings,
                     };
                     if id == Id::LiveUpdates
-                        && self
-                            .notifications
-                            .as_ref()
-                            .is_some_and(|g| !granted(g.access))
+                        && (self.logging_channel_enabled == Some(false)
+                            || self
+                                .notifications
+                                .as_ref()
+                                .is_some_and(|g| !granted(g.access)))
                     {
                         row.action = None;
                         row.guidance = Guidance::NotificationsRequired;
@@ -431,6 +450,8 @@ mod tests {
             location: grant(Permission::NotDetermined, true),
             background_location: grant(Permission::NotDetermined, true),
             notifications: None,
+            alert_channel_enabled: None,
+            logging_channel_enabled: None,
             live_updates: None,
             accuracy: Accuracy::Unknown,
             scope: Scope::Unknown,
@@ -550,8 +571,19 @@ mod tests {
         assert_eq!(o.rows(None)[3].guidance, Guidance::Checking);
         o.live_updates = None;
         assert_eq!(o.rows(None).len(), 4);
-        o.platform = Platform::Ios;
-        assert_eq!(o.rows(None).len(), 2);
+        o.notifications = Some(grant(Permission::Granted, false));
+        o.alert_channel_enabled = Some(false);
+        assert_eq!(o.rows(None)[3].status, Status::Limited);
+        assert_eq!(o.rows(None)[3].alert_channel_enabled, Some(false));
+        o.alert_channel_enabled = None;
+        for platform in [Platform::Ios, Platform::Macos] {
+            o.platform = platform;
+            o.notifications = Some(grant(Permission::Denied, false));
+            let rows = o.rows(None);
+            assert_eq!(rows.len(), 3);
+            assert_eq!(rows[2].permission, Id::Notifications);
+            assert_eq!(rows[2].action, Some(Action::OpenSettings));
+        }
     }
 
     #[test]

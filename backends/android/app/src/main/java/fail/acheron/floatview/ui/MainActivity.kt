@@ -47,14 +47,6 @@ class MainActivity : Activity() {
         )
     }
     private val handler = Handler(Looper.getMainLooper())
-    private val notificationPermissionCheck = object : Runnable {
-        override fun run() {
-            val app = application as FloatViewApplication
-            if (app.startupFailure != null) return
-            val runtime = app.runtimeOrNull ?: return
-            if (!runtime.permissionBroker.requestRideNotifications(runtime.service.liveActivity != null)) handler.postDelayed(this, 1000)
-        }
-    }
     private val delayedTeardown = Runnable { destroyFrontend() }
     private var backPending = false
     private val backCallback = if (Build.VERSION.SDK_INT >= 33) OnBackInvokedCallback { navigateBack() } else null
@@ -100,8 +92,6 @@ class MainActivity : Activity() {
             attachRuntime()
             app.runtimeOrNull?.service?.setForeground(true)
             createFrontend()
-            handler.removeCallbacks(notificationPermissionCheck)
-            if (app.startupFailure == null) handler.post(notificationPermissionCheck)
         }
     }
 
@@ -135,16 +125,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        handler.removeCallbacks(notificationPermissionCheck)
-        handler.post(notificationPermissionCheck)
         val preference =
             (application as FloatViewApplication).runtimeOrNull?.service?.theme ?: ThemePreference.SYSTEM
         themeController.apply(preference)
-    }
-
-    override fun onPause() {
-        handler.removeCallbacks(notificationPermissionCheck)
-        super.onPause()
     }
 
     override fun onStop() {
@@ -305,7 +288,6 @@ class MainActivity : Activity() {
             onBackInvokedDispatcher.unregisterOnBackInvokedCallback(requireNotNull(backCallback))
         }
         handler.removeCallbacks(delayedTeardown)
-        handler.removeCallbacks(notificationPermissionCheck)
         val runtime = (application as FloatViewApplication).runtimeOrNull
         runtime?.permissionBroker?.detach(this)
         runtime?.exportPresentationBroker?.detach(this)

@@ -28,7 +28,7 @@
       'Float View uses your location to record your ride route so you can review it on a map. Route recording is optional.',
     backgroundLocation:
       'Float View uses your location to continue recording your ride route while your screen is locked or you use another app. Route recording is optional.',
-    notifications: 'See ride readings in notifications and on the lock screen.',
+    notifications: 'Show ride alerts and supported live readings on the lock screen.',
     liveUpdates: 'Show prominent ride updates on supported devices.',
   };
   const statuses = {

@@ -558,6 +558,11 @@ export class BackendState {
     });
   }
 
+  async announcementHistory() {
+    if (!this.client?.isOpen) throw new Error('Backend is not connected');
+    return this.client.request('announcements.history', {}, 6_000);
+  }
+
   async openVoiceSettings() {
     if (!this.client?.isOpen) throw new Error('Backend is not connected');
     return this.client.request('announcements.openVoiceSettings', {}, 6_000);

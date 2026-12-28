@@ -153,7 +153,11 @@ pub struct AnnouncementSettings {
     pub load_enabled: bool,
     #[serde(default)]
     pub footpad_enabled: bool,
-    #[serde(default = "default_battery_charge_enabled")]
+    #[serde(default)]
+    pub notifications_enabled: bool,
+    #[serde(default = "default_alert_enabled")]
+    pub speech_enabled: bool,
+    #[serde(default = "default_alert_enabled")]
     pub battery_charge_enabled: bool,
     #[serde(default)]
     pub temperature_enabled: bool,
@@ -175,7 +179,9 @@ impl Default for AnnouncementSettings {
             speed_enabled: false,
             load_enabled: false,
             footpad_enabled: false,
-            battery_charge_enabled: default_battery_charge_enabled(),
+            notifications_enabled: false,
+            speech_enabled: default_alert_enabled(),
+            battery_charge_enabled: default_alert_enabled(),
             temperature_enabled: false,
             battery_temperature_threshold_c: default_battery_temperature_threshold(),
             component_temperature_threshold_c: default_component_temperature_threshold(),
@@ -277,7 +283,9 @@ impl ProductStore {
                     }
                 }
                 "announcements"
-                    if value.get("batteryChargeEnabled").is_some()
+                    if value.get("speechEnabled").is_some()
+                        && value.get("notificationsEnabled").is_some()
+                        && value.get("batteryChargeEnabled").is_some()
                         && value.get("temperatureEnabled").is_some()
                         && value.get("batteryTemperatureThresholdC").is_some()
                         && value.get("componentTemperatureThresholdC").is_some()
@@ -368,7 +376,7 @@ fn default_resume_window() -> u64 {
     recording_default("rideResumeWindowMinutes")
 }
 
-fn default_battery_charge_enabled() -> bool {
+fn default_alert_enabled() -> bool {
     true
 }
 

@@ -41,12 +41,17 @@ public extension LocationProviderPort {
 func openPermissionSettings(_ permission: String, completion: @escaping @Sendable (Bool) -> Void) {
   DispatchQueue.main.async {
     #if os(iOS)
+      let destination = permission == "notifications"
+        ? UIApplication.openNotificationSettingsURLString : UIApplication.openSettingsURLString
       guard UIApplication.shared.applicationState == .active,
-            let url = URL(string: UIApplication.openSettingsURLString) else { completion(false); return }
+            let url = URL(string: destination) else { completion(false); return }
       UIApplication.shared.open(url, options: [:], completionHandler: completion)
     #else
       let pane = permission == "bluetooth" ? "Privacy_Bluetooth" : "Privacy_LocationServices"
-      guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)")
+      let destination = permission == "notifications"
+        ? "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        : "x-apple.systempreferences:com.apple.preference.security?\(pane)"
+      guard let url = URL(string: destination)
       else { completion(false); return }
       completion(NSWorkspace.shared.open(url))
     #endif

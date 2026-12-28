@@ -118,7 +118,7 @@ export function makeAndroidTarget(configuredSerial?: string, replay?: SpeechRepl
       const apiLevel = androidApiLevel(serial);
       // The software contract suite must not wait for interactive OS dialogs.
       // Permission presentation is covered separately; use granted location and
-      // notification access here, including the first-ride notification prompt.
+      // notification access here, including optional ride alerts.
       const permissions = [
         ...androidLocationRuntimePermissions(apiLevel),
         ...(apiLevel >= 33 ? ['android.permission.POST_NOTIFICATIONS'] : []),

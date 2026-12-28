@@ -1,6 +1,8 @@
 package fail.acheron.floatview.application
 
 import android.os.SystemClock
+import fail.acheron.floatview.notifications.AnnouncementNotifications
+import fail.acheron.floatview.notifications.AnnouncementNotifications.Kind
 import java.io.File
 import java.util.concurrent.Semaphore
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -28,6 +30,7 @@ class SharedService(
         } }
     }
     private val speech by speechDelegate
+    private val notifications = AnnouncementNotifications(context)
     val handle: Long
     private val executor = ScheduledThreadPoolExecutor(1) { action -> Thread(action, "float-view-os") }
     private var diagnosticCallbacks = 0L
@@ -67,6 +70,7 @@ class SharedService(
         check(handle > 0) { "Shared service startup failed" }
     }
     fun start() {
+        notifications.clearWarnings()
         // Publish the platform inventory before any listener can serve a complete snapshot.
         executor.submit { exchange(json("command" to "drain")); capabilities() }.get(5, TimeUnit.SECONDS)
         speech.refresh()
@@ -276,6 +280,12 @@ class SharedService(
                 fact(json("fact" to "presentation_started", "id" to id, "accepted" to accepted))
                 if (!accepted) finish()
             }
+            "request_announcement_access" -> android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (!closed) permissions.requestRideNotifications()
+            }
+            "ride_announcement" -> notifications.show(Kind.EVENT, value.getString("body"))
+            "battery_warning" -> notifications.show(Kind.BATTERY, value.opt("body") as? String)
+            "temperature_warning" -> notifications.show(Kind.TEMPERATURE, value.opt("body") as? String)
             "speak" -> speech.speak(value.getJSONObject("speech"))
             "cancel_speech" -> speech.cancel(id)
             "refresh_speech" -> speech.refresh()
@@ -304,6 +314,7 @@ class SharedService(
     override fun close() {
         if (closed) return
         executor.submit {
+            notifications.clearWarnings()
             if (speechDelegate.isInitialized()) speech.close()
             location.stopUpdates(); bluetooth.stopDiscovery(); activeDevice?.let { bluetooth.disconnect(it, BluetoothConnection(lifetime, callbackGeneration)) }
             check(RustApplicationRuntime.serviceDestroy(handle) == 0)

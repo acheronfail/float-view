@@ -398,6 +398,7 @@ impl BackendService {
         if unchanged_capability && !deadline_expired {
             return Ok(());
         }
+        let announcement_sequence = self.policy.announcements.sequence;
         let discovery_timer = matches!(&envelope.fact, Fact::Timer { id }
             if self.policy.timers.get(id).is_some_and(|t| t.kind == Timer::Discovery));
         let discovery_before =
@@ -763,6 +764,7 @@ impl BackendService {
             && !inactive_timer
             && !unchanged_discovery
             && !same_foreground)
+            || announcement_sequence != self.policy.announcements.sequence
             || self.battery_warning() != self.policy.announcements.last_published_battery_warning
             || first_discovery
             || scan_before != self.policy.scan
@@ -781,6 +783,7 @@ impl BackendService {
         }
     }
     pub(crate) fn changed(&mut self) -> Result<(), Failure> {
+        self.policy.prune_announcement_history();
         self.refresh_battery()?;
         self.refresh_battery_context(None);
         self.policy.announcements.last_published_battery_warning = self.battery_warning();
@@ -816,7 +819,8 @@ impl BackendService {
                     .unwrap_or_else(|| a.device.id.clone())
             }),
             self.policy.saved_device_ids.clone(),
-            self.policy.settings.announcements.volume_percent > 0
+            self.policy.settings.announcements.speech_enabled
+                && self.policy.settings.announcements.volume_percent > 0
                 && (self.policy.settings.announcements.speed_enabled
                     || self.policy.settings.announcements.load_enabled
                     || self.policy.settings.announcements.footpad_enabled
@@ -1002,6 +1006,9 @@ impl BackendService {
         // Reserved cleanup is independent of queue capacity and storage. Queue
         // it before any fallible work, including editor and recording cleanup.
         self.policy.exchange.clear_connection(generation);
+        self.policy
+            .announcements
+            .clear_notifications(&mut self.policy.exchange);
         self.policy.ble.clear();
         self.policy.remote_tilt = crate::remote_tilt::State::default();
         self.policy.timers.retain(|_, t| {
@@ -1186,6 +1193,9 @@ impl BackendService {
         self.diagnostics.link_lost();
         a.state = LinkState::Disconnected;
         self.policy.exchange.clear_connection(a.generation);
+        self.policy
+            .announcements
+            .clear_notifications(&mut self.policy.exchange);
         self.policy.timers.retain(|_, t| {
             matches!(
                 t.kind,

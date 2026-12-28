@@ -48,6 +48,7 @@
   const dashboard = $derived(actions.filter((action) => action.group === 'Dashboard'));
   const views = $derived(dashboard.filter((action) => action.selected !== undefined));
   const shortcuts = $derived(dashboard.filter((action) => action.selected === undefined));
+  const history = $derived(actions.filter((action) => action.group === 'Ride history'));
   const quickControls = $derived(
     ['Lighting', 'Refloat controls', 'Refloat settings']
       .map((group) => actions.filter((action) => action.group === group))
@@ -230,7 +231,7 @@
 
 {#snippet boardActions()}
   <div class="grid content-start gap-3 sm:grid-cols-2 sm:grid-rows-[auto_auto_auto_1fr] sm:gap-x-6 sm:gap-y-5">
-    <section aria-label="Dashboard" class="card sm:col-start-1 sm:row-start-1">
+    <section aria-label="Dashboard" class="card compact-actions sm:col-start-1 sm:row-start-1">
       {#if views.length}
         <div
           role="group"
@@ -243,16 +244,21 @@
         </div>
       {/if}
       {#if shortcuts.length}
-        <div class="border-t border-outline">
+        <div class="shortcuts border-t border-outline">
           {@render split(shortcuts)}
         </div>
       {/if}
+      {#each history as action (action.label)}
+        <div class="border-t border-outline">
+          {@render control(action, false)}
+        </div>
+      {/each}
     </section>
 
     {#if quickControls.length}
-      <section aria-label="Quick controls" class="card sm:col-start-1 sm:row-start-2">
+      <section aria-label="Quick controls" class="card compact-actions sm:col-start-1 sm:row-start-2">
         {#each quickControls as items (items[0].group)}
-          <div class="border-outline not-first:border-t">
+          <div class="border-outline not-first:border-t" class:lighting={items[0].group === 'Lighting'}>
             {@render split(items)}
           </div>
         {/each}
@@ -331,20 +337,45 @@
     <span class:min-w-0={!selector} class:flex-1={!selector} class="leading-tight wrap-anywhere">
       <span>{action.shortLabel ?? action.label}</span>
       {#if description}
-        <span id={detailId} class="mt-0.5 block text-xs font-normal text-muted">
+        <span id={detailId} class="mt-0.5 block text-xs font-normal text-muted" class:text-balance={!!action.badge}>
           {description}
+          {#if action.badge}<span class="sr-only">, {action.badge.label}</span>{/if}
         </span>
       {/if}
     </span>
+    {#if action.badge}
+      <span
+        aria-hidden="true"
+        class="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-on-accent-soft tabular-nums"
+      >
+        {action.badge.text}
+      </span>
+    {/if}
     {#if typeof action.checked === 'boolean'}
       <ToggleIndicator checked={action.checked} />
     {:else if !selector && action.checked !== null}
-      <Icon name="chevron-right" class="shrink-0 text-sm text-muted max-[340px]:hidden" />
+      <Icon name="chevron-right" class="action-chevron shrink-0 text-sm text-muted max-[340px]:hidden" />
     {/if}
   </PressButton>
 {/snippet}
 
 <style>
+  .compact-actions {
+    container: actions / inline-size;
+  }
+
+  @container actions (width < 21rem) {
+    [role='group'] :global(.action-icon),
+    .lighting :global(.action-icon),
+    .shortcuts :global(.action-chevron) {
+      display: none;
+    }
+    .compact-actions :global(button) {
+      padding-inline: 0.375rem;
+      gap: 0.25rem;
+    }
+  }
+
   .session-overlay {
     container: session / inline-size;
   }

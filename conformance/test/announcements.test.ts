@@ -17,7 +17,12 @@ test(
     telemetry.pin('footpadAdc2V', 2.7);
     telemetry.pin('dutyCycle', 0.78);
     const speech: { at: number; value: SpeechEffect }[] = [];
-    const target = makeDirectTarget({ telemetry, onSpeech: (value) => speech.push({ at: performance.now(), value }) });
+    const events: string[] = [];
+    const target = makeDirectTarget({
+      telemetry,
+      onAnnouncement: (body) => events.push(body),
+      onSpeech: (value) => speech.push({ at: performance.now(), value }),
+    });
     let client: ConformanceClient | undefined;
     try {
       const endpoint = await target.start();
@@ -31,6 +36,7 @@ test(
           safetyDisclaimerAccepted: true,
           announcements: {
             ...state.settings.announcements,
+            notificationsEnabled: true,
             footpadEnabled: true,
             footpadDelaySeconds: 2,
             repeatIntervalSeconds: 1,
@@ -77,6 +83,19 @@ test(
       assert.equal(combined.value.footpad, 'left');
       assert.equal(combined.value.speed, 32);
       assert.deepEqual(combined.value.load, { source: 'duty', percent: 78 });
+      assert.deepEqual(events, [
+        'Left footpad released',
+        'Left footpad released',
+        'Left footpad released · Duty cycle 78% · 32 km/h',
+      ]);
+      const entries = await client.request('announcements.history', {});
+      assert.deepEqual(
+        entries.map((entry) => entry.parts.join(' · ')),
+        [...events].reverse()
+      );
+      assert.equal(entries[0]!.kind, 'footpad');
+      assert.ok(entries.every((entry) => Number.isFinite(Date.parse(entry.firedAt))));
+      assert.equal((await client.request('state.get', {})).latestAnnouncementId, entries[0]!.id);
       telemetry.pin('footpadState', 'both');
       state = await client.request('state.get', {});
       await client.request('settings.update', {
@@ -98,6 +117,7 @@ test(
       await pause(700);
       await client.request('device.disconnect', {});
       await connect();
+      assert.deepEqual(await client.request('announcements.history', {}), []);
       const reconnected = performance.now();
       const before = speech.length;
       await pause(1000);
@@ -121,7 +141,12 @@ test(
     telemetry.pin('controllerTempC', 76);
     telemetry.pin('motorTempC', 87);
     const speech: SpeechEffect[] = [];
-    const target = makeDirectTarget({ telemetry, onSpeech: (value) => speech.push(value) });
+    const warnings: (string | null)[] = [];
+    const target = makeDirectTarget({
+      telemetry,
+      onTemperatureWarning: (body) => warnings.push(body),
+      onSpeech: (value) => speech.push(value),
+    });
     let client: ConformanceClient | undefined;
     try {
       const endpoint = await target.start();
@@ -134,6 +159,7 @@ test(
           announcements: {
             ...settings.announcements,
             batteryChargeEnabled: false,
+            notificationsEnabled: true,
             temperatureEnabled: true,
             repeatIntervalSeconds: 1,
           },
@@ -154,6 +180,7 @@ test(
           s.activeConnection.latestSample.motorTempC === 87
       );
       assert.equal(speech.length, 0);
+      assert.deepEqual(warnings, []);
       telemetry.setScene('cruise');
       const deadline = performance.now() + 10_000;
       while (!speech.length && performance.now() < deadline) await pause(25);
@@ -163,6 +190,11 @@ test(
       });
       await pause(1250);
       assert.equal(speech.length, 1);
+      assert.deepEqual(warnings, ['Motor 189°F']);
+      telemetry.setScene('idle');
+      const recovery = performance.now() + 5000;
+      while (warnings.length === 1 && performance.now() < recovery) await pause(25);
+      assert.deepEqual(warnings, ['Motor 189°F', null]);
     } finally {
       client?.close();
       await target.stop();
@@ -182,8 +214,10 @@ for (const perCell of [false, true])
       telemetry.pin('speedKph', 0);
       telemetry.pin('packVoltageV', 75);
       const speech: SpeechEffect[] = [];
+      const warnings: (string | null)[] = [];
       const target = makeDirectTarget({
         telemetry,
+        onBatteryWarning: (body) => warnings.push(body),
         refloatVersion: perCell ? '1.2.3' : '1.0.0',
         onSpeech: (value) => speech.push(value),
       });
@@ -195,7 +229,10 @@ for (const perCell of [false, true])
         assert.equal(state.settings.announcements.batteryChargeEnabled, true);
         await client.request('settings.update', {
           expectedRevision: state.settings.revision,
-          patch: { safetyDisclaimerAccepted: true },
+          patch: {
+            safetyDisclaimerAccepted: true,
+            announcements: { ...state.settings.announcements, notificationsEnabled: true },
+          },
         });
         await client.request('bluetooth.requestPermission', {});
         const connect = async () => {
@@ -273,6 +310,7 @@ for (const perCell of [false, true])
         telemetry.pin('packageState', 'running');
         telemetry.pin('rideState', 'riding');
         await waitBattery('low');
+        assert.deepEqual(warnings, ['Low battery voltage']);
         await client.waitForState((s) => s.activeConnection?.batteryWarning === 'low', { timeoutMs: 10_000 });
         telemetry.pin('packageState', 'ready');
         telemetry.pin('rideState', 'idle');
@@ -287,6 +325,7 @@ for (const perCell of [false, true])
         assert.equal(speech.length, 1, 'advance high warning requires regen');
         telemetry.pin('batteryCurrentA', -5);
         await waitBattery('overVoltage');
+        assert.deepEqual(warnings, ['Low battery voltage', null, 'High battery voltage']);
         await client.waitForState((s) => s.activeConnection?.batteryWarning === 'overVoltage');
         await pause(1200);
         assert.equal(speech.length, 2, 'battery repeats do not use routine five-second interval');

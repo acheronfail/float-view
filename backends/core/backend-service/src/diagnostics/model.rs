@@ -153,6 +153,7 @@ vocabulary!(ApiMethod {
     ApiSavedDeviceUpdate => "savedDevice.update",
     ApiSavedDeviceDelete => "savedDevice.delete",
     ApiAnnouncementsOpenVoiceSettings => "announcements.openVoiceSettings",
+    ApiAnnouncementsHistory => "announcements.history",
     ApiAnnouncementsTest => "announcements.test",
     ApiSettingsUpdate => "settings.update",
     ApiBoardProfileGet => "boardProfile.get",

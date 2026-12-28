@@ -8,6 +8,7 @@
   import { temperatureInUnits } from '$lib/features/measurements/format';
   import { activateFromPointer, activateFromKeyboardOrAssistiveClick } from '$lib/ui/activation';
   import OnOffSetting from './OnOffSetting.svelte';
+  import PressButton from '$lib/ui/PressButton.svelte';
   import SectionTitle from '$lib/ui/SectionTitle.svelte';
 
   let draft = $state<AnnouncementSettings>({ ...defaultAnnouncements });
@@ -15,6 +16,7 @@
   let saving = $state(false);
   let testing = $state(false);
   let openingVoiceSettings = $state(false);
+  const saveError = 'Couldn’t save ride alerts. Your edits are still here. Try again.';
   let message = $state('');
   type NumericField = 'speedThresholdKph' | 'loadThresholdPercent' | 'repeatIntervalSeconds' | 'footpadDelaySeconds';
   const numericFields: NumericField[] = [
@@ -29,9 +31,34 @@
   let queuedSave: { value: AnnouncementSettings; version: number } | null = null;
   let savePromise: Promise<boolean> | null = null;
   const settings = $derived(backendState.settings);
+  const notification = $derived(backendState.snapshot?.permissions.find((row) => row.permission === 'notifications'));
   const audio = $derived(backendState.snapshot?.announcementAudio);
   const imperial = $derived(settings?.unitPreferences.speed === 'imperial');
   const temperatureUnits = $derived(settings?.unitPreferences.temperature ?? 'metric');
+  const alertTypes = [
+    { field: 'speedEnabled', label: 'Speed', description: 'Get an alert above your chosen speed.' },
+    {
+      field: 'loadEnabled',
+      label: 'Load',
+      description: 'Get the highest reading above your threshold from duty cycle, motor load or battery load.',
+    },
+    {
+      field: 'footpadEnabled',
+      label: 'Footpad',
+      description: 'Get an alert when one or both sides lose contact while riding.',
+    },
+    {
+      field: 'temperatureEnabled',
+      label: 'Temperature',
+      description: 'Warn when battery cells or components get too hot while riding. Repeats at most once a minute.',
+    },
+    {
+      field: 'batteryChargeEnabled',
+      label: 'Battery voltage',
+      description:
+        'Warn when voltage approaches either limit set in Refloat while riding. Each warning repeats at most once a minute.',
+    },
+  ] as const;
   const temperatureThresholds = [
     { field: 'batteryTemperatureThresholdC', label: 'Battery cell threshold' },
     { field: 'componentTemperatureThresholdC', label: 'Controller, motor and BMS circuitry threshold' },
@@ -70,7 +97,7 @@
   const loadError = $derived(validated.loadThresholdPercent ? fieldErrors.loadThresholdPercent : '');
   const intervalError = $derived(validated.repeatIntervalSeconds ? fieldErrors.repeatIntervalSeconds : '');
   function commit(field: NumericField) {
-    validated[field] = true;
+    validated[field] = Boolean(fieldErrors[field]);
     void save();
   }
 
@@ -108,7 +135,7 @@
         const accepted = await backendState.updateSessionSettings({ announcements: next.value });
         if (!accepted) {
           queuedSave = null;
-          message = 'Could not save announcement settings. Your edits are kept; try again.';
+          message = saveError;
           return false;
         }
         if (next.version === editVersion) dirty = false;
@@ -167,19 +194,83 @@
     }}
     class="space-y-6 text-sm"
   >
-    <section aria-label="Announcement types" class="space-y-4">
-      <SectionTitle title="Announcement types" />
-      {#each [{ field: 'speedEnabled', label: 'Speed', description: 'Hear your speed above a chosen threshold.' }, { field: 'loadEnabled', label: 'Load', description: 'Hear the highest duty, motor or battery utilisation.' }, { field: 'footpadEnabled', label: 'Footpad', description: 'Hear when footpad contact is lost while riding.' }, { field: 'temperatureEnabled', label: 'Temperature', description: 'Hear when battery cells, the controller, motor or BMS circuitry get hot while riding. Alerts repeat at most once a minute.' }, { field: 'batteryChargeEnabled', label: 'Battery voltage', description: 'Hear warnings while riding as battery voltage approaches the low or high limit set in your board’s Refloat configuration. Each warning repeats at most once a minute.' }] as alert (alert.field)}
-        {@const field = alert.field as
-          | 'speedEnabled'
-          | 'loadEnabled'
-          | 'footpadEnabled'
-          | 'batteryChargeEnabled'
-          | 'temperatureEnabled'}
+    <section aria-label="Delivery" class="space-y-4">
+      <SectionTitle title="Delivery" />
+      <div>
+        <OnOffSetting
+          inline
+          label="Spoken alerts"
+          checked={draft.speechEnabled}
+          onchange={(speechEnabled) => change({ speechEnabled })}
+        />
+        <p class="mt-1 text-xs leading-5 text-muted">
+          {draft.speechEnabled && draft.volumePercent === 0
+            ? 'Muted. Turn up the volume under Speech to hear alerts.'
+            : 'Hear alerts through your device or headphones.'}
+        </p>
+      </div>
+      <div>
+        <OnOffSetting
+          inline
+          label="Notifications"
+          checked={draft.notificationsEnabled}
+          onchange={(notificationsEnabled) => change({ notificationsEnabled })}
+        />
+        <p class="mt-1 text-xs leading-5 text-muted">
+          Show ride alerts on your device. Battery and temperature warnings each update in place.
+        </p>
+        {#if draft.notificationsEnabled && notification && ((notification.status !== 'granted' && notification.status !== 'limited') || notification.alertChannelEnabled === false)}
+          <div class="mt-2 space-y-2 rounded-xl border border-outline bg-elevated p-3 text-sm">
+            <p role="status">
+              {#if notification.status === 'restricted'}
+                Your device restricts notifications.
+              {:else if notification.status === 'unavailable'}
+                Couldn’t check notification access. Check your device settings.
+              {:else if notification.status === 'notDetermined'}
+                Allow notifications to see ride alerts on this device.
+              {:else if notification.alertChannelEnabled === false}
+                Turn on Ride alerts in Float View’s notification settings.
+              {:else}
+                Notifications are blocked. Allow notifications for Float View in your device settings.
+              {/if}
+            </p>
+            {#if notification.action}
+              {@const row = notification}
+              {@const request = row.status === 'notDetermined' && row.action === 'requestPermission'}
+              <PressButton
+                class="min-h-11 touch-manipulation rounded-lg border border-outline bg-surface px-3 font-medium disabled:opacity-50"
+                disabled={saving ||
+                  backendState.status !== 'connected' ||
+                  backendState.permissionBusy ||
+                  backendState.snapshot?.permissions.some((p) => p.pending)}
+                onactivate={() => backendState.recoverPermission(request ? row : { ...row, action: 'openSettings' })}
+                >{request ? 'Request access' : 'Open settings'}</PressButton
+              >
+              {#if backendState.permissionError}<p role="alert" class="text-danger">
+                  {backendState.permissionError}
+                </p>{/if}
+            {/if}
+          </div>
+        {/if}
+      </div>
+      {#if !draft.speechEnabled && !draft.notificationsEnabled}
+        <div role="status" class="rounded-xl border border-outline bg-elevated p-3">
+          <p class="font-semibold">Log only</p>
+          <p class="mt-1 text-sm text-muted">
+            You’ll still see alerts in Live → Alert log. Speech and notifications are off.
+          </p>
+        </div>
+      {:else}
+        <p class="text-xs leading-5 text-muted">Review missed alerts in Live → Alert log.</p>
+      {/if}
+    </section>
+    <section aria-label="Alert types" class="space-y-4">
+      <SectionTitle title="Alert types" />
+      {#each alertTypes as { field, label, description } (field)}
         <div class="space-y-3 pb-4 last:pb-0">
           <div>
-            <OnOffSetting label={alert.label} checked={draft[field]} onchange={(value) => change({ [field]: value })} />
-            <p class="mt-2 text-xs leading-5 text-muted">{alert.description}</p>
+            <OnOffSetting inline {label} checked={draft[field]} onchange={(value) => change({ [field]: value })} />
+            <p class="mt-2 text-xs leading-5 text-muted">{description}</p>
           </div>
           {#if draft[field] || (field === 'speedEnabled' && dirty && validated.speedThresholdKph) || (field === 'loadEnabled' && dirty && validated.loadThresholdPercent)}
             {#if field === 'speedEnabled'}
@@ -280,7 +371,7 @@
                   onblur={() => commit('footpadDelaySeconds')}
                 />
                 <span id="announcement-footpad-description" class="text-xs text-muted">
-                  Announces footpad contact loss above {imperial ? '3 mph' : '5 km/h'}, after the selected delay.
+                  Only above {imperial ? '3 mph' : '5 km/h'}, after the selected delay.
                 </span>
               </label>
             {/if}
@@ -289,7 +380,7 @@
       {/each}
     </section>
     <section class="space-y-4">
-      <SectionTitle title="Audio & timing" />
+      <SectionTitle title="Timing" />
       <div>
         <label class="block"
           >Repeat every (seconds)
@@ -314,104 +405,111 @@
           <p id="announcement-interval-error" role="alert" class="mt-1 text-xs text-danger">{intervalError}</p>
         {/if}
       </div>
-      <label class="block"
-        >Announcement volume: {draft.volumePercent}%{draft.volumePercent === 0 ? ' (muted)' : ''}
-        <input
-          class="mt-2 w-full touch-pan-y"
-          aria-label="Announcement volume"
-          type="range"
-          min="0"
-          max="100"
-          step="1"
-          value={draft.volumePercent}
-          oninput={(e) => edit({ volumePercent: e.currentTarget.valueAsNumber })}
-          onchange={() => void save()}
-          onblur={() => void save()}
-        />
-        <span class="text-xs text-muted">
-          Relative to your {backendState.platform === 'ios' || backendState.platform === 'android'
-            ? "phone's"
-            : backendState.platform === 'macos'
-              ? "computer's"
-              : "device's"} current volume.
-        </span>
-      </label>
-      {#if backendState.platform === 'ios'}
-        <p class="text-xs text-muted">
-          Too quiet at 100%? Tap a test button below, then press your iPhone's volume buttons while the voice is
-          speaking. This adjusts the volume used by announcements and Siri, separately from music and ringer volume.
-        </p>
-      {/if}
-      {#if audio?.loweringControl === 'adjustable'}
-        <div>
-          <OnOffSetting
-            label="Lower other audio while speaking"
-            checked={draft.lowerOtherAudio}
-            onchange={(value) => change({ lowerOtherAudio: value })}
-          />
-          <p class="mt-1 text-xs text-muted">
-            Temporarily makes music and other audio quieter during announcements. Some apps may pause instead.
-          </p>
-        </div>
-      {/if}
     </section>
-    {#if backendState.platform === 'ios' || audio?.voiceSettingsAvailable || audio?.reason === 'no_offline_voice'}
-      <section class="space-y-4" aria-label="Announcement voice">
-        <SectionTitle title="Announcement voice" />
-        {#if audio?.voiceSettingsAvailable}
+    {#if draft.speechEnabled}
+      <section class="space-y-4">
+        <SectionTitle title="Speech" />
+        <label class="block"
+          >Announcement volume: {draft.volumePercent}%{draft.volumePercent === 0 ? ' (muted)' : ''}
+          <input
+            class="mt-2 w-full touch-pan-y"
+            aria-label="Announcement volume"
+            type="range"
+            min="0"
+            max="100"
+            step="1"
+            value={draft.volumePercent}
+            oninput={(e) => edit({ volumePercent: e.currentTarget.valueAsNumber })}
+            onchange={() => void save()}
+            onblur={() => void save()}
+          />
+          <span class="text-xs text-muted">
+            Relative to your {backendState.platform === 'ios' || backendState.platform === 'android'
+              ? "phone's"
+              : backendState.platform === 'macos'
+                ? "computer's"
+                : "device's"} current volume.
+          </span>
+        </label>
+        {#if backendState.platform === 'ios'}
+          <p class="text-xs text-muted">
+            Too quiet at 100%? Tap a test button below, then press your iPhone's volume buttons while the voice is
+            speaking. This adjusts the volume used by announcements and Siri, separately from music and ringer volume.
+          </p>
+        {/if}
+        {#if audio?.loweringControl === 'adjustable'}
           <div>
-            <button
-              type="button"
-              class="min-h-11 touch-manipulation rounded border border-outline px-3 py-2 disabled:opacity-50"
-              disabled={openingVoiceSettings || testing || saving}
-              onpointerdown={(e) => activateFromPointer(e, () => void openVoiceSettings())}
-              onclick={(e) => activateFromKeyboardOrAssistiveClick(e, () => void openVoiceSettings())}
-              >{openingVoiceSettings ? 'Opening…' : 'Voice settings'}</button
-            >
+            <OnOffSetting
+              label="Lower other audio while speaking"
+              checked={draft.lowerOtherAudio}
+              onchange={(value) => change({ lowerOtherAudio: value })}
+            />
             <p class="mt-1 text-xs text-muted">
-              Choose a speech engine or preferred offline English voice in your device's text-to-speech settings. Fully
-              download the voice before testing.
+              Temporarily makes music and other audio quieter during announcements. Some apps may pause instead.
             </p>
           </div>
         {/if}
-        {#if backendState.platform === 'ios'}
-          <p class="text-xs text-muted">
-            On iPhone: Settings → Accessibility → Spoken Content (Read &amp; Speak) → Voices → English. Choose a voice
-            and tap its cloud icon to download it on Wi-Fi.
-          </p>
-        {/if}
-        {#if backendState.platform !== 'ios' && !audio?.voiceSettingsAvailable && audio?.reason === 'no_offline_voice'}
-          <p class="text-xs text-muted">
-            Install an offline English voice in your device's speech settings, then return here to test it.
-          </p>
-        {/if}
+      </section>
+      {#if backendState.platform === 'ios' || audio?.voiceSettingsAvailable || audio?.reason === 'no_offline_voice'}
+        <section class="space-y-4" aria-label="Announcement voice">
+          <SectionTitle title="Announcement voice" />
+          {#if audio?.voiceSettingsAvailable}
+            <div>
+              <button
+                type="button"
+                class="min-h-11 touch-manipulation rounded border border-outline px-3 py-2 disabled:opacity-50"
+                disabled={openingVoiceSettings || testing || saving}
+                onpointerdown={(e) => activateFromPointer(e, () => void openVoiceSettings())}
+                onclick={(e) => activateFromKeyboardOrAssistiveClick(e, () => void openVoiceSettings())}
+                >{openingVoiceSettings ? 'Opening…' : 'Voice settings'}</button
+              >
+              <p class="mt-1 text-xs text-muted">
+                Choose a speech engine or preferred offline English voice in your device's text-to-speech settings.
+                Fully download the voice before testing.
+              </p>
+            </div>
+          {/if}
+          {#if backendState.platform === 'ios'}
+            <p class="text-xs text-muted">
+              On iPhone: Settings → Accessibility → Spoken Content (Read &amp; Speak) → Voices → English. Choose a voice
+              and tap its cloud icon to download it on Wi-Fi.
+            </p>
+          {/if}
+          {#if backendState.platform !== 'ios' && !audio?.voiceSettingsAvailable && audio?.reason === 'no_offline_voice'}
+            <p class="text-xs text-muted">
+              Install an offline English voice in your device's speech settings, then return here to test it.
+            </p>
+          {/if}
+        </section>
+      {/if}
+      <section class="space-y-4">
+        <SectionTitle title="Test speech" />
+        <div class="flex flex-wrap gap-2">
+          {#each ['speed', 'load', 'combined'] as name (name)}
+            {@const kind = name as 'speed' | 'load' | 'combined'}
+            <button
+              type="button"
+              class="min-h-11 touch-manipulation rounded border border-outline px-3 py-2 disabled:opacity-50"
+              disabled={testing || openingVoiceSettings}
+              onpointerdown={(e) => activateFromPointer(e, () => void test(kind))}
+              onclick={(e) => activateFromKeyboardOrAssistiveClick(e, () => void test(kind))}>Test {name}</button
+            >
+          {/each}
+        </div>
+        <p class="text-xs text-muted">
+          {audio?.status === 'ready'
+            ? 'Speech ready.'
+            : audio?.status === 'initializing'
+              ? 'Preparing speech…'
+              : audio?.reason === 'no_offline_voice'
+                ? 'No offline voice is available.'
+                : 'Speech is currently unavailable.'} Tests use your saved settings.
+        </p>
       </section>
     {/if}
-    <section class="space-y-4">
-      <SectionTitle title="Test announcements" />
-      <div class="flex flex-wrap gap-2">
-        {#each ['speed', 'load', 'combined'] as name (name)}
-          {@const kind = name as 'speed' | 'load' | 'combined'}
-          <button
-            type="button"
-            class="min-h-11 touch-manipulation rounded border border-outline px-3 py-2 disabled:opacity-50"
-            disabled={testing || openingVoiceSettings}
-            onpointerdown={(e) => activateFromPointer(e, () => void test(kind))}
-            onclick={(e) => activateFromKeyboardOrAssistiveClick(e, () => void test(kind))}>Test {name}</button
-          >
-        {/each}
-      </div>
-      <p class="text-xs text-muted">
-        {audio?.status === 'ready'
-          ? 'Speech ready.'
-          : audio?.status === 'initializing'
-            ? 'Preparing speech…'
-            : audio?.reason === 'no_offline_voice'
-              ? 'No offline voice is available.'
-              : 'Speech is currently unavailable.'} Tests use your saved settings.
-      </p>
+    <div class="space-y-2">
       <p role="status" aria-live="polite">{testing ? 'Playing test…' : saving ? 'Saving…' : message}</p>
-      {#if dirty && message.startsWith('Could not save')}
+      {#if dirty && message === saveError}
         <button
           type="button"
           class="min-h-11 touch-manipulation rounded border border-outline px-3 py-2 disabled:opacity-50"
@@ -420,6 +518,6 @@
           onclick={(e) => activateFromKeyboardOrAssistiveClick(e, () => void save())}>Retry saving</button
         >
       {/if}
-    </section>
+    </div>
   </form>
 </div>

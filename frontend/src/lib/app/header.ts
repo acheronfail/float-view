@@ -6,6 +6,7 @@ export type AppHeaderAction = {
   label: string;
   shortLabel?: string;
   detail?: string;
+  badge?: { text: string; label: string };
   group?: string;
   unavailableReason?: string;
   icon?: IconName;
@@ -43,6 +44,7 @@ export type AppHeaderConfig = AppHeaderPatch & {
 };
 
 export type AppHeaderContext = {
+  readonly menuOpen: boolean;
   set(owner: string, patch: AppHeaderPatch): void;
   clear(owner: string): void;
   openMenu(): void;

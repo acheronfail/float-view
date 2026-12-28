@@ -1053,3 +1053,323 @@ fn flywheel_connection_invalidation_requires_new_telemetry() {
     sample.package_mode = Some(PackageMode::Normal);
     assert!(spoken(&observe(&mut t, &sample, 10_100)).is_some());
 }
+
+#[test]
+fn ride_notifications_combine_muted_events_and_follow_cooldown() {
+    let (mut t, mut sample) = footpads(1);
+    sample.speed_kph = Some(32.);
+    sample.duty_cycle = Some(0.8);
+    sample.footpad_state = Some(float_view_application_runtime::telemetry::FootpadState::Right);
+    let settings = &mut t.service.policy.settings.announcements;
+    settings.speed_enabled = true;
+    settings.load_enabled = true;
+    settings.volume_percent = 0;
+    let event = |effects: Vec<Effect>| {
+        effects.into_iter().find_map(|e| match e {
+            Effect::RideAnnouncement { body } => Some(body),
+            _ => None,
+        })
+    };
+    assert_eq!(event(observe(&mut t, &sample, 100)), None);
+    t.service
+        .policy
+        .settings
+        .announcements
+        .notifications_enabled = true;
+    for now in [1100, 2100, 3100, 4100] {
+        assert_eq!(event(observe(&mut t, &sample, now)), None);
+    }
+    assert_eq!(
+        event(observe(&mut t, &sample, 5100)).as_deref(),
+        Some("Left footpad released · Duty cycle 80% · 32 km/h")
+    );
+    assert_eq!(event(observe(&mut t, &sample, 5200)), None);
+}
+
+fn warning_updates(effects: Vec<Effect>) -> Vec<(&'static str, Option<String>)> {
+    effects
+        .into_iter()
+        .filter_map(|effect| match effect {
+            Effect::BatteryWarning { body } => Some(("battery", body)),
+            Effect::TemperatureWarning { body } => Some(("temperature", body)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn simultaneous_warnings() -> (Test, NormalizedSample) {
+    use float_view_application_runtime::telemetry::PackageState;
+    let (mut t, mut sample) = battery_board();
+    let settings = &mut t.service.policy.settings.announcements;
+    settings.notifications_enabled = true;
+    settings.temperature_enabled = true;
+    settings.volume_percent = 0;
+    settings.repeat_interval_seconds = 1;
+    sample.motor_temp_c = Some(83.);
+    sample.ride_state = RideState::Idle;
+    sample.package_state = Some(PackageState::Ready);
+    assert!(warning_updates(observe(&mut t, &sample, 100)).is_empty());
+    sample.ride_state = RideState::Riding;
+    sample.package_state = Some(PackageState::Running);
+    assert_eq!(
+        warning_updates(observe(&mut t, &sample, 200)),
+        [("battery", Some("Low battery voltage".into()))]
+    );
+    assert_eq!(
+        warning_updates(observe(&mut t, &sample, 1200)),
+        [("temperature", Some("Motor 83°C".into()))]
+    );
+    (t, sample)
+}
+
+#[test]
+fn ride_notifications_clear_voltage_without_reposting_temperature() {
+    let (mut t, mut sample) = simultaneous_warnings();
+    sample.motor_temp_c = Some(84.);
+    assert!(warning_updates(observe(&mut t, &sample, 2200)).is_empty());
+    sample.pack_voltage_v = Some(55.);
+    for now in [2300, 3300] {
+        assert!(warning_updates(observe(&mut t, &sample, now)).is_empty());
+    }
+    assert_eq!(
+        warning_updates(observe(&mut t, &sample, 4300)),
+        [("battery", None)]
+    );
+    sample.motor_temp_c = Some(75.);
+    assert_eq!(
+        warning_updates(observe(&mut t, &sample, 4400)),
+        [("temperature", None)]
+    );
+    assert!(warning_updates(observe(&mut t, &sample, 4500)).is_empty());
+    let messages: Vec<_> = t
+        .service
+        .policy
+        .announcement_history()
+        .map(|e| e.parts.join(" · "))
+        .collect();
+    assert_eq!(messages, ["Motor 83°C", "Low battery voltage"]);
+}
+
+#[test]
+fn temperature_repeats_and_recovers_without_reposting_voltage() {
+    let (mut t, mut sample) = simultaneous_warnings();
+    sample.motor_temp_c = Some(84.);
+    for now in (2200..61200).step_by(1000) {
+        assert!(warning_updates(observe(&mut t, &sample, now)).is_empty());
+    }
+    assert_eq!(
+        warning_updates(observe(&mut t, &sample, 61200)),
+        [("temperature", Some("Motor 84°C".into()))]
+    );
+    sample.motor_temp_c = Some(70.);
+    assert_eq!(
+        warning_updates(observe(&mut t, &sample, 61300)),
+        [("temperature", None)]
+    );
+    t.service.disconnect("explicit_disconnect").unwrap();
+    assert_eq!(warning_updates(t.service.drain_os().effects), [("battery", None)]);
+}
+
+#[test]
+fn ride_notifications_clear_on_disable_staleness_and_disconnect() {
+    for reason in ["disable", "stale", "disconnect"] {
+        let (mut t, _) = simultaneous_warnings();
+        match reason {
+            "disable" => {
+                t.service
+                    .policy
+                    .settings
+                    .announcements
+                    .notifications_enabled = false
+            }
+            "stale" => t.service.policy.exchange.now = 3200,
+            _ => t.service.disconnect("explicit_disconnect").unwrap(),
+        }
+        if reason != "disconnect" {
+            t.service.step_announcements().unwrap();
+        }
+        assert_eq!(
+            warning_updates(t.service.drain_os().effects),
+            [("battery", None), ("temperature", None)],
+            "{reason}"
+        );
+    }
+}
+
+#[test]
+fn ride_notifications_request_access_only_on_opt_in_and_skip_previews() {
+    let mut t = Test::new();
+    t.drain();
+    t.service.policy.announcements.audio.status = Readiness::Ready;
+    t.service.test_announcement(7, TestKind::Combined).unwrap();
+    let effects = t.service.drain_os().effects;
+    let preview = spoken(&effects).unwrap().id;
+    for (enabled, request) in [(true, true), (true, false), (false, false), (true, true)] {
+        let mut settings = t.service.policy.settings.announcements.clone();
+        settings.notifications_enabled = enabled;
+        t.service
+            .dispatch(
+                7,
+                crate::operations::Operation::UpdateSettings {
+                    revision: t.service.policy.settings.revision,
+                    patch_json: serde_json::json!({"announcements":settings}).to_string(),
+                },
+            )
+            .unwrap();
+        let effects = t.service.drain_os().effects;
+        assert_eq!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::RequestAnnouncementAccess)),
+            request
+        );
+        assert!(
+            !effects
+                .iter()
+                .any(|e| matches!(e, Effect::CancelSpeech { .. }))
+        );
+    }
+    t.service.complete_speech(preview, Outcome::Finished);
+    t.service.test_announcement(7, TestKind::Speed).unwrap();
+    let effects = t.service.drain_os().effects;
+    assert!(spoken(&effects).is_some());
+    assert!(!effects.iter().any(|e| matches!(
+        e,
+        Effect::RideAnnouncement { .. } | Effect::BatteryWarning { .. } | Effect::TemperatureWarning { .. }
+    )));
+}
+
+#[test]
+fn announcement_history_bounds_muted_attempts_and_preserves_original_units() {
+    let (mut t, mut sample) = footpads(1);
+    let settings = &mut t.service.policy.settings.announcements;
+    settings.footpad_enabled = false;
+    settings.speed_enabled = true;
+    settings.volume_percent = 0;
+    settings.repeat_interval_seconds = 1;
+    sample.speed_kph = Some(32.);
+    for i in 0..101 {
+        if i == 100 {
+            t.service.policy.settings.unit_preferences.speed = UnitPreference::Imperial;
+        }
+        observe(&mut t, &sample, 100 + 1000 * i);
+        observe(&mut t, &sample, 200 + 1000 * i);
+    }
+    let entries: Vec<_> = t.service.policy.announcement_history().collect();
+    assert_eq!(entries.len(), 100);
+    assert_eq!(entries[0].id, 101);
+    assert_eq!(entries[0].parts.join(" · "), "20 mph");
+    assert_eq!(entries[1].parts.join(" · "), "32 km/h");
+    assert_eq!(entries[99].id, 2);
+    t.service.disconnect("explicit_disconnect").unwrap();
+    t.activate(false);
+    assert_eq!(t.service.policy.announcement_history().count(), 0);
+}
+
+#[test]
+fn announcement_history_follows_saved_ride_across_pause_but_not_a_new_ride() {
+    let mut t = Test::new();
+    t.activate(true);
+    t.service.policy.settings.announcements.speed_enabled = true;
+    let mut sample = samples::sample(1, 100);
+    sample.speed_kph = Some(32.);
+    observe(&mut t, &sample, 100);
+    let session = t.service.policy.ride.as_ref().unwrap().session_id.clone();
+    t.service.disconnect("explicit_disconnect").unwrap();
+    assert_eq!(t.service.policy.announcement_history().count(), 0);
+    t.activate(true);
+    assert_eq!(t.service.policy.ride.as_ref().unwrap().session_id, session);
+    assert_eq!(t.service.policy.announcement_history().count(), 1);
+    t.service.disconnect("explicit_disconnect").unwrap();
+    t.service.end_ride(&session).unwrap();
+    t.activate(true);
+    assert_eq!(t.service.policy.announcement_history().count(), 0);
+}
+
+#[test]
+fn announcement_history_includes_speech_when_audio_recovers_during_a_muted_temperature_gap() {
+    let (mut t, mut sample) = footpads(1);
+    let settings = &mut t.service.policy.settings.announcements;
+    settings.temperature_enabled = true;
+    settings.repeat_interval_seconds = 1;
+    sample.ride_state = RideState::Riding;
+    sample.motor_temp_c = Some(82.);
+    t.service.policy.announcements.audio.status = Readiness::Unavailable;
+    observe(&mut t, &sample, 100);
+    observe(&mut t, &sample, 1100);
+    assert_eq!(t.service.policy.announcement_history().count(), 1);
+    t.service.policy.announcements.audio.status = Readiness::Ready;
+    sample.motor_temp_c = Some(85.);
+    assert!(spoken(&observe(&mut t, &sample, 2100)).is_some());
+    let entries: Vec<_> = t.service.policy.announcement_history().collect();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].parts.join(" · "), "Motor 85°C");
+}
+
+#[test]
+fn announcement_history_survives_guest_transport_reconnect() {
+    let (mut t, _, _) = playing(true, true);
+    let generation = t.service.policy.active.as_ref().unwrap().generation;
+    t.fact(
+        Fact::Link {
+            generation,
+            state: LinkState::Disconnected,
+        },
+        200,
+    )
+    .unwrap();
+    let timer = *t
+        .service
+        .policy
+        .timers
+        .iter()
+        .find(|(_, t)| t.kind == Timer::Reconnect)
+        .unwrap()
+        .0;
+    t.fact(Fact::Timer { id: timer }, 1200).unwrap();
+    let next = t.service.policy.active.as_ref().unwrap().generation;
+    assert_ne!(next, generation);
+    t.fact(
+        Fact::Link {
+            generation: next,
+            state: LinkState::Ready,
+        },
+        1201,
+    )
+    .unwrap();
+    t.identify();
+    let entries: Vec<_> = t.service.policy.announcement_history().collect();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].parts.join(" · "), "Duty cycle 80% · 32 km/h");
+}
+
+#[test]
+fn ride_alert_delivery_modes_share_the_same_log() {
+    for speech in [true, false] {
+        for notify in [true, false] {
+            let (mut t, mut sample) = footpads(1);
+            sample.speed_kph = Some(32.);
+            let settings = &mut t.service.policy.settings.announcements;
+            settings.footpad_enabled = false;
+            settings.speed_enabled = true;
+            settings.speech_enabled = speech;
+            settings.notifications_enabled = notify;
+            settings.volume_percent = 72;
+            let effects = observe(&mut t, &sample, 100);
+            assert_eq!(spoken(&effects).is_some(), speech);
+            assert_eq!(
+                effects.iter().any(|e| matches!(e, Effect::RideAnnouncement { .. })),
+                notify
+            );
+            let entries: Vec<_> = t.service.policy.announcement_history().collect();
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].parts, ["32 km/h"]);
+            if !speech {
+                assert!(matches!(
+                    t.service.test_announcement(7, TestKind::Combined),
+                    Err(Failure::InvalidState)
+                ));
+            }
+        }
+    }
+}

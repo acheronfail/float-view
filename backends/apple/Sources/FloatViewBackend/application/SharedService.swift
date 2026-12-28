@@ -40,6 +40,9 @@ public final class SharedService: @unchecked Sendable {
   private var themeHandler: (@Sendable (ThemePreference) -> Void)?
   private var liveActivityHandler: (@Sendable (LiveActivityState?) -> Void)?
   private let speech = SpeechAdapter()
+  private let notifications = AnnouncementNotifications()
+  private var notificationAccess = "unknown"
+  private var notificationRead: UInt64 = 0
   private var stopped = false
   private var bluetoothPermissionCompletion: (UInt64, UInt64)?
 
@@ -73,6 +76,8 @@ public final class SharedService: @unchecked Sendable {
       themeHandler = theme
       liveActivityHandler = liveActivity
       guard poll == nil else { return }
+      notifications.start()
+      refreshNotificationAccess()
       try exchange(["command": "drain"])
       location.refreshAuthorization { [weak self] in self?.enqueue { $0.capabilities() } }
       capabilities()
@@ -213,6 +218,7 @@ public final class SharedService: @unchecked Sendable {
 
   private func tick() {
     guard !stopped else { return }
+    notifications.expireEvent()
     if let generation = callbackLock.withLock({ let value = overflow; overflow = nil; return value }),
        generation
          .lifetime == lifetime
@@ -228,6 +234,7 @@ public final class SharedService: @unchecked Sendable {
     if let foreground = cleanup.0 {
       fact(["fact": "foreground", "foreground": foreground])
       if foreground {
+        refreshNotificationAccess()
         speech.refresh()
         location.refreshAuthorization { [weak self] in self?.enqueue { $0.capabilities() } }
       }
@@ -372,6 +379,16 @@ public final class SharedService: @unchecked Sendable {
       )
     case "open_voice_settings":
       fact(["fact": "voice_settings_opened", "id": id, "success": false])
+    case "request_announcement_access":
+      if notificationAccess == "notDetermined" || notificationAccess == "unknown" {
+        notifications.requestAccess { [weak self] _ in self?.enqueue { $0.refreshNotificationAccess() } }
+      }
+    case "ride_announcement":
+      if let body = value["body"] as? String { notifications.show(.event, body: body) }
+    case "battery_warning":
+      notifications.show(.battery, body: value["body"] as? String)
+    case "temperature_warning":
+      notifications.show(.temperature, body: value["body"] as? String)
     case "refresh_speech": speech.refresh()
     case "cancel_speech": speech.cancel(id)
     case "speak":
@@ -420,6 +437,11 @@ public final class SharedService: @unchecked Sendable {
       }
       if action == "openSettings" {
         openPermissionSettings(permission, completion: complete)
+      } else if permission == "notifications" {
+        notifications.requestAccess { [weak self] success in
+          self?.enqueue { $0.refreshNotificationAccess() }
+          complete(success)
+        }
       } else if permission == "location" {
         location.recoverAuthorization(complete)
       } else if permission == "bluetooth" {
@@ -468,6 +490,18 @@ public final class SharedService: @unchecked Sendable {
     }
   }
 
+  private func refreshNotificationAccess() {
+    notificationRead &+= 1
+    let read = notificationRead
+    notifications.readAccess { [weak self] access in
+      self?.enqueue { service in
+        guard read == service.notificationRead, service.notificationAccess != access else { return }
+        service.notificationAccess = access
+        service.permissionFacts()
+      }
+    }
+  }
+
   private func permissionFacts() {
     let state = bluetooth.currentState()
     let access = location.access()
@@ -494,7 +528,7 @@ public final class SharedService: @unchecked Sendable {
       "accuracy": access.accuracy, "scope": access.scope, "location_services": access.services as Any? ?? NSNull(),
       "bluetooth_service": service as Any? ?? NSNull(), "bluetooth_supported": supported as Any? ?? NSNull(),
       "background_option_label": NSNull(),
-      "notifications": NSNull(), "live_updates": NSNull(),
+      "notifications": grant(notificationAccess, notificationAccess == "notDetermined"), "live_updates": NSNull(),
     ]])
     if let (id, deadline) = bluetoothPermissionCompletion {
       let expired = UInt64(ProcessInfo.processInfo.systemUptime * 1000) >= deadline
@@ -509,6 +543,7 @@ public final class SharedService: @unchecked Sendable {
     speech.close()
     let stop = { [self] in
       guard !stopped else { return }
+      notifications.clear()
       poll?.cancel(); poll = nil
       timers.removeAll()
       location.stopUpdates()

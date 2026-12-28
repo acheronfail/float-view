@@ -37,7 +37,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await modal.waitFor();
       await page.screenshot({ path: `/tmp/float-view-safety-${name}.png` });
       assert.equal(await page.locator('main').evaluate((node) => node instanceof HTMLElement && node.inert), true);
-      assert.equal(await page.getByRole('heading', { name: 'Ride announcements' }).count(), 0);
+      assert.equal(await page.getByRole('heading', { name: 'Ride alerts' }).count(), 0);
       await page.keyboard.press('Escape');
       await page.evaluate(() => window.dispatchEvent(new Event('floatview:back', { cancelable: true })));
       await page.mouse.click(3, 3);

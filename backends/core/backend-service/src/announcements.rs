@@ -1,4 +1,4 @@
-//! One bounded speech slot and monotonic cooldowns, independent of views.
+//! Automatic ride announcements, history and one bounded speech slot, independent of views.
 use crate::{
     BackendService, Dispatch,
     facts::Completion,
@@ -14,6 +14,7 @@ use float_view_product_store::{AnnouncementSettings, UnitPreference};
 use serde::{Deserialize, Serialize};
 
 mod battery;
+mod notifications;
 
 const SPEECH_TIMEOUT_MS: u64 = 10_000;
 
@@ -155,14 +156,24 @@ pub(crate) struct State {
     pub last_published_battery_warning: Option<Battery>,
     last_attempt: Option<u64>,
     last_temperature_at: Option<u64>,
+    last_temperature_alert: Option<u64>,
+    pub(crate) sequence: u64,
+    history: std::collections::VecDeque<crate::facts::AnnouncementEntry>,
+    history_session: Option<String>,
     active: Option<Active>,
     observation: Option<Observation>,
     flywheel: bool,
     released_at: [Option<u64>; 2],
     battery: battery::State,
     visual_battery: battery::VisualState,
+    warning: notifications::Warning,
 }
 impl State {
+    fn can_speak(&self, settings: &AnnouncementSettings) -> bool {
+        settings.speech_enabled
+            && settings.volume_percent > 0
+            && self.audio.status == Readiness::Ready
+    }
     fn temperature_ready(&self, now: u64, repeat_seconds: u64) -> bool {
         self.last_temperature_at
             .is_none_or(|last| now.saturating_sub(last) >= repeat_seconds.max(60) * 1000)
@@ -171,6 +182,7 @@ impl State {
         self.released_at = [None; 2];
     }
     pub(crate) fn invalidate(&mut self) {
+        self.history.clear();
         self.observation = None;
         self.flywheel = false;
         self.reset_footpads();
@@ -397,13 +409,8 @@ impl BackendService {
                 },
                 battery,
                 temperatures: ride.temperatures,
-                load: ride.load.map(|w| SpokenLoad {
-                    source: w.source,
-                    percent: (w.fraction * 100.).round() as u64,
-                }),
-                speed: ride
-                    .speed
-                    .map(|v| (v * if imperial { 0.621371192237334 } else { 1. }).round() as u64),
+                load: ride.load.map(rounded_load),
+                speed: ride.speed.map(|v| rounded_speed(v, imperial)),
                 imperial,
                 volume: settings.volume_percent,
                 lower_other_audio: settings.lower_other_audio,
@@ -427,6 +434,9 @@ impl BackendService {
         kind: TestKind,
     ) -> Result<Dispatch, Failure> {
         self.step_announcements()?;
+        if !self.policy.settings.announcements.speech_enabled {
+            return Err(Failure::InvalidState);
+        }
         // Manual previews wait only for the speech slot, not the automatic repeat interval.
         if self.policy.announcements.active.is_some() {
             return Err(Failure::InvalidState);
@@ -571,7 +581,7 @@ impl BackendService {
         let footpad = self.qualified_footpad();
         let temperatures = self.qualified_temperatures(generation);
         let temperature_qualified = temperatures.is_some();
-        let temperatures = temperatures.filter(|_| {
+        let temperatures_due = temperatures.as_ref().filter(|_| {
             self.policy.announcements.temperature_ready(
                 now,
                 self.policy.settings.announcements.repeat_interval_seconds,
@@ -591,30 +601,45 @@ impl BackendService {
         } else {
             None
         };
-        if let Some(battery) = battery.filter(|_| self.policy.announcements.active.is_none()) {
+        let battery = battery.filter(|_| self.policy.announcements.active.is_none());
+        let ordinary_due =
+            battery.is_none() && self.speech_ready() && self.policy.announcements.active.is_none();
+        self.publish_announcements(
+            generation,
+            battery,
+            temperatures.as_ref(),
+            ordinary_due && temperatures_due.is_some(),
+            (ordinary_due && (footpad.is_some() || winner.is_some() || speed.is_some()))
+                .then_some((footpad, winner, speed)),
+        );
+        if let Some(battery) = battery {
             self.policy.announcements.battery.attempted(battery, now);
             self.policy.announcements.last_attempt = Some(now);
-            if self.policy.settings.announcements.volume_percent > 0
-                && self.policy.announcements.audio.status == Readiness::Ready
+            if self
+                .policy
+                .announcements
+                .can_speak(&self.policy.settings.announcements)
                 && let Ok(id) = self.policy.exchange.id()
             {
                 let _ =
                     self.emit_speech(id, RideSpeech::default(), generation, false, Some(battery));
             }
         }
-        if (temperatures.is_some() || footpad.is_some() || winner.is_some() || speed.is_some())
+        if (temperatures_due.is_some() || footpad.is_some() || winner.is_some() || speed.is_some())
             && self.speech_ready()
         {
             self.policy.announcements.last_attempt = Some(now);
             if self.policy.announcements.active.is_none()
-                && self.policy.settings.announcements.volume_percent > 0
-                && self.policy.announcements.audio.status == Readiness::Ready
+                && self
+                    .policy
+                    .announcements
+                    .can_speak(&self.policy.settings.announcements)
                 && let Ok(id) = self.policy.exchange.id()
             {
                 let ride = RideSpeech {
                     load: winner,
                     speed,
-                    temperatures,
+                    temperatures: temperatures_due.cloned(),
                 };
                 let _ = self.emit_speech(id, ride, generation, false, None);
             }
@@ -647,6 +672,17 @@ impl BackendService {
             _ => {}
         }
     }
+}
+
+fn rounded_load(w: Winner) -> SpokenLoad {
+    SpokenLoad {
+        source: w.source,
+        percent: (w.fraction * 100.).round() as u64,
+    }
+}
+
+fn rounded_speed(v: f64, imperial: bool) -> u64 {
+    (v * if imperial { 0.621371192237334 } else { 1. }).round() as u64
 }
 
 fn spoken_temperatures(

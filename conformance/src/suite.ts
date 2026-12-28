@@ -2817,6 +2817,10 @@ async function exerciseBatteryPresets(client: ConformanceClient, id: string) {
 
 async function exerciseAnnouncements(client: ConformanceClient, initial: AppState) {
   const original = initial.settings.announcements;
+  assert.equal(original.speechEnabled, true);
+  assert.equal(initial.latestAnnouncementId, null);
+  assert.deepEqual(await client.request('announcements.history', {}), []);
+  await expectError(client.request('announcements.history', { limit: 1 } as never), 'invalid_request');
   await expectError(client.request('announcements.openVoiceSettings', { uri: 'other' } as never), 'invalid_request');
   if (!initial.announcementAudio.voiceSettingsAvailable)
     await expectError(client.request('announcements.openVoiceSettings', {}), 'unavailable');
@@ -2827,6 +2831,7 @@ async function exerciseAnnouncements(client: ConformanceClient, initial: AppStat
         ...original,
         speedEnabled: true,
         loadEnabled: true,
+        notificationsEnabled: true,
         batteryChargeEnabled: false,
         footpadEnabled: true,
         footpadDelaySeconds: 3,
@@ -2839,12 +2844,31 @@ async function exerciseAnnouncements(client: ConformanceClient, initial: AppStat
   });
   assert.equal(updated.announcements.speedEnabled, true);
   assert.equal(updated.announcements.loadEnabled, true);
+  assert.equal(updated.announcements.notificationsEnabled, true);
   assert.equal(updated.announcements.batteryChargeEnabled, false);
   assert.equal(updated.announcements.footpadEnabled, true);
   assert.equal(updated.announcements.footpadDelaySeconds, 3);
   assert.equal(updated.announcements.temperatureEnabled, true);
   assert.equal(updated.announcements.batteryTemperatureThresholdC, 30);
   assert.equal(updated.announcements.componentTemperatureThresholdC, 100);
+  for (const speechEnabled of [undefined, null, 1, 'true']) {
+    await expectError(
+      client.request('settings.update', {
+        expectedRevision: updated.revision,
+        patch: { announcements: { ...updated.announcements, speechEnabled } as never },
+      }),
+      'invalid_request'
+    );
+  }
+  for (const notificationsEnabled of [undefined, null, 1, 'true']) {
+    await expectError(
+      client.request('settings.update', {
+        expectedRevision: updated.revision,
+        patch: { announcements: { ...updated.announcements, notificationsEnabled } as never },
+      }),
+      'invalid_request'
+    );
+  }
   for (const thresholds of [
     { batteryTemperatureThresholdC: 29 },
     { batteryTemperatureThresholdC: 61 },
@@ -2863,6 +2887,7 @@ async function exerciseAnnouncements(client: ConformanceClient, initial: AppStat
   assert.deepEqual(await client.request('announcements.test', { kind: 'combined' }), { outcome: 'finished' });
   assert.deepEqual(await client.request('announcements.test', { kind: 'speed' }), { outcome: 'finished' });
   assert.deepEqual(await client.request('announcements.test', { kind: 'load' }), { outcome: 'finished' });
+  assert.deepEqual(await client.request('announcements.history', {}), []);
   await expectError(client.request('announcements.test', { kind: 'arbitrary' } as never), 'invalid_request');
   await expectError(
     client.request('settings.update', {
@@ -2893,7 +2918,14 @@ async function exerciseAnnouncements(client: ConformanceClient, initial: AppStat
     );
   }
   assert.equal((await client.request('state.get', {})).settings.revision, updated.revision);
-  await client.request('settings.update', { expectedRevision: updated.revision, patch: { announcements: original } });
+  const quiet = await client.request('settings.update', {
+    expectedRevision: updated.revision,
+    patch: { announcements: { ...updated.announcements, speechEnabled: false, volumePercent: 72 } },
+  });
+  assert.equal(quiet.announcements.speechEnabled, false);
+  assert.equal(quiet.announcements.volumePercent, 72);
+  await expectError(client.request('announcements.test', { kind: 'combined' }), 'invalid_state');
+  await client.request('settings.update', { expectedRevision: quiet.revision, patch: { announcements: original } });
 }
 
 /** Ride ownership crosses connection and disposable frontend lifetimes. */
@@ -3054,6 +3086,7 @@ export async function runAnnouncementsConformance(target: Target) {
     const endpoint = await target.start();
     client = await ConformanceClient.open(endpoint.url, endpoint.origin);
     const initial = await client.request('state.get', {});
+    assert.equal(initial.settings.announcements.notificationsEnabled, false);
     assert.equal(initial.settings.announcements.batteryChargeEnabled, true);
     assert.equal(initial.settings.announcements.footpadEnabled, false);
     assert.equal(initial.settings.announcements.footpadDelaySeconds, 1);

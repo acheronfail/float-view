@@ -46,6 +46,7 @@ pub enum Operation {
     EndRide {
         session_id: String,
     },
+    AnnouncementHistory,
     OpenVoiceSettings,
     TestAnnouncement {
         kind: crate::announcements::TestKind,

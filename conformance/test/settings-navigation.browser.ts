@@ -71,7 +71,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       for (const title of [
         'Units',
         'Ride recording',
-        'Ride announcements',
+        'Ride alerts',
         'Connection & permissions',
         'Data & backups',
         'Help & diagnostics',
@@ -201,14 +201,14 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await speed.waitFor();
       await screenshot('settings-announcements');
       await page.setViewportSize({ width: 390, height: 568 });
-      const audioHeading = page.getByRole('heading', { name: 'Audio & timing', exact: true });
-      await audioHeading.evaluate((heading) => {
+      const timingHeading = page.getByRole('heading', { name: 'Timing', exact: true });
+      await timingHeading.evaluate((heading) => {
         const top = parseFloat(getComputedStyle(heading).top);
         window.scrollTo({ top: window.scrollY + heading.getBoundingClientRect().top - top + 4, behavior: 'instant' });
       });
-      await screenshot('settings-announcements-audio-sticky');
+      await screenshot('settings-announcements-timing-sticky');
       await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
-      const sticky = await audioHeading.evaluate((heading) => ({
+      const sticky = await timingHeading.evaluate((heading) => ({
         top: heading.getBoundingClientRect().top,
         expected: parseFloat(getComputedStyle(heading).top),
         width: heading.getBoundingClientRect().width,
@@ -216,7 +216,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       }));
       assert.ok(
         Math.abs(sticky.top - sticky.expected) < 2,
-        `audio heading sticks below the page header: ${JSON.stringify(sticky)}`
+        `timing heading sticks below the page header: ${JSON.stringify(sticky)}`
       );
       assert.ok(Math.abs(sticky.width - sticky.contentWidth) < 2, 'heading spans the content without card insets');
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -262,7 +262,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
             '': 'Settings',
             '/units': 'Units',
             '/recording': 'Ride recording',
-            '/announcements': 'Ride announcements',
+            '/announcements': 'Ride alerts',
             '/connection': 'Connection & permissions',
             '/data': 'Data & backups',
             '/help': 'Help & diagnostics',

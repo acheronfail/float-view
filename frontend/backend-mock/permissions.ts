@@ -62,7 +62,7 @@ export function permissionInventory(
         notifications,
         ...(platform === 'android36' ? [liveUpdates] : []),
       ]
-    : [bluetooth, location];
+    : [bluetooth, location, notifications];
 }
 
 export function locationSummary(rows: PermissionRow[], enabled: boolean): LocationState {

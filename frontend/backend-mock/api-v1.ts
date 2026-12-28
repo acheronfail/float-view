@@ -627,6 +627,7 @@ export class MockBackend {
   private readonly tunes = new Map<string, RefloatTune>();
   private state: AppState = {
     speedCalibration: { ...emptySpeedCalibration, currentDiameterMm: 280 },
+    latestAnnouncementId: null,
     announcementAudio: { status: 'ready', reason: null, loweringControl: 'adjustable', voiceSettingsAvailable: false },
     revision: 0,
     bluetooth: {
@@ -881,7 +882,9 @@ export class MockBackend {
         if (this.state.permissions.some((row) => row.pending))
           return failure(id, 'conflict', 'Permission presentation is pending');
         const row = this.state.permissions.find((row) => row.permission === params.permission);
-        if (!row || row.action !== params.action)
+        const deniedNotificationSettings =
+          row?.permission === 'notifications' && row.status === 'denied' && params.action === 'openSettings';
+        if (!row || (row.action !== params.action && !deniedNotificationSettings))
           return failure(id, 'invalid_state', 'Permission action changed. Refresh and try again.');
         // Presentation never invents an OS grant. Tests explicitly supply later observations.
         return success(id, this.state.permissions);
@@ -1576,9 +1579,14 @@ export class MockBackend {
           ? success(id, { accepted: true })
           : failure(id, 'unavailable', 'System voice settings are unavailable');
       }
+      case 'announcements.history':
+        if (Object.keys(params).length) return failure(id, 'invalid_request', 'Unexpected parameters');
+        return success(id, []);
       case 'announcements.test': {
         if (Object.keys(params).length !== 1 || !['speed', 'load', 'combined'].includes(String(params.kind)))
           return failure(id, 'invalid_request', 'Invalid test');
+        if (!this.state.settings.announcements.speechEnabled)
+          return failure(id, 'invalid_state', 'Spoken alerts are off');
         return success(id, {
           outcome:
             this.state.settings.announcements.volumePercent === 0 || this.state.announcementAudio.status === 'ready'
@@ -1629,6 +1637,8 @@ export class MockBackend {
             Object.keys(a).length !== Object.keys(defaultAnnouncements).length ||
             typeof a.speedEnabled !== 'boolean' ||
             typeof a.loadEnabled !== 'boolean' ||
+            typeof a.speechEnabled !== 'boolean' ||
+            typeof a.notificationsEnabled !== 'boolean' ||
             typeof a.batteryChargeEnabled !== 'boolean' ||
             typeof a.temperatureEnabled !== 'boolean' ||
             Object.entries(announcementTemperatureRanges).some(([key, { min, max }]) => {

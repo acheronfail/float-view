@@ -11,6 +11,8 @@ export function validatePermissions(value: unknown): asserts value is Permission
       typeof row !== 'object' ||
       !['bluetooth', 'location', 'backgroundLocation', 'notifications', 'liveUpdates'].includes(row.permission) ||
       ids.has(row.permission) ||
+      (row.alertChannelEnabled !== undefined &&
+        (row.permission !== 'notifications' || typeof row.alertChannelEnabled !== 'boolean')) ||
       !['notDetermined', 'granted', 'limited', 'denied', 'restricted', 'unavailable'].includes(row.status) ||
       ![null, 'requestPermission', 'openSettings'].includes(row.action) ||
       ![

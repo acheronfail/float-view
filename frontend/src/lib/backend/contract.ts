@@ -234,6 +234,8 @@ export interface DriveLoad {
 export interface AnnouncementSettings {
   speedEnabled: boolean;
   loadEnabled: boolean;
+  speechEnabled: boolean;
+  notificationsEnabled: boolean;
   batteryChargeEnabled: boolean;
   temperatureEnabled: boolean;
   batteryTemperatureThresholdC: number;
@@ -253,6 +255,8 @@ export const announcementTemperatureRanges = {
 export const defaultAnnouncements: AnnouncementSettings = {
   speedEnabled: false,
   loadEnabled: false,
+  speechEnabled: true,
+  notificationsEnabled: false,
   batteryChargeEnabled: true,
   temperatureEnabled: false,
   batteryTemperatureThresholdC: 45,
@@ -265,6 +269,13 @@ export const defaultAnnouncements: AnnouncementSettings = {
   volumePercent: 100,
   lowerOtherAudio: true,
 };
+export interface AnnouncementEntry {
+  id: number;
+  firedAt: string;
+  kind: 'speed' | 'load' | 'footpad' | 'temperature' | 'battery';
+  parts: string[];
+}
+
 export interface AnnouncementAudio {
   status: 'initializing' | 'ready' | 'unavailable';
   reason: 'no_offline_voice' | 'engine_unavailable' | 'audio_unavailable' | null;
@@ -841,7 +852,7 @@ export type LocationAuthorizationStatus =
 
 export type LocationPermissionAction = 'requestPermission' | 'openSettings' | null;
 
-/** Complete native inventory, at most three unique rows. Labels are frontend-owned. */
+/** Complete native inventory, at most five unique rows. Labels are frontend-owned. */
 export type PermissionId = 'bluetooth' | 'location' | 'backgroundLocation' | 'notifications' | 'liveUpdates';
 export type PermissionAction = 'requestPermission' | 'openSettings';
 export type PermissionGrant = 'unknown' | 'notDetermined' | 'granted' | 'denied' | 'restricted' | 'notRequired';
@@ -865,6 +876,7 @@ export type PermissionGuidance =
   | 'notificationsRequired';
 export interface PermissionRow {
   permission: PermissionId;
+  alertChannelEnabled?: boolean;
   status: 'notDetermined' | 'granted' | 'limited' | 'denied' | 'restricted' | 'unavailable';
   action: PermissionAction | null;
   guidance: PermissionGuidance;
@@ -1237,6 +1249,7 @@ export const emptySpeedCalibration: SpeedCalibrationState = {
 export interface AppState {
   speedCalibration: SpeedCalibrationState;
   pausedRide: PausedRide | null;
+  latestAnnouncementId: number | null;
   announcementAudio: AnnouncementAudio;
   /** Seven shared-service choices; numeric curves never cross the contract. */
   batteryCellProfiles: BatteryCellProfile[];
@@ -1289,6 +1302,7 @@ export type UiSurface =
       kind:
         | 'liveActions'
         | 'liveCharts'
+        | 'announcementHistory'
         | 'faultHistory'
         | 'bmsDetails'
         | 'refloatConfiguration'
@@ -1527,7 +1541,9 @@ export interface BackendMethods {
   /** Idempotent. Acceptance confirms durable removal from history. File cleanup may follow. */
   'savedDevice.delete': { params: { savedDeviceId: string }; result: Accepted };
   'announcements.openVoiceSettings': { params: Record<string, never>; result: { accepted: true } };
-  /** Manual preview: requires a free speech slot, independent of the automatic repeat interval. */
+  /** Latest 100 automatic ride alerts, newest first. */
+  'announcements.history': { params: EmptyParams; result: AnnouncementEntry[] };
+  /** Manual preview requires a free speech slot, independent of the automatic repeat interval. */
   'announcements.test': {
     params: { kind: 'speed' | 'load' | 'combined' };
     result: { outcome: 'finished' | 'interrupted' | 'unavailable' };

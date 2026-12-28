@@ -246,7 +246,23 @@ record!(PausedRide {
     display_name: String,
     resume_until: String
 });
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum AlertKind {
+    Speed,
+    Load,
+    Footpad,
+    Temperature,
+    Battery,
+}
+record!(AnnouncementEntry {
+    id: u64,
+    fired_at: String,
+    kind: AlertKind,
+    parts: Vec<String>
+});
 record!(Snapshot {
+    latest_announcement_id: Option<u64>,
     speed_calibration: crate::calibration::State,
     paused_ride: Option<PausedRide>,
     announcement_audio: crate::announcements::AudioState,
@@ -278,6 +294,7 @@ record!(LocationPage { points: Vec<LocationPoint>, gaps: Vec<LocationGap>, next_
     deny_unknown_fields
 )]
 pub enum Completion {
+    AnnouncementHistory(Vec<AnnouncementEntry>),
     Announcement {
         outcome: crate::announcements::Outcome,
     },

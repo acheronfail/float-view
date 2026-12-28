@@ -8,15 +8,8 @@ describe('permission inventories', () => {
     it(`decodes ${platform} without feature preferences or platform sniffing`, () => {
       const rows = permissionInventory(platform);
       expect(() => validatePermissions(rows)).not.toThrow();
-      expect(rows.length).toBe(
-        platform === 'android36'
-          ? 5
-          : ['android31', 'android33'].includes(platform)
-            ? 4
-            : platform.startsWith('android')
-              ? 3
-              : 2
-      );
+      expect(rows.length).toBe(platform === 'android36' ? 5 : ['android31', 'android33'].includes(platform) ? 4 : 3);
+      expect(rows.some((row) => row.permission === 'notifications')).toBe(true);
       expect(() => validatePermissions([...rows, rows[0]])).toThrow();
       for (const field of ['permission', 'status', 'action', 'guidance', 'accuracy', 'scope', 'scan']) {
         expect(() => validatePermissions([{ ...rows[0], [field]: 'unknown-value' }, ...rows.slice(1)])).toThrow();

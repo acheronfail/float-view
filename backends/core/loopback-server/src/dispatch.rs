@@ -787,6 +787,10 @@ impl Backend {
                 p.only(&[])?;
                 Operation::OpenVoiceSettings
             }
+            "announcements.history" => {
+                p.only(&[])?;
+                Operation::AnnouncementHistory
+            }
             "announcements.test" => {
                 p.only(&["kind"])?;
                 Operation::TestAnnouncement {
@@ -901,6 +905,7 @@ impl Backend {
         };
         match self.call(client, operation).await? {
             Completion::Permissions(rows) => Ok(projection::value(&rows)),
+            Completion::AnnouncementHistory(entries) => Ok(json!(entries)),
             Completion::Announcement { outcome } => Ok(json!({"outcome":outcome})),
             Completion::Unit => Ok(json!({"accepted":true})),
             Completion::Bluetooth(f) => Ok(projection::bluetooth(&f, false)),

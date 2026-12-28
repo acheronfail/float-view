@@ -204,6 +204,9 @@
   const liveRoute = $derived(page.route.id === '/live' || page.route.id === '/sessions/boards/[savedDeviceId]/views');
 
   const headerContext: AppHeaderContext = {
+    get menuOpen() {
+      return menuOpen;
+    },
     set(owner, patch) {
       headerRegistration = { owner, patch };
     },

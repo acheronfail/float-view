@@ -183,6 +183,13 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await refloatConfig.waitFor();
       for (const width of [320, 390, 768]) {
         await page.setViewportSize({ width, height: 844 });
+        const log = dashboardSection.getByRole('button', { name: 'Alert log…', exact: true });
+        await log.getByText('No alerts this ride').waitFor();
+        const row = (await log.boundingBox())!;
+        const charts = (await dashboardSection.getByRole('button', { name: 'Live charts…' }).boundingBox())!;
+        const current = (await dashboardSection.getByRole('button', { name: 'Current ride' }).boundingBox())!;
+        assert.ok(row.y >= current.y + current.height && Math.abs(row.x - charts.x) < 1);
+        assert.ok(Math.abs(row.x + row.width - current.x - current.width) < 1, 'Alert log spans both shortcuts');
         for (const pair of [
           [disconnect, shutdown],
           [tunes, refloatConfig],

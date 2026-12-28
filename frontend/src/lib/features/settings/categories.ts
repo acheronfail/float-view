@@ -8,8 +8,8 @@ export const settingsCategories = [
   },
   {
     slug: 'announcements',
-    title: 'Ride announcements',
-    description: 'Speed, load, footpad and battery alerts',
+    title: 'Ride alerts',
+    description: 'Spoken alerts, notifications and thresholds',
     icon: 'bell',
   },
   {

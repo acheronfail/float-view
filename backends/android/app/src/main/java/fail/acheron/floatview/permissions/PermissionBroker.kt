@@ -13,6 +13,7 @@ import android.provider.Settings
 import android.net.Uri
 import fail.acheron.floatview.lifecycle.FloatViewApplication
 import fail.acheron.floatview.application.json
+import fail.acheron.floatview.notifications.AnnouncementNotifications
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 
@@ -53,12 +54,15 @@ class PermissionBroker(private val application: FloatViewApplication) : Bluetoot
         }
         val background = grant(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
         val hasForeground = foreground.getString("access") == "granted"
+        val manager = application.getSystemService(NotificationManager::class.java)
         val services = runCatching { application.getSystemService(LocationManager::class.java).isLocationEnabled }.getOrNull()
         return json("platform" to platform(),
             "bluetooth_scan" to if (Build.VERSION.SDK_INT >= 31) grant(Manifest.permission.BLUETOOTH_SCAN) else fine,
             "bluetooth_connect" to if (Build.VERSION.SDK_INT >= 31) grant(Manifest.permission.BLUETOOTH_CONNECT) else grant(null),
             "location" to foreground, "background_location" to background,
             "notifications" to notificationGrant(),
+            "alert_channel_enabled" to (manager.getNotificationChannel(AnnouncementNotifications.CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE),
+            "logging_channel_enabled" to (manager.getNotificationChannel("active_logging")?.importance != NotificationManager.IMPORTANCE_NONE),
             "live_updates" to if (Build.VERSION.SDK_INT >= 36) settingsGrant(application.getSystemService(NotificationManager::class.java).canPostPromotedNotifications()) else null,
             "accuracy" to when { fine.getString("access") == "granted" -> "precise"; hasForeground -> "approximate"; else -> "unknown" },
             "scope" to when { !hasForeground -> "unknown"; background.getString("access") == "granted" -> "always"; else -> "whileInUse" },
@@ -75,31 +79,21 @@ class PermissionBroker(private val application: FloatViewApplication) : Bluetoot
             if (runtime.getString("access") != "granted") return runtime
         }
         val manager = application.getSystemService(NotificationManager::class.java)
-        val channelEnabled = manager.getNotificationChannel("active_logging")?.importance != NotificationManager.IMPORTANCE_NONE
-        return settingsGrant(manager.areNotificationsEnabled() && channelEnabled)
+        return settingsGrant(manager.areNotificationsEnabled())
     }
 
-    /** Automatic first-ride prompt shares the Settings dialog slot and history. */
-    @Synchronized fun requestRideNotifications(connected: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT < 33 || wasResolved(Manifest.permission.POST_NOTIFICATIONS) ||
-            application.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return true
-        val current = activity.get()
-        if (!connected || current == null || !current.hasWindowFocus() || presentation.busy()) return false
-        if (grant(Manifest.permission.POST_NOTIFICATIONS).getString("access") == "restricted") return true
-        recover("notifications", "requestPermission") { }
-        return true
+    @Synchronized fun requestRideNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 && grant(Manifest.permission.POST_NOTIFICATIONS).getString("access") == "notDetermined") {
+            recover("notifications", "requestPermission") { }
+        }
     }
 
     private fun settingsIntent(permission: String): Intent {
-        val manager = application.getSystemService(NotificationManager::class.java)
         return when {
             permission == "location" && !application.getSystemService(LocationManager::class.java).isLocationEnabled ->
                 Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
             permission == "liveUpdates" && Build.VERSION.SDK_INT >= 36 ->
                 Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, application.packageName)
-            permission == "notifications" && manager.getNotificationChannel("active_logging")?.importance == NotificationManager.IMPORTANCE_NONE ->
-                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, application.packageName)
-                    .putExtra(Settings.EXTRA_CHANNEL_ID, "active_logging")
             permission == "notifications" ->
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, application.packageName)
             else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${application.packageName}"))
@@ -146,7 +140,7 @@ class PermissionBroker(private val application: FloatViewApplication) : Bluetoot
                 val message = if (permission == "backgroundLocation") {
                     val label = if (Build.VERSION.SDK_INT >= 30) application.packageManager.backgroundPermissionOptionLabel.toString() else "Allow all the time"
                     "Float View collects location data to record your ride route in the background while your screen is locked or you use another app. Route recording is optional. Ride records are stored on your device. To allow background access, open Permissions, then Location, and choose $label."
-                } else if (permission == "notifications") "Notifications show live ride readings while Float View is in the background. Bluetooth and recording work without them."
+                } else if (permission == "notifications") "Notifications show live ride readings and optional ride alerts. Bluetooth and recording work without them."
                 else if (permission == "bluetooth") "Float View uses nearby device access to connect to your VESC board over Bluetooth for live readings, ride recording and board configuration."
                 else "Float View collects location data to record your ride route, including in the background while your screen is locked or you use another app. Route recording is optional. Ride records are stored on your device. Viewing an online route map sends the viewed map area and network request information to OpenStreetMap." +
                     " Precise location and enabled location services are also required to discover Bluetooth boards, even when route recording is off."

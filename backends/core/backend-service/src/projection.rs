@@ -339,6 +339,7 @@ impl BackendService {
                     resume_until: date(deadline),
                 })
             }),
+            latest_announcement_id: p.announcement_history().next().map(|entry| entry.id),
             announcement_audio: self.policy.announcements.audio.clone(),
             battery_presets: store::battery_presets::PRESETS.clone(),
             battery_preset_catalog_version: store::battery_presets::CATALOG_VERSION.clone(),
