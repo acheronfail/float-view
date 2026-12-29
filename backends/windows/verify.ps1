@@ -79,7 +79,10 @@ try {
     if ($shortcut.TargetPath -ne (Join-Path $dir 'FloatView.exe')) { throw 'Incorrect Start menu shortcut' }
     foreach ($file in Get-ChildItem -LiteralPath $Portable) {
         $dest = Join-Path $dir $file.Name
-        if ((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath $dest).Hash) {
+        # Windows PowerShell launched from pwsh in CI may lack Get-FileHash.
+        $expected = [IO.File]::ReadAllBytes($file.FullName)
+        $installed = [IO.File]::ReadAllBytes($dest)
+        if (![Linq.Enumerable]::SequenceEqual($expected, $installed)) {
             throw "Installer and portable ZIP disagree on $($file.Name)"
         }
     }
