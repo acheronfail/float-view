@@ -183,7 +183,7 @@ Desktop notification display depends on the user's session service and settings.
 
 For [Linux packaging](../CONTRIBUTING.md#package-linux-downloads), use a
 disposable desktop account with the GNOME runtime installed. Follow the
-[download instructions](../README.md#linux). Launch Flatpak from the exported
+[download instructions](linux.md#installation). Launch Flatpak from the exported
 menu entry. Run the AppImage outside the checkout, then quit, move it to a path
 with spaces and test both normal and extract-and-run launches. Check the icon,
 embedded version, rendering and the desktop checks above in each format. Change
@@ -191,7 +191,7 @@ a setting and verify it after replacing each download. Keep AppImage and
 Flatpak storage separate. Check the packaged desktop with the ESP32 for
 recording across close and reopen, then quit and restore the fixture and radio.
 
-To test [Linux speech](../CONTRIBUTING.md#build-and-run), run the following
+To test [Linux speech](linux.md#ride-alerts), run the following
 from `conformance/` in a desktop session. It uses disposable settings and
 requests two combined previews, first muted and then at 25% app volume.
 The test checks Speech Dispatcher completion. Listen for the second preview
@@ -202,7 +202,7 @@ FLOAT_VIEW_TEST_SPEECH=1 node --strip-types --test test/linux.native.ts
 ```
 
 For an opt-in location check, use a real desktop session with location
-services enabled and the [Linux location prerequisites](../CONTRIBUTING.md#build-and-run).
+services enabled and the [Linux location prerequisites](linux.md#route-recording).
 This test requests permission, waits for one real fix, then stops. It prints
 no coordinates and creates no recording. Run it only with the user's consent.
 

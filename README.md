@@ -88,39 +88,8 @@ Download an x86-64 package from the
 - **AppImage (portable)** — Right-click the `.AppImage` file, open **Properties → Permissions**,
   allow it to run as a program, then double-click it.
 
-<details>
-<summary>Installation troubleshooting, updates and switching formats</summary>
-
-**Installing from a terminal** — In your download folder, replace `VERSION` with
-the version in the filename. Run the commands for your chosen package.
-
-**Flatpak** — Allow installation of the GNOME 50 runtime if prompted.
-Float View will appear in your application menu.
-
-```sh
-flatpak install --user ./FloatView-VERSION-linux-x86_64.flatpak
-flatpak run fail.acheron.floatview
-```
-
-**AppImage** — If the file won't open, check that your system has glibc 2.36 or
-later, GLib, GdkPixbuf, Bubblewrap and xdg-dbus-proxy. If FUSE is unavailable,
-add `--appimage-extract-and-run` to the second command.
-
-```sh
-chmod +x FloatView-VERSION-linux-x86_64.AppImage
-./FloatView-VERSION-linux-x86_64.AppImage
-```
-
-**Bluetooth, speech and location** — Both packages use BlueZ for Bluetooth.
-See the [Linux setup notes](CONTRIBUTING.md#build-and-run) for optional speech
-and location services.
-
-**Updates** — Quit Float View, then install the new Flatpak or replace the AppImage.
-
-**Switching formats** — Flatpak and AppImage store data separately. Export your
-recordings before switching, then quit Float View and open the other package.
-
-</details>
+See the [Linux installation guide](docs/linux.md) for troubleshooting, updates
+and additional setup.
 
 ## Contributing
 

@@ -55,37 +55,14 @@ just list android
 just run android DEVICE_SERIAL
 ```
 
-On Linux, `just run linux` opens or reopens the native window. With a session
-bus, closing it (Ctrl+W) keeps the backend running. Use **Quit** or Ctrl+Q to
-stop it. Desktops with a StatusNotifierItem tray also offer Open and Quit there.
-Without session activation, closing the window exits. During recording the app
-requests suspend inhibition while allowing screen lock. Desktop policy can
-deny this request.
+On Linux, `just run linux` opens or reopens the native window. Use `just dev linux`
+for browser hot reload. Both commands share the [AppImage data folder](docs/linux.md#switching-formats).
+Run one at a time. Use the native build to test the desktop Save dialog and
+notifications. Press **Ctrl+Q** to quit before restarting it.
 
-Use `just dev linux` for browser hot reload. Both commands use
-`$XDG_DATA_HOME/float-view` (default `~/.local/share/float-view`). Run one at
-a time. The native build uses the desktop Save dialog and sends enabled ride
-alerts to the session notification service.
-
-Both Linux modes support optional offline announcements through Speech Dispatcher.
-On Debian/Ubuntu install `speech-dispatcher` and `speech-dispatcher-espeak-ng`.
-Use `spd-say -O` to check modules and `spd-say -L` to check voices. Float View
-uses a local Unix socket and looks for an English voice in eSpeak NG, eSpeak,
-RHVoice or Flite. Return to the app after installing a voice and use
-**Test combined** in announcement settings.
-
-Optional Linux route recording needs the [XDG Location portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Location.html),
-GeoClue and a desktop authorization agent. On Debian/Ubuntu install
-`geoclue-2.0` and the portal backend for your desktop. Sign out and back in
-after installing the agent so it starts with the session. Enable location
-services in desktop privacy settings. Some KDE installations use
-`gsettings get org.gnome.system.location enabled` for the portal switch.
-Changing it affects other apps too.
-
-In Float View, use Settings → Permissions to request access for the current
-process. Enabling route recording also requests access when available.
-[Linux desktop checks](docs/development.md#linux-desktop-checks) cover the
-optional live provider test.
+See the [Linux guide](docs/linux.md) for Bluetooth, speech, location and
+background recording. The [Linux desktop checks](docs/development.md#linux-desktop-checks)
+cover native integration and optional live tests.
 
 Apple and Android runs stay attached to app logs by default. Add `--detach`
 to return to the terminal without streaming logs.
