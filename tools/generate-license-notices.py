@@ -76,6 +76,9 @@ def generate(android_report):
             raise ValueError(f"Missing licence for {package['name']}")
         files = license_files(Path(package["manifest_path"]).parent)
         refs = [(p.name, document(p.read_text())) for p in files]
+        # The published crates omit their workspace licence.
+        if package["name"] in ("webview2-com", "webview2-com-macros", "webview2-com-sys"):
+            refs.append(("MIT", document((ROOT / "LICENSES/webview2-rs.txt").read_text())))
         # This proc macro declares the standard dual licence but omits licence
         # files in its published crate. Keep its declaration, not invented credit.
         if not refs and package["name"] != "jni-sys-macros":
@@ -109,6 +112,16 @@ def generate(android_report):
     sqlite_version = re.search(r"version ([\d.]+)\.", amalgamation.read_text()[:1000]).group(1)
     entries.append((f"Bundled SQLite {sqlite_version} (libsqlite3-sys)", "Public domain",
                     "https://sqlite.org/copyright.html", []))
+
+    # Keep runtime notices together and detect SDK updates inside the crate.
+    webview, = (p for p in packages.values() if p["name"] == "webview2-com-sys")
+    loader = Path(webview["manifest_path"]).parent / "x64/WebView2LoaderStatic.lib"
+    if hashlib.sha256(loader.read_bytes()).hexdigest() != "89c6b872783b8f6c3cedbff618adb42082d455c615453ae10cfc753f1e8f25d8":
+        raise ValueError("Review WebView2 loader licences and version")
+    entries.append(("Microsoft WebView2 Loader 1.0.3800.47", "BSD-3-Clause",
+                    "https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47",
+                    [(name, document((ROOT / f"LICENSES/WebView2-1.0.3800.47-{name}.txt").read_text()))
+                     for name in ("LICENSE", "NOTICE")]))
 
     rust_version = re.search(r'channel = "([^"]+)"', (ROOT / "rust-toolchain.toml").read_text())[1]
     runtime_notices = [(label, ROOT / "LICENSES" / f"Rust-{name}-{rust_version}.txt") for name, label in [

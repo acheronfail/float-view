@@ -71,7 +71,7 @@ class DeliveryTests(unittest.TestCase):
         workflow = (Path(__file__).resolve().parents[1] / "workflows/build-apps.yml").read_text()
         self.assertIn("queue: max", workflow)
         self.assertEqual(workflow.count("npm run build"), 1)
-        self.assertEqual(workflow.count("- *restore-frontend"), 4)
+        self.assertEqual(workflow.count("- *restore-frontend"), 5)
         self.assertEqual(workflow.count("runs-on: xcode-27"), 2)
         self.assertNotIn("runs-on: macos", workflow)
         direct = workflow.split("\n  apple-direct:\n")[1].split("\n  apple-store:\n")[0]

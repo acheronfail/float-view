@@ -167,28 +167,6 @@ impl Client {
         Err(Reason::NoOfflineVoice)
     }
 
-    pub fn play(&mut self, speech: &Speech, current: &dyn Fn() -> bool) -> Result<Outcome> {
-        let volume = 2 * speech.volume.min(100) as i32 - 100;
-        self.command(&format!("SET SELF VOLUME {volume}"), current)?;
-        if self.command("SPEAK", current)?.code != 230 {
-            return Err(FAILED);
-        }
-        let message = self
-            .command(&format!("{}\r\n.", speech.phrase()), current)
-            .and_then(|reply| {
-                if reply.code == 225 {
-                    reply.id()
-                } else {
-                    Err(FAILED)
-                }
-            });
-        let result = message.and_then(|id| self.completion(id, current));
-        if !matches!(result, Ok(Outcome::Finished)) {
-            self.cancel(message.ok());
-        }
-        result
-    }
-
     fn cancel(&mut self, message: Option<u64>) {
         // Never use global STOP/CANCEL. Keep this session alive briefly for the
         // matching terminal event, or the acknowledgement if submission stalled.
@@ -281,5 +259,29 @@ impl Client {
             line.clear();
         }
         Err(FAILED)
+    }
+}
+
+impl float_view_application_runtime_host::speech::Voice for Client {
+    fn play(&mut self, speech: &Speech, current: &dyn Fn() -> bool) -> Result<Outcome> {
+        let volume = 2 * speech.volume.min(100) as i32 - 100;
+        self.command(&format!("SET SELF VOLUME {volume}"), current)?;
+        if self.command("SPEAK", current)?.code != 230 {
+            return Err(FAILED);
+        }
+        let message = self
+            .command(&format!("{}\r\n.", speech.phrase()), current)
+            .and_then(|reply| {
+                if reply.code == 225 {
+                    reply.id()
+                } else {
+                    Err(FAILED)
+                }
+            });
+        let result = message.and_then(|id| self.completion(id, current));
+        if !matches!(result, Ok(Outcome::Finished)) {
+            self.cancel(message.ok());
+        }
+        result
     }
 }

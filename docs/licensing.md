@@ -32,6 +32,15 @@ The AppImage also carries the runtime licence, Debian copyright files and
 `usr/`. Use this inventory and the [packaging scripts](../backends/linux/)
 when checking source delivery for the bundled libraries.
 
+Both Windows downloads include the project licence, credits and third-party
+notices. The [NSIS](https://nsis.sourceforge.io/Download) installer uses the
+zlib compressor. The application links the WebView2 loader. Its checked-in
+licence and notice come from
+[Microsoft.Web.WebView2 1.0.3800.47](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47).
+Compare the x64 static library in that package with the one in `webview2-com-sys`
+when updating it. The crates omit the [WebView2 Rust workspace licence](https://github.com/wravery/webview2-rs/blob/edc2caf886175ccaebe86078c9cfe1ae2a187328/LICENSE)
+from their archives, so the collector uses [the local copy](../LICENSES/webview2-rs.txt).
+
 The Android POM inventory identifies licence grants, including inherited licences;
 it is not a substitute for collecting any additional copyright/NOTICE material
 from exact upstream source packages. Complete that final-package review before

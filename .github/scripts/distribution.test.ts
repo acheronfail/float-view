@@ -161,7 +161,7 @@ test('nightly preparation, publish and unchanged skip preserve bounded assets', 
   assert.ok(f.output().endsWith('skip=false\n'));
   assert.equal(f.run('publish').status, 0);
   state = f.state();
-  assert.equal(state.releases[0]!.assets.length, 5);
+  assert.equal(state.releases[0]!.assets.length, 7);
 });
 
 test('failed replacement upload retains previous nightly and retries successfully', () => {
@@ -186,7 +186,7 @@ test('failed replacement upload retains previous nightly and retries successfull
   f.save(state);
   assert.equal(f.run('publish').status, 0);
   state = f.state();
-  assert.equal(state.releases[0]!.assets.length, 5);
+  assert.equal(state.releases[0]!.assets.length, 7);
   const uploaded = state.actions.lastIndexOf('upload nightly');
   const deleted = state.actions.findIndex((a) => a.startsWith('DELETE'));
   assert.ok(deleted > uploaded);
@@ -311,7 +311,7 @@ test('publication failure preserves the previous nightly body and assets for ret
   f.save(state);
   assert.equal(f.run('publish').status, 0);
   assert.match(f.state().releases[0]!.body!, /## App\n\n- Show live telemetry/);
-  assert.equal(f.state().releases[0]!.assets.length, 5);
+  assert.equal(f.state().releases[0]!.assets.length, 7);
 });
 
 test('a newer nightly retains release identity while advancing its version tag and replacing assets', () => {
@@ -670,13 +670,13 @@ test('Android delivery stays behind tagged signing and leaves Apple selection in
 });
 
 test('a tagged Android-only build skips Apple jobs and publishes only the APK', () => {
-  const f = fixture('android: Fix Play availability\n\n[skip ios] [skip macos] [skip linux]');
+  const f = fixture('android: Fix Play availability\n\n[skip ios] [skip macos] [skip linux] [skip windows]');
   const tag = 'v1.0.0';
   git(['tag', tag], f.cwd);
   const ref = { GITHUB_REF: `refs/tags/${tag}`, FLOAT_VIEW_VERSION: tag };
   const push = f.run('prepare', { ...ref, GITHUB_EVENT_NAME: 'push' });
   assert.equal(push.status, 0, push.stderr);
-  assert.match(push.stdout, /"iosEnabled":false,"androidEnabled":true,"macosEnabled":false,"linuxEnabled":false/);
+  assert.match(push.stdout, /"iosEnabled":false,"androidEnabled":true,"macosEnabled":false,"linuxEnabled":false,"windowsEnabled":false/);
   assert.match(push.stdout, /"storeBuild":"false","storeDelivery":"none"/);
   assert.match(push.stdout, /"macStoreBuild":"false","macStoreDelivery":"none"/);
   assert.match(push.stdout, /"androidStoreBuild":"true","androidStoreDelivery":"upload"/);
@@ -705,6 +705,28 @@ test('a tagged Android-only build skips Apple jobs and publishes only the APK', 
   assert.deepEqual(release.assets.map(asset => asset.name), [apk]);
 });
 
+test('a tagged Windows-only release publishes the installer and ZIP without scheduling store uploads', () => {
+  const f = fixture('windows: Add the desktop window\n\n[skip android] [skip macos] [skip ios] [skip linux]');
+  const tag = 'v1.0.0';
+  git(['tag', tag], f.cwd);
+  const ref = { GITHUB_REF: `refs/tags/${tag}`, GITHUB_EVENT_NAME: 'push', FLOAT_VIEW_VERSION: tag };
+  const prepare = f.run('prepare', ref);
+  assert.equal(prepare.status, 0, prepare.stderr);
+  assert.match(f.output(), /windowsEnabled=true/);
+  for (const store of ['storeDelivery', 'macStoreDelivery', 'androidStoreDelivery']) {
+    assert.ok(f.output().includes(`${store}=none`));
+  }
+  const pair = assetNames(tag, ['windows']);
+  for (const file of pair) writeFileSync(join(f.cwd, file), 'package');
+  const publish = f.run('publish', ref);
+  assert.equal(publish.status, 0, publish.stderr);
+  const release = f.state().releases[0]!;
+  assert.deepEqual(release.assets.map(asset => asset.name), pair);
+  assert.ok('make_latest' in release);
+  assert.equal(release.make_latest, 'false');
+  assert.match(release.body!, /## Windows\n\n- Add the desktop window/);
+});
+
 test('a partial nightly is complete with only its selected assets', () => {
   const f = fixture('repo: Skip Android on this build\n\n[skip android]');
   const apk = `FloatView-${f.metadata.version}.apk`;
@@ -712,19 +734,19 @@ test('a partial nightly is complete with only its selected assets', () => {
   const publication = f.run('publish');
   assert.equal(publication.status, 0, publication.stderr);
   assert.deepEqual(f.state().releases[0]!.assets.map(asset => asset.name),
-    assetNames(f.metadata.version, ['ios', 'macos', 'linux']));
+    assetNames(f.metadata.version, ['ios', 'macos', 'linux', 'windows']));
   const rerun = f.run('prepare');
   assert.equal(rerun.status, 0, rerun.stderr);
-  assert.match(rerun.stdout, /"iosEnabled":true,"androidEnabled":false,"macosEnabled":true,"linuxEnabled":true/);
+  assert.match(rerun.stdout, /"iosEnabled":true,"androidEnabled":false,"macosEnabled":true,"linuxEnabled":true,"windowsEnabled":true/);
   assert.match(rerun.stdout, /"skip":"true"/);
 });
 
 test('all markers prevent publication and markers on ancestors do not carry forward', () => {
-  const f = fixture('repo: Skip all platforms [skip ios] [skip android] [skip macos] [skip linux]');
+  const f = fixture('repo: Skip all platforms [skip ios] [skip android] [skip macos] [skip linux] [skip windows]');
   git(['tag', 'v1.0.0'], f.cwd);
   const tagged = f.run('prepare', { GITHUB_REF: 'refs/tags/v1.0.0', GITHUB_EVENT_NAME: 'push' });
   assert.equal(tagged.status, 0, tagged.stderr);
-  assert.match(tagged.stdout, /"iosEnabled":false,"androidEnabled":false,"macosEnabled":false,"linuxEnabled":false/);
+  assert.match(tagged.stdout, /"iosEnabled":false,"androidEnabled":false,"macosEnabled":false,"linuxEnabled":false,"windowsEnabled":false/);
   assert.match(tagged.stdout, /"androidStoreBuild":"false","androidStoreDelivery":"none"/);
   assert.match(tagged.stdout, /"skip":"true"/);
   assert.match(f.run('publish').stderr, /No platforms selected for publication/);
@@ -734,53 +756,60 @@ test('all markers prevent publication and markers on ancestors do not carry forw
   git(['update-ref', 'refs/remotes/origin/master', 'HEAD'], f.cwd);
   const unmarked = f.run('prepare', { GITHUB_SHA: git(['rev-parse', 'HEAD'], f.cwd) });
   assert.equal(unmarked.status, 0, unmarked.stderr);
-  assert.match(unmarked.stdout, /"iosEnabled":true,"androidEnabled":true,"macosEnabled":true,"linuxEnabled":true/);
+  assert.match(unmarked.stdout, /"iosEnabled":true,"androidEnabled":true,"macosEnabled":true,"linuxEnabled":true,"windowsEnabled":true/);
   assert.match(unmarked.stdout, /"skip":"false"/);
 });
 
+for (const platform of ['linux', 'windows'] as const) {
+  const other = platform === 'linux' ? 'windows' : 'linux';
+  test(`${platform}-only builds require both versioned files before publication`, () => {
+    const f = fixture(`${platform}: Release packages [skip android] [skip macos] [skip ios] [skip ${other}]`);
+    const prefix = `FloatView-${f.metadata.version}-${platform}-x86_64`;
+    const expected = platform === 'linux'
+      ? [`${prefix}.flatpak`, `${prefix}.AppImage`]
+      : [`${prefix}-setup.exe`, `${prefix}.zip`];
+    assert.deepEqual(assetNames(f.metadata.version, [platform]), expected);
+    const prepared = f.run('prepare');
+    assert.equal(prepared.status, 0, prepared.stderr);
+    assert.ok(f.output().includes(`${platform}Enabled=true`));
+    for (const name of expected) {
+      rmSync(join(f.cwd, name));
+      const before = f.state();
+      assert.ok(f.run('publish').stderr.includes(`Missing release asset ${name}`));
+      assert.deepEqual(f.state(), before);
+      writeFileSync(join(f.cwd, name), 'package');
+    }
+    const result = f.run('publish');
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(f.state().releases[0]!.assets.map(asset => asset.name), expected);
+    assert.match(f.run('prepare').stdout, /"skip":"true"/);
+  });
 
-test('Linux-only builds require both versioned files before publication', () => {
-  const f = fixture('linux: Release desktop packages [skip android] [skip macos] [skip ios]');
-  const version = f.metadata.version;
-  const expected = [`FloatView-${version}-linux-x86_64.flatpak`, `FloatView-${version}-linux-x86_64.AppImage`];
-  assert.deepEqual(assetNames(version, ['linux']), expected);
-  const prepared = f.run('prepare');
-  assert.equal(prepared.status, 0, prepared.stderr);
-  assert.match(f.output(), /linuxEnabled=true/);
-  for (const name of expected) {
-    rmSync(join(f.cwd, name));
-    const before = f.state();
-    assert.ok(f.run('publish').stderr.includes(`Missing release asset ${name}`));
-    assert.deepEqual(f.state(), before);
-    writeFileSync(join(f.cwd, name), 'package');
-  }
-  const result = f.run('publish');
-  assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(f.state().releases[0]!.assets.map(asset => asset.name), expected);
-  assert.match(f.run('prepare').stdout, /"skip":"true"/);
-});
+  test(`a ${platform} skip leaves all other builds selected, including on forks`, () => {
+    const f = fixture(`repo: Other platforms [skip ${platform}]`);
+    const result = f.run('prepare', { FLOAT_VIEW_FORK: 'true' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(f.output().includes(`${platform}Enabled=false`));
+    assert.match(f.output(), /skip=false/);
+    assert.match(f.output(), /forkNightly=true/);
+    assert.equal(f.run('publish').status, 0);
+    assert.deepEqual(f.state().releases[0]!.assets.map(asset => asset.name),
+      assetNames(f.metadata.version, ['ios', 'android', 'macos', other]));
+  });
 
-test('a Linux skip leaves all other builds selected, including on forks', () => {
-  const f = fixture('build: Other platforms [skip linux]');
-  const result = f.run('prepare', { FLOAT_VIEW_FORK: 'true' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(f.output(), /linuxEnabled=false/);
-  assert.match(f.output(), /skip=false/);
-  assert.match(f.output(), /forkNightly=true/);
-  assert.equal(f.run('publish').status, 0);
-  assert.deepEqual(f.state().releases[0]!.assets.map(asset => asset.name),
-    assetNames(f.metadata.version, ['ios', 'android', 'macos']));
-});
-
-test('the release job requires and downloads the verified Linux pair from its producing attempt', () => {
-  const workflow = readFileSync(new URL('../workflows/build-apps.yml', import.meta.url), 'utf8');
-  const [linux, release] = workflow.split('\n  linux:\n')[1]!.split('\n  release:\n');
-  assert.match(linux!, /needs.prepare.outputs.linux-enabled == 'true'/);
-  assert.match(linux!, /\*restore-frontend.*backends\/linux\/package\.sh/s);
-  assert.match(linux!, /FloatView-linux-.*-attempt-.*github.run_attempt/);
-  assert.doesNotMatch(linux!, /secrets\.|contents: write/);
-  assert.match(release!, /needs: \[.*linux\]/);
-  assert.match(release!, /linux-enabled == 'false' \|\| needs.linux.result == 'success'/);
-  assert.match(release!, /LINUX_ATTEMPT: .*needs.linux.outputs.attempt/);
-  assert.ok(release!.includes('FloatView-linux-$FLOAT_VIEW_VERSION-attempt-$LINUX_ATTEMPT'));
-});
+  test(`the release job requires and retrieves the verified ${platform} pair from its producing attempt`, () => {
+    const workflow = readFileSync(new URL('../workflows/build-apps.yml', import.meta.url), 'utf8');
+    const job = workflow.split(`\n  ${platform}:\n`)[1]!.split(/\n  \S/)[0]!;
+    assert.ok(job.includes(`needs.prepare.outputs.${platform}-enabled == 'true'`));
+    assert.ok(job.includes('*restore-frontend'));
+    assert.ok(job.includes(platform === 'linux' ? 'backends/linux/package.sh' : 'backends/windows/package.ts --test-install'));
+    assert.ok(job.includes(`FloatView-${platform}-\${{ env.FLOAT_VIEW_VERSION }}-attempt-\${{ github.run_attempt }}`));
+    assert.doesNotMatch(job, /secrets\.|contents: write/);
+    const release = workflow.split('\n  release:\n')[1]!;
+    const name = platform.toUpperCase();
+    assert.ok(release.split('\n')[0]!.includes(platform));
+    assert.ok(release.includes(`${platform}-enabled == 'false' || needs.${platform}.result == 'success'`));
+    assert.ok(release.includes(`${name}_ATTEMPT: \${{ needs.${platform}.outputs.attempt }}`));
+    assert.ok(release.includes(`FloatView-${platform}-$FLOAT_VIEW_VERSION-attempt-$${name}_ATTEMPT`));
+  });
+}

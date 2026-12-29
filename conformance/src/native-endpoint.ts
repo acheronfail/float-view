@@ -13,7 +13,7 @@ export function assignedPort(value: string): number {
   return port;
 }
 
-export async function browserReadiness(host: ChildProcess) {
+export async function browserReadiness(host: ChildProcess, timeout = 10000) {
   const line = await new Promise<string>((resolve, reject) => {
     let data = '';
     const finish = (error?: Error) => {
@@ -30,7 +30,7 @@ export async function browserReadiness(host: ChildProcess) {
       if (data.length > 128) return finish(new Error('Invalid browser host readiness'));
       if (data.includes('\n')) finish();
     };
-    const timer = setTimeout(() => finish(new Error('Browser host startup timed out')), 10000);
+    const timer = setTimeout(() => finish(new Error('Browser host startup timed out')), timeout);
     host.once('error', finish);
     host.once('exit', exited);
     host.stdout!.on('data', receive);
@@ -222,4 +222,19 @@ export function iosEndpoint(
       throw new Error('iOS backend did not become ready at its discovered port');
     },
   };
+}
+
+export async function waitForWindowClose(child: ChildProcess, port: number) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    if (child.exitCode !== null || child.signalCode !== null) throw new Error('Desktop host exited on close');
+    try {
+      await fetch('http://127.0.0.1:' + port + '/', { method: 'HEAD', signal: AbortSignal.timeout(1000) });
+    } catch (err) {
+      if (!(err instanceof TypeError) || (err.cause as NodeJS.ErrnoException)?.code !== 'ECONNREFUSED') throw err;
+      return;
+    }
+  }
+  throw new Error('Desktop listener still running after close');
 }

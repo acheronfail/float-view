@@ -95,7 +95,7 @@ required for each edit.
 | Frontend UI only                            | Focused Vitest tests (`cd frontend && npm test -- <test-file>`), `npm run check`, and relevant formatting/lint checks. `just test frontend` runs the whole frontend suite when useful. Add `npm run build` for bundle/build changes and affected browser tests for interaction or rendering changes. |
 | Shared Rust logic or persistence            | From `backends/core`, run `cargo test --locked --offline -p <crate>` for affected crates and consumers, plus relevant formatting and warnings-denied Clippy checks. Use `just conformance direct` for affected public service behavior.                                                              |
 | Contract, client/mock or shared integration | Update the contract, client/mock, shared implementation, both host integrations and canonical scenarios together. Run affected frontend and Rust tests, mock/direct conformance, and affected native integration coverage.                                                                           |
-| Windows host                                | From `backends/core`, run `cargo test --locked --offline -p float-view-windows -p float-view-storage-fs`. [Cross-build on Linux](../CONTRIBUTING.md#windows-browser-host) and verify [Windows startup and BLE](../conformance/README.md#windows-checks) on Windows.                                  |
+| Windows host                                | From `backends/core`, run `cargo test --locked --offline -p float-view-windows -p float-view-storage-fs`. [Cross-build on Linux](../CONTRIBUTING.md#windows-desktop) and verify [startup and BLE](../conformance/README.md#windows-checks) and [desktop services](#windows-desktop-checks).          |
 | Linux host                                  | From `backends/core`, run `cargo test --locked --offline -p float-view-linux` and focused Clippy. See [Linux desktop checks](#linux-desktop-checks) and [Linux launch and BLE checks](../conformance/README.md#commands-and-ownership) for host changes.                                             |
 | Apple or Android host                       | `just test apple` or `just test android`, or focused Swift/Gradle tests; add the affected native conformance target, startup tests or packaging checks when that boundary changes.                                                                                                                   |
 | Conformance or fixture tooling              | Relevant TypeScript checks and focused runner/simulator tests; `just test conformance` for broader harness changes. `just test fixture` covers ESP32 firmware checks.                                                                                                                                |
@@ -151,6 +151,31 @@ Reusable hardware procedures and brief outcomes are in
 Follow the [evidence policy](../AGENTS.md#verification) for public summaries and
 ignored local records. Distribution procedures are in [releases](releases.md)
 and the linked platform guides.
+
+### Windows desktop checks
+
+Use an interactive test account. Start with the [Windows launch tests](../conformance/README.md#windows-checks).
+Run [the native window](../CONTRIBUTING.md#windows-desktop) to check light and
+dark themes, resize, F5, Save and cancellation. Close with Ctrl+W, reopen with
+the tray or a second launch, and quit with Ctrl+Q. During the ESP32 background
+check, verify the Recording label and a system sleep request without a display
+request. Check that ending the ride releases it.
+
+For affected services, use the app's permission settings and Windows Settings.
+Restore any changed switches afterwards.
+
+- Verify location refusal, recovery and a measured route if a provider is available.
+  A manually pinned default location must never add samples.
+- Trigger separate battery and temperature alerts. Check replacement and removal
+  in Notification Center, including disconnect and Quit.
+- With an installed English voice and a playback device, preview combined, speed
+  and load announcements. Check volume, interruption and recovery after playback
+  becomes unavailable.
+
+For [Windows packages](../CONTRIBUTING.md#package-windows-downloads), check a clean
+install, Start menu and optional desktop shortcuts. Verify a running app blocks
+replacement. Quit, upgrade, uninstall, and open the ZIP from another directory.
+Check that the recording history and settings survive each step.
 
 ### Linux desktop checks
 

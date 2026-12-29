@@ -1,4 +1,4 @@
-use crate::{bluez::Bluez, location::Location, speech::Dispatcher};
+use crate::{bluez::Bluez, location::Location, speech};
 use float_view_application_runtime_host::driver::{Adapter, Driver};
 use float_view_backend_service::{
     Process,
@@ -77,7 +77,7 @@ pub fn run() -> Result<()> {
         &process,
         &root,
         Linux {
-            speech: Dispatcher::new(),
+            speech: speech::new(),
             bluez: Bluez::default(),
             location: Location::default(),
             #[cfg(feature = "desktop")]
@@ -123,7 +123,7 @@ pub fn run() -> Result<()> {
 }
 
 struct Linux {
-    speech: Dispatcher,
+    speech: float_view_application_runtime_host::speech::Dispatcher,
     bluez: Bluez,
     location: Location,
     #[cfg(feature = "desktop")]

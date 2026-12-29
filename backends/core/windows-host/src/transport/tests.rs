@@ -113,7 +113,8 @@ fn radio_and_access_are_distinct_from_location() {
             observation.bluetooth_supported,
             (radio != Radio::Unknown).then_some(radio != Radio::Unsupported)
         );
-        assert_eq!(observation.location_services, Some(false));
+        assert_eq!(observation.location_services, None);
+        assert_eq!(observation.location.access, Permission::Unknown);
         assert_eq!(scan, connect);
         assert_eq!(*scan == Permission::Unknown, radio == Radio::Unknown);
         assert_eq!(observation.rows(None).len(), 2);

@@ -1,15 +1,23 @@
 use super::*;
+use float_view_backend_service::{
+    announcements::{AudioState, Outcome, Readiness, Speech},
+    os::Fact,
+};
 use std::{
     io::{BufRead, BufReader, ErrorKind, Write},
     os::unix::net::UnixStream,
     sync::mpsc,
+};
+use std::{
+    thread,
+    time::{Duration, Instant},
 };
 
 struct Server(BufReader<UnixStream>);
 
 fn harness() -> (Dispatcher, impl Fn(UnixStream)) {
     let (send, recv) = mpsc::channel();
-    let worker = Dispatcher::start(move || recv.try_recv().ok().ok_or(ErrorKind::NotFound.into()));
+    let worker = start(move || recv.try_recv().ok().ok_or(ErrorKind::NotFound.into()));
     (worker, move |socket| send.send(socket).unwrap())
 }
 

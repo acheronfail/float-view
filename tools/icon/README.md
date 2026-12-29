@@ -16,8 +16,9 @@ see [NOTICE](../../NOTICE) and [licensing details](../../docs/licensing.md).
 The generator requires `rsvg-convert`, ImageMagick's `magick`, and Apple's
 `sips` (supplied by macOS), plus Python 3. When a working `iconutil` is available, it is used
 for the macOS ICNS; otherwise the generator falls back to a valid 512px ICNS
-written by `sips`. The output includes the shared Apple icon layer, macOS ICNS, and Android
-density/adaptive-icon WebP assets used by the native targets.
+written by `sips`. The output includes the shared Apple icon layer, macOS ICNS,
+Android density/adaptive-icon WebP assets and the Windows application ICO and
+notification PNG. The Windows installer uses the same ICO as the executable.
 
 The centered loading screen uses the rider without the icon background. Native
 and early HTML loading screens use the same stroke-free silhouette as the app

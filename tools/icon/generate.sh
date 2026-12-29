@@ -45,6 +45,8 @@ mkdir -p \
   "$android_resources_dir/drawable-nodpi"
 
 rsvg-convert -w 1024 -h 1024 "$source_svg" -o "$master_png"
+magick "$master_png" -define icon:auto-resize=256,128,64,48,32,24,16 "$project_root/backends/core/windows-host/FloatView.ico"
+rsvg-convert -w 96 -h 96 "$source_svg" -o "$project_root/backends/core/windows-host/FloatView.png"
 
 # Xcode and package-macos.sh compile the shared layered Apple icon.
 python3 - "$source_svg" "$script_dir/FloatView.icon/Assets/rider.svg" <<'PYTHON'

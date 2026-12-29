@@ -397,6 +397,7 @@ export const physicalScenarioMatrix = {
   windows: desktopScenarios,
   linux: desktopScenarios,
   'linux-desktop': ['background'],
+  'windows-desktop': ['background'],
   macos: desktopScenarios,
   android: mobileScenarios,
   ios: mobileScenarios,

@@ -122,6 +122,8 @@ fn periodic_os_observations_do_not_invent_public_revisions() {
 async fn all_tune_library_is_shared_by_all_hosts() {
     for platform in [
         Platform::Macos,
+        Platform::Linux,
+        Platform::Windows,
         Platform::Ios,
         Platform::Android,
         Platform::Web,

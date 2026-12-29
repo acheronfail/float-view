@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { browserReadiness, forwardedBootstrap } from '../src/native-endpoint.ts';
+import { browserReadiness, forwardedBootstrap, waitForWindowClose } from '../src/native-endpoint.ts';
 import type { PhysicalTarget } from '../src/suite.ts';
 
 const core = fileURLToPath(new URL('../../backends/core/', import.meta.url));
@@ -125,19 +125,8 @@ export const linuxDesktopTarget: PhysicalTarget = {
   async background() {
     if (!child || !port) throw new Error('Linux window not running');
     desktopAction('close-window');
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      if (child.exitCode !== null || child.signalCode !== null) throw new Error('Linux host exited on close');
-      try {
-        await fetch('http://127.0.0.1:' + port + '/', { method: 'HEAD', signal: AbortSignal.timeout(1000) });
-      } catch (err) {
-        if (!(err instanceof TypeError) || (err.cause as NodeJS.ErrnoException)?.code !== 'ECONNREFUSED') throw err;
-        port = 0;
-        return;
-      }
-    }
-    throw new Error('Linux listener still running after close');
+    await waitForWindowClose(child, port);
+    port = 0;
   },
   async foreground() {
     if (!child || child.exitCode !== null || child.signalCode !== null)

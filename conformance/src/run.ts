@@ -14,7 +14,7 @@ import {
 } from './suite.ts';
 import { externalTarget } from '../targets/external.ts';
 import { mockTarget } from '../targets/mock.ts';
-import { windowsPhysicalTarget } from '../targets/windows.ts';
+import { windowsDesktopTarget, windowsPhysicalTarget } from '../targets/windows.ts';
 import { linuxPhysicalTarget, linuxDesktopTarget } from '../targets/linux.ts';
 import { macosTarget } from '../targets/macos.ts';
 import { iosTarget } from '../targets/ios.ts';
@@ -29,8 +29,14 @@ if (name === 'physical') {
   const platform = process.argv[3];
   const fixture = process.argv[4];
   const targetId = process.argv[5];
-  if (!fixture || !platform || !['android', 'ios', 'macos', 'windows', 'linux', 'linux-desktop'].includes(platform)) {
-    throw new Error('Usage: run.ts physical android|ios|macos|windows|linux|linux-desktop <fixture-port> [device-id]');
+  if (
+    !fixture ||
+    !platform ||
+    !['android', 'ios', 'macos', 'windows', 'windows-desktop', 'linux', 'linux-desktop'].includes(platform)
+  ) {
+    throw new Error(
+      'Usage: run.ts physical android|ios|macos|windows|windows-desktop|linux|linux-desktop <fixture-port> [device-id]'
+    );
   }
   const target =
     platform === 'android'
@@ -43,7 +49,9 @@ if (name === 'physical') {
             ? linuxDesktopTarget
             : platform === 'windows'
               ? windowsPhysicalTarget
-              : macosPhysicalTarget;
+              : platform === 'windows-desktop'
+                ? windowsDesktopTarget
+                : macosPhysicalTarget;
   const result = await runPhysicalConformance(target, fixture);
   console.log(
     `Physical conformance passed: ${result.target} scenarios=${result.scenarios.map((item) => item.scenario).join(',')}`

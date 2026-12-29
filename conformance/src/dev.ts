@@ -1,4 +1,5 @@
 import { buildLinux, launchLinux } from '../targets/linux.ts';
+import { buildWindows, windowsLaunch } from '../targets/windows.ts';
 import { androidEndpoint, iosEndpoint, forwardedBootstrap, browserReadiness } from './native-endpoint.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { platform } from 'node:os';
@@ -13,7 +14,7 @@ const ANDROID_ACTIVITY = `${ANDROID_APPLICATION}/${ANDROID_APPLICATION}.ui.MainA
 const IOS_BUNDLE = 'fail.acheron.floatview';
 const READY_TIMEOUT_MS = 30_000;
 
-type TargetPlatform = 'mock' | 'linux' | 'macos' | 'ios' | 'android';
+type TargetPlatform = 'mock' | 'linux' | 'windows' | 'macos' | 'ios' | 'android';
 
 export function androidInstallArguments(root: string) {
   return ['install', '-r', `${root}/backends/android/app/build/outputs/apk/debug/app-debug.apk`];
@@ -83,6 +84,7 @@ export function viteEnvironment(
 export async function runDevelopment(targetPlatform: TargetPlatform, target = '', environment = process.env) {
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const children: ChildProcess[] = [];
+  let windows: ChildProcess | undefined;
   const cleanup: Array<() => void | Promise<void>> = [];
   let firstFailure: Error | undefined;
   let endpoint: { url: string; origin: string } | undefined;
@@ -103,6 +105,15 @@ export async function runDevelopment(targetPlatform: TargetPlatform, target = ''
       buildLinux();
       const child = track(launchLinux(environment), 'Linux backend');
       const port = await browserReadiness(child);
+      endpoint = await forwardedBootstrap(port, port);
+    } else if (targetPlatform === 'windows') {
+      buildWindows();
+      const { executable, env } = windowsLaunch(undefined, environment);
+      windows = track(
+        spawn(executable, ['--exit-on-stdin-close'], { env, stdio: ['pipe', 'pipe', 'inherit'] }),
+        'Windows backend'
+      );
+      const port = await browserReadiness(windows);
       endpoint = await forwardedBootstrap(port, port);
     } else if (targetPlatform === 'macos') {
       const executable = buildMacos(root);
@@ -144,8 +155,13 @@ export async function runDevelopment(targetPlatform: TargetPlatform, target = ''
       endpoint = await startIOS(root, target, track, cleanup, environment);
     }
 
+    // On Windows launch Vite directly so closing the runner also closes the
+    // server, without an intervening npm.cmd shell process.
+    const windowsHost = platform() === 'win32';
+    const command = windowsHost ? process.execPath : 'npm';
+    const args = windowsHost ? [join(root, 'frontend/node_modules/vite/bin/vite.js'), 'dev'] : ['run', 'dev'];
     const vite = track(
-      spawn('npm', ['run', 'dev'], {
+      spawn(command, args, {
         cwd: `${root}/frontend`,
         env: viteEnvironment(endpoint, environment),
         stdio: 'inherit',
@@ -160,6 +176,8 @@ export async function runDevelopment(targetPlatform: TargetPlatform, target = ''
         execFileSync('open', [`http://127.0.0.1:${VITE_PORT}`], { stdio: 'ignore' });
       } else if (hostPlatform === 'linux') {
         execFileSync('xdg-open', [`http://127.0.0.1:${VITE_PORT}`], { stdio: 'ignore' });
+      } else if (hostPlatform === 'win32') {
+        execFileSync('cmd.exe', ['/d', '/c', 'start', '""', `http://127.0.0.1:${VITE_PORT}`], { stdio: 'ignore' });
       } else {
         console.warn(`Currently unsupported host platform: ${hostPlatform}!`);
       }
@@ -167,7 +185,7 @@ export async function runDevelopment(targetPlatform: TargetPlatform, target = ''
     await waitForStop([vite, ...children.filter((child) => child !== vite)]);
     if (firstFailure) throw firstFailure;
   } finally {
-    for (const child of children.reverse()) await stopChild(child);
+    for (const child of children.reverse()) await stopChild(child, child === windows);
     for (const action of cleanup.reverse()) {
       try {
         await action();
@@ -380,7 +398,7 @@ function waitForStop(children: ChildProcess[]) {
   });
 }
 
-async function stopChild(child: ChildProcess) {
+async function stopChild(child: ChildProcess, closeInput = false) {
   if (child.exitCode !== null || child.signalCode !== null) return;
   await new Promise<void>((resolve) => {
     const timer = setTimeout(() => child.kill('SIGKILL'), 2_000);
@@ -388,15 +406,16 @@ async function stopChild(child: ChildProcess) {
       clearTimeout(timer);
       resolve();
     });
-    child.kill('SIGTERM');
+    if (closeInput) child.stdin!.end();
+    else child.kill('SIGTERM');
   });
 }
 
 const isMain = !!process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
   const targetPlatform = process.argv[2] as TargetPlatform | undefined;
-  if (!targetPlatform || !['mock', 'linux', 'macos', 'ios', 'android'].includes(targetPlatform)) {
-    throw new Error('Usage: just dev mock|linux|macos|ios|android [target]');
+  if (!targetPlatform || !['mock', 'linux', 'windows', 'macos', 'ios', 'android'].includes(targetPlatform)) {
+    throw new Error('Usage: just dev mock|linux|windows|macos|ios|android [target]');
   }
   await runDevelopment(targetPlatform, process.argv[3] ?? '');
 }

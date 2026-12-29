@@ -9,7 +9,7 @@ and authenticated loopback dispatch. WebViews and listeners borrow that owner.
 | ----------------------------------------------- | ---------------------------------------- |
 | Shared service, protocol and persistence owners | [core/README.md](core/README.md)         |
 | Linux desktop, browser and BlueZ                | [Linux](core/linux-host/src/host.rs)     |
-| Windows browser and WinRT Bluetooth             | [Windows](core/windows-host/src/main.rs) |
+| Windows desktop, WinRT and browser mode         | [Windows](core/windows-host/src/host.rs) |
 | Apple adapters, signing and packaging           | [apple/README.md](apple/README.md)       |
 | Android adapters and SDK setup                  | [android/README.md](android/README.md)   |
 | SQL and session storage                         | [sql/README.md](sql/README.md)           |

@@ -8,6 +8,7 @@ pub const VERSION: u32 = 1;
 pub enum Platform {
     Macos,
     Linux,
+    Windows,
     Web,
     Ios,
     Android,

@@ -5,25 +5,28 @@ mod scan;
 
 use crate::transport::{self, Peer, Task, poll};
 use float_view_application_runtime_host::driver::Adapter;
-use float_view_backend_service::{
-    announcements::Outcome,
-    os::{Effect, Fact, LinkState, Radio},
-};
+use float_view_backend_service::os::{Effect, Fact, LinkState, Radio};
 use std::time::{Duration, Instant};
 use windows::{
     Devices::{Bluetooth::BluetoothAdapter, Radios::RadioState},
-    Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoInitialize, RoUninitialize},
+    Win32::System::WinRT::{
+        RO_INIT_MULTITHREADED, RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize,
+    },
     core::{GUID, HRESULT, Result, RuntimeType},
 };
 use windows_future::IAsyncOperation;
 
 pub struct Apartment(std::marker::PhantomData<*mut ()>);
 impl Apartment {
-    pub fn enter() -> Result<Self> {
-        // SAFETY: the main thread initializes once. The !Send guard balances
+    pub fn enter(ui: bool) -> Result<Self> {
+        // SAFETY: each thread initializes once. The !Send guard balances
         // every successful call after all Windows objects have been dropped.
         unsafe {
-            RoInitialize(RO_INIT_MULTITHREADED)?;
+            RoInitialize(if ui {
+                RO_INIT_SINGLETHREADED
+            } else {
+                RO_INIT_MULTITHREADED
+            })?;
         }
         Ok(Self(std::marker::PhantomData))
     }
@@ -164,37 +167,7 @@ impl Adapter for Bluetooth {
                     return link.write(operation, mode, bytes);
                 }
             }
-            Effect::RecoverPermission { id, .. } => {
-                return vec![Fact::UiCompleted { id, success: false }];
-            }
-            Effect::PresentFile { id, .. } => {
-                return vec![Fact::PresentationStarted {
-                    id,
-                    accepted: false,
-                }];
-            }
-            Effect::Speak { speech } => {
-                return vec![Fact::SpeechFinished {
-                    id: speech.id,
-                    outcome: Outcome::Unavailable,
-                }];
-            }
-            Effect::OpenVoiceSettings { id, .. } => {
-                return vec![Fact::VoiceSettingsOpened { id, success: false }];
-            }
-            Effect::StartLocation { .. }
-            | Effect::StopLocation
-            | Effect::LiveActivity { .. }
-            | Effect::HostState { .. }
-            | Effect::RequestAnnouncementAccess
-            | Effect::RideAnnouncement { .. }
-            | Effect::BatteryWarning { .. }
-            | Effect::TemperatureWarning { .. }
-            | Effect::CancelSpeech { .. }
-            | Effect::RefreshSpeech => {}
-            Effect::ArmTimer { .. }
-            | Effect::CancelTimer { .. }
-            | Effect::CancelConnectionTimers => unreachable!("driver handles timers"),
+            _ => unreachable!("only Bluetooth effects reach this adapter"),
         }
         Vec::new()
     }

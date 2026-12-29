@@ -41,7 +41,7 @@ export interface Target {
 }
 
 export interface PhysicalTarget extends Target {
-  platform: 'android' | 'ios' | 'macos' | 'windows' | 'linux' | 'linux-desktop';
+  platform: 'android' | 'ios' | 'macos' | 'windows' | 'windows-desktop' | 'linux' | 'linux-desktop';
   productionBluetooth: true;
   prepareSuite?(report: (message: string) => void): Promise<void>;
   /** Prepare OS-level location permissions without changing app settings. */

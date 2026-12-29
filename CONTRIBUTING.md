@@ -26,8 +26,9 @@ and after Rust dependency changes. Install the tools for your platform:
   The last two packages are optional for browser development and fixture tests.
   Enable a BLE adapter and run as your desktop user with access to the system bus.
 - **Windows x64** uses the MSVC Rust toolchain, Visual Studio Build Tools with
-  Desktop development with C++ and a Windows SDK. See [Windows browser host](#windows-browser-host)
-  for Linux cross-compilation.
+  Desktop development with C++, a Windows SDK and the [WebView2 Runtime](README.md#windows).
+  Add Git Bash to use the shell recipes. See [Windows desktop](#windows-desktop)
+  for PowerShell commands and Linux cross-compilation.
 - **macOS / iOS:** a Mac with Xcode 26+ and its command-line tools selected.
   For iOS, install the simulator runtime in Xcode and add the Rust target:
   `rustup target add aarch64-apple-ios` for a phone,
@@ -48,6 +49,7 @@ Replace the example IDs below with those shown by `just list`.
 
 ```sh
 just run linux
+just run windows
 just run macos
 
 just list ios
@@ -93,20 +95,26 @@ in the current directory. Follow the [iOS installation instructions](README.md#i
 to install it. `just build` builds only the shared frontend and copies it into
 the Apple resources.
 
-## Windows browser host
+## Windows desktop
 
-After [setup](#setup), build the frontend before compiling the host. The Windows
-executable embeds `frontend/build/index.html`. Rebuild both after frontend changes.
+After [setup](#setup), use `just run windows` in Git Bash or run these commands
+in PowerShell. The executable embeds `frontend/build/index.html`. Rebuild both
+after frontend changes.
 
 ```powershell
 npm --prefix frontend run build
 cargo run --manifest-path backends/core/Cargo.toml --locked --offline -p float-view-windows
 ```
 
-Open the printed loopback URL in your browser. Keep the console running and
-use Ctrl+C to shut down. The host stores data in `%LOCALAPPDATA%\FloatView\Sessions`.
-This development build uses WinRT Bluetooth. The native window, location,
-notifications and speech are pending.
+For browser development, use `just dev windows` or
+`node --strip-types conformance/src/dev.ts windows`. To serve the embedded build
+in a browser, append `-- --browser` to the Cargo command and open the printed
+loopback URL. Use Ctrl+C to stop the browser host. Quit the desktop app before
+switching modes because they share [local data](README.md#windows).
+In Vite, press `q` then Enter to stop both processes.
+
+Use [Windows checks](conformance/README.md#windows-checks) for WinRT Bluetooth
+and [desktop checks](docs/development.md#windows-desktop-checks) for native services.
 
 To cross-build on Linux, install the x64 MinGW-w64 GCC toolchain
 (`gcc-mingw-w64-x86-64` on Debian or Ubuntu) and run the following from the root.
@@ -118,8 +126,31 @@ cargo build --manifest-path backends/core/Cargo.toml --locked --offline --releas
   --target x86_64-pc-windows-gnu -p float-view-windows
 ```
 
-Copy `backends/core/target/x86_64-pc-windows-gnu/release/float-view-windows.exe`
-to Windows for [launch and BLE checks](conformance/README.md#windows-checks).
+Copy the executable, loader and notification icon together. The MSVC release
+build links the loader statically.
+
+```sh
+out=backends/core/target/x86_64-pc-windows-gnu/release
+mkdir -p .local/windows/gnu
+cp "$out/float-view-windows.exe" "$out"/build/webview2-com-sys-*/out/x64/WebView2Loader.dll \
+  backends/core/windows-host/FloatView.png .local/windows/gnu/
+```
+
+## Package Windows downloads
+
+On x64 Windows, complete [setup](#setup) and install [NSIS 3](https://nsis.sourceforge.io/Download).
+For a portable compiler set `$env:MAKENSIS` to the absolute path to `Bin\makensis.exe`.
+Run the following from the repository root.
+
+```powershell
+node --strip-types backends/windows/package.ts
+```
+
+The command derives a local nightly version from Git, builds the shared UI and
+MSVC app, verifies the portable launch and writes both unsigned downloads to
+`.local/windows/packages/`. CI passes the release version, build number and
+verified HTML. Use `--test-install` only on a disposable account without an
+existing installation. It installs, compares and uninstalls the package.
 
 ## Package Linux downloads
 
@@ -142,6 +173,7 @@ See [release selection](docs/releases.md#skip-individual-platforms).
 ```sh
 just dev                         # Browser UI with mock data
 just dev linux                   # Browser UI with the Linux BlueZ backend
+just dev windows                 # Browser UI with the Windows WinRT backend
 just dev macos                   # Browser UI with the native macOS backend
 ```
 

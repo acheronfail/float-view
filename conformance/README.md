@@ -73,19 +73,22 @@ assertion inventories; public behavior is specified under [OpenSpec](../openspec
 
 ## Windows checks
 
-On Windows, use the [Windows browser host setup](../CONTRIBUTING.md#windows-browser-host)
+On Windows, use the [Windows desktop setup](../CONTRIBUTING.md#windows-desktop)
 and run the commands below in `conformance/`. The runner builds with Cargo by
 default. To test a prebuilt executable instead, set `$env:FLOAT_VIEW_WINDOWS_EXE`
 to its full path. Both routes use a temporary local data directory.
 
 ```powershell
-node --strip-types --test test/windows.native.ts
+node --strip-types --test --test-concurrency=1 test/windows.native.ts test/windows.desktop.ts
 ```
 
-The launch tests check reload, settings persistence, credential rotation and
-rejection of a directory junction without scanning. Set
-`$env:FLOAT_VIEW_TEST_EDGE = '1'` before running the launch tests to load and
-reload the embedded frontend in the installed Microsoft Edge browser.
+The browser tests check reload, settings persistence and rejection of a
+directory junction without scanning. Set `$env:FLOAT_VIEW_TEST_EDGE = '1'`
+to include the installed Microsoft Edge browser. The desktop tests need an
+interactive Windows session, the WebView2 Runtime and a debug build. They check
+rendering, navigation, reload, native export and credential rotation on reopen.
+They operate the real Save dialog in a disposable directory. Leave the dialog
+alone until the test finishes.
 
 For the physical check, give Windows access to a BLE adapter and the flashed
 ESP32 serial bridge. Substitute its actual COM port for `COM5`. The ride check
@@ -95,8 +98,14 @@ has more samples on reconnection and downloads its CSV archive.
 ```powershell
 $env:FLOAT_VIEW_PHYSICAL_SCENARIOS = 'identity,guest,direct,unexpected-disconnect,ride,explicit-can'
 npm run physical -- windows COM5
+$env:FLOAT_VIEW_PHYSICAL_SCENARIOS = 'background'
+npm run physical -- windows-desktop COM5
+Remove-Item Env:FLOAT_VIEW_PHYSICAL_SCENARIOS
 ```
 
+The desktop check closes the window, observes continued telemetry, reopens the
+same recording and saves its CSV archive. Check the tray and power request as
+described in [desktop checks](../docs/development.md#windows-desktop-checks).
 Verify radio off and recovery separately. Restore the radio and fixture to their
 original state and keep detailed results in the ignored physical testing directory.
 

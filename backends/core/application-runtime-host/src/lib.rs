@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 pub mod driver;
 pub mod service;
+pub mod speech;
 pub const ABI_VERSION: u32 = 1;
 pub const MAX_COMMAND_BYTES: usize = 1_048_576;
 pub const MAX_RESULT_BYTES: usize = 1_048_576;

@@ -12,7 +12,7 @@ alternative routes below or [build it yourself](CONTRIBUTING.md).
 - 🔊 Configurable speed and load announcements.
 - 🛞 Record and review rides, including firmware and connection history.
 - 🎛️ Configure Refloat, and swap easily between saved tunes.
-- 💻 Available on macOS, Linux, Android, and iOS.
+- 💻 Available on Windows, macOS, Linux, Android and iOS.
 
 <table>
   <tr>
@@ -78,6 +78,24 @@ Requires macOS 14 or later. Supports Apple Silicon and Intel.
 Alternatively, download the macOS `.zip` from the
 [releases page](https://github.com/acheronfail/float-view/releases), extract
 it, and move `Float View Desktop.app` to Applications.
+
+### Windows
+
+On x64 Windows 10 or 11, choose a Windows download from
+[GitHub Releases](https://github.com/acheronfail/float-view/releases).
+The Windows builds are unsigned. Both use the
+[Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
+Install the runtime if Float View asks for it.
+
+- **Installer** — Run `FloatView-VERSION-windows-x86_64-setup.exe` to add Float View
+  to your Start menu. You can also add a desktop shortcut.
+- **Portable ZIP** — Extract `FloatView-VERSION-windows-x86_64.zip` and open
+  `FloatView.exe`. Keep the extracted folder together when moving it.
+
+Closing the window keeps recording in the background. Open Float View again to
+return to the ride. Before updating or switching downloads, choose **Quit Float View**
+from the system tray or press Ctrl+Q in the app. Both downloads use the same
+recordings and settings in `%LOCALAPPDATA%\FloatView`. Uninstalling keeps that data.
 
 ### Linux
 

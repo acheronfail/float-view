@@ -1,7 +1,7 @@
 # Shared Rust backend
 
 One `backend-service::Process` owns the runtime, product store and maintenance
-executor. Apple and Android use the existing C/JNI bindings. The Linux and Windows hosts
+executor. Apple and Android use the existing C/JNI bindings. Linux and Windows
 borrow the service directly in Rust. Replacing a browser, WebView or listener
 must preserve the running process and any active recording.
 
@@ -18,8 +18,9 @@ must preserve the running process and any active recording.
 | [application-runtime-android-jni](application-runtime-android-jni/src/lib.rs) | Unsafe, call-local JVM array binding                               |
 | [application-runtime::load](application-runtime/src/load.rs)                  | Shared drive-load calculation                                      |
 | [linux-host](linux-host/src/host.rs)                                          | Desktop, BlueZ and [location](linux-host/src/location.rs)          |
-| [windows-host](windows-host/src/main.rs)                                      | Browser host and [WinRT Bluetooth](windows-host/src/winrt.rs)      |
+| [windows-host](windows-host/src/host.rs)                                      | WebView2 and [WinRT Bluetooth](windows-host/src/winrt.rs)          |
 | [driver](application-runtime-host/src/driver.rs)                              | Linux and Windows service events and timers                        |
+| [speech](application-runtime-host/src/speech.rs)                              | Linux and Windows playback, cancellation and deadlines             |
 | [storage-fs](storage-fs/src/lib.rs)                                           | Native storage checks and publication                              |
 | [battery_estimator](backend-service/src/battery_estimator.rs)                 | Shared state-of-charge estimate                                    |
 | [announcements](backend-service/src/announcements.rs)                         | Speech eligibility, timing and cancellation                        |

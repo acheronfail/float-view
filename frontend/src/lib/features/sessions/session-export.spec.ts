@@ -6,6 +6,7 @@ describe('session export labels', () => {
     ['ios', 'csv', 'Share CSV'],
     ['android', 'float-view-archive', 'Share Archive'],
     ['linux', 'csv', 'Save CSV'],
+    ['windows', 'csv', 'Save CSV'],
     ['macos', 'csv', 'Save CSV'],
     ['web', 'float-view-archive', 'Download Archive'],
   ] as const)('uses the %s action for %s exports', (platform, format, label) => {

@@ -15,6 +15,17 @@ import {
   waitForURL,
   viteEnvironment,
 } from '../src/dev.ts';
+import { windowsLaunch } from '../targets/windows.ts';
+
+test('Windows fixture profiles override every spelling of LocalAppData without changing normal launches', () => {
+  const env = { LocalAppData: 'personal', LOCALAPPDATA: 'second', KEEP: 'yes' };
+  const normal = windowsLaunch(undefined, env);
+  const isolated = windowsLaunch('disposable', env);
+  assert.equal(isolated.executable, normal.executable);
+  assert.deepEqual(isolated.env, { LOCALAPPDATA: 'disposable', FLOAT_VIEW_TEST_EXPORT: 'disposable', KEEP: 'yes' });
+  assert.deepEqual(normal.env, { LocalAppData: 'personal', LOCALAPPDATA: 'second', KEEP: 'yes' });
+  assert.deepEqual(env, normal.env);
+});
 
 test('Vite receives the discovered connection address and device auth origin', () => {
   assert.equal(VITE_PORT, 11002);

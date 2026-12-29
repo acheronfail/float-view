@@ -12,6 +12,7 @@ No distribution secrets are needed. Fork nightlies skip GitHub Releases and stor
   install. Export your data before uninstalling.
 - The universal Mac app is ad hoc signed and lacks notarization.
 - The Linux artifact contains both x86-64 packages.
+- The Windows artifact contains the unsigned x64 installer and portable ZIP.
 
 Without a reachable stable tag, fork nightlies use
 `v0.0.0-nightly.<reachable commit count>.g<hash>`. Otherwise the usual nightly
@@ -63,15 +64,15 @@ No candidate command invites testers or submits App Review.
 
 ## Skip individual platforms
 
-Put `[skip ios]`, `[skip android]`, `[skip macos]` or `[skip linux]` in the subject
+Put `[skip ios]`, `[skip android]`, `[skip macos]`, `[skip linux]` or `[skip windows]` in the subject
 or body of the commit you build or tag. Use the exact lowercase spelling. Markers apply to that
 commit on master, on stable and candidate tags, and on manual runs. A marker skips
 that platform's sideload package, store signing and store upload.
 
-For an Android-only release, put `[skip ios] [skip macos] [skip linux]` in the release commit
+For an Android-only release, put `[skip ios] [skip macos] [skip linux] [skip windows]` in the release commit
 message and cut the tag as usual. CI publishes the APK on the new GitHub Release
 and retains the signed AAB when Play signing is enabled. A partial stable release
-keeps the previous complete stable release marked Latest. If all four platforms
+keeps the previous complete stable release marked Latest. If all five platforms
 are skipped, CI publishes no release. To restore a platform in a later release,
 tag a new commit whose message omits its marker.
 
@@ -112,7 +113,7 @@ The protected iOS delivery path queries Apple before considering an upload retry
 Release notes list non-merge commit titles, grouped by `app:`, `apple:`, `android:`,
 `windows:` and `linux:` under App, Apple, Android, Windows and Linux.
 `repo:` commits are excluded because they do not describe changes to the released apps.
-Windows and Linux areas are reserved for the planned hosts; sections appear only when they have entries.
+Sections appear only when they have entries.
 Unprefixed or unrecognized
 titles appear under Other changes. Entries link to their commits and include a full
 changelog link. Stable releases compare against the greatest earlier stable ancestor,
@@ -124,10 +125,13 @@ Nightly descriptions begin with a UTC date and time refreshed on each successful
 Hidden source/version comments support nightly skip and asset verification.
 Stable and candidate tags select Release configuration, while nightlies use Debug for mobile.
 GitHub releases provide unsigned iOS IPAs, signed APKs, notarized Developer ID
-Mac ZIPs and both Linux downloads. The Linux job packages the verified shared
-frontend in a release build for every channel. It retains both files together
-for retries. Publication requires the matching Flatpak and AppImage unless
-Linux is skipped. No Linux store credentials or uploads are involved.
+Mac ZIPs, Linux Flatpaks and AppImages, and unsigned Windows installers and portable
+ZIPs. Linux and Windows package the verified frontend in release builds on every
+channel. Windows also runs the native tests, launches the extracted service and
+checks installation, file equality and uninstall on a clean runner.
+The Linux and Windows jobs each retain a pair of downloads. Publication requires
+both artifacts from the successful attempt for each selected platform.
+Neither Linux nor Windows requires store credentials.
 See the [installation instructions](../README.md#how-to-install).
 Local iOS Release archive/export preparation is documented in the
 [Apple host guide](../backends/apple/README.md#ios-app-store-preparation); it neither

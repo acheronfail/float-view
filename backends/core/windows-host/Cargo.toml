@@ -7,14 +7,26 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+http = "1"
 float-view-application-runtime-host = { path = "../application-runtime-host" }
 float-view-backend-service = { path = "../backend-service" }
 
 [target.'cfg(windows)'.dependencies]
 float-view-loopback-server = { path = "../loopback-server" }
 windows-future = "=0.3.2"
+webview2-com = "=0.39.1"
 ctrlc = { version = "=3.5.4", features = ["termination"] }
 windows = { version = "=0.62.2", features = [
     "Devices_Bluetooth_Advertisement", "Devices_Bluetooth_GenericAttributeProfile",
     "Devices_Radios", "Foundation_Collections", "Storage_Streams", "Win32_System_WinRT",
+    "Media_Core", "Media_Playback", "Media_SpeechSynthesis", "Win32_Media_Audio",
+    "UI_ViewManagement", "UI_Notifications", "Data_Xml_Dom", "Win32_System_Registry",
+    "Devices_Geolocation", "Security_Authorization_AppCapabilityAccess",
+    "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader",
+    "Win32_Security", "Win32_System_Threading", "Win32_System_Power",
+    "Win32_System_Console", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common",
+    "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging",
 ] }
+
+[target.'cfg(windows)'.build-dependencies]
+cc = "1"

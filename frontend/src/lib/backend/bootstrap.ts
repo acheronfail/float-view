@@ -1,6 +1,6 @@
 import { connectApiClient, type ApiClient } from './client';
 
-export type FrontendPlatform = 'web' | 'ios' | 'android' | 'macos' | 'linux';
+export type FrontendPlatform = 'web' | 'ios' | 'android' | 'macos' | 'linux' | 'windows';
 
 export type BootstrapDocument = {
   webSocketUrl: string;

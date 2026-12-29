@@ -115,8 +115,6 @@ pub fn capabilities(radio: Radio) -> Vec<Fact> {
     observation.bluetooth_service = (radio != Radio::Unknown).then_some(radio == Radio::PoweredOn);
     observation.bluetooth_supported =
         (radio != Radio::Unknown).then_some(radio != Radio::Unsupported);
-    observation.location.access = Permission::Restricted;
-    observation.location_services = Some(false);
     vec![
         Fact::Permissions { observation },
         Fact::Bluetooth {

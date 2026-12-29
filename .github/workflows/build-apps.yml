@@ -61,6 +61,7 @@ jobs:
       android-enabled: ${{ steps.version.outputs.androidEnabled }}
       macos-enabled: ${{ steps.version.outputs.macosEnabled }}
       linux-enabled: ${{ steps.version.outputs.linuxEnabled }}
+      windows-enabled: ${{ steps.version.outputs.windowsEnabled }}
       mac-store-build: ${{ steps.version.outputs.macStoreBuild }}
       mac-store-delivery: ${{ steps.version.outputs.macStoreDelivery }}
       android-store-build: ${{ steps.version.outputs.androidStoreBuild }}
@@ -160,7 +161,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Node.js
+      - &setup-node
+        name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24"
@@ -171,15 +173,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ARTIFACT: ${{ needs.prepare.outputs.frontend-artifact }}
           SHA256: ${{ needs.prepare.outputs.frontend-sha256 }}
-        run: |
-          set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "${ARTIFACT:?}" --dir "$RUNNER_TEMP/frontend"
-          html="$RUNNER_TEMP/frontend/index.html"
-          test -s "$html" && test ! -L "$html" || exit 1
-          test "$(shasum -a 256 "$html" | cut -d ' ' -f 1)" = "${SHA256:?}"
-          mkdir -p frontend/build
-          cp "$html" frontend/build/index.html
-          echo "FLOAT_VIEW_CI_FRONTEND=true" >> "$GITHUB_ENV"
+        run: node --strip-types .github/scripts/restore-frontend.ts
 
       - name: Install build tools
         id: tools
@@ -316,10 +310,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RECORD_ARTIFACT: ${{ needs.prepare.outputs.record-artifact }}
         run: gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$RECORD_ARTIFACT" --dir "$RUNNER_TEMP/ci-record"
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
+      - *setup-node
       - name: Install build tools
         run: |
           brew install just ripgrep
@@ -453,10 +444,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
+      - *setup-node
       - name: Download verified package and prior delivery evidence
         env:
           GH_TOKEN: ${{ github.token }}
@@ -549,6 +537,7 @@ jobs:
           restore-keys: |
             android-rust-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'backends/core/Cargo.lock') }}-
 
+      - *setup-node
       - *restore-frontend
 
       # The Gradle Rust build helper invokes Cargo with --locked --offline.
@@ -653,6 +642,7 @@ jobs:
           restore-keys: |
             android-rust-v2-${{ runner.os }}-${{ runner.arch }}-ndk28.2.13676358-${{ hashFiles('rust-toolchain.toml', 'backends/core/Cargo.lock') }}-
 
+      - *setup-node
       - *restore-frontend
 
       # The Gradle Rust build helper invokes Cargo with --locked --offline.
@@ -792,10 +782,7 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
+      - *setup-node
       - *restore-frontend
       - name: Build and verify the Linux downloads
         id: packages
@@ -813,8 +800,52 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.skip == 'false' && needs.prepare.outputs.windows-enabled == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    outputs:
+      attempt: ${{ steps.packages.outputs.attempt }}
+    env:
+      FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
+      FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - *setup-node
+      - *restore-frontend
+      - name: Fetch the pinned NSIS compiler
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'nsis-3.13.zip'
+          curl.exe --fail --silent --show-error --location --retry 3 --proto '=https' --proto-redir '=https' --output $zip 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash $zip).Hash -ne 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8') { throw 'NSIS checksum mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $env:RUNNER_TEMP
+          "MAKENSIS=$env:RUNNER_TEMP\nsis-3.13\Bin\makensis.exe" >> $env:GITHUB_ENV
+      - name: Test the native Windows host
+        working-directory: backends/core
+        run: cargo test --locked -p float-view-windows -p float-view-storage-fs
+      - name: Build and verify both Windows downloads
+        id: packages
+        run: |
+          node --strip-types backends/windows/package.ts --test-install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item .local/windows/packages/FloatView-*-windows-x86_64* .
+          "attempt=$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+      - name: Retain both Windows packages
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: FloatView-windows-${{ env.FLOAT_VIEW_VERSION }}-attempt-${{ github.run_attempt }}
+          path: FloatView-*-windows-x86_64*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
   release:
-    needs: [prepare, apple-direct, apk, linux]
+    needs: [prepare, apple-direct, apk, linux, windows]
     if: >-
       !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.skip == 'false'
       && needs.prepare.outputs.fork-nightly == 'false'
@@ -822,6 +853,7 @@ jobs:
           || needs.apple-direct.result == 'success')
       && (needs.prepare.outputs.android-enabled == 'false' || needs.apk.result == 'success')
       && (needs.prepare.outputs.linux-enabled == 'false' || needs.linux.result == 'success')
+      && (needs.prepare.outputs.windows-enabled == 'false' || needs.windows.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -832,6 +864,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       LINUX_ATTEMPT: ${{ needs.linux.outputs.attempt }}
+      WINDOWS_ATTEMPT: ${{ needs.windows.outputs.attempt }}
       APPLE_ATTEMPT: ${{ needs.apple-direct.outputs.attempt }}
     steps:
       - name: Check out version history
@@ -839,10 +872,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Set up Node.js
-        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
-        with:
-          node-version: "24"
+      - *setup-node
       - name: Download iOS artifact
         if: needs.prepare.outputs.ios-enabled == 'true'
         run: gh run download "$GITHUB_RUN_ID" --name "FloatView-ipa-$FLOAT_VIEW_VERSION-attempt-$APPLE_ATTEMPT" --dir .
@@ -852,6 +882,9 @@ jobs:
       - name: Download Linux packages
         if: needs.prepare.outputs.linux-enabled == 'true'
         run: gh run download "$GITHUB_RUN_ID" --name "FloatView-linux-$FLOAT_VIEW_VERSION-attempt-$LINUX_ATTEMPT" --dir .
+      - name: Download Windows packages
+        if: needs.prepare.outputs.windows-enabled == 'true'
+        run: gh run download "$GITHUB_RUN_ID" --name "FloatView-windows-$FLOAT_VIEW_VERSION-attempt-$WINDOWS_ATTEMPT" --dir .
       - name: Download macOS artifact
         if: needs.prepare.outputs.macos-enabled == 'true'
         run: gh run download "$GITHUB_RUN_ID" --name "FloatView-macos-$FLOAT_VIEW_VERSION-attempt-$APPLE_ATTEMPT" --dir .

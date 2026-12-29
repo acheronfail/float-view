@@ -424,7 +424,11 @@ async function runPhysicalScenario(
       await runner.stop(true);
       fixtureStopped = true;
       await target.verifyFilePresentation();
-      report('  Native file presentation appeared and cancellation completed');
+      report(
+        target.platform === 'windows-desktop'
+          ? '  Windows Save dialog exported the ride CSV archive'
+          : '  Native file presentation appeared and cancellation completed'
+      );
     }
     runner.verify();
     const finalState = await client.request('state.get', {});
@@ -821,7 +825,7 @@ async function runBackground(
   report: Progress
 ): Promise<{ client: ConformanceClient; locationCheckpoint: LocationCheckpoint }> {
   assert.ok(target.background && target.foreground && target.endpoint, 'Native lifecycle is unavailable');
-  const desktop = target.platform === 'linux-desktop';
+  const desktop = target.platform === 'linux-desktop' || target.platform === 'windows-desktop';
   const deferPhysicalLocation = desktop || shouldDeferPhysicalLocation();
   const location = deferPhysicalLocation
     ? (await client.request('state.get', {})).location
@@ -850,7 +854,7 @@ async function runBackground(
   await new Promise((resolve) => setTimeout(resolve, LOCATION_BACKGROUND_DWELL_MS));
   if (desktop) {
     const count = runner.simulator.requests.slice(closedAt).filter((request) => request.kind === 'telemetry').length;
-    assert.ok(count >= 4, 'No sustained telemetry while the Linux window was closed');
+    assert.ok(count >= 4, 'No sustained telemetry while the desktop window was closed');
     report('  Telemetry requests while window closed: ' + count);
   }
   report('  App > foreground');
@@ -895,7 +899,13 @@ async function runBackground(
   if (!deferPhysicalLocation) {
     assert.ok(persistedDelta > 0, 'No physical location observation persisted during background dwell');
   }
-  await completeSession(replacement, deviceId, sessionId, true, desktop ? 'skip' : undefined);
+  await completeSession(
+    replacement,
+    deviceId,
+    sessionId,
+    true,
+    desktop && !target.verifyFilePresentation ? 'skip' : undefined
+  );
   return { client: replacement, locationCheckpoint };
 }
 

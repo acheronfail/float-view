@@ -53,7 +53,7 @@ Eligible fork master runs SHALL retain selected packages as Actions artifacts wi
 #### Scenario: Fork with no tags
 
 - **WHEN** a fork builds its current untagged master without tags or secrets
-- **THEN** it can download an unsigned IPA, a debug-signed APK, an ad hoc signed universal Mac ZIP and both Linux packages from the run
+- **THEN** it can download an unsigned IPA, a debug-signed APK, an ad hoc signed universal Mac ZIP, both Linux packages and both Windows packages from the run
 
 #### Scenario: Fork with release history
 
@@ -99,16 +99,16 @@ The rolling Nightly prerelease SHALL reference its full SemVer display-version t
 
 ### Requirement: Source commits can skip platform distribution
 
-Build apps SHALL honor exact `[skip ios]`, `[skip android]`, `[skip macos]` and `[skip linux]` markers in the source commit message. Each marker SHALL skip its platform's sideload packaging, store signing and store delivery, including on tagged manual runs. Markers SHALL combine independently. A partial stable release SHALL preserve the existing Latest designation.
+Build apps SHALL honor exact `[skip ios]`, `[skip android]`, `[skip macos]`, `[skip linux]` and `[skip windows]` markers in the source commit message. Each marker SHALL skip its platform's sideload packaging, store signing and store delivery, including on tagged manual runs. Markers SHALL combine independently. A partial stable release SHALL preserve the existing Latest designation.
 
 #### Scenario: Android-only stable release
 
-- **WHEN** the stable tag's source commit contains `[skip ios]`, `[skip macos]` and `[skip linux]`
+- **WHEN** the stable tag's source commit contains `[skip ios]`, `[skip macos]`, `[skip linux]` and `[skip windows]`
 - **THEN** only Android packaging and any enabled Android store delivery proceed, and GitHub publishes the APK without changing Latest
 
 #### Scenario: All platforms are skipped
 
-- **WHEN** the source commit contains all four markers
+- **WHEN** the source commit contains all five markers
 - **THEN** no platform is packaged or delivered and no GitHub release is published
 
 #### Scenario: Skip marker exists only on an ancestor
@@ -118,7 +118,7 @@ Build apps SHALL honor exact `[skip ios]`, `[skip android]`, `[skip macos]` and 
 
 ### Requirement: Sideload distribution remains available
 
-Stable, candidate and nightly GitHub releases SHALL retain an unsigned iOS IPA for sideloading, a signed Android APK, a universal macOS ZIP and x86-64 Linux Flatpak and AppImage downloads. Contributors SHALL retain documented local source-build commands without store-upload credentials. Store packages SHALL use the same application owners and shared frontend as corresponding sideload packages.
+Stable, candidate and nightly GitHub releases SHALL retain an unsigned iOS IPA for sideloading, a signed Android APK, a universal macOS ZIP, x86-64 Linux Flatpak and AppImage downloads and an x64 Windows installer and portable ZIP. Contributors SHALL retain documented local source-build commands without store-upload credentials. Store packages SHALL use the same application owners and shared frontend as corresponding sideload packages.
 
 #### Scenario: Download without a store account
 
@@ -140,9 +140,23 @@ Both Linux packages SHALL launch the native desktop host with the same embedded 
 - **WHEN** Linux is selected but either package is missing or fails verification
 - **THEN** the release cannot replace existing downloads
 
+### Requirement: Windows desktop releases
+
+Windows releases SHALL include a per-user installer and a portable ZIP with the same versioned desktop app, icon and licence notices. Both SHALL run away from the source tree and preserve user recordings across upgrades and removal. Installation SHALL provide a Start menu shortcut and an uninstall route. Publication SHALL require both verified artifacts for a selected Windows build.
+
+#### Scenario: Launch a download
+
+- **WHEN** the user installs Float View or moves an extracted ZIP on a supported system with WebView2
+- **THEN** it opens the embedded app without development tools, store credentials or administrator access
+
+#### Scenario: Incomplete Windows build
+
+- **WHEN** a selected Windows build or package check fails or one artifact is missing
+- **THEN** GitHub release publication cannot replace existing downloads
+
 ### Requirement: Installation guidance explains every distribution route
 
-The README SHALL link to verified live iOS App Store, Google Play and Mac App Store listings and retain instructions for iOS sideloading, Android APK installation, direct macOS installation, Linux downloads and source builds. It SHALL identify Float View as open source under AGPL-3.0-or-later and explain that paid app purchases support development and distribution fees. Store links SHALL appear only when their listings are available.
+The README SHALL link to verified live iOS App Store, Google Play and Mac App Store listings and retain instructions for iOS sideloading, Android APK installation, direct macOS installation, Linux and Windows downloads and source builds. It SHALL identify Float View as open source under AGPL-3.0-or-later and explain that paid app purchases support development and distribution fees. Store links SHALL appear only when their listings are available.
 
 #### Scenario: User chooses how to install
 

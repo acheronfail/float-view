@@ -1,5 +1,8 @@
 vendor/
 .codex/
+.local/
+backends/core/target/
+conformance/generated/
 backends/android/build/
 backends/android/app/build/
 backends/apple/.build/

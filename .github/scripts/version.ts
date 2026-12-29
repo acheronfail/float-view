@@ -50,7 +50,7 @@ export function bumpVersion(value: string, bump: Bump): string {
   return next;
 }
 
-const platforms = ['ios', 'android', 'macos', 'linux'] as const;
+const platforms = ['ios', 'android', 'macos', 'linux', 'windows'] as const;
 type Platform = typeof platforms[number];
 
 export function selectedPlatforms(commit: string, cwd = process.cwd()): readonly Platform[] {
@@ -65,6 +65,7 @@ export function assetNames(version: string, selected: readonly Platform[] = plat
     android: `FloatView-${version}.apk`,
     macos: `FloatView-${version}-macos-universal.zip`,
     linux: [`FloatView-${version}-linux-x86_64.flatpak`, `FloatView-${version}-linux-x86_64.AppImage`],
+    windows: [`FloatView-${version}-windows-x86_64-setup.exe`, `FloatView-${version}-windows-x86_64.zip`],
   };
   return selected.flatMap(platform => names[platform]);
 }
