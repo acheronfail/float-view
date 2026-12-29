@@ -96,6 +96,7 @@ mod tests {
             ("LR2170LA / DG40", 4.),
             ("Molicel P42A", 4.2),
             ("Samsung 50S", 5.),
+            ("Linkdata 65P", 6.5),
             ("Reliance RS50", 5.),
             ("Molicel P28A", 2.8),
             ("Molicel P30B", 3.),
