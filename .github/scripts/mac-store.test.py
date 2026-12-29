@@ -147,7 +147,7 @@ class MacStoreTests(unittest.TestCase):
         self.assertNotIn('secrets.MAC_APP_SIGN_P12', job)
 
         release = text.split('\n  release:\n', 1)[1]
-        self.assertIn('needs: [prepare, apple-direct, apk]', release)
+        self.assertIn('needs: [prepare, apple-direct, apk, linux]', release)
 
 
 

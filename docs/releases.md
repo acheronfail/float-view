@@ -11,6 +11,7 @@ No distribution secrets are needed. Fork nightlies skip GitHub Releases and stor
 - Android uses a runner-generated debug key. Different runs may require a fresh
   install. Export your data before uninstalling.
 - The universal Mac app is ad hoc signed and lacks notarization.
+- The Linux artifact contains both x86-64 packages.
 
 Without a reachable stable tag, fork nightlies use
 `v0.0.0-nightly.<reachable commit count>.g<hash>`. Otherwise the usual nightly
@@ -62,15 +63,15 @@ No candidate command invites testers or submits App Review.
 
 ## Skip individual platforms
 
-Put `[skip ios]`, `[skip android]` or `[skip macos]` in the subject or body of the
-commit you build or tag. Use the exact lowercase spelling. Markers apply to that
+Put `[skip ios]`, `[skip android]`, `[skip macos]` or `[skip linux]` in the subject
+or body of the commit you build or tag. Use the exact lowercase spelling. Markers apply to that
 commit on master, on stable and candidate tags, and on manual runs. A marker skips
 that platform's sideload package, store signing and store upload.
 
-For an Android-only release, put `[skip ios] [skip macos]` in the release commit
+For an Android-only release, put `[skip ios] [skip macos] [skip linux]` in the release commit
 message and cut the tag as usual. CI publishes the APK on the new GitHub Release
 and retains the signed AAB when Play signing is enabled. A partial stable release
-keeps the previous complete stable release marked Latest. If all three platforms
+keeps the previous complete stable release marked Latest. If all four platforms
 are skipped, CI publishes no release. To restore a platform in a later release,
 tag a new commit whose message omits its marker.
 
@@ -122,8 +123,12 @@ nightly tags never serve as a comparison base. Ranges with no included changes a
 Nightly descriptions begin with a UTC date and time refreshed on each successful publication.
 Hidden source/version comments support nightly skip and asset verification.
 Stable and candidate tags select Release configuration, while nightlies use Debug for mobile.
-GitHub releases provide unsigned iOS IPAs, signed APKs and notarized Developer ID
-Mac ZIPs. See the [installation instructions](../README.md#how-to-install).
+GitHub releases provide unsigned iOS IPAs, signed APKs, notarized Developer ID
+Mac ZIPs and both Linux downloads. The Linux job packages the verified shared
+frontend in a release build for every channel. It retains both files together
+for retries. Publication requires the matching Flatpak and AppImage unless
+Linux is skipped. No Linux store credentials or uploads are involved.
+See the [installation instructions](../README.md#how-to-install).
 Local iOS Release archive/export preparation is documented in the
 [Apple host guide](../backends/apple/README.md#ios-app-store-preparation); it neither
 uploads to a store nor changes the GitHub packages. Android App Bundles have an independent protected signing job and

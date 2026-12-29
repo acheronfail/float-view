@@ -26,6 +26,12 @@ compiler-builtins and math-runtime notices from LICENSES/. The frontend build
 checks actually bundled client package versions; iOS archive/export checks
 require the complete current legal texts in the packaged HTML.
 
+The Linux packages install the project notices under `share/licenses/float-view`.
+The AppImage also carries the runtime licence, Debian copyright files and
+`share/licenses/packages.txt` with binary and source package versions under
+`usr/`. Use this inventory and the [packaging scripts](../backends/linux/)
+when checking source delivery for the bundled libraries.
+
 The Android POM inventory identifies licence grants, including inherited licences;
 it is not a substitute for collecting any additional copyright/NOTICE material
 from exact upstream source packages. Complete that final-package review before

@@ -1,7 +1,7 @@
 # Development reference
 
 Float View has one responsive SvelteKit frontend and a shared Rust backend with native OS hosts. The
-frontend knows nothing about Apple or Android: every backend implements the
+frontend uses the same API on each platform. Every backend implements the
 small hand-written contract in `frontend/src/lib/backend/contract.ts`.
 
 ## Repository
@@ -10,7 +10,7 @@ small hand-written contract in `frontend/src/lib/backend/contract.ts`.
   deterministic mock, and UI tests. `npm run build` emits one self-contained
   `build/index.html`.
 - `backends/apple/` — native macOS and iOS hosts for the shared Rust backend.
-- `backends/core/` — shared Rust application runtime and loopback server.
+- `backends/core/` — shared Rust application runtime, loopback server and Linux host.
 - `backends/android/` — one Android application module containing the backend
   and thin WebView shell.
 - `backends/sql/` — the canonical supported SQLite schemas.
@@ -95,6 +95,7 @@ required for each edit.
 | Frontend UI only                            | Focused Vitest tests (`cd frontend && npm test -- <test-file>`), `npm run check`, and relevant formatting/lint checks. `just test frontend` runs the whole frontend suite when useful. Add `npm run build` for bundle/build changes and affected browser tests for interaction or rendering changes. |
 | Shared Rust logic or persistence            | From `backends/core`, run `cargo test --locked --offline -p <crate>` for affected crates and consumers, plus relevant formatting and warnings-denied Clippy checks. Use `just conformance direct` for affected public service behavior.                                                              |
 | Contract, client/mock or shared integration | Update the contract, client/mock, shared implementation, both host integrations and canonical scenarios together. Run affected frontend and Rust tests, mock/direct conformance, and affected native integration coverage.                                                                           |
+| Linux host                                  | From `backends/core`, run `cargo test --locked --offline -p float-view-linux` and focused Clippy. See [Linux desktop checks](#linux-desktop-checks) and [Linux launch and BLE checks](../conformance/README.md#commands-and-ownership) for host changes.                                             |
 | Apple or Android host                       | `just test apple` or `just test android`, or focused Swift/Gradle tests; add the affected native conformance target, startup tests or packaging checks when that boundary changes.                                                                                                                   |
 | Conformance or fixture tooling              | Relevant TypeScript checks and focused runner/simulator tests; `just test conformance` for broader harness changes. `just test fixture` covers ESP32 firmware checks.                                                                                                                                |
 
@@ -149,3 +150,67 @@ Reusable hardware procedures and brief outcomes are in
 Follow the [evidence policy](../AGENTS.md#verification) for public summaries and
 ignored local records. Distribution procedures are in [releases](releases.md)
 and the linked platform guides.
+
+### Linux desktop checks
+
+From `backends/core`, use the [Linux build dependencies](../CONTRIBUTING.md#setup)
+and run the desktop tests. The integration tests require Xvfb, xauth, a D-Bus
+daemon and working WebKit subprocesses. They use a temporary backend and a
+private notification service.
+
+```sh
+cargo test --locked --offline -p float-view-linux --features desktop
+(
+  # Keep the test bus and accessibility sockets separate from the live desktop.
+  runtime=$(mktemp -d) || exit 1
+  trap 'rm -rf -- "$runtime"' EXIT
+  export XDG_RUNTIME_DIR="$runtime" XDG_DATA_HOME="$runtime/data" XDG_CONFIG_HOME="$runtime/config"
+  export GDK_BACKEND=x11 GTK_USE_PORTAL=0 GSETTINGS_BACKEND=memory
+  dbus-run-session -- xvfb-run -a cargo test --locked --offline -p float-view-linux --features desktop -- --ignored --skip live_portal
+  cd ../../conformance
+  FLOAT_VIEW_TEST_DESKTOP=1 dbus-run-session -- xvfb-run -a node --strip-types --test test/linux.native.ts
+)
+```
+
+For a desktop smoke check, run `just run linux` from the repository root.
+Close the window, launch again and verify one window reopens. With a tray,
+check Open, connection and recording status and Quit. Verify Quit releases
+storage. The automated desktop test uses `gdbus`, a separate debug application
+ID and disposable data to exercise relaunch and Quit without a tray.
+See [physical checks](../conformance/README.md#commands-and-ownership) for
+closed-window recording.
+Desktop notification display depends on the user's session service and settings.
+
+For [Linux packaging](../CONTRIBUTING.md#package-linux-downloads), use a
+disposable desktop account with the GNOME runtime installed. Follow the
+[download instructions](../README.md#linux). Launch Flatpak from the exported
+menu entry. Run the AppImage outside the checkout, then quit, move it to a path
+with spaces and test both normal and extract-and-run launches. Check the icon,
+embedded version, rendering and the desktop checks above in each format. Change
+a setting and verify it after replacing each download. Keep AppImage and
+Flatpak storage separate. Check the packaged desktop with the ESP32 for
+recording across close and reopen, then quit and restore the fixture and radio.
+
+To test [Linux speech](../CONTRIBUTING.md#build-and-run), run the following
+from `conformance/` in a desktop session. It uses disposable settings and
+requests two combined previews, first muted and then at 25% app volume.
+The test checks Speech Dispatcher completion. Listen for the second preview
+to verify routing and audibility. Mixing depends on the desktop audio policy.
+
+```sh
+FLOAT_VIEW_TEST_SPEECH=1 node --strip-types --test test/linux.native.ts
+```
+
+For an opt-in location check, use a real desktop session with location
+services enabled and the [Linux location prerequisites](../CONTRIBUTING.md#build-and-run).
+This test requests permission, waits for one real fix, then stops. It prints
+no coordinates and creates no recording. Run it only with the user's consent.
+
+```sh
+FLOAT_VIEW_TEST_LOCATION=1 cargo test --locked --offline -p float-view-linux --features desktop location::tests::live_portal -- --ignored --exact
+```
+
+If permission fails, check whether the desktop login started a GeoClue
+authorization agent. Restarting just the agent can leave the running portal
+with an obsolete client. A fresh login starts both together. The portal can
+supply speed without speed uncertainty, which is insufficient for calibration.

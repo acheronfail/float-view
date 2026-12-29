@@ -7,6 +7,8 @@ pub const VERSION: u32 = 1;
 #[serde(rename_all = "snake_case")]
 pub enum Platform {
     Macos,
+    Linux,
+    Web,
     Ios,
     Android,
 }

@@ -1,0 +1,19 @@
+[Application]
+name=fail.acheron.floatview
+runtime=org.gnome.Platform/x86_64/50
+sdk=org.gnome.Sdk/x86_64/50
+command=float-view
+
+[Context]
+shared=network;ipc;
+sockets=wayland;fallback-x11;
+devices=dri;
+filesystems=xdg-run/speech-dispatcher:ro;
+
+[System Bus Policy]
+org.bluez=talk
+org.freedesktop.GeoClue2=see
+
+[Session Bus Policy]
+org.freedesktop.Notifications=talk
+org.kde.StatusNotifierWatcher=talk

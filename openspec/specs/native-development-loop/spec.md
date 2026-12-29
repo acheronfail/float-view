@@ -8,7 +8,12 @@ Define browser-based Vite hot-reload development against deterministic mock and 
 
 ### Requirement: Platform-selected native development
 
-The repository SHALL provide `just dev mock|macos|ios|android [target]` as the public hot-reload entry point. A native selection MUST run the shared frontend in a development-host browser against exactly one selected real native backend, while `mock` MUST run the deterministic mock backend.
+The repository SHALL provide `just dev mock|linux|macos|ios|android [target]` as the public hot-reload entry point. A native selection MUST run the shared frontend in a development-host browser against exactly one selected real native backend, while `mock` MUST run the deterministic mock backend.
+
+#### Scenario: Linux frontend iteration
+
+- **WHEN** a developer runs `just dev linux`
+- **THEN** the browser uses the authenticated Vite proxy with one local Linux BlueZ backend and the ordinary user storage root
 
 #### Scenario: macOS frontend iteration
 

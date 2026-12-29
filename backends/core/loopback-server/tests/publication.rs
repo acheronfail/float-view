@@ -119,8 +119,13 @@ fn periodic_os_observations_do_not_invent_public_revisions() {
 }
 
 #[tokio::test]
-async fn all_tune_library_is_shared_by_apple_and_android_hosts() {
-    for platform in [Platform::Macos, Platform::Ios, Platform::Android] {
+async fn all_tune_library_is_shared_by_all_hosts() {
+    for platform in [
+        Platform::Macos,
+        Platform::Ios,
+        Platform::Android,
+        Platform::Web,
+    ] {
         let server = support::server(platform, b"html").unwrap();
         server.backend.start().unwrap();
         let response = server.backend.request(1, serde_json::json!({"id":1,"method":"refloat.tune.list","params":{"identity":null,"limit":50}})).await;

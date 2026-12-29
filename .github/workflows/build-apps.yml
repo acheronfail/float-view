@@ -60,6 +60,7 @@ jobs:
       ios-enabled: ${{ steps.version.outputs.iosEnabled }}
       android-enabled: ${{ steps.version.outputs.androidEnabled }}
       macos-enabled: ${{ steps.version.outputs.macosEnabled }}
+      linux-enabled: ${{ steps.version.outputs.linuxEnabled }}
       mac-store-build: ${{ steps.version.outputs.macStoreBuild }}
       mac-store-delivery: ${{ steps.version.outputs.macStoreDelivery }}
       android-store-build: ${{ steps.version.outputs.androidStoreBuild }}
@@ -776,14 +777,51 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
 
+  linux:
+    needs: prepare
+    if: needs.prepare.outputs.skip == 'false' && needs.prepare.outputs.linux-enabled == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      attempt: ${{ steps.packages.outputs.attempt }}
+    env:
+      FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
+      FLOAT_VIEW_BUILD_NUMBER: ${{ needs.prepare.outputs.build-number }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "24"
+      - *restore-frontend
+      - name: Build and verify the Linux downloads
+        id: packages
+        run: |
+          rustup show active-toolchain
+          backends/linux/package.sh
+          cp .local/linux/packages/FloatView-*-linux-x86_64.* .
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Retain both Linux packages
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: FloatView-linux-${{ env.FLOAT_VIEW_VERSION }}-attempt-${{ github.run_attempt }}
+          path: FloatView-*-linux-x86_64.*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
   release:
-    needs: [prepare, apple-direct, apk]
+    needs: [prepare, apple-direct, apk, linux]
     if: >-
       !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.skip == 'false'
       && needs.prepare.outputs.fork-nightly == 'false'
       && ((needs.prepare.outputs.ios-enabled == 'false' && needs.prepare.outputs.macos-enabled == 'false')
           || needs.apple-direct.result == 'success')
       && (needs.prepare.outputs.android-enabled == 'false' || needs.apk.result == 'success')
+      && (needs.prepare.outputs.linux-enabled == 'false' || needs.linux.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -793,6 +831,7 @@ jobs:
       FLOAT_VIEW_VERSION: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      LINUX_ATTEMPT: ${{ needs.linux.outputs.attempt }}
       APPLE_ATTEMPT: ${{ needs.apple-direct.outputs.attempt }}
     steps:
       - name: Check out version history
@@ -810,6 +849,9 @@ jobs:
       - name: Download Android artifact
         if: needs.prepare.outputs.android-enabled == 'true'
         run: gh run download "$GITHUB_RUN_ID" --name "FloatView-apk-$FLOAT_VIEW_VERSION" --dir .
+      - name: Download Linux packages
+        if: needs.prepare.outputs.linux-enabled == 'true'
+        run: gh run download "$GITHUB_RUN_ID" --name "FloatView-linux-$FLOAT_VIEW_VERSION-attempt-$LINUX_ATTEMPT" --dir .
       - name: Download macOS artifact
         if: needs.prepare.outputs.macos-enabled == 'true'
         run: gh run download "$GITHUB_RUN_ID" --name "FloatView-macos-$FLOAT_VIEW_VERSION-attempt-$APPLE_ATTEMPT" --dir .

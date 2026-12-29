@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 mod battery;
 mod notifications;
+mod phrase;
 
 const SPEECH_TIMEOUT_MS: u64 = 10_000;
 

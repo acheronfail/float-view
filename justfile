@@ -196,7 +196,7 @@ run platform *args:
     shift
     target=""
     detach=false
-    usage() { echo 'Usage: just run android|ios|macos [target] [--detach]' >&2; exit 2; }
+    usage() { echo 'Usage: just run linux OR just run android|ios|macos [target] [--detach]' >&2; exit 2; }
     for arg in "$@"; do
       case "$arg" in
         --detach) detach=true ;;
@@ -206,6 +206,12 @@ run platform *args:
     done
     case "$platform" in
       android|ios) ;;
+      linux)
+        [[ -z "$target" && "$detach" == false && "$(uname -s)" == Linux ]] || usage
+        npm --prefix frontend run build
+        cd backends/core
+        exec cargo run --locked --offline -p float-view-linux --features desktop
+        ;;
       macos) [[ -z "$target" ]] || usage ;;
       *) usage ;;
     esac

@@ -1,8 +1,9 @@
 # Shared Rust backend
 
 One `backend-service::Process` owns the runtime, product store and maintenance
-executor. Native hosts compose it through the existing C/JNI bindings. Listeners
-borrow that process; replacing a WebView or listener must not restart recording.
+executor. Apple and Android use the existing C/JNI bindings. The Linux host
+borrows the service directly in Rust. Replacing a browser, WebView or listener
+must preserve the running process and any active recording.
 
 ## Owners
 
@@ -16,6 +17,7 @@ borrow that process; replacing a WebView or listener must not restart recording.
 | [application-runtime-apple-ffi](application-runtime-apple-ffi/src/lib.rs)     | Unsafe C buffer binding                                            |
 | [application-runtime-android-jni](application-runtime-android-jni/src/lib.rs) | Unsafe, call-local JVM array binding                               |
 | [application-runtime::load](application-runtime/src/load.rs)                  | Shared drive-load calculation                                      |
+| [linux-host](linux-host/src/host.rs)                                          | Desktop, BlueZ and [location](linux-host/src/location.rs)          |
 | [battery_estimator](backend-service/src/battery_estimator.rs)                 | Shared state-of-charge estimate                                    |
 | [announcements](backend-service/src/announcements.rs)                         | Speech eligibility, timing and cancellation                        |
 

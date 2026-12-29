@@ -12,6 +12,7 @@ macro_rules! enumeration {
 enumeration!(Platform {
     Ios,
     Macos,
+    Linux,
     Android29,
     Android30,
     Android31
@@ -365,7 +366,12 @@ impl Observation {
                     row.guidance = Guidance::BackgroundSettings;
                     row.option_label = self.background_option_label.clone();
                 } else if row.guidance == Guidance::None {
-                    row.guidance = if grant.access == Permission::Unknown {
+                    row.guidance = if self.platform == Platform::Linux
+                        && id == Id::Location
+                        && self.location_services == Some(false)
+                    {
+                        Guidance::ServicesDisabled
+                    } else if grant.access == Permission::Unknown {
                         Guidance::Checking
                     } else if grant.access == Permission::Restricted {
                         Guidance::Restricted

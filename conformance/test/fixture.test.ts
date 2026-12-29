@@ -131,6 +131,18 @@ test('fixture runner tolerates a late notification after the peer disconnects', 
   await runner.stop(true);
 });
 
+test('late fixture failure still resets the device and fails a previously verified run', async () => {
+  const fixture = new FakeFixture();
+  const runner = new FixtureRunner(fixtureScenarios.identity, fixture);
+  await runner.start();
+  runner.verify();
+  fixture.emit({ kind: 'ERROR', code: 'NOT_SUBSCRIBED' });
+  await eventually(() => fixture.colors.includes(led.failed));
+  await assert.rejects(runner.stop(true), /NOT_SUBSCRIBED/);
+  assert.equal(fixture.commands.at(-1), 'RESET');
+  assert.equal(fixture.colors.at(-1), led.off);
+});
+
 test('fixture runner turns an accepted shutdown intent into controller loss without re-advertising', async () => {
   const fixture = new FakeFixture();
   const runner = new FixtureRunner(fixtureScenarios['shutdown-direct'], fixture);
@@ -189,6 +201,8 @@ test('physical scenario matrix excludes desktop backgrounding', () => {
     'ride',
     'unexpected-disconnect',
   ];
+  assert.deepEqual(physicalScenarioMatrix.linux, connectionScenarios);
+  assert.deepEqual(physicalScenarioMatrix['linux-desktop'], ['background']);
   assert.deepEqual(physicalScenarioMatrix.macos, connectionScenarios);
   assert.deepEqual(physicalScenarioMatrix.ios, [...connectionScenarios, 'background', 'auto-connect']);
   assert.deepEqual(physicalScenarioMatrix.android, [...connectionScenarios, 'background', 'auto-connect']);

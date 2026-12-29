@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = (
     "aarch64-apple-ios", "aarch64-apple-darwin", "x86_64-apple-darwin",
     "aarch64-linux-android", "armv7-linux-androideabi", "i686-linux-android",
-    "x86_64-linux-android",
+    "x86_64-linux-android", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
 )
 FRONTEND = ("svelte", "@sveltejs/kit", "clsx", "devalue", "esm-env", "leaflet")
 
@@ -36,18 +36,23 @@ def generate(android_report):
 
     def license_files(folder):
         return [p for p in sorted(folder.iterdir()) if p.is_file() and
-                p.name.upper().startswith(("LICENSE", "COPYING", "NOTICE", "UNLICENSE"))]
+                p.name.upper().startswith(("LICENSE", "COPYING", "NOTICE", "UNLICENSE", "COPYRIGHT"))]
 
     packages = {}
     for target in TARGETS:
         metadata = json.loads(subprocess.check_output(
             ["cargo", "metadata", "--locked", "--offline", "--format-version", "1",
-             "--filter-platform", target], cwd=ROOT / "backends/core", text=True))
+             "--features", "float-view-linux/desktop", "--filter-platform", target], cwd=ROOT / "backends/core", text=True))
         by_id = {p["id"]: p for p in metadata["packages"]}
         nodes = {n["id"]: n for n in metadata["resolve"]["nodes"]}
-        suffix = "android-jni" if "android" in target else "apple-ffi"
+        if "android" in target:
+            host = "float-view-application-runtime-android-jni"
+        elif "apple" in target:
+            host = "float-view-application-runtime-apple-ffi"
+        else:
+            host = "float-view-linux"
         pending = [p["id"] for p in metadata["packages"]
-                   if p["name"] == "float-view-application-runtime-" + suffix]
+                   if p["name"] == host]
         if len(pending) != 1:
             raise ValueError(f"Missing native root for {target}")
         seen = set()

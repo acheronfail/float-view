@@ -357,7 +357,13 @@ async function runPhysicalScenario(
     } else if (name === 'shutdown-direct' || name === 'shutdown-can' || name === 'shutdown-no-op') {
       await runControllerShutdownCheckpoint(client, runner, ready, name === 'shutdown-no-op');
     } else if (name === 'ride') {
-      await runRide(client, runner, device.deviceId, activeSession.sessionId);
+      await runRide(
+        client,
+        runner,
+        device.deviceId,
+        activeSession.sessionId,
+        target.platform === 'linux' ? endpoint : undefined
+      );
     } else if (name === 'unexpected-disconnect') {
       await runReconnect(client, runner, device.deviceId, activeSession.sessionId, ready.revision, false);
     } else if (name === 'background') {
@@ -766,14 +772,14 @@ async function runRide(
   runner: FixtureRunner,
   deviceId: string,
   sessionId: string,
-  exerciseReview = true
+  browser?: { url: string; origin: string }
 ) {
   await runner.waitForRequests(
     (requests) =>
       requests.filter((request) => request.kind === 'telemetry').length >= runner.scenario.minimumTelemetryResponses,
     20_000
   );
-  await completeSession(client, deviceId, sessionId, exerciseReview);
+  await completeSession(client, deviceId, sessionId, true, browser);
 }
 
 async function runReconnect(
@@ -817,8 +823,9 @@ async function runBackground(
   sessionId: string,
   report: Progress
 ): Promise<{ client: ConformanceClient; locationCheckpoint: LocationCheckpoint }> {
-  assert.ok(target.background && target.foreground && target.endpoint, 'Mobile lifecycle is unavailable');
-  const deferPhysicalLocation = shouldDeferPhysicalLocation();
+  assert.ok(target.background && target.foreground && target.endpoint, 'Native lifecycle is unavailable');
+  const desktop = target.platform === 'linux-desktop';
+  const deferPhysicalLocation = desktop || shouldDeferPhysicalLocation();
   const location = deferPhysicalLocation
     ? (await client.request('state.get', {})).location
     : await enablePhysicalLocation(client, report);
@@ -836,13 +843,19 @@ async function runBackground(
   report('  App > background');
   await target.background();
   client.close();
+  const closedAt = runner.simulator.requests.length;
   await runner.waitForRequests(
     (requests) =>
       requests.filter((request) => request.kind === 'telemetry').length >= runner.scenario.minimumTelemetryResponses,
     20_000
   );
-  report(`  Location: background dwell ${LOCATION_BACKGROUND_DWELL_MS}ms`);
+  report(`  Background dwell ${LOCATION_BACKGROUND_DWELL_MS}ms`);
   await new Promise((resolve) => setTimeout(resolve, LOCATION_BACKGROUND_DWELL_MS));
+  if (desktop) {
+    const count = runner.simulator.requests.slice(closedAt).filter((request) => request.kind === 'telemetry').length;
+    assert.ok(count >= 4, 'No sustained telemetry while the Linux window was closed');
+    report('  Telemetry requests while window closed: ' + count);
+  }
   report('  App > foreground');
   await target.foreground();
   const endpoint = await target.endpoint();
@@ -856,6 +869,13 @@ async function runBackground(
     'Native session did not accumulate samples while backgrounded'
   );
   const afterMetadata = await replacement.request('session.get', { sessionId });
+  if (desktop) {
+    assert.equal(recoveredSession.sessionId, sessionId);
+    assert.equal(recoveredSession.state, 'active');
+    const delta = afterMetadata.snapshot.committedSampleSequence - beforeMetadata.snapshot.committedSampleSequence;
+    assert.ok(delta > 0, 'No durable recording progress across window close');
+    report('  Same active session, additional committed samples: ' + delta);
+  }
   const persistedDelta = afterMetadata.location.count - beforeMetadata.location.count;
   const locationCheckpoint: LocationCheckpoint = {
     authorization: location.status,
@@ -878,7 +898,7 @@ async function runBackground(
   if (!deferPhysicalLocation) {
     assert.ok(persistedDelta > 0, 'No physical location observation persisted during background dwell');
   }
-  await completeSession(replacement, deviceId, sessionId, true);
+  await completeSession(replacement, deviceId, sessionId, true, desktop ? 'skip' : undefined);
   return { client: replacement, locationCheckpoint };
 }
 
@@ -936,7 +956,13 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function completeSession(client: ConformanceClient, deviceId: string, sessionId: string, exerciseReview = false) {
+async function completeSession(
+  client: ConformanceClient,
+  deviceId: string,
+  sessionId: string,
+  exerciseReview = false,
+  exportTarget: 'native' | 'skip' | { url: string; origin: string } = 'native'
+) {
   const before = await client.request('state.get', {});
   await client.request('device.disconnect', {}, 10_000);
   const disconnected = await client.waitForState((state) => state.activeConnection === null, {
@@ -944,6 +970,12 @@ async function completeSession(client: ConformanceClient, deviceId: string, sess
     timeoutMs: 15_000,
   });
   assert.ok(!disconnected.activeConnection || disconnected.activeConnection.deviceId !== deviceId);
+  // Disconnect pauses a saved ride. Finish this scenario's ride so that the
+  // next guest connection cannot finalize it and change the catalog revision.
+  if (disconnected.pausedRide?.sessionId === sessionId) {
+    await client.request('session.end', { sessionId });
+    await client.waitForState((state) => !state.pausedRide, { afterRevision: disconnected.revision });
+  }
   if (!exerciseReview) return;
   const completed = await client.request('state.get', {});
   const savedDevice = completed.savedDevices.find((item) => item.bluetoothIdentifier === deviceId);
@@ -971,7 +1003,22 @@ async function completeSession(client: ConformanceClient, deviceId: string, sess
     gapPolicy: { thresholdSeconds: null },
   });
   assert.equal(data.kind, 'series');
-  await client.request('session.export', { sessionId, format: 'csv' });
+  if (typeof exportTarget === 'object') {
+    const download = await fetch(exportTarget.origin + '/api/session-export', {
+      method: 'POST',
+      headers: {
+        Origin: exportTarget.origin,
+        'X-Float-View-Token': new URL(exportTarget.url).searchParams.get('token')!,
+      },
+      body: JSON.stringify({ sessionId, format: 'csv' }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    assert.equal(download.status, 200);
+    assert.equal(download.headers.get('content-type'), 'application/zip');
+    assert.ok((await download.arrayBuffer()).byteLength > 0);
+  } else if (exportTarget === 'native') {
+    await client.request('session.export', { sessionId, format: 'csv' });
+  }
   await client.request('session.delete', { sessionId });
   const deleted = await client.request('session.list', { savedDeviceId: savedDevice.savedDeviceId, limit: 100 });
   assert.ok(!deleted.items.some((item) => item.sessionId === sessionId));

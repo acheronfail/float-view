@@ -14,6 +14,9 @@ npm test
 npm run test:methods
 npm run mock
 npm run direct
+node --strip-types --test test/linux.native.ts
+FLOAT_VIEW_PHYSICAL_SCENARIOS=identity,guest,direct,unexpected-disconnect,control-direct,ride,explicit-can npm run physical -- linux <fixture-port>
+npm run physical -- linux-desktop <fixture-port>
 npm run physical -- macos <fixture-port>
 npm run physical -- android <fixture-port> <adb-serial>
 npm run physical -- ios <fixture-port> <device-id>
@@ -25,6 +28,20 @@ direct scenarios together, including calibration and temporary app-data transfer
 `direct` uses the production Rust service with synthetic OS facts. `macos`, `ios`
 and `android` use software native hosts. Select coverage with the root
 [verification policy](../AGENTS.md#verification).
+
+The `linux` checks use the [Linux host](../CONTRIBUTING.md#setup) in browser
+mode with a temporary XDG data directory. The launch test needs no radio. For physical checks enable
+Bluetooth and use the serial port of the flashed ESP32 bridge. Run `identity`
+before scenarios that need an existing saved board, including `explicit-can`.
+Rebuild the frontend after UI changes with `npm --prefix ../frontend run build`.
+
+The `linux-desktop` check needs a graphical session, session D-Bus, `gdbus`
+and the native build dependencies. It uses isolated data, closes the window
+during an ESP32 ride and checks ongoing telemetry, session identity and
+committed sample growth after relaunch. Location stays off for this check.
+On a compatible desktop check the tray and power manager during recording
+and verify the suspend request disappears afterward. See the
+[desktop checks](../docs/development.md#linux-desktop-checks) for a radio-free test.
 
 Native runners discover OS-assigned loopback endpoints: macOS publishes readiness
 on stdout; debug Android and iOS hosts publish only the port in app-private

@@ -1,0 +1,34 @@
+<node>
+  <interface name="org.kde.StatusNotifierItem">
+    <property name="Category" type="s" access="read"/>
+    <property name="Id" type="s" access="read"/>
+    <property name="Title" type="s" access="read"/>
+    <property name="Status" type="s" access="read"/>
+    <property name="IconName" type="s" access="read"/>
+    <property name="IconPixmap" type="a(iiay)" access="read"/>
+    <property name="WindowId" type="u" access="read"/>
+    <property name="Menu" type="o" access="read"/>
+    <property name="ItemIsMenu" type="b" access="read"/>
+    <method name="Activate"><arg type="i"/><arg type="i"/></method>
+    <method name="ContextMenu"><arg type="i"/><arg type="i"/></method>
+    <method name="SecondaryActivate"><arg type="i"/><arg type="i"/></method>
+    <method name="Scroll"><arg type="i"/><arg type="s"/></method>
+  </interface>
+  <interface name="com.canonical.dbusmenu">
+    <property name="Version" type="u" access="read"/>
+    <property name="TextDirection" type="s" access="read"/>
+    <property name="Status" type="s" access="read"/>
+    <property name="IconThemePath" type="as" access="read"/>
+    <method name="GetLayout">
+      <arg type="i"/><arg type="i"/><arg type="as"/>
+      <arg direction="out" type="u"/><arg direction="out" type="(ia{sv}av)"/>
+    </method>
+    <method name="AboutToShow"><arg type="i"/><arg direction="out" type="b"/></method>
+    <method name="Event"><arg type="i"/><arg type="s"/><arg type="v"/><arg type="u"/></method>
+    <method name="EventGroup"><arg type="a(isvu)"/><arg direction="out" type="ai"/></method>
+    <method name="GetGroupProperties">
+      <arg type="ai"/><arg type="as"/><arg direction="out" type="a(ia{sv})"/>
+    </method>
+    <signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal>
+  </interface>
+</node>

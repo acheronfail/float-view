@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Define native source layout, platform integration and host lifecycle requirements for Apple and Android.
+Define native source layout, platform integration and host lifecycle requirements for Apple, Android and Linux.
 
 Completed extraction, intermediate native ownership and per-protocol bridge
 acceptance are historical. Original requirements and evidence remain in
@@ -42,6 +42,128 @@ Android under `/backends/android` SHALL use one Gradle application module. Backe
 
 - **WHEN** the Android application is assembled
 - **THEN** the application module builds the host and packages the [Android runtime library](../android-unified-runtime-cutover/spec.md#requirement-android-packages-one-coarse-runtime-library)
+
+### Requirement: Linux browser host
+
+The Linux backend SHALL serve the shared frontend with browser downloads from an authenticated OS-assigned loopback endpoint. One shared process SHALL own supported user storage and continue Bluetooth and recording across browser reloads. Stopping the host SHALL release its discovery, link and storage resources.
+
+#### Scenario: Browser reconnects
+
+- **WHEN** a browser reloads during a ride
+- **THEN** it receives the current snapshot from the same running service
+
+#### Scenario: Local restart
+
+- **WHEN** the user stops and restarts the backend
+- **THEN** saved data remains available and a fresh endpoint is issued without printing the launch token
+
+### Requirement: Linux BlueZ transport
+
+The Linux host SHALL use the system BlueZ service for BLE discovery, GATT setup, notifications and ordered writes under the shared BLE transport policy. It SHALL surface unavailable or disabled Bluetooth without changing system radio power or requiring a particular adapter number.
+
+#### Scenario: Bluetooth becomes available
+
+- **WHEN** a powered adapter becomes available after launch
+- **THEN** the user can scan without restarting the backend
+
+#### Scenario: UART connection
+
+- **WHEN** an eligible guest or saved peripheral connects
+- **THEN** the host reports its UART capabilities, requires a working notification subscription and distinguishes acknowledged writes from local command submission
+
+#### Scenario: Link loss and replacement
+
+- **WHEN** a link drops or a setup or write fails
+- **THEN** shared policy decides recovery and stale data or completions cannot advance a replacement connection
+
+### Requirement: Linux native window
+
+The normal Linux launch SHALL show the shared frontend in a resizable native window. The WebView SHALL use the process-owned loopback endpoint, restrict navigation to the app page and hand user-activated external web links to the default browser. WebView failure SHALL allow recovery without replacing the service. Closing the application SHALL stop the backend cleanly.
+
+#### Scenario: Launch and reload
+
+- **WHEN** the user launches Float View on a supported Linux desktop and reloads the frontend
+- **THEN** the window displays the saved appearance and reconnects to the same process without launching a separate browser
+
+#### Scenario: File presentation
+
+- **WHEN** an export is prepared in the native window
+- **THEN** the desktop offers a save destination and retains the staged file until cancellation or completion
+
+#### Scenario: Browser workflows
+
+- **WHEN** a developer runs Linux hot reload or a headless fixture check
+- **THEN** the existing browser path remains available without a native window
+
+### Requirement: Linux desktop background operation
+
+The native Linux app SHALL keep one backend per desktop session independently of its window. Closing the window SHALL release the WebView and preserve ongoing connection, recording, location and announcement work under shared lifecycle policy. Launching again SHALL present one window for the same backend. Explicit Quit SHALL shut down cleanly even without a tray.
+
+#### Scenario: Close during a ride
+
+- **WHEN** the window closes during a saved ride and the board continues reporting
+- **THEN** recording continues without an attached frontend
+- **AND** reopening shows the same active session with more samples
+
+#### Scenario: Desktop controls
+
+- **WHEN** a supported tray becomes available
+- **THEN** it provides Open, connection and recording status and Quit
+- **AND** removing the tray leaves launcher activation and in-window Quit available
+
+#### Scenario: No activation service
+
+- **WHEN** desktop activation cannot reach a running instance
+- **THEN** closing the last window exits cleanly instead of leaving an inaccessible application
+
+### Requirement: Linux recording suspend inhibitor
+
+The native Linux app SHALL request suspend inhibition only while recording, including while the window is closed. It SHALL allow screen idle and lock, release the request when recording stops or the application quits and continue operating if the request fails.
+
+#### Scenario: Recording transitions
+
+- **WHEN** an active recording ends while a request is pending or held
+- **THEN** the app releases the request, including any late result, without keeping the computer awake for an idle connection
+
+#### Scenario: Power management unavailable
+
+- **WHEN** the desktop denies inhibition or lacks a compatible power service
+- **THEN** recording and Bluetooth continue while the system is awake without retry loops or changes to power settings
+
+### Requirement: Linux desktop capabilities
+
+The Linux desktop SHALL present enabled automatic ride notifications through the desktop service, with separately replaceable and removable battery and temperature warnings. Missing desktop services SHALL leave BLE and recording operational. The WebView SHALL NOT request the user's location or notification access.
+
+#### Scenario: Warning recovery
+
+- **WHEN** a warning clears or the ride disconnects
+- **THEN** the host withdraws the affected warning without closing unrelated desktop notifications
+
+#### Scenario: Missing location provider
+
+- **WHEN** native positioning is unavailable
+- **THEN** location remains unavailable without requesting browser coordinates or blocking board logging
+
+### Requirement: Linux native location
+
+The Linux host SHALL resolve native location access independently of Bluetooth. It SHALL start position delivery only for shared ride or calibration requests, discard any observations during permission checks and stop on cancellation, replacement or shutdown. It SHALL preserve reported measurement uncertainty and SHALL NOT invent missing data, log coordinates or change desktop privacy settings.
+
+#### Scenario: Permission and recovery
+
+- **WHEN** the user requests access with a working provider
+- **THEN** the host resolves the desktop decision and ends the permission check without persisting a point
+- **AND** a denied request leaves board logging available and supports an explicit retry
+
+#### Scenario: Current capture
+
+- **WHEN** authorized ride recording or calibration requests location
+- **THEN** valid observations belong only to the current capture and remain independent of the frontend
+- **AND** superseded, malformed and duplicate observations cannot advance the route
+
+#### Scenario: Provider unavailable
+
+- **WHEN** services are disabled, the provider is lost or a request fails to resolve in time
+- **THEN** the host reports the loss of access and bounds pending work without blocking Bluetooth
 
 ### Requirement: Native host lifetime and Bluetooth delivery
 

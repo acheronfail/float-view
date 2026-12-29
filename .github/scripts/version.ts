@@ -50,7 +50,7 @@ export function bumpVersion(value: string, bump: Bump): string {
   return next;
 }
 
-const platforms = ['ios', 'android', 'macos'] as const;
+const platforms = ['ios', 'android', 'macos', 'linux'] as const;
 type Platform = typeof platforms[number];
 
 export function selectedPlatforms(commit: string, cwd = process.cwd()): readonly Platform[] {
@@ -60,12 +60,13 @@ export function selectedPlatforms(commit: string, cwd = process.cwd()): readonly
 
 export function assetNames(version: string, selected: readonly Platform[] = platforms): string[] {
   parseVersion(version);
-  const names = {
+  const names: Record<Platform, string | string[]> = {
     ios: `FloatView-${version}.ipa`,
     android: `FloatView-${version}.apk`,
     macos: `FloatView-${version}-macos-universal.zip`,
+    linux: [`FloatView-${version}-linux-x86_64.flatpak`, `FloatView-${version}-linux-x86_64.AppImage`],
   };
-  return selected.map(platform => names[platform]);
+  return selected.flatMap(platform => names[platform]);
 }
 
 export function buildNumber(value: string | undefined): string {

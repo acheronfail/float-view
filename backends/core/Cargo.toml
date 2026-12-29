@@ -11,6 +11,7 @@ members = [
     "controller-discovery",
     "device-mutation-coordinator",
     "loopback-server",
+    "linux-host",
     "refloat-compatibility",
     "refloat-configuration-codec",
     "refloat-configuration-service",

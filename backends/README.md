@@ -1,6 +1,6 @@
 # Backend ownership
 
-Apple and Android compose one process-owned Rust service. Hosts execute OS
+Apple, Android and Linux each compose one process-owned Rust service. Hosts execute OS
 Bluetooth, permissions, location, lifecycle, background execution, scoped file
 presentation, theme and UI. Rust owns product policy/storage, protocol processing
 and authenticated loopback dispatch. WebViews and listeners borrow that owner.
@@ -8,6 +8,7 @@ and authenticated loopback dispatch. WebViews and listeners borrow that owner.
 | Area                                            | Guide                                   |
 | ----------------------------------------------- | --------------------------------------- |
 | Shared service, protocol and persistence owners | [core/README.md](core/README.md)        |
+| Linux desktop, browser and BlueZ                | [Linux](core/linux-host/src/host.rs)    |
 | Apple adapters, signing and packaging           | [apple/README.md](apple/README.md)      |
 | Android adapters and SDK setup                  | [android/README.md](android/README.md)  |
 | SQL and session storage                         | [sql/README.md](sql/README.md)          |

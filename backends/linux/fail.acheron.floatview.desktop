@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Float View
+Comment=Monitor your VESC board and review recorded rides
+Exec=float-view
+Icon=fail.acheron.floatview
+Terminal=false
+Categories=Utility;
+Keywords=VESC;Refloat;Bluetooth;rides;
+StartupNotify=true
+StartupWMClass=Float-view

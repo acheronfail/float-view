@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>fail.acheron.floatview</id>
+  <name>Float View</name>
+  <summary>Monitor VESC boards and review recorded rides</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <developer_name>acheronfail</developer_name>
+  <content_rating type="oars-1.1"/>
+  <description>
+    <p>Connect to a VESC board over Bluetooth, follow live telemetry and record
+    your rides. Review past sessions, inspect battery and motor data, and
+    export recordings for further analysis.</p>
+  </description>
+  <launchable type="desktop-id">fail.acheron.floatview.desktop</launchable>
+  <url type="homepage">https://github.com/acheronfail/float-view</url>
+  <url type="bugtracker">https://github.com/acheronfail/float-view/issues</url>
+  <url type="vcs-browser">https://github.com/acheronfail/float-view</url>
+  <releases>
+    <release version="@VERSION@" date="@DATE@" type="@CHANNEL@"/>
+  </releases>
+</component>

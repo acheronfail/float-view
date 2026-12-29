@@ -1,4 +1,5 @@
-import { androidEndpoint, iosEndpoint } from './native-endpoint.ts';
+import { buildLinux, launchLinux, linuxReadiness } from '../targets/linux.ts';
+import { androidEndpoint, iosEndpoint, forwardedBootstrap } from './native-endpoint.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { platform } from 'node:os';
 import { rmSync } from 'node:fs';
@@ -12,7 +13,7 @@ const ANDROID_ACTIVITY = `${ANDROID_APPLICATION}/${ANDROID_APPLICATION}.ui.MainA
 const IOS_BUNDLE = 'fail.acheron.floatview';
 const READY_TIMEOUT_MS = 30_000;
 
-type TargetPlatform = 'mock' | 'macos' | 'ios' | 'android';
+type TargetPlatform = 'mock' | 'linux' | 'macos' | 'ios' | 'android';
 
 export function androidInstallArguments(root: string) {
   return ['install', '-r', `${root}/backends/android/app/build/outputs/apk/debug/app-debug.apk`];
@@ -98,7 +99,12 @@ export async function runDevelopment(targetPlatform: TargetPlatform, target = ''
   };
 
   try {
-    if (targetPlatform === 'macos') {
+    if (targetPlatform === 'linux') {
+      buildLinux();
+      const child = track(launchLinux(environment), 'Linux backend');
+      const port = await linuxReadiness(child);
+      endpoint = await forwardedBootstrap(port, port);
+    } else if (targetPlatform === 'macos') {
       const executable = buildMacos(root);
       const child = track(
         spawn(executable, ['--browser-host'], {
@@ -389,8 +395,8 @@ async function stopChild(child: ChildProcess) {
 const isMain = !!process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
   const targetPlatform = process.argv[2] as TargetPlatform | undefined;
-  if (!targetPlatform || !['mock', 'macos', 'ios', 'android'].includes(targetPlatform)) {
-    throw new Error('Usage: just dev mock|macos|ios|android [target]');
+  if (!targetPlatform || !['mock', 'linux', 'macos', 'ios', 'android'].includes(targetPlatform)) {
+    throw new Error('Usage: just dev mock|linux|macos|ios|android [target]');
   }
   await runDevelopment(targetPlatform, process.argv[3] ?? '');
 }

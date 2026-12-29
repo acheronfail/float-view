@@ -14,6 +14,7 @@ const selected = selectedPlatforms(commit);
 const iosEnabled = selected.includes('ios');
 const androidEnabled = selected.includes('android');
 const macosEnabled = selected.includes('macos');
+const linuxEnabled = selected.includes('linux');
 const event = process.env.GITHUB_EVENT_NAME;
 const delivery = process.env.FLOAT_VIEW_IOS_DELIVERY || 'none';
 if (!['none', 'check', 'upload'].includes(delivery)) throw new Error('Invalid iOS delivery action');
@@ -58,7 +59,7 @@ const skip = skipDirect || Boolean(
   (!nightly || newerNightly || newerBuild || (completeAssets && existing.body?.includes(sourceMarker(commit))))
 );
 const output = {
-  ...metadata, forkNightly, iosEnabled, androidEnabled, macosEnabled,
+  ...metadata, forkNightly, iosEnabled, androidEnabled, macosEnabled, linuxEnabled,
   storeBuild: String(storeRequested), storeDelivery, macStoreBuild: String(macStoreRequested), macStoreDelivery,
   androidStoreBuild: String(androidStoreRequested), androidStoreDelivery,
   buildNumber: identity.buildNumber, runURL: identity.runURL,

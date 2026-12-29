@@ -1,0 +1,19 @@
+[package]
+name = "float-view-linux"
+version = "0.1.0"
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[target.'cfg(target_os = "linux")'.dependencies]
+float-view-backend-service = { path = "../backend-service" }
+float-view-loopback-server = { path = "../loopback-server" }
+ctrlc = { version = "=3.5.4", features = ["termination"] }
+dbus = "=0.9.12"
+rustix = { version = "1", features = ["fs", "net"] }
+gtk = { version = "=0.19.0", features = ["v3_24"], optional = true }
+webkit2gtk = { version = "=3.1.0", features = ["v2_40"], optional = true }
+
+[features]
+desktop = ["dep:gtk", "dep:webkit2gtk"]

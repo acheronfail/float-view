@@ -12,7 +12,7 @@ alternative routes below or [build it yourself](CONTRIBUTING.md).
 - 🔊 Configurable speed and load announcements.
 - 🛞 Record and review rides, including firmware and connection history.
 - 🎛️ Configure Refloat, and swap easily between saved tunes.
-- 💻 Available on macOS, Android, and iOS (more coming soon).
+- 💻 Available on macOS, Linux, Android, and iOS.
 
 <table>
   <tr>
@@ -78,6 +78,36 @@ Requires macOS 14 or later. Supports Apple Silicon and Intel.
 Alternatively, download the macOS `.zip` from the
 [releases page](https://github.com/acheronfail/float-view/releases), extract
 it, and move `Float View Desktop.app` to Applications.
+
+### Linux
+
+Download one of the x86-64 packages from the
+[releases page](https://github.com/acheronfail/float-view/releases).
+Both use BlueZ for Bluetooth. Quit Float View before updating or switching formats.
+
+**Flatpak** installs the launcher and icon in your application menu. Open the
+`.flatpak` file with your software manager or run the following in the download
+directory, substituting the file name. Allow installation of the GNOME 50 runtime
+if prompted. Float View itself comes from GitHub.
+
+```sh
+flatpak install --user ./FloatView-VERSION-linux-x86_64.flatpak
+flatpak run fail.acheron.floatview
+```
+
+**AppImage** can live anywhere. On a recent Linux desktop (glibc 2.36 or later)
+with GLib, GdkPixbuf, Bubblewrap and xdg-dbus-proxy installed, make the file
+executable and open it. The embedded launcher and icon work with AppImage
+integration tools. Without FUSE, add `--appimage-extract-and-run` when launching.
+
+```sh
+chmod +x FloatView-VERSION-linux-x86_64.AppImage
+./FloatView-VERSION-linux-x86_64.AppImage
+```
+
+Replace the AppImage or install a newer bundle to update. Flatpak and AppImage
+keep separate data. Export recordings before switching formats. See the
+[Linux setup notes](CONTRIBUTING.md#build-and-run) for optional speech and location services.
 
 ## Contributing
 

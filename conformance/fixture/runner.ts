@@ -111,7 +111,7 @@ export class FixtureRunner {
     let cleanupFailure: Error | undefined;
     try {
       if (this.running && !this.firstFailure) await this.resetAndConfirmReady();
-      else await this.sendCommand('RESET');
+      else await this.resetAndWaitReady();
     } catch (error) {
       cleanupFailure = error instanceof Error ? error : new Error(String(error));
     }
@@ -120,6 +120,8 @@ export class FixtureRunner {
     await this.fixture.close().catch(() => undefined);
     await this.loop?.catch(() => undefined);
     this.rejectWaiters(new Error('Fixture runner stopped'));
+    // A failed event can arrive after verify(), while the host is shutting down.
+    if (passed && this.firstFailure) throw this.firstFailure;
     if (passed && cleanupFailure) throw cleanupFailure;
   }
 
