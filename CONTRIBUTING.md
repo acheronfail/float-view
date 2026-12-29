@@ -26,7 +26,7 @@ and after Rust dependency changes. Install the tools for your platform:
   The last two packages are optional for browser development and fixture tests.
   Enable a BLE adapter and run as your desktop user with access to the system bus.
 - **Windows x64** uses the MSVC Rust toolchain, Visual Studio Build Tools with
-  Desktop development with C++, a Windows SDK and the [WebView2 Runtime](README.md#windows).
+  Desktop development with C++, a Windows SDK and the [WebView2 Runtime](docs/windows.md#webview2).
   Add Git Bash to use the shell recipes. See [Windows desktop](#windows-desktop)
   for PowerShell commands and Linux cross-compilation.
 - **macOS / iOS:** a Mac with Xcode 26+ and its command-line tools selected.
@@ -110,7 +110,7 @@ For browser development, use `just dev windows` or
 `node --strip-types conformance/src/dev.ts windows`. To serve the embedded build
 in a browser, append `-- --browser` to the Cargo command and open the printed
 loopback URL. Use Ctrl+C to stop the browser host. Quit the desktop app before
-switching modes because they share [local data](README.md#windows).
+switching modes because they share [local data](docs/windows.md#updates-and-data).
 In Vite, press `q` then Enter to stop both processes.
 
 Use [Windows checks](conformance/README.md#windows-checks) for WinRT Bluetooth

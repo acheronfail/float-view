@@ -81,21 +81,13 @@ it, and move `Float View Desktop.app` to Applications.
 
 ### Windows
 
-On x64 Windows 10 or 11, choose a Windows download from
-[GitHub Releases](https://github.com/acheronfail/float-view/releases).
-The Windows builds are unsigned. Both use the
-[Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/).
-Install the runtime if Float View asks for it.
+For Windows 10 or 11 (x64), choose a download from the
+[releases page](https://github.com/acheronfail/float-view/releases).
 
-- **Installer** — Run `FloatView-VERSION-windows-x86_64-setup.exe` to add Float View
-  to your Start menu. You can also add a desktop shortcut.
-- **Portable ZIP** — Extract `FloatView-VERSION-windows-x86_64.zip` and open
-  `FloatView.exe`. Keep the extracted folder together when moving it.
+- **Installer (recommended)** — Run the file ending in `-setup.exe` and follow the prompts.
+- **Portable ZIP** — Extract the Windows ZIP and open `FloatView.exe`.
 
-Closing the window keeps recording in the background. Open Float View again to
-return to the ride. Before updating or switching downloads, choose **Quit Float View**
-from the system tray or press Ctrl+Q in the app. Both downloads use the same
-recordings and settings in `%LOCALAPPDATA%\FloatView`. Uninstalling keeps that data.
+See the [Windows installation guide](docs/windows.md) for setup help and updates.
 
 ### Linux
 
