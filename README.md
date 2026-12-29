@@ -81,33 +81,46 @@ it, and move `Float View Desktop.app` to Applications.
 
 ### Linux
 
-Download one of the x86-64 packages from the
+Download an x86-64 package from the
 [releases page](https://github.com/acheronfail/float-view/releases).
-Both use BlueZ for Bluetooth. Quit Float View before updating or switching formats.
 
-**Flatpak** installs the launcher and icon in your application menu. Open the
-`.flatpak` file with your software manager or run the following in the download
-directory, substituting the file name. Allow installation of the GNOME 50 runtime
-if prompted. Float View itself comes from GitHub.
+- **Flatpak (recommended)** — Open the `.flatpak` file in your software manager and click **Install**.
+- **AppImage (portable)** — Right-click the `.AppImage` file, open **Properties → Permissions**,
+  allow it to run as a program, then double-click it.
+
+<details>
+<summary>Installation troubleshooting, updates and switching formats</summary>
+
+**Installing from a terminal** — In your download folder, replace `VERSION` with
+the version in the filename. Run the commands for your chosen package.
+
+**Flatpak** — Allow installation of the GNOME 50 runtime if prompted.
+Float View will appear in your application menu.
 
 ```sh
 flatpak install --user ./FloatView-VERSION-linux-x86_64.flatpak
 flatpak run fail.acheron.floatview
 ```
 
-**AppImage** can live anywhere. On a recent Linux desktop (glibc 2.36 or later)
-with GLib, GdkPixbuf, Bubblewrap and xdg-dbus-proxy installed, make the file
-executable and open it. The embedded launcher and icon work with AppImage
-integration tools. Without FUSE, add `--appimage-extract-and-run` when launching.
+**AppImage** — If the file won't open, check that your system has glibc 2.36 or
+later, GLib, GdkPixbuf, Bubblewrap and xdg-dbus-proxy. If FUSE is unavailable,
+add `--appimage-extract-and-run` to the second command.
 
 ```sh
 chmod +x FloatView-VERSION-linux-x86_64.AppImage
 ./FloatView-VERSION-linux-x86_64.AppImage
 ```
 
-Replace the AppImage or install a newer bundle to update. Flatpak and AppImage
-keep separate data. Export recordings before switching formats. See the
-[Linux setup notes](CONTRIBUTING.md#build-and-run) for optional speech and location services.
+**Bluetooth, speech and location** — Both packages use BlueZ for Bluetooth.
+See the [Linux setup notes](CONTRIBUTING.md#build-and-run) for optional speech
+and location services.
+
+**Updates** — Quit Float View, then install the new Flatpak or replace the AppImage.
+
+**Switching formats** — Flatpak and AppImage store data separately. Export your
+recordings before switching, then quit Float View and open the other package.
+
+</details>
 
 ## Contributing
 
