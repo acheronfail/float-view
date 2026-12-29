@@ -40,7 +40,7 @@ alternative routes below or [build it yourself](CONTRIBUTING.md).
     </td>
     <td align="center" valign="top" width="33%">
       <strong>Saved tunes</strong><br>
-      <a href="docs/screenshots/tunes.png"><img src="docs/screenshots/tunes.png" width="240" alt="Two saved Refloat tunes with the active preset selected"></a>
+      <a href="docs/screenshots/tunes.png"><img src="docs/screenshots/tunes.png" width="240" alt="Two saved Refloat tunes with Everyday marked active"></a>
     </td>
   </tr>
 </table>

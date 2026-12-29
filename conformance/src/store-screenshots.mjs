@@ -152,7 +152,8 @@ try {
       description,
       identity: tune.identity,
       sourceRevision: tune.revision,
-      values,
+      values:
+        name === 'Trail' ? { ...values, 'leds.on': { type: 'boolean', value: !values['leds.on'].value } } : values,
     });
   const views = [
     { name: 'live', route: 'live', title: 'Your board, at a glance' },
@@ -160,7 +161,7 @@ try {
     { name: 'charts', route: 'sessions/session-1', title: 'See the detail in every ride' },
     { name: 'configuration', route: 'live', title: 'Set up your board' },
     { name: 'tunes', route: 'live', title: 'Save/restore Refloat tunes' },
-    { name: 'settings', route: 'settings', title: 'Heaps of customisation' },
+    { name: 'settings', route: 'settings/units', title: 'Choose your units' },
   ];
   for (const device of devices) {
     console.log(`Capturing ${device.group}…`);
@@ -246,7 +247,10 @@ try {
               v = row.values,
               a = state.activeConnection,
               now = new Date().toISOString();
+            const load = { duty: Math.abs(v.dutyCycle), motor: v.motorLoad, battery: v.batteryLoad };
+            const [source, fraction] = Object.entries(load).sort((a, b) => b[1] - a[1])[0];
             Object.assign(a.latestSample, v, row.states, {
+              load: { ...load, winner: { source, fraction } },
               fatalErrorLatched: false,
               lastFirmwareFault: null,
               faultHistory: [],
@@ -335,15 +339,21 @@ try {
         if (view.name === 'live') await page.getByRole('button', { name: 'Board actions', exact: true }).waitFor();
         if (view.name === 'bms') {
           await page.getByRole('button', { name: 'Board actions', exact: true }).click();
-          await page.getByRole('button', { name: 'BMS', exact: true }).click();
+          await page.getByRole('button', { name: 'Battery management (BMS)', exact: true }).click();
           await page.getByRole('progressbar', { name: 'Cell 1 voltage', exact: true }).waitFor();
         }
-        if (view.name === 'charts')
-          await page.getByRole('img', { name: 'Speed over elapsed time', exact: true }).waitFor();
-        if (view.name === 'settings') await page.getByRole('group', { name: 'Theme', exact: true }).waitFor();
+        if (view.name === 'charts') {
+          await page.getByRole('button', { name: 'Ride summary Collapse' }).click();
+          await page.getByRole('button', { name: 'Hide Charging voltage line', exact: true }).click();
+          await page.mouse.move(0, 0);
+          await page
+            .locator('#session-chart-voltage')
+            .evaluate((element) => element.scrollIntoView({ block: 'start' }));
+        }
+        if (view.name === 'settings') await page.getByRole('group', { name: 'Speed', exact: true }).waitFor();
         if (view.name === 'configuration') {
           await page.getByRole('button', { name: 'Board actions', exact: true }).click();
-          await page.getByRole('button', { name: 'Configure board', exact: true }).click();
+          await page.getByRole('button', { name: 'Board profile', exact: true }).click();
           await page.getByRole('dialog', { name: 'Board configuration', exact: true }).waitFor();
           await page
             .getByRole('button', { name: 'Basic', exact: true })
