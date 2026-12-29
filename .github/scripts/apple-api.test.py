@@ -58,6 +58,14 @@ class UploadAPITests(unittest.TestCase):
                 process.exit(ok ? 0 : 1);
             """], input=json.dumps({"key":key.decode(), "token":token}), text=True, check=True)
 
+    def test_delete_placement_expects_no_content(self):
+        with patch.object(api.urllib.request, "build_opener") as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.status = 204
+            self.client.request("DELETE", "/v1/appAssetLibraryPlacements/old")
+            response.read.assert_not_called()
+            self.assertEqual(opener.return_value.open.call_args.args[0].get_method(), "DELETE")
+
     def test_both_assets_use_correct_metadata_and_scoped_authorization(self):
         for platform, suffix in [("IOS", "ipa"), ("MAC_OS", "pkg")]:
             package = self.package.with_suffix("." + suffix)

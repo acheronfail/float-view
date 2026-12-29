@@ -96,7 +96,7 @@ fmt:
 dev platform="mock" target="":
     cd conformance && node --strip-types src/dev.ts "{{ platform }}" "{{ target }}"
 
-# Regenerate store upload JPEGs; see conformance/README.md#store-screenshots.
+# Regenerate store screenshots and Apple artwork; see conformance/README.md#store-screenshots.
 store-screenshots output="" ride=".local/store-screenshots-input/ride-sanitized.json":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -106,6 +106,14 @@ store-screenshots output="" ride=".local/store-screenshots-input/ride-sanitized.
       args+=(--output {{ quote(output) }})
     fi
     node --strip-types conformance/src/store-screenshots.mjs "${args[@]}"
+
+# Preview changes to store galleries (Play opens and discards a temporary edit).
+store-screenshots-diff output="" store="all" locale="":
+    python3 -B .github/scripts/store-screenshots.py --store {{quote(store)}} --locale {{quote(locale)}} -- {{quote(output)}}
+
+# Replace the selected galleries using a reviewed export directory.
+store-screenshots-upload output store="all" locale="":
+    python3 -B .github/scripts/store-screenshots.py --apply --store {{quote(store)}} --locale {{quote(locale)}} -- {{quote(output)}}
 
 list platform:
     #!/usr/bin/env bash

@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { webkit } from 'playwright';
+import { storeArtwork } from './store-artwork.mjs';
 import { startMockServer, stopMockServer, getMockBootstrap } from '../../frontend/backend-mock/index.ts';
 import { ConformanceClient } from './client.ts';
 import { reduceSeries } from '../../frontend/src/lib/backend/session-reference.ts';
@@ -161,7 +162,7 @@ try {
     { name: 'charts', route: 'sessions/session-1', title: 'See the detail in every ride' },
     { name: 'configuration', route: 'live', title: 'Set up your board' },
     { name: 'tunes', route: 'live', title: 'Save/restore Refloat tunes' },
-    { name: 'settings', route: 'settings/units', title: 'Choose your units' },
+    { name: 'settings', route: 'settings', title: 'Make it yours' },
   ];
   for (const device of devices) {
     console.log(`Capturing ${device.group}…`);
@@ -350,7 +351,14 @@ try {
             .locator('#session-chart-voltage')
             .evaluate((element) => element.scrollIntoView({ block: 'start' }));
         }
-        if (view.name === 'settings') await page.getByRole('group', { name: 'Speed', exact: true }).waitFor();
+        if (view.name === 'settings') {
+          await page.getByRole('group', { name: 'Accent color', exact: true }).waitFor();
+          await page.getByRole('navigation', { name: 'Settings categories' }).waitFor();
+          // Keep the local build revision out of store artwork.
+          await page.getByText(/^Development build( [0-9a-f]+)?$/).evaluateAll((labels) => {
+            for (const label of labels) label.style.display = 'none';
+          });
+        }
         if (view.name === 'configuration') {
           await page.getByRole('button', { name: 'Board actions', exact: true }).click();
           await page.getByRole('button', { name: 'Board profile', exact: true }).click();
@@ -465,7 +473,9 @@ try {
   );
   await mkdir(path.dirname(destination), { recursive: true });
   await rename(uploads, destination);
-  console.log(`Saved 36 upload JPEGs to ${destination}\nReview captures and manifest: ${work}`);
+  console.log(
+    `Saved 36 upload JPEGs and two iOS creative PNGs to ${destination}\nReview captures and manifest: ${work}`
+  );
 } finally {
   await browser?.close();
   client?.close();
@@ -595,6 +605,7 @@ async function exportScreenshots(browser, devices, views, captures, images, uplo
     }
   }
   assert.equal(manifest.length, 36);
+  manifest.push(...(await storeArtwork(browser, uploads)));
   await writeFile(new URL('upload-manifest.json', folder), JSON.stringify(manifest, null, 2) + '\n');
   const cards = manifest
     .map(

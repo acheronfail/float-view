@@ -127,9 +127,12 @@ frontend, captures the shared UI in WebKit, and prints a new
 `.local/store-screenshots-<timestamp>/` upload folder containing six JPEGs per
 device: `ios/iphone/`, `ios/ipad/`, `ios/iphone-duo-outer/`, `macos/mac/`,
 `android/phone/` and `android/tablet/`. Only the corrected outer-display Duo
-layout is included. Existing output folders are never overwritten.
+layout is included. The iPhone dashboard and ride charts also supply the
+[Apple artwork renderer](src/store-artwork.mjs), which writes the product page
+header and search results PNGs under `ios/creative/`. Existing output folders
+are never overwritten.
 
-The command requires the frontend/conformance dependencies and Playwright WebKit
+The command requires ImageMagick 7 (`magick`) plus the frontend/conformance dependencies and Playwright WebKit
 from `just setup`. Its recorded input is intentionally local: place the sanitized
 ride JSON at `.local/store-screenshots-input/ride-sanitized.json`. That file is
 already prepared in the screenshot author's checkout. The JSON contains `meta`,
@@ -148,6 +151,63 @@ the shared captures; Duo uses the measured native CI geometry fixture to activat
 side controls. These browser assets omit native OS chrome and do not establish
 new native-device or folding evidence. Follow the macOS browser sandbox and build
 serialization rules in the [development guide](../docs/development.md#verification).
+
+### Update store listings
+
+Use a trusted local checkout with Python 3, ImageMagick 7 (`magick`), Node and
+OpenSSL. From the repository root, set `folder` to the reviewed export. For
+example, if you generated it with the command above, run the following.
+
+```sh
+folder=.local/store-screenshots-review
+python3 -B .github/scripts/store-screenshots.py --local-only "$folder"
+just store-screenshots-diff "$folder" ios
+just store-screenshots-diff "$folder" google
+```
+
+Preview defaults to the newest timestamped export when invoked without arguments.
+Both recipes accept a folder, a target (`ios`, `macos`, `apple`, `google` or
+`all`, default `all`) and an optional existing locale such as `en-AU`. Each
+app defaults to its primary language. Confirm the locale matches the screenshots.
+Upload requires an explicit folder. Run **one** of these commands after review.
+
+```sh
+just store-screenshots-upload "$folder" ios
+just store-screenshots-upload "$folder" macos
+just store-screenshots-upload "$folder" google
+just store-screenshots-upload "$folder" all
+```
+
+Use separate local credentials from a secret manager. Keep the tag-only binary
+delivery credentials and permissions unchanged. Export only the variables for
+your selected stores and keep private keys out of Git, command arguments and logs.
+
+- **Apple** — Create the next version for each selected platform in App Store
+  Connect and leave it in **Prepare for Submission**. An existing version in
+  **Developer Rejected** also works. Use a team API key with
+  screenshot editing rights (for example, App Manager). Set `ASC_API_KEY_ID`,
+  `ASC_API_ISSUER_ID` and `ASC_API_PRIVATE_KEY_BASE64` (base64 of the complete
+  .p8). The tool resolves Float View by bundle ID. The first sync replaces
+  manually named placements in the targeted device groups. Later runs recognize
+  library images by their hash-based filenames. Old library assets remain
+  available. Review both PNGs when targeting iOS. Older exports without
+  `ios/creative/` leave those placements alone. See [Apple placements](https://developer.apple.com/documentation/appstoreconnectapi/placing-assets-on-your-app-store-surfaces).
+- **Google Play** — Enable the [Developer API](https://developers.google.com/android-publisher/getting_started)
+  and use a dedicated service account. In **Users and permissions**, select or
+  invite its `client_email`. Under **App permissions**, select **Float View**
+  and grant **View app information (read-only)** and **Manage store presence**.
+  Save or send the invitation. This [permission](https://support.google.com/googleplay/android-developer/answer/9844686?hl=en)
+  also covers pricing and distribution. Set `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`
+  to the raw JSON key. Both 7-inch and 10-inch galleries use the tablet export.
+  Even preview opens and discards a [Play edit](https://developers.google.com/android-publisher/edits),
+  invalidating any previous edit by that identity. Avoid concurrent console and API
+  changes. Upload commits the edit and may send changes for review. It stops if
+  changes are already in review.
+
+Apple updates are incremental. An interruption can leave a partial gallery or
+a pending asset. Check the affected store and run the diff again before retrying.
+For a failed reservation, inspect the hash-named file in Asset Library. No
+command creates a release, uploads binaries or submits an Apple version for review.
 
 ## On-demand native layout captures
 

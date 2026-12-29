@@ -1,4 +1,4 @@
-"""App Store Connect build uploads. No Apple tools or external Python packages."""
+"""App Store Connect uploads. No Apple tools or external Python packages."""
 import base64
 import contextlib
 import hashlib
@@ -27,7 +27,7 @@ def send(request, expected, *, stage):
     try:
         with urllib.request.build_opener(NoRedirect).open(request, timeout=120) as response:
             require(response.status in expected, f"Unexpected HTTP status during {stage}")
-            if request.get_method() == "PUT":
+            if request.get_method() == "PUT" or response.status == 204:
                 return
             data = response.read(1_048_577)
             require(len(data) <= 1_048_576, "Apple API response exceeded bounds")
@@ -102,7 +102,8 @@ class AppleAPI:
             headers["Content-Type"] = "application/json"
             data = json.dumps({"data": body}).encode()
         request = urllib.request.Request(url, data=data, headers=headers, method=method)
-        return send(request, (201,) if method == "POST" else (200,), stage=f"Apple {method} {path.split('?')[0]}")
+        expected = {"POST": 201, "DELETE": 204}.get(method, 200)
+        return send(request, (expected,), stage=f"Apple {method} {path.split('?')[0]}")
 
     def get(self, path, query=None):
         require(re.fullmatch(r"/v1/(?:apps/[0-9]+|builds)", path), "Unexpected API endpoint")
