@@ -13,6 +13,7 @@ enumeration!(Platform {
     Ios,
     Macos,
     Linux,
+    Windows,
     Android29,
     Android30,
     Android31

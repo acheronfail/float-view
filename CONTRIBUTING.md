@@ -25,6 +25,9 @@ and after Rust dependency changes. Install the tools for your platform:
   `build-essential pkg-config libdbus-1-dev bluez libgtk-3-dev libwebkit2gtk-4.1-dev`.
   The last two packages are optional for browser development and fixture tests.
   Enable a BLE adapter and run as your desktop user with access to the system bus.
+- **Windows x64** uses the MSVC Rust toolchain, Visual Studio Build Tools with
+  Desktop development with C++ and a Windows SDK. See [Windows browser host](#windows-browser-host)
+  for Linux cross-compilation.
 - **macOS / iOS:** a Mac with Xcode 26+ and its command-line tools selected.
   For iOS, install the simulator runtime in Xcode and add the Rust target:
   `rustup target add aarch64-apple-ios` for a phone,
@@ -89,6 +92,34 @@ On a Mac, run `just ipa` to create an [unsigned IPA](backends/apple/README.md#un
 in the current directory. Follow the [iOS installation instructions](README.md#ios)
 to install it. `just build` builds only the shared frontend and copies it into
 the Apple resources.
+
+## Windows browser host
+
+After [setup](#setup), build the frontend before compiling the host. The Windows
+executable embeds `frontend/build/index.html`. Rebuild both after frontend changes.
+
+```powershell
+npm --prefix frontend run build
+cargo run --manifest-path backends/core/Cargo.toml --locked --offline -p float-view-windows
+```
+
+Open the printed loopback URL in your browser. Keep the console running and
+use Ctrl+C to shut down. The host stores data in `%LOCALAPPDATA%\FloatView\Sessions`.
+This development build uses WinRT Bluetooth. The native window, location,
+notifications and speech are pending.
+
+To cross-build on Linux, install the x64 MinGW-w64 GCC toolchain
+(`gcc-mingw-w64-x86-64` on Debian or Ubuntu) and run the following from the root.
+
+```sh
+rustup target add x86_64-pc-windows-gnu
+npm --prefix frontend run build
+cargo build --manifest-path backends/core/Cargo.toml --locked --offline --release \
+  --target x86_64-pc-windows-gnu -p float-view-windows
+```
+
+Copy `backends/core/target/x86_64-pc-windows-gnu/release/float-view-windows.exe`
+to Windows for [launch and BLE checks](conformance/README.md#windows-checks).
 
 ## Package Linux downloads
 

@@ -286,14 +286,10 @@ impl SessionWriter {
             Err(_) => return Err(WriterError::Io),
         }
         let reservation = TemporaryDatabase::new(target.to_path_buf());
-        fs::rename(&temporary, target).map_err(|_| WriterError::Io)?;
+        float_view_storage_fs::replace(&temporary, target).map_err(|_| WriterError::Io)?;
         guard.disarm();
-        fs::File::open(target)
-            .and_then(|file| file.sync_all())
-            .map_err(|_| WriterError::Io)?;
-        fs::File::open(parent)
-            .and_then(|file| file.sync_all())
-            .map_err(|_| WriterError::Io)?;
+        float_view_storage_fs::sync_file(target).map_err(|_| WriterError::Io)?;
+        float_view_storage_fs::sync_directory(parent).map_err(|_| WriterError::Io)?;
         reservation.disarm();
         Self::open(target)
     }

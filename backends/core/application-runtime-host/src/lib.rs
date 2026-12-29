@@ -1,5 +1,6 @@
 //! Safe process registry shared by the existing C/JNI binding families.
 #![forbid(unsafe_code)]
+pub mod driver;
 pub mod service;
 pub const ABI_VERSION: u32 = 1;
 pub const MAX_COMMAND_BYTES: usize = 1_048_576;

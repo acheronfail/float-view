@@ -14,7 +14,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::{
-    fs::{self, File},
+    fs::File,
     io::{Read, Write},
     sync::Arc,
 };
@@ -215,7 +215,7 @@ impl ArchiveExport {
         let destination = stage
             .path
             .with_file_name(format!("{}-{timestamp}.tmp", session.name_prefix));
-        fs::rename(&stage.path, &destination)?;
+        float_view_storage_fs::replace(&stage.path, &destination)?;
         stage.path = destination;
         match session.format {
             ExportFormat::Archive => {
@@ -252,9 +252,9 @@ impl ArchiveExport {
             "csv.zip"
         };
         let destination = stage.path.with_extension(suffix);
-        fs::rename(&stage.path, &destination)?;
+        float_view_storage_fs::replace(&stage.path, &destination)?;
         stage.path = destination;
-        File::open(&stage.path)?.sync_all()?;
+        float_view_storage_fs::sync_file(&stage.path)?;
         Ok(stage)
     }
 }
@@ -296,8 +296,7 @@ fn export_name_prefix(name: &str) -> String {
 }
 
 fn require_export_space(root: &std::path::Path, needed: u64) -> Result<()> {
-    let space = rustix::fs::statvfs(root).map_err(|_| Error::Io)?;
-    check_export_space(space.f_bavail.saturating_mul(space.f_frsize), needed)
+    check_export_space(float_view_storage_fs::available_bytes(root)?, needed)
 }
 fn check_export_space(available: u64, needed: u64) -> Result<()> {
     if available < needed {
@@ -348,7 +347,7 @@ impl BoardExport {
             )
         };
         let destination = stage.path.with_file_name(name);
-        fs::rename(&stage.path, &destination)?;
+        float_view_storage_fs::replace(&stage.path, &destination)?;
         stage.path = destination;
         let mut output = zip::ZipWriter::new(File::create(stage.path())?);
         let mut budget = 0_u64;
@@ -577,9 +576,9 @@ impl ProductStore {
         root::require_kind(&import.stage.path, false)?;
         // Rename before the transaction; the lease cleans failed attachment.
         // Startup removes an unreferenced owned session after a crash here.
-        fs::rename(&import.stage.path, &destination)?;
+        float_view_storage_fs::replace(&import.stage.path, &destination)?;
         import.stage.path = destination;
-        File::open(&self.root)?.sync_all()?;
+        float_view_storage_fs::sync_directory(&self.root)?;
         let tx = self
             .catalog
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;

@@ -201,6 +201,7 @@ test('physical scenario matrix excludes desktop backgrounding', () => {
     'ride',
     'unexpected-disconnect',
   ];
+  assert.deepEqual(physicalScenarioMatrix.windows, connectionScenarios);
   assert.deepEqual(physicalScenarioMatrix.linux, connectionScenarios);
   assert.deepEqual(physicalScenarioMatrix['linux-desktop'], ['background']);
   assert.deepEqual(physicalScenarioMatrix.macos, connectionScenarios);

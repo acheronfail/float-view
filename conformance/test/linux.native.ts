@@ -1,40 +1,12 @@
+import { checkBrowserRestart } from './browser-host.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { validatePermissions } from '../../frontend/src/lib/backend/permissions.ts';
+
 import { ConformanceClient } from '../src/client.ts';
 import { linuxPhysicalTarget as linux, linuxDesktopTarget as desktop, quitDesktop } from '../targets/linux.ts';
 
-// Real listener and disposable storage. No BLE scans or fixture required.
 test('Linux browser reload and process restart preserve the shared settings', async () => {
-  await linux.prepareSuite!(() => {});
-  let client: ConformanceClient | undefined;
-  try {
-    const first = await linux.start();
-    const bootstrap = await (await fetch(first.origin + '/api/bootstrap')).json();
-    assert.equal(bootstrap.platform, 'web');
-    client = await ConformanceClient.open(first.url, first.origin);
-    const initial = await client.request('state.get', {});
-    validatePermissions(initial.permissions);
-    await client.request('settings.update', {
-      expectedRevision: initial.settings.revision,
-      patch: { themePreference: 'dark' },
-    });
-    client.close();
-    const reload = await linux.endpoint();
-    assert.ok(reload.url === first.url);
-    assert.match(await (await fetch(reload.origin)).text(), /data-startup-theme="dark"/);
-    client = await ConformanceClient.open(reload.url, reload.origin);
-    assert.equal((await client.request('state.get', {})).settings.themePreference, 'dark');
-    client.close();
-    await linux.stop();
-    const restarted = await linux.start();
-    assert.ok(new URL(restarted.url).search !== new URL(first.url).search);
-    client = await ConformanceClient.open(restarted.url, restarted.origin);
-    assert.equal((await client.request('state.get', {})).settings.themePreference, 'dark');
-  } finally {
-    client?.close();
-    await linux.finishSuite!(() => {});
-  }
+  await checkBrowserRestart(linux);
 });
 
 test('Linux Speech Dispatcher preview', { skip: process.env.FLOAT_VIEW_TEST_SPEECH !== '1' }, async () => {

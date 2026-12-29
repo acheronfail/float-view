@@ -10,7 +10,7 @@ small hand-written contract in `frontend/src/lib/backend/contract.ts`.
   deterministic mock, and UI tests. `npm run build` emits one self-contained
   `build/index.html`.
 - `backends/apple/` — native macOS and iOS hosts for the shared Rust backend.
-- `backends/core/` — shared Rust application runtime, loopback server and Linux host.
+- `backends/core/` — shared Rust application runtime, loopback server, Linux and Windows hosts.
 - `backends/android/` — one Android application module containing the backend
   and thin WebView shell.
 - `backends/sql/` — the canonical supported SQLite schemas.
@@ -95,6 +95,7 @@ required for each edit.
 | Frontend UI only                            | Focused Vitest tests (`cd frontend && npm test -- <test-file>`), `npm run check`, and relevant formatting/lint checks. `just test frontend` runs the whole frontend suite when useful. Add `npm run build` for bundle/build changes and affected browser tests for interaction or rendering changes. |
 | Shared Rust logic or persistence            | From `backends/core`, run `cargo test --locked --offline -p <crate>` for affected crates and consumers, plus relevant formatting and warnings-denied Clippy checks. Use `just conformance direct` for affected public service behavior.                                                              |
 | Contract, client/mock or shared integration | Update the contract, client/mock, shared implementation, both host integrations and canonical scenarios together. Run affected frontend and Rust tests, mock/direct conformance, and affected native integration coverage.                                                                           |
+| Windows host                                | From `backends/core`, run `cargo test --locked --offline -p float-view-windows -p float-view-storage-fs`. [Cross-build on Linux](../CONTRIBUTING.md#windows-browser-host) and verify [Windows startup and BLE](../conformance/README.md#windows-checks) on Windows.                                  |
 | Linux host                                  | From `backends/core`, run `cargo test --locked --offline -p float-view-linux` and focused Clippy. See [Linux desktop checks](#linux-desktop-checks) and [Linux launch and BLE checks](../conformance/README.md#commands-and-ownership) for host changes.                                             |
 | Apple or Android host                       | `just test apple` or `just test android`, or focused Swift/Gradle tests; add the affected native conformance target, startup tests or packaging checks when that boundary changes.                                                                                                                   |
 | Conformance or fixture tooling              | Relevant TypeScript checks and focused runner/simulator tests; `just test conformance` for broader harness changes. `just test fixture` covers ESP32 firmware checks.                                                                                                                                |

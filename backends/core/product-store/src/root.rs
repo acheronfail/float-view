@@ -187,25 +187,14 @@ pub(crate) fn write_marker(root: &Path) -> Result<()> {
         .open(&temporary)?;
     std::io::Write::write_all(&mut file, STORAGE_VERSION.as_bytes())?;
     file.sync_all()?;
-    fs::rename(temporary, root.join(".schema-version"))?;
-    fs::File::open(root)?.sync_all()?;
+    float_view_storage_fs::replace(&temporary, &root.join(".schema-version"))?;
+    float_view_storage_fs::sync_directory(root)?;
     Ok(())
 }
 
 pub(crate) fn require_kind(path: &Path, directory: bool) -> Result<()> {
-    let meta = path.symlink_metadata()?;
-    if meta.file_type().is_symlink()
-        || (directory && !meta.is_dir())
-        || (!directory && !meta.is_file())
-    {
+    if !float_view_storage_fs::owned_entry(path, directory)? {
         return Err(Error::UnsafePath);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if !directory && meta.nlink() != 1 {
-            return Err(Error::UnsafePath);
-        }
     }
     Ok(())
 }

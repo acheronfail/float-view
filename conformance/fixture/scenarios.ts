@@ -394,6 +394,7 @@ const desktopScenarios = [
 const mobileScenarios = [...desktopScenarios, 'background', 'auto-connect'] as const;
 
 export const physicalScenarioMatrix = {
+  windows: desktopScenarios,
   linux: desktopScenarios,
   'linux-desktop': ['background'],
   macos: desktopScenarios,

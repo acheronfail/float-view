@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assignedPort, forwardedBootstrap } from '../src/native-endpoint.ts';
+import { browserReadiness, forwardedBootstrap } from '../src/native-endpoint.ts';
 import type { PhysicalTarget } from '../src/suite.ts';
 
 const core = fileURLToPath(new URL('../../backends/core/', import.meta.url));
@@ -32,31 +32,6 @@ export function launchLinux(env: NodeJS.ProcessEnv) {
   return spawn(join(core, 'target/debug/float-view-linux'), [], { env, stdio: ['ignore', 'pipe', 'inherit'] });
 }
 
-export async function linuxReadiness(host: ChildProcess) {
-  const line = await new Promise<string>((resolve, reject) => {
-    let data = '';
-    const finish = (error?: Error) => {
-      clearTimeout(timer);
-      host.off('error', finish);
-      host.off('exit', exited);
-      host.stdout!.off('data', receive);
-      if (error) reject(error);
-      else resolve(data.trim());
-    };
-    const exited = () => finish(new Error('Linux host exited during startup'));
-    const receive = (chunk: Buffer) => {
-      data += chunk.toString();
-      if (data.length > 128) return finish(new Error('Invalid Linux readiness'));
-      if (data.includes('\n')) finish();
-    };
-    const timer = setTimeout(() => finish(new Error('Linux startup timed out')), 10000);
-    host.once('error', finish);
-    host.once('exit', exited);
-    host.stdout!.on('data', receive);
-  });
-  return assignedPort(/^http:\/\/127\.0\.0\.1:(\d+)$/.exec(line)?.[1] ?? '');
-}
-
 export const linuxPhysicalTarget: PhysicalTarget = {
   name: 'linux-physical',
   platform: 'linux',
@@ -68,7 +43,7 @@ export const linuxPhysicalTarget: PhysicalTarget = {
   async start() {
     if (!root || child) throw new Error('Invalid Linux host lifecycle');
     child = launchLinux({ ...process.env, XDG_DATA_HOME: root });
-    port = await linuxReadiness(child);
+    port = await browserReadiness(child);
     return this.endpoint();
   },
   async endpoint() {
@@ -144,7 +119,7 @@ export const linuxDesktopTarget: PhysicalTarget = {
   async start() {
     if (child) throw new Error('Linux host already running');
     child = launchLinux(desktopEnv());
-    port = await linuxReadiness(child);
+    port = await browserReadiness(child);
     return this.endpoint();
   },
   async background() {
@@ -168,6 +143,6 @@ export const linuxDesktopTarget: PhysicalTarget = {
     if (!child || child.exitCode !== null || child.signalCode !== null)
       throw new Error('Linux host exited in background');
     execFileSync(join(core, 'target/debug/float-view-linux'), [], { env: desktopEnv(), timeout: 5000 });
-    port = await linuxReadiness(child);
+    port = await browserReadiness(child);
   },
 };

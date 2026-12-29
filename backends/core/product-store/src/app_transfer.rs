@@ -311,7 +311,7 @@ impl ProductStore {
                 return Err(Error::Capacity);
             }
             root::require_kind(&session.path, false)?;
-            fs::rename(&session.path, &destination)?;
+            float_view_storage_fs::replace(&session.path, &destination)?;
             session.path = destination;
             attach_session_row(
                 &tx,
@@ -338,7 +338,7 @@ impl ProductStore {
             )?;
             summary.settings_imported = true;
         }
-        File::open(&self.root)?.sync_all()?;
+        float_view_storage_fs::sync_directory(&self.root)?;
         // Once commit is attempted its durable outcome can be uncertain. Never
         // delete possibly committed session files; startup reconciles true orphans.
         for session in &mut import.sessions {
@@ -521,7 +521,7 @@ impl ImportSink {
             if path.try_exists()? {
                 return Err(Error::Capacity);
             }
-            fs::rename(&archive.stage.path, &path)?;
+            float_view_storage_fs::replace(&archive.stage.path, &path)?;
             archive.stage.owned = false;
             sessions.push(PendingSession {
                 path,

@@ -12,6 +12,8 @@ members = [
     "device-mutation-coordinator",
     "loopback-server",
     "linux-host",
+    "windows-host",
+    "storage-fs",
     "refloat-compatibility",
     "refloat-configuration-codec",
     "refloat-configuration-service",

@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,31 @@ export function assignedPort(value: string): number {
   const port = Number(value.trim());
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid native readiness port');
   return port;
+}
+
+export async function browserReadiness(host: ChildProcess) {
+  const line = await new Promise<string>((resolve, reject) => {
+    let data = '';
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      host.off('error', finish);
+      host.off('exit', exited);
+      host.stdout!.off('data', receive);
+      if (error) reject(error);
+      else resolve(data.trim());
+    };
+    const exited = () => finish(new Error('Browser host exited during startup'));
+    const receive = (chunk: Buffer) => {
+      data += chunk.toString();
+      if (data.length > 128) return finish(new Error('Invalid browser host readiness'));
+      if (data.includes('\n')) finish();
+    };
+    const timer = setTimeout(() => finish(new Error('Browser host startup timed out')), 10000);
+    host.once('error', finish);
+    host.once('exit', exited);
+    host.stdout!.on('data', receive);
+  });
+  return assignedPort(/^http:\/\/127\.0\.0\.1:(\d+)$/.exec(line)?.[1] ?? '');
 }
 
 export function androidDevicePort(serial: string) {

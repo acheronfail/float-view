@@ -1,5 +1,5 @@
-import { buildLinux, launchLinux, linuxReadiness } from '../targets/linux.ts';
-import { androidEndpoint, iosEndpoint, forwardedBootstrap } from './native-endpoint.ts';
+import { buildLinux, launchLinux } from '../targets/linux.ts';
+import { androidEndpoint, iosEndpoint, forwardedBootstrap, browserReadiness } from './native-endpoint.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { platform } from 'node:os';
 import { rmSync } from 'node:fs';
@@ -102,7 +102,7 @@ export async function runDevelopment(targetPlatform: TargetPlatform, target = ''
     if (targetPlatform === 'linux') {
       buildLinux();
       const child = track(launchLinux(environment), 'Linux backend');
-      const port = await linuxReadiness(child);
+      const port = await browserReadiness(child);
       endpoint = await forwardedBootstrap(port, port);
     } else if (targetPlatform === 'macos') {
       const executable = buildMacos(root);

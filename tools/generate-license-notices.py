@@ -20,6 +20,7 @@ TARGETS = (
     "aarch64-apple-ios", "aarch64-apple-darwin", "x86_64-apple-darwin",
     "aarch64-linux-android", "armv7-linux-androideabi", "i686-linux-android",
     "x86_64-linux-android", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
+    "x86_64-pc-windows-gnu", "x86_64-pc-windows-msvc",
 )
 FRONTEND = ("svelte", "@sveltejs/kit", "clsx", "devalue", "esm-env", "leaflet")
 
@@ -49,6 +50,8 @@ def generate(android_report):
             host = "float-view-application-runtime-android-jni"
         elif "apple" in target:
             host = "float-view-application-runtime-apple-ffi"
+        elif "windows" in target:
+            host = "float-view-windows"
         else:
             host = "float-view-linux"
         pending = [p["id"] for p in metadata["packages"]

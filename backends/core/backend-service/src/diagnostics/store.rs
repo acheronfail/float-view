@@ -43,16 +43,8 @@ fn bad() -> std::io::Error {
     std::io::Error::other("diagnostic storage unavailable")
 }
 pub(super) fn safe(path: &Path, directory: bool) -> Io<()> {
-    let m = path.symlink_metadata()?;
-    if m.file_type().is_symlink() || (if directory { !m.is_dir() } else { !m.is_file() }) {
+    if !float_view_storage_fs::owned_entry(path, directory)? {
         return Err(bad());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if !directory && m.nlink() != 1 {
-            return Err(bad());
-        }
     }
     Ok(())
 }
@@ -260,8 +252,8 @@ impl Store {
                 .open(&staging)?;
             file.write_all(b"2\n")?;
             file.sync_all()?;
-            fs::rename(&staging, &marker)?;
-            File::open(&root)?.sync_all()?;
+            float_view_storage_fs::replace(&staging, &marker)?;
+            float_view_storage_fs::sync_directory(&root)?;
         } else if staging.exists() {
             fs::remove_file(&staging)?;
         }
@@ -419,9 +411,9 @@ impl Store {
         f.write_all(&bytes)?;
         f.sync_all()?;
         self.evict_for_bytes(Some(slot), bytes.len())?;
-        fs::rename(p, target)?;
+        float_view_storage_fs::replace(&p, &target)?;
         self.slots.insert(slot, (incident.id, bytes.len()));
-        File::open(&self.root)?.sync_all()?;
+        float_view_storage_fs::sync_directory(&self.root)?;
         Ok(())
     }
     fn clear(&mut self) -> Io<()> {

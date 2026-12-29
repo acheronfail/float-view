@@ -7,6 +7,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+float-view-storage-fs = { path = "../storage-fs" }
 float-view-backend-service = { path = "../backend-service" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

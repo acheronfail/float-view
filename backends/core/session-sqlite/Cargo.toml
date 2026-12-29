@@ -7,6 +7,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+float-view-storage-fs = { path = "../storage-fs" }
 float-view-refloat-telemetry-service = { path = "../refloat-telemetry-service" }
 float-view-session-history-kernel = { path = "../session-history-kernel" }
 rusqlite = { version = "0.37.0", features = ["bundled", "hooks"] }

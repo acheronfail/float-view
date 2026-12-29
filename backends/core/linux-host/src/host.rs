@@ -1,22 +1,22 @@
 use crate::{bluez::Bluez, location::Location, speech::Dispatcher};
+use float_view_application_runtime_host::driver::{Adapter, Driver};
 use float_view_backend_service::{
     Process,
-    os::{Effect, Envelope, Fact},
+    os::{Effect, Fact},
     permissions::{Action, Id},
 };
 use float_view_loopback_server::backend::Backend;
 #[cfg(not(feature = "desktop"))]
 use float_view_loopback_server::{protocol::Platform, server::Server};
 use std::{
-    collections::BTreeMap,
     env, fs,
     os::unix::fs::DirBuilderExt,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -73,21 +73,19 @@ pub fn run() -> Result<()> {
     let process = Process::open(&root).map_err(|e| {
         format!("Cannot open Float View data ({e}). Check storage and whether another instance is running.")
     })?;
-    let mut host = Host {
-        process: &process,
-        start: Instant::now(),
-        sequence: 0,
-        timers: BTreeMap::new(),
-        speech: Dispatcher::new(),
-        bluez: Bluez::default(),
-        location: Location::default(),
-        #[cfg(feature = "desktop")]
-        ui: Default::default(),
-        #[cfg(feature = "desktop")]
-        notifications: Default::default(),
-    };
-    host.observe(&root)?;
-    host.send(Fact::Foreground { foreground: true })?;
+    let mut host = Driver::start(
+        &process,
+        &root,
+        Linux {
+            speech: Dispatcher::new(),
+            bluez: Bluez::default(),
+            location: Location::default(),
+            #[cfg(feature = "desktop")]
+            ui: Default::default(),
+            #[cfg(feature = "desktop")]
+            notifications: Default::default(),
+        },
+    )?;
     let backend = Backend::with_service(process.service.clone());
     #[cfg(not(feature = "desktop"))]
     let result = {
@@ -97,17 +95,17 @@ pub fn run() -> Result<()> {
             .start(0)
             .map_err(|e| format!("Cannot start server: {e:?}"))?;
         println!("http://127.0.0.1:{port}");
-        let result = host.drive(&stop, &root);
+        let result = host.drive(&stop);
         server.stop().map_err(|_| "Listener shutdown failed")?;
         result
     };
     #[cfg(feature = "desktop")]
     let result = std::thread::scope(|scope| -> Result<()> {
-        let ui = host.ui.clone();
+        let ui = host.adapter.ui.clone();
         let (running, done) = std::sync::mpsc::channel::<()>();
         let worker = scope.spawn(|| {
             let _running = running;
-            host.drive(&stop, &root).map_err(|e| e.to_string())
+            host.drive(&stop).map_err(|e| e.to_string())
         });
         let result = ui.run(application, html, Arc::new(backend), move || {
             done.try_recv()
@@ -124,11 +122,7 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-struct Host<'a> {
-    process: &'a Process,
-    start: Instant,
-    sequence: u64,
-    timers: BTreeMap<u64, (Instant, bool)>,
+struct Linux {
     speech: Dispatcher,
     bluez: Bluez,
     location: Location,
@@ -138,180 +132,89 @@ struct Host<'a> {
     notifications: crate::notifications::Notifications,
 }
 
-impl Host<'_> {
-    fn send(&mut self, mut fact: Fact) -> Result<()> {
+impl Adapter for Linux {
+    fn before_send(&mut self, fact: &mut Fact) {
         if matches!(fact, Fact::Foreground { foreground: true }) {
             self.speech.refresh();
         }
-        if let Fact::Permissions { observation } = &mut fact {
+        if let Fact::Permissions { observation } = fact {
             self.location.merge(observation);
         }
-        let mut service = self
-            .process
-            .service
-            .lock()
-            .map_err(|_| "Service lock failed")?;
-        self.sequence += 1;
-        let lifetime = service.lifetime();
-        service
-            .apply_os(Envelope {
-                lifetime,
-                sequence: self.sequence,
-                monotonic_ms: self.start.elapsed().as_millis() as u64,
-                epoch_ms: SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis() as i64,
-                fact,
-            })
-            .map_err(|e| format!("OS observation failed: {e:?}").into())
     }
-
-    fn observe(&mut self, root: &Path) -> Result<()> {
-        let available_bytes =
-            rustix::fs::statvfs(root).map_or(0, |s| s.f_bavail.saturating_mul(s.f_frsize));
-        self.send(Fact::Storage { available_bytes })?;
-        for fact in self.bluez.observe() {
-            self.send(fact)?;
-        }
-        Ok(())
+    fn observe(&mut self) -> Vec<Fact> {
+        self.bluez.observe()
     }
-
-    fn drive(&mut self, stop: &AtomicBool, root: &Path) -> Result<()> {
-        let mut observed = Instant::now();
-        let mut tick = Instant::now();
-        while !stop.load(Ordering::Acquire) {
-            for fact in self.speech.drain() {
-                self.send(fact)?;
-            }
-            for fact in self.location.drain() {
-                self.send(fact)?;
+    fn drain(&mut self) -> Vec<Fact> {
+        let mut facts = self.speech.drain();
+        facts.extend(self.location.drain());
+        #[cfg(feature = "desktop")]
+        facts.extend(self.ui.drain());
+        facts
+    }
+    fn execute(&mut self, effect: Effect, start: Instant) -> Vec<Fact> {
+        let mut facts = Vec::new();
+        match effect {
+            Effect::StartLocation {
+                capture_id,
+                high_accuracy,
+            } => self.location.start(capture_id, high_accuracy),
+            Effect::StopLocation => self.location.stop(),
+            Effect::RecoverPermission {
+                id,
+                permission: Id::Location,
+                action: Action::RequestPermission,
+            } => self.location.request(id),
+            Effect::RecoverPermission { id, .. } => {
+                facts.push(Fact::UiCompleted { id, success: false })
             }
             #[cfg(feature = "desktop")]
-            for fact in self.ui.drain() {
-                self.send(fact)?;
+            Effect::PresentFile {
+                id,
+                path,
+                file_name,
+            } => {
+                let accepted = self.ui.present(id, path, file_name);
+                facts.push(Fact::PresentationStarted { id, accepted });
             }
-            if observed.elapsed() >= Duration::from_secs(2) {
-                self.observe(root)?;
-                observed = Instant::now();
-            }
-            if tick.elapsed() >= Duration::from_millis(50) {
-                self.send(Fact::Clock {})?;
-                tick = Instant::now();
-            }
-            let effects = self
-                .process
-                .service
-                .lock()
-                .map_err(|_| "Service lock failed")?
-                .drain_os()
-                .effects;
-            let busy = !effects.is_empty();
-            for effect in effects {
-                match effect {
-                    Effect::ArmTimer {
-                        id,
-                        delay_ms,
-                        connection,
-                    } => {
-                        if self.timers.len() >= 2048 {
-                            return Err("Timer capacity exceeded".into());
-                        }
-                        self.timers.insert(
-                            id,
-                            (Instant::now() + Duration::from_millis(delay_ms), connection),
-                        );
-                    }
-                    Effect::CancelTimer { id } => {
-                        self.timers.remove(&id);
-                    }
-                    Effect::CancelConnectionTimers => {
-                        self.timers.retain(|_, (_, connection)| !*connection)
-                    }
-                    Effect::StartLocation {
-                        capture_id,
-                        high_accuracy,
-                    } => self.location.start(capture_id, high_accuracy),
-                    Effect::StopLocation => self.location.stop(),
-                    Effect::RecoverPermission {
-                        id,
-                        permission: Id::Location,
-                        action: Action::RequestPermission,
-                    } => self.location.request(id),
-                    Effect::RecoverPermission { id, .. } => {
-                        self.send(Fact::UiCompleted { id, success: false })?
-                    }
-                    #[cfg(feature = "desktop")]
-                    Effect::PresentFile {
-                        id,
-                        path,
-                        file_name,
-                    } => {
-                        let accepted = self.ui.present(id, path, file_name);
-                        self.send(Fact::PresentationStarted { id, accepted })?;
-                    }
-                    #[cfg(not(feature = "desktop"))]
-                    Effect::PresentFile { id, .. } => self.send(Fact::PresentationStarted {
-                        id,
-                        accepted: false,
-                    })?,
-                    Effect::Speak { speech } => {
-                        if let Some(fact) = self.speech.speak(speech, self.start) {
-                            self.send(fact)?;
-                        }
-                    }
-                    Effect::CancelSpeech { id } => self.speech.cancel(id),
-                    Effect::OpenVoiceSettings { id, .. } => {
-                        self.send(Fact::VoiceSettingsOpened { id, success: false })?
-                    }
-                    Effect::RefreshSpeech => self.speech.refresh(),
-                    #[cfg(feature = "desktop")]
-                    Effect::HostState {
-                        theme_preference,
-                        connected,
-                        recording,
-                        ..
-                    } => self.ui.status(theme_preference, connected, recording),
-                    #[cfg(feature = "desktop")]
-                    Effect::RideAnnouncement { body } => self.notifications.ride(body),
-                    #[cfg(feature = "desktop")]
-                    Effect::BatteryWarning { body } => self.notifications.battery(body),
-                    #[cfg(feature = "desktop")]
-                    Effect::TemperatureWarning { body } => self.notifications.temperature(body),
-                    #[cfg(not(feature = "desktop"))]
-                    Effect::HostState { .. }
-                    | Effect::BatteryWarning { .. }
-                    | Effect::TemperatureWarning { .. }
-                    | Effect::RideAnnouncement { .. } => {}
-                    Effect::LiveActivity { .. } | Effect::RequestAnnouncementAccess => {}
-                    ble => {
-                        for fact in self.bluez.execute(ble) {
-                            self.send(fact)?;
-                        }
-                    }
+            #[cfg(not(feature = "desktop"))]
+            Effect::PresentFile { id, .. } => facts.push(Fact::PresentationStarted {
+                id,
+                accepted: false,
+            }),
+            Effect::Speak { speech } => {
+                if let Some(fact) = self.speech.speak(speech, start) {
+                    facts.push(fact);
                 }
             }
-            let now = Instant::now();
-            let mut wait = if busy {
-                Duration::ZERO
-            } else {
-                Duration::from_millis(10)
-            };
-            let mut due = Vec::new();
-            self.timers.retain(|&id, (deadline, _)| {
-                if *deadline <= now {
-                    due.push(id);
-                    wait = Duration::ZERO;
-                    false
-                } else {
-                    wait = wait.min(*deadline - now);
-                    true
-                }
-            });
-            for id in due {
-                self.send(Fact::Timer { id })?;
+            Effect::CancelSpeech { id } => self.speech.cancel(id),
+            Effect::OpenVoiceSettings { id, .. } => {
+                facts.push(Fact::VoiceSettingsOpened { id, success: false })
             }
-            for fact in self.bluez.poll(wait) {
-                self.send(fact)?;
-            }
+            Effect::RefreshSpeech => self.speech.refresh(),
+            #[cfg(feature = "desktop")]
+            Effect::HostState {
+                theme_preference,
+                connected,
+                recording,
+                ..
+            } => self.ui.status(theme_preference, connected, recording),
+            #[cfg(feature = "desktop")]
+            Effect::RideAnnouncement { body } => self.notifications.ride(body),
+            #[cfg(feature = "desktop")]
+            Effect::BatteryWarning { body } => self.notifications.battery(body),
+            #[cfg(feature = "desktop")]
+            Effect::TemperatureWarning { body } => self.notifications.temperature(body),
+            #[cfg(not(feature = "desktop"))]
+            Effect::HostState { .. }
+            | Effect::BatteryWarning { .. }
+            | Effect::TemperatureWarning { .. }
+            | Effect::RideAnnouncement { .. } => {}
+            Effect::LiveActivity { .. } | Effect::RequestAnnouncementAccess => {}
+            ble => return self.bluez.execute(ble),
         }
-        Ok(())
+        facts
+    }
+    fn poll(&mut self, wait: Duration) -> Vec<Fact> {
+        self.bluez.poll(wait)
     }
 }

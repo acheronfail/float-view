@@ -71,6 +71,35 @@ Build the frontend before browser tests; use the
 serialization and macOS sandbox requirements. Test files own their detailed
 assertion inventories; public behavior is specified under [OpenSpec](../openspec/specs/).
 
+## Windows checks
+
+On Windows, use the [Windows browser host setup](../CONTRIBUTING.md#windows-browser-host)
+and run the commands below in `conformance/`. The runner builds with Cargo by
+default. To test a prebuilt executable instead, set `$env:FLOAT_VIEW_WINDOWS_EXE`
+to its full path. Both routes use a temporary local data directory.
+
+```powershell
+node --strip-types --test test/windows.native.ts
+```
+
+The launch tests check reload, settings persistence, credential rotation and
+rejection of a directory junction without scanning. Set
+`$env:FLOAT_VIEW_TEST_EDGE = '1'` before running the launch tests to load and
+reload the embedded frontend in the installed Microsoft Edge browser.
+
+For the physical check, give Windows access to a BLE adapter and the flashed
+ESP32 serial bridge. Substitute its actual COM port for `COM5`. The ride check
+disconnects the browser client during recording, checks that the same session
+has more samples on reconnection and downloads its CSV archive.
+
+```powershell
+$env:FLOAT_VIEW_PHYSICAL_SCENARIOS = 'identity,guest,direct,unexpected-disconnect,ride,explicit-can'
+npm run physical -- windows COM5
+```
+
+Verify radio off and recovery separately. Restore the radio and fixture to their
+original state and keep detailed results in the ignored physical testing directory.
+
 ## Live viewport rendering
 
 `npm run test:live-viewports` builds and captures the Live and detailed views in

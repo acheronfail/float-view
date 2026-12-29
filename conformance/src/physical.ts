@@ -347,7 +347,7 @@ async function runPhysicalScenario(
       await runImuTimeoutBetaCheckpoint(client, runner, ready, report);
     } else if (name === 'control-direct' || name === 'control-can') {
       await exerciseRefloatConfiguration(client, ready, true);
-      await runRefloatControlCheckpoint(client, runner, ready, report);
+      await runRefloatControlCheckpoint(client, runner, report);
       const beforeDisconnect = await client.request('state.get', {});
       await client.request('device.disconnect', {}, 10_000);
       await client.waitForState((state) => state.activeConnection === null, {
@@ -355,15 +355,26 @@ async function runPhysicalScenario(
         timeoutMs: 15_000,
       });
     } else if (name === 'shutdown-direct' || name === 'shutdown-can' || name === 'shutdown-no-op') {
-      await runControllerShutdownCheckpoint(client, runner, ready, name === 'shutdown-no-op');
+      await runControllerShutdownCheckpoint(client, runner, name === 'shutdown-no-op');
     } else if (name === 'ride') {
-      await runRide(
-        client,
-        runner,
-        device.deviceId,
-        activeSession.sessionId,
-        target.platform === 'linux' ? endpoint : undefined
-      );
+      let browser;
+      if (target.platform === 'windows' || target.platform === 'linux') {
+        const before = (await client.request('state.get', {})).activeConnection?.activeSession;
+        assert.ok(before && before.sessionId === activeSession.sessionId);
+        client.close();
+        const closedAt = runner.simulator.requests.length;
+        await runner.waitForRequests(
+          (requests) => requests.slice(closedAt).filter((request) => request.kind === 'telemetry').length >= 8
+        );
+        browser = await target.endpoint();
+        assert.ok(browser.url === endpoint.url, 'Browser reload replaced the backend');
+        client = await ConformanceClient.open(browser.url, browser.origin, 10_000);
+        const resumed = (await client.request('state.get', {})).activeConnection?.activeSession;
+        assert.ok(resumed && resumed.sessionId === before.sessionId && resumed.state === 'active');
+        assert.ok(resumed.sampleCount > before.sampleCount, 'Recording did not advance across browser reload');
+        report('  Browser reconnected to the same ride with additional samples');
+      }
+      await runRide(client, runner, device.deviceId, activeSession.sessionId, browser);
     } else if (name === 'unexpected-disconnect') {
       await runReconnect(client, runner, device.deviceId, activeSession.sessionId, ready.revision, false);
     } else if (name === 'background') {
@@ -506,8 +517,7 @@ async function runImuTimeoutBetaCheckpoint(
         'true,false,true,false',
     { afterRevision: state.revision, timeoutMs: 20_000 }
   );
-  await client.request('device.disconnect', {});
-  await client.waitForState((s) => s.activeConnection === null, { afterRevision: state.revision });
+  await completeSession(client, ready.activeConnection!.deviceId, sessionId);
   const metadata = await client.request('session.get', { sessionId });
   const events = await client.sessionData({
     kind: 'events',
@@ -526,24 +536,16 @@ async function runImuTimeoutBetaCheckpoint(
   report('  Active/clear and transient timeout history persisted without a firmware fault');
 }
 
-async function runRefloatControlCheckpoint(
-  client: ConformanceClient,
-  runner: FixtureRunner,
-  ready: AppState,
-  report: Progress
-) {
-  let state = ready;
-  if (
-    state.activeConnection?.refloatControls?.status !== 'ready' ||
-    state.activeConnection?.latestSample?.rideState !== 'idle'
-  ) {
-    state = await client.waitForState(
-      (value) =>
-        value.activeConnection?.refloatControls?.status === 'ready' &&
-        value.activeConnection.latestSample?.rideState === 'idle',
-      { afterRevision: state.revision, timeoutMs: 15_000 }
-    );
-  }
+async function runRefloatControlCheckpoint(client: ConformanceClient, runner: FixtureRunner, report: Progress) {
+  // Let auxiliary discovery finish its CAN ping before enforcing the
+  // control-only request list. Configuration can finish first on fast links.
+  const state = await client.waitForState(
+    (value) =>
+      value.activeConnection?.refloatControls?.status === 'ready' &&
+      value.activeConnection.latestSample?.rideState === 'idle' &&
+      value.activeConnection.bms.status !== 'discovering',
+    { timeoutMs: 15_000 }
+  );
   const initial = state.activeConnection!.refloatControls!;
   assert.equal(initial.writable, true);
   assert.equal(initial.pendingAction, null);
@@ -654,8 +656,7 @@ async function runFaultHistoryCheckpoint(
     (requests) => requests.slice(requestOffset).filter((r) => r.telemetryCommand === 'alerts').length >= 4,
     15_000
   );
-  await client.request('device.disconnect', {});
-  await client.waitForState((s) => s.activeConnection === null);
+  await completeSession(client, ready.activeConnection!.deviceId, sessionId);
   const metadata = await client.request('session.get', { sessionId });
   assert.equal(metadata.summary.state, 'completed', 'Fault-only idle session must be retained');
   const events = await client.sessionData({
@@ -688,19 +689,15 @@ async function runFaultHistoryCheckpoint(
   report('  Reconnect, active-fault clear rejection, confirmed clear and durable deduplicated history verified');
 }
 
-async function runControllerShutdownCheckpoint(
-  client: ConformanceClient,
-  runner: FixtureRunner,
-  ready: AppState,
-  expectNoOp: boolean
-) {
-  const state =
-    ready.activeConnection?.controllerActions.shutdownAvailable === true
-      ? ready
-      : await client.waitForState((value) => value.activeConnection?.controllerActions.shutdownAvailable === true, {
-          afterRevision: ready.revision,
-          timeoutMs: 15_000,
-        });
+async function runControllerShutdownCheckpoint(client: ConformanceClient, runner: FixtureRunner, expectNoOp: boolean) {
+  // The initial control status read can still be in flight when shutdown
+  // first becomes available. Keep it outside the shutdown request window.
+  const state = await client.waitForState(
+    (value) =>
+      value.activeConnection?.controllerActions.shutdownAvailable === true &&
+      value.activeConnection.refloatControls?.status === 'ready',
+    { timeoutMs: 15_000 }
+  );
   const requestOffset = runner.simulator.requests.length;
   assert.deepEqual(await client.request('controller.shutdown', {}, 10_000), { accepted: true });
   await runner.waitForRequests(

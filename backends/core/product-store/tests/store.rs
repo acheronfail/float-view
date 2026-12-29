@@ -428,10 +428,16 @@ fn unavailable_or_escaping_root_fails_without_creating_parent() {
     let root = Root::new();
     assert!(ProductStore::open(&root.0.join("missing/child")).is_err());
     assert!(!root.0.join("missing").exists());
+    // PathBuf::join normalizes ".." out of verbatim Windows paths. Preserve
+    // the actual traversal component and keep even a failed test in this root.
+    let mut path = root.0.join("child").into_os_string();
+    let sep = std::path::MAIN_SEPARATOR_STR;
+    path.push(format!("{sep}..{sep}escape"));
     assert!(matches!(
-        ProductStore::open(&root.0.join("../escape")),
+        ProductStore::open(&PathBuf::from(path)),
         Err(Error::UnsafePath)
     ));
+    assert!(!root.0.join("escape").exists());
     assert!(matches!(
         ProductStore::open(std::path::Path::new("relative")),
         Err(Error::UnsafePath)
