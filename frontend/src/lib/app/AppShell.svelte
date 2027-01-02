@@ -66,11 +66,33 @@
   $effect(() => {
     // The early HTML placeholder also covers backend connection and screen restoration.
     const loading = document.getElementById('app-loading');
-    if (loading) {
-      loading.hidden = !starting;
-      // Keep the shell's navigation available if screen restoration is slow.
-      loading.style.zIndex = '1';
+    if (!loading) return;
+    loading.inert = !starting;
+    loading.setAttribute('aria-hidden', String(!starting));
+    if (starting) {
+      // Expose navigation as soon as the user can interrupt screen restoration.
+      loading.style.zIndex = safetyCleared ? '1' : '';
+      loading.hidden = false;
+      return;
     }
+
+    // Only the canvas fades. Errors and the safety prompt take over immediately.
+    const fade = !restoreError && safetyCleared && !document.hidden && loading.getAnimations()[0];
+    if (!fade) {
+      loading.hidden = true;
+      return;
+    }
+    // A retained WebView must never resume halfway through the reveal.
+    const hide = () => {
+      fade.onfinish = fade.oncancel = null;
+      loading.hidden = true;
+      document.removeEventListener('visibilitychange', hide);
+      window.removeEventListener('pagehide', hide);
+    };
+    document.addEventListener('visibilitychange', hide);
+    window.addEventListener('pagehide', hide);
+    fade.onfinish = fade.oncancel = hide;
+    return hide;
   });
   let motionReady = $state(false);
   setContext(MOTION_CONTEXT, { enabled: () => motionReady });

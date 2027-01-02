@@ -32,9 +32,7 @@ with tempfile.TemporaryDirectory(prefix='float-view-symbol-') as directory:
         '-resize', '216x288!', '-define', 'png:exclude-chunk=all', str(output_path),
     ], check=True)
     # Use the same stroke-free geometry and viewport in both appearances.
-    light_svg = svg.replace('currentColor', '#14b8a6').replace(
-        '<svg ', '<svg class="loading-symbol-light" ', 1,
-    )
+    light_svg = svg.replace('currentColor', '#14b8a6')
     light_path = Path(directory) / 'loading-light.svg'
     light_path.write_text(light_svg)
     light_png = Path(directory) / 'loading-light.png'
@@ -53,11 +51,16 @@ with tempfile.TemporaryDirectory(prefix='float-view-symbol-') as directory:
 
     html_path = root / 'frontend/src/app.html'
     html = html_path.read_text()
-    dark_svg = svg.replace('<svg ', '<svg class="loading-symbol-dark" ', 1)
-    # The inline artwork paints before frontend scripts or asset requests.
+    # Paint three moving tread marks between the tyre and the stationary deck.
+    # Native placeholders and map markers keep the original silhouette.
+    tread = (
+        '<circle cx="49.14" cy="85.4" r="10" fill="none" pathLength="60" '
+        'stroke-width="2.6" stroke-dasharray="4 16" stroke-linecap="round"/>'
+    )
+    deck = f'<path d="{paths[-1]}"/>'
     symbol = (
         '<span id="loading-symbol" aria-hidden="true">'
-        + light_svg + dark_svg + '</span>'
+        + svg.replace(deck, tread + deck) + '</span>'
     )
     html, count = re.subn(
         r'<span id="loading-symbol"[^>]*>[\s\S]*?</span>',

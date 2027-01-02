@@ -8,6 +8,78 @@ import { swipeBack } from './support/edge-back.ts';
 
 const html = await readFile(new URL('../../frontend/build/index.html', import.meta.url), 'utf8');
 for (const [name, engine] of Object.entries({ chromium, webkit })) {
+  test(`${name}: startup motion hands off immediately and stays dismissed on resume`, async () => {
+    const endpoint = getMockBootstrap(await startMockServer(11002, { safetyDisclaimerAccepted: true }));
+    const browser = await engine.launch();
+    try {
+      for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+        const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion });
+        page.setDefaultTimeout(5000);
+        if (name === 'chromium')
+          await page.context().grantPermissions(['local-network-access'], { origin: endpoint.origin });
+        await page.route(`${endpoint.origin}/`, (route) => route.fulfill({ contentType: 'text/html', body: html }));
+        let release!: () => void;
+        const bootstrap = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        await page.route('**/api/bootstrap', async (route) => {
+          await bootstrap;
+          await route.continue();
+        });
+        await page.goto(endpoint.origin);
+        const loading = page.locator('#app-loading');
+        await loading.waitFor();
+        const rider = page.locator('#loading-symbol svg');
+        const animations = await rider.evaluate((node) =>
+          node
+            .getAnimations({ subtree: true })
+            .map((animation) => (animation as CSSAnimation).animationName)
+            .sort()
+        );
+        assert.deepEqual(animations, reducedMotion === 'reduce' ? [] : ['rider-arrive', 'rider-balance', 'wheel-roll']);
+        if (reducedMotion === 'no-preference') {
+          const rolling = await rider.evaluate((node) => {
+            const tread = node.querySelector('circle')!;
+            const wheel = tread.getAnimations()[0]!;
+            wheel.pause();
+            wheel.currentTime = 0;
+            const start = getComputedStyle(tread).strokeDashoffset;
+            wheel.currentTime = Number(wheel.effect!.getTiming().duration) / 2;
+            const moved = getComputedStyle(tread).strokeDashoffset !== start;
+            wheel.play();
+            return moved && getComputedStyle(tread).stroke !== 'none';
+          });
+          assert.ok(rolling, 'the visible tread moves underneath the deck');
+        }
+
+        // Hold the reveal mid-flight so the assertions don't race a real frame deadline.
+        await page.addStyleTag({ content: '#app-loading[inert] { animation-play-state: paused !important }' });
+        release();
+        await page.getByRole('heading', { name: 'Connect', exact: true }).waitFor();
+        if (reducedMotion === 'reduce') {
+          assert.equal(await loading.isHidden(), true);
+        } else {
+          assert.equal(await loading.isVisible(), true);
+          assert.equal(
+            await loading.evaluate(
+              (node) => node.hasAttribute('inert') && getComputedStyle(node).pointerEvents === 'none'
+            ),
+            true
+          );
+          assert.equal(await page.getByRole('status', { name: 'Loading Float View' }).count(), 0);
+          await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+          assert.equal(await loading.isHidden(), true);
+          await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+          assert.equal(await loading.isHidden(), true);
+        }
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+      await stopMockServer();
+    }
+  });
+
   test(`${name}: surface motion, immediate focus transfer and reduced motion`, { timeout: 60_000 }, async () => {
     const port = await startMockServer(11002, { safetyDisclaimerAccepted: true });
     const endpoint = getMockBootstrap(port);
