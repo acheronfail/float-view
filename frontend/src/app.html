@@ -83,11 +83,8 @@
           }
         }
         @keyframes rider-arrive {
-          65% {
-            transform: translateY(-5px) scale(1.18);
-          }
-          100% {
-            transform: translateY(-3px) scale(1.1);
+          to {
+            transform: translateY(-4px) scale(1.14);
           }
         }
         @keyframes rider-balance {
@@ -95,25 +92,19 @@
             transform: skewX(-2deg) scaleY(0.98);
           }
         }
-        /* Scale the wrapper so a fast startup can interrupt any rider pose. */
+        /* Let the rider finish rising and keep rolling as the wrapper shrinks. */
         #app-loading[inert] {
           --exit-duration: calc(var(--motion-fast) + var(--motion-panel));
           animation: loading-reveal var(--exit-duration) cubic-bezier(0.65, 0, 0.8, 0.6) forwards;
         }
         #app-loading[inert] #loading-symbol {
-          animation: rider-depart var(--exit-duration) ease-in-out forwards;
-        }
-        #app-loading[inert] #loading-symbol * {
-          animation-play-state: paused;
+          animation: rider-depart var(--exit-duration) cubic-bezier(0.55, 0, 0.85, 0.45) forwards;
         }
         #app-loading[inert] p {
           animation: loading-reveal var(--motion-fast) ease-out forwards;
         }
         @keyframes rider-depart {
-          34% {
-            transform: scale(1.12);
-          }
-          100% {
+          to {
             transform: scale(0.35);
           }
         }

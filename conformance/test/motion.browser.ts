@@ -53,13 +53,30 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
         }
 
         // Hold the reveal mid-flight so the assertions don't race a real frame deadline.
-        await page.addStyleTag({ content: '#app-loading[inert] { animation-play-state: paused !important }' });
+        await page.addStyleTag({
+          content:
+            '#app-loading[inert], #app-loading[inert] #loading-symbol { animation-play-state: paused !important }',
+        });
         release();
         await page.getByRole('heading', { name: 'Connect', exact: true }).waitFor();
         if (reducedMotion === 'reduce') {
           assert.equal(await loading.isHidden(), true);
         } else {
           assert.equal(await loading.isVisible(), true);
+          const exit = await rider.evaluate((svg) => {
+            const wrapper = svg.parentElement!;
+            const departure = wrapper.getAnimations()[0]!;
+            const scales = [0, 0.25, 0.5, 0.75, 1].map((fraction) => {
+              departure.currentTime = Number(departure.effect!.getTiming().duration) * fraction;
+              return new DOMMatrix(getComputedStyle(wrapper).transform).a;
+            });
+            return { scales, wheel: svg.querySelector('circle')!.getAnimations()[0]!.playState };
+          });
+          assert.equal(exit.wheel, 'running');
+          assert.ok(
+            exit.scales.every((scale, i) => !i || scale < exit.scales[i - 1]!),
+            'no second growth on exit'
+          );
           assert.equal(
             await loading.evaluate(
               (node) => node.hasAttribute('inert') && getComputedStyle(node).pointerEvents === 'none'
